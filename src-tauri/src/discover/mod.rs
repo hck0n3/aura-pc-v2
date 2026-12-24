@@ -2,7 +2,12 @@
 //! radio, naming the song that is playing in the room, editing a playlist by asking for it, and
 //! what Aura learned the user likes. Each lives in its own module; these are their commands.
 
+mod ai_edit;
+mod fingerprint;
+pub mod live_radio;
+mod my_taste;
 pub mod radar;
+pub mod recognize;
 
 use std::sync::Arc;
 
@@ -89,4 +94,146 @@ pub async fn follow_in_radar(
         });
     }
     Ok(radar::read(&state.db))
+}
+
+// --- live radio ----------------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn kept_stations(state: St<'_>) -> live_radio::Kept {
+    live_radio::kept(&state.db)
+}
+
+#[tauri::command]
+pub async fn browse_stations(
+    category: live_radio::Category,
+    country: Option<String>,
+    language: String,
+    offset: usize,
+) -> Result<live_radio::Page, String> {
+    live_radio::browse(category, country.as_deref(), &language, offset).await
+}
+
+#[tauri::command]
+pub async fn search_stations(
+    state: St<'_>,
+    query: String,
+    offset: usize,
+) -> Result<live_radio::Page, String> {
+    live_radio::search(&state.db, &query, offset).await
+}
+
+#[tauri::command]
+pub async fn station_countries() -> Result<Vec<String>, String> {
+    live_radio::countries().await
+}
+
+/// Answers with the stations kept, the one just played first among the recent ones.
+#[tauri::command]
+pub async fn play_station(
+    state: St<'_>,
+    station: live_radio::Station,
+) -> Result<live_radio::Kept, String> {
+    if !live_radio::playable(&station) {
+        return Err("This station can't be played.".into());
+    }
+    let state = state.inner().clone();
+    live_radio::remember(&state.db, &station);
+    let kept = live_radio::kept(&state.db);
+    let id = station.id.clone();
+    tauri::async_runtime::spawn(async move { live_radio::count_click(&id).await });
+    let song = live_radio::song(&station);
+    state.play_tracks(vec![song], Some(0), None, Some(station.name), false, None).await;
+    Ok(kept)
+}
+
+#[tauri::command]
+pub fn favorite_station(
+    state: St<'_>,
+    station: live_radio::Station,
+    on: bool,
+) -> Result<live_radio::Kept, String> {
+    if on && !live_radio::playable(&station) {
+        return Err("This station can't be played.".into());
+    }
+    state.db.set_station_favorite(&station, on.then(crate::db::now_secs));
+    Ok(live_radio::kept(&state.db))
+}
+
+// --- naming a song -------------------------------------------------------------------------------
+
+/// `sound` is base64 of 16-bit mono samples at 16 kHz. A song found is kept in the history.
+#[tauri::command]
+pub async fn recognize_song(state: St<'_>, sound: String) -> Result<recognize::Answer, String> {
+    use base64::Engine;
+    let bytes =
+        base64::engine::general_purpose::STANDARD.decode(sound).map_err(|e| e.to_string())?;
+    let pcm = bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let mut answer = recognize::listen(pcm).await;
+    if let recognize::Answer::Found(song) = &mut answer {
+        song.at = crate::db::now_secs();
+        song.id = state.db.add_recognized(song, song.at).unwrap_or_default();
+    }
+    Ok(answer)
+}
+
+/// The recognized song as something that plays, `None` when YouTube Music doesn't have it.
+#[tauri::command]
+pub async fn find_song(
+    state: St<'_>,
+    title: String,
+    artist: String,
+) -> Result<Option<SongItem>, String> {
+    let state = state.inner().clone();
+    recognize::find(&state, &title, &artist).await
+}
+
+#[tauri::command]
+pub fn recognized_songs(state: St<'_>) -> Vec<recognize::Recognized> {
+    state.db.recognized()
+}
+
+/// Forget one, or all of them.
+#[tauri::command]
+pub fn forget_recognized(state: St<'_>, id: Option<i64>) -> Vec<recognize::Recognized> {
+    state.db.forget_recognized(id);
+    state.db.recognized()
+}
+
+// --- editing by asking ---------------------------------------------------------------------------
+
+/// What the AI would change in a playlist. Changes nothing.
+#[tauri::command]
+pub async fn plan_playlist_edit(
+    state: St<'_>,
+    songs: Vec<SongItem>,
+    wish: String,
+) -> Result<ai_edit::Plan, String> {
+    let state = state.inner().clone();
+    ai_edit::plan(&state, &songs, &wish).await.map_err(str::to_owned)
+}
+
+// --- my taste ------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn my_taste(state: St<'_>) -> Result<my_taste::MyTaste, String> {
+    let state = state.inner().clone();
+    let read = move || my_taste::read(&state.db);
+    tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())
+}
+
+/// `None` when no more artists can be pinned.
+#[tauri::command]
+pub async fn correct_taste(
+    state: St<'_>,
+    id: Option<String>,
+    name: String,
+    correction: my_taste::Correction,
+) -> Result<Option<my_taste::MyTaste>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let done = my_taste::correct(&state.db, id.as_deref(), &name, correction);
+        done.then(|| my_taste::read(&state.db))
+    })
+    .await
+    .map_err(|e| e.to_string())
 }

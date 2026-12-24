@@ -571,8 +571,10 @@ impl Player {
         }
         self.apply_headers(headers)?;
         self.set_gain(gain_db)?;
+        // A radio station is mostly one endless file, which wants the reconnects of a file.
+        let hls = live && (url.contains(".googlevideo.com/") || url.contains(".m3u8"));
         self.mpv()
-            .set_property("stream-lavf-o", if live { LAVF_LIVE_OPTS } else { LAVF_FILE_OPTS })?;
+            .set_property("stream-lavf-o", if hls { LAVF_LIVE_OPTS } else { LAVF_FILE_OPTS })?;
         self.mpv().set_property("demuxer-lavf-o", if live { LAVF_LIVE_DEMUX_OPTS } else { "" })?;
         *self.decks.live_url.lock().unwrap() = live.then(|| url.to_owned());
         // A broadcast always starts at its live edge: a resume point is a track position, and as

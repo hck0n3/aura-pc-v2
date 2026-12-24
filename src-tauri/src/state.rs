@@ -609,7 +609,7 @@ impl AppState {
     fn attach_video(self: &Arc<Self>, video_id: &str, is_video: bool, audio_url: &str) {
         if !is_video
             || !native_video()
-            || crate::local::is_local_song(video_id)
+            || crate::local::off_youtube(video_id)
             || self.db.get_setting("music_videos").as_deref() != Some("true")
         {
             return;
@@ -1289,6 +1289,11 @@ impl AppState {
                 ResolveError::LocalMissing(path.to_owned())
             });
         }
+        // So is a station: its address came with it when it was picked.
+        if crate::discover::live_radio::is_station(video_id) {
+            return crate::discover::live_radio::playback_data(&self.db, video_id)
+                .ok_or_else(|| ResolveError::AllClientsFailed(video_id.to_owned()));
+        }
         // Latency cache first (context/11) — honor expiry, never a source of truth.
         //
         // The URL has to outlive the *track*, not just the load. googlevideo keeps serving a
@@ -1387,7 +1392,7 @@ impl AppState {
         // one offline (where local music earns its keep) is a guaranteed-failing request.
         // Autoplay off means the song plays and the queue ends there (#238): the radio hydrated
         // below is exactly the "recommended tracks" that setting turns off.
-        let no_radio = crate::local::is_local_song(&video_id) || !self.autoplay_enabled();
+        let no_radio = crate::local::off_youtube(&video_id) || !self.autoplay_enabled();
         let position = self.current_position();
 
         {
@@ -1617,7 +1622,7 @@ impl AppState {
         // Guarded here rather than in each menu: everything without a YouTube item behind it
         // (files on disk, the locally-built On Repeat) would otherwise reach `/next` as an id
         // YouTube has never heard of.
-        if crate::local::is_local_song(id)
+        if crate::local::off_youtube(id)
             || id.starts_with(crate::local::ALBUM_PREFIX)
             || id.starts_with(crate::local::ARTIST_PREFIX)
             || id == ON_REPEAT_ID
@@ -3290,7 +3295,7 @@ impl AppState {
     fn refresh_from_next(self: &std::sync::Arc<Self>, video_id: &str, gen: u64) {
         // Signed out there is no rating to be wrong about and no twin to learn (signed-out `/next`
         // never wraps a row), and a local file is not a videoId YouTube has ever heard of.
-        if !self.it.is_logged_in() || crate::local::is_local_song(video_id) {
+        if !self.it.is_logged_in() || crate::local::off_youtube(video_id) {
             return;
         }
         self.refresh_playlist_twins(video_id);
@@ -3883,7 +3888,9 @@ impl AppState {
         // watch-history ping has always done the same). One extra count per launch, for one song.
         // If it ever skews the stats, pass the `pending_seek` offset into the latch and skip the
         // record when the play didn't start near zero.
-        if let Some(item) = played {
+        // A station on air is not a song: it would count as one heard for hours.
+        let song = |i: &SongItem| !crate::discover::live_radio::is_station(&i.video_id);
+        if let Some(item) = played.filter(song) {
             if let Ok(json) = serde_json::to_string(&item) {
                 let mut l = self.listen.lock().unwrap();
                 l.row = self.db.record_listen(&item.video_id, &json, now_secs(), l.heard as i64);
@@ -3894,7 +3901,7 @@ impl AppState {
         if !self.history_enabled() || !self.it.is_logged_in() {
             return;
         }
-        let Some(video_id) = video_id.filter(|v| !crate::local::is_local_song(v)) else { return };
+        let Some(video_id) = video_id.filter(|v| !crate::local::off_youtube(v)) else { return };
         let Some(me) = self.app.try_state::<Arc<AppState>>().map(|s| s.inner().clone()) else {
             return;
         };
@@ -4048,7 +4055,7 @@ impl AppState {
             let Some(last) = q.items.last() else { return 0 };
             // Nothing to continue from when the queue ends on a local file: its path is not a
             // videoId, and a queue of local music is exactly the case that has to work offline.
-            if q.radio_seed.is_none() && crate::local::is_local_song(&last.video_id) {
+            if q.radio_seed.is_none() && crate::local::off_youtube(&last.video_id) {
                 return 0;
             }
             let seed = q.radio_seed.clone().unwrap_or_else(|| format!("RDAMVM{}", last.video_id));

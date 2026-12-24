@@ -6,6 +6,7 @@
         PlayIcon,
         MoreVerticalIcon,
         ShuffleIcon,
+        SparklesIcon,
         PlayListAddIcon,
         Radio02Icon,
         ArrowUpNarrowWideIcon,
@@ -27,6 +28,7 @@
     import AuraLoader from "$lib/components/AuraLoader.svelte";
     import Shelf from "$lib/components/Shelf.svelte";
     import ErrorState from "$lib/components/ErrorState.svelte";
+    import ShuffleCount from "$lib/components/discover/ShuffleCount.svelte";
     import ArtistLine from "$lib/components/ArtistLine.svelte";
     import ExplicitIcon from "$lib/components/ExplicitIcon.svelte";
     import * as api from "$lib/api";
@@ -40,6 +42,7 @@
         playback,
         openAddManyToPlaylist,
         playFrom,
+        playSmartMix,
         startRadio,
         toast,
         noteLibrary,
@@ -157,6 +160,16 @@
         menuOpen = false;
         // Real order + shuffle flag — the backend shuffles (fresh each time, restorable).
         playFrom(asItem(), album.items, null, album.playlistId, true);
+    }
+    let mixing = $state(false);
+    async function smartMix() {
+        if (mixing || !album?.items.length || !album.playlistId) return;
+        mixing = true;
+        try {
+            await playSmartMix(asItem(), album.items, album.playlistId);
+        } finally {
+            mixing = false;
+        }
     }
     // Saved on YouTube (signed in) or on this machine (signed out, and anything saved before the
     // user ever signed in). The button reads both, so a local save can't show as "Save to library"
@@ -339,6 +352,20 @@
                 >
                     <HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t("common.shuffle")}
                 </button>
+                {#if !isLocal}
+                    <button
+                        class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
+                        onclick={smartMix}
+                        disabled={!album.items.length || !album.playlistId || mixing}
+                        aria-label={t("discover.mix.name")}
+                        title="{t('discover.mix.name')}: {t('discover.mix.desc')}"
+                    >
+                        <HugeiconsIcon
+                            icon={SparklesIcon}
+                            class="h-4 w-4 {mixing ? 'animate-pulse' : ''}"
+                        />
+                    </button>
+                {/if}
                 <!-- Local albums are already in the Local tab; everything else is savable, signed
                      in or not. -->
                 {#if !isLocal}
@@ -370,6 +397,7 @@
                 >
                     <HugeiconsIcon icon={MoreVerticalIcon} class="h-5 w-5" />
                 </button>
+                <ShuffleCount sourceId={album.playlistId} items={album.items} />
 
                 {#if menuOpen}
                     <!-- Moved to <body>: the header clips its overflow, and a menu opened from the

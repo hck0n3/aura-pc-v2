@@ -202,7 +202,7 @@ impl AppState {
         let mut seeds: Vec<&SongItem> = if own.is_empty() { list } else { own }.iter().collect();
         seeds.shuffle(&mut rand::thread_rng());
         seeds.retain(|s| {
-            !crate::local::is_local_song(&s.video_id) && artists.insert(primary(s).to_lowercase())
+            !crate::local::off_youtube(&s.video_id) && artists.insert(primary(s).to_lowercase())
         });
         seeds.truncate(SEEDS);
         let related = futures_util::future::join_all(seeds.iter().map(|seed| async move {
@@ -249,11 +249,15 @@ impl AppState {
         let ids: HashSet<&str> = list.iter().map(|i| i.video_id.as_str()).collect();
         let heard: HashSet<String> = self.db.play_counts(0).into_iter().map(|(id, _)| id).collect();
         let saved = self.db.playlist_memberships();
+        let liked = self.db.liked_ids();
+        let disliked = crate::taste::dislikes(&self.db);
         songs.retain(|s| {
             let had = ids.contains(s.video_id.as_str())
                 || heard.contains(&s.video_id)
                 || saved.contains_key(&s.video_id)
-                || matches!(s.rating, Some(Rating::Like | Rating::Dislike));
+                || matches!(s.rating, Some(Rating::Like | Rating::Dislike))
+                || liked.contains(&s.video_id)
+                || disliked.hides(&crate::taste::song_of(s), Some(&key(s)));
             !had && keys.insert(key(s))
         });
     }

@@ -6,7 +6,9 @@ use std::collections::HashSet;
 use rusqlite::{params, OptionalExtension};
 
 use super::{all, Db};
+use crate::discover::live_radio::Station;
 use crate::discover::radar::Release;
+use crate::discover::recognize::Recognized;
 
 pub(super) const SCHEMA: &str = r#"
     -- The lap of the shuffle on each list: `epoch` goes up every time it starts over, which is what
@@ -239,6 +241,100 @@ impl Db {
     }
 }
 
+// --- live radio ----------------------------------------------------------------------------------
+
+const MAX_FAVORITES: i64 = 200;
+const MAX_RECENT: i64 = 30;
+
+impl Db {
+    pub fn station(&self, id: &str) -> Option<Station> {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT json FROM live_stations WHERE id = ?1";
+        let json: String = conn.query_row(sql, [id], |r| r.get(0)).ok()?;
+        serde_json::from_str(&json).ok()
+    }
+
+    fn stations_by(&self, column: &str, limit: i64) -> Vec<Station> {
+        let sql = format!(
+            "SELECT json FROM live_stations WHERE {column} IS NOT NULL
+                ORDER BY {column} DESC, rowid DESC LIMIT ?1"
+        );
+        let rows: Vec<String> = all(&self.0.lock().unwrap(), &sql, [limit], |r| r.get(0));
+        rows.iter().filter_map(|json| serde_json::from_str(json).ok()).collect()
+    }
+
+    /// Newest first.
+    pub fn favorite_stations(&self) -> Vec<Station> {
+        self.stations_by("favorite_at", MAX_FAVORITES)
+    }
+
+    /// Last played first.
+    pub fn recent_stations(&self) -> Vec<Station> {
+        self.stations_by("played_at", MAX_RECENT)
+    }
+
+    fn keep_station(&self, station: &Station, column: &str, at: Option<i64>) {
+        let Ok(json) = serde_json::to_string(station) else { return };
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            &format!(
+                "INSERT INTO live_stations(id, json, {column}) VALUES(?1, ?2, ?3)
+                    ON CONFLICT(id) DO UPDATE SET json = excluded.json, {column} = excluded.{column}"
+            ),
+            params![station.id, json, at],
+        );
+    }
+
+    pub fn station_played(&self, station: &Station, at: i64) {
+        self.keep_station(station, "played_at", Some(at));
+    }
+
+    pub fn set_station_favorite(&self, station: &Station, at: Option<i64>) {
+        self.keep_station(station, "favorite_at", at);
+    }
+}
+
+// --- recognized songs ----------------------------------------------------------------------------
+
+const MAX_RECOGNIZED: i64 = 200;
+
+impl Db {
+    /// Newest first.
+    pub fn recognized(&self) -> Vec<Recognized> {
+        let rows: Vec<(i64, i64, String)> = all(
+            &self.0.lock().unwrap(),
+            "SELECT id, at, json FROM recognitions ORDER BY id DESC",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        );
+        rows.into_iter()
+            .filter_map(|(id, at, json)| {
+                let song: Recognized = serde_json::from_str(&json).ok()?;
+                Some(Recognized { id, at, ..song })
+            })
+            .collect()
+    }
+
+    pub fn add_recognized(&self, song: &Recognized, at: i64) -> Option<i64> {
+        let json = serde_json::to_string(song).ok()?;
+        let conn = self.0.lock().unwrap();
+        conn.execute("INSERT INTO recognitions(at, json) VALUES(?1, ?2)", params![at, json])
+            .ok()?;
+        let id = conn.last_insert_rowid();
+        let _ = conn.execute("DELETE FROM recognitions WHERE id <= ?1", [id - MAX_RECOGNIZED]);
+        Some(id)
+    }
+
+    /// One, or all of them.
+    pub fn forget_recognized(&self, id: Option<i64>) {
+        let conn = self.0.lock().unwrap();
+        let _ = match id {
+            Some(id) => conn.execute("DELETE FROM recognitions WHERE id = ?1", [id]),
+            None => conn.execute("DELETE FROM recognitions", []),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,5 +375,34 @@ mod tests {
         assert_eq!(d.shuffle_lap("OL:PL1"), lap(2, &["c"]));
         assert!(!d.shuffle_merge(&lap(1, &["z"])).unwrap());
         assert_eq!(d.shuffle_lap("OL:PL1").ids, ["c"]);
+    }
+
+    #[test]
+    fn a_station_is_a_favorite_and_a_recent_one_apart() {
+        let d = db();
+        let station = |id: &str| Station { id: id.into(), ..Default::default() };
+        d.station_played(&station("a"), 1);
+        d.station_played(&station("b"), 2);
+        d.set_station_favorite(&station("a"), Some(3));
+        let ids = |s: Vec<Station>| s.into_iter().map(|s| s.id).collect::<Vec<_>>();
+        assert_eq!(ids(d.recent_stations()), ["b", "a"]);
+        assert_eq!(ids(d.favorite_stations()), ["a"]);
+        d.set_station_favorite(&station("a"), None);
+        assert!(d.favorite_stations().is_empty());
+        assert_eq!(ids(d.recent_stations()), ["b", "a"]);
+    }
+
+    #[test]
+    fn recognized_songs_are_listed_newest_first() {
+        let d = db();
+        let song = |t: &str| Recognized { title: t.into(), ..Default::default() };
+        d.add_recognized(&song("one"), 1);
+        let two = d.add_recognized(&song("two"), 2);
+        let titles = |d: &Db| d.recognized().into_iter().map(|s| s.title).collect::<Vec<_>>();
+        assert_eq!(titles(&d), ["two", "one"]);
+        d.forget_recognized(two);
+        assert_eq!(titles(&d), ["one"]);
+        d.forget_recognized(None);
+        assert!(titles(&d).is_empty());
     }
 }

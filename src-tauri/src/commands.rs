@@ -344,7 +344,7 @@ pub async fn video_stream(
     video_id: String,
     max_height: i32,
 ) -> Result<Option<String>, String> {
-    if crate::local::is_local_song(&video_id) {
+    if crate::local::off_youtube(&video_id) {
         return Ok(None);
     }
     // Already resolved and still live: the loopback URL is a pure function of the videoId, so
