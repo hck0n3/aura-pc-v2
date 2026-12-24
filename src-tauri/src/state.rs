@@ -859,6 +859,8 @@ impl AppState {
         cookie: String,
         expect_account: Option<&str>,
     ) -> Result<SignInOutcome, String> {
+        // Every way in ends here, and a guest is never signed in.
+        crate::guest::refuse()?;
         // Validating a cookie already in hand: a 401 here is the answer, not something to wait on
         // a heal for. `refresh_session` also reaches `sign_in` while healing, and a wait there
         // would park the healing task on the heal it is performing, holding `auth` for the whole
@@ -5842,7 +5844,9 @@ fn merge_radio(
 /// stops both call sites before they skip anything, because neither says anything about the track.
 fn skip_reason(e: &ResolveError) -> &'static str {
     match e {
-        ResolveError::UploadUnavailable(_) | ResolveError::SignInRequired(_) => "sign-in needed",
+        ResolveError::UploadUnavailable(_)
+        | ResolveError::SignInRequired(_)
+        | ResolveError::GuestSignIn => "sign-in needed",
         _ => "unavailable",
     }
 }

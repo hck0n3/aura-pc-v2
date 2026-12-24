@@ -22,7 +22,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 use crate::db::{now_secs, Db};
 use crate::state::AppState;
@@ -112,7 +112,7 @@ static CLOUD: OnceLock<Cloud> = OnceLock::new();
 
 /// Once, from setup.
 pub fn init(app: &AppHandle) {
-    let Ok(dir) = app.path().app_data_dir() else { return };
+    let Some(dir) = crate::guest::app_dir(app) else { return };
     let _ = CLOUD.set(Cloud {
         app: app.clone(),
         rclone: Rclone::new(dir.join("cloud")),
