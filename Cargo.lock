@@ -399,7 +399,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "aura-app"
-version = "1.5.0-rc.2"
+version = "1.6.0-rc.6"
 dependencies = [
  "any_ascii",
  "anyhow",
@@ -443,6 +443,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
@@ -452,6 +453,7 @@ dependencies = [
  "wana_kana",
  "webkit2gtk",
  "windows 0.61.3",
+ "winreg 0.10.1",
  "zbus 5.18.0",
  "zip",
 ]
@@ -3115,7 +3117,7 @@ dependencies = [
 
 [[package]]
 name = "innertube"
-version = "1.5.0-rc.2"
+version = "1.6.0-rc.6"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3375,7 +3377,7 @@ dependencies = [
 
 [[package]]
 name = "karaoke"
-version = "1.5.0-rc.2"
+version = "1.6.0-rc.6"
 dependencies = [
  "anyhow",
  "flacenc",
@@ -4837,7 +4839,7 @@ checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
 name = "player"
-version = "1.5.0-rc.2"
+version = "1.6.0-rc.6"
 dependencies = [
  "anyhow",
  "hound",
@@ -4845,7 +4847,6 @@ dependencies = [
  "libmpv2",
  "libmpv2-sys",
  "serde",
- "serde_json",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",

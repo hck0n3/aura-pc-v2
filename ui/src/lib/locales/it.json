@@ -87,7 +87,8 @@
 		"remove_account_title": "Rimuovere da Aura?",
 		"remove_account_desc": "{name} verrà rimosso solo da questo elenco. L'account Google non subirà modifiche e potrai accedere di nuovo con lo stesso account in qualsiasi momento.",
 		"saved_accounts_hint": "Seleziona un account salvato per cambiare account.",
-		"no_channels": "YouTube non ha restituito alcun canale selezionabile."
+		"no_channels": "YouTube non ha restituito alcun canale selezionabile.",
+		"stats": "Statistiche"
 	},
 	"player": {
 		"play": "Riproduci",
@@ -150,7 +151,24 @@
 		"comments": "Commenti",
 		"song": "Brano",
 		"video": "Video",
-		"edit_scrobble": "Modifica scrobble"
+		"edit_scrobble": "Modifica scrobble",
+		"link_playing_on": "In riproduzione su {name}",
+		"link_paused_on": "In pausa su {name}",
+		"link_continue_here": "Continua qui",
+		"this_computer": "Questo computer",
+		"shuffle_hint": "Questi brani in ordine casuale",
+		"dynamic_shuffle": "Riproduzione casuale dinamica",
+		"dynamic_shuffle_hint": "Mescolati con brani che potresti apprezzare",
+		"karaoke": "Karaoke: rimuovi voce",
+		"fullscreen_video": "Video a schermo intero",
+		"exit_fullscreen_video": "Esci dal video a schermo intero",
+		"up_next": "Prossimi",
+		"suggested": "Suggerito dalla riproduzione casuale dinamica",
+		"live": "Diretta",
+		"skip_back": "Indietro di {seconds} secondi",
+		"skip_forward": "Avanti di {seconds} secondi",
+		"speed": "Velocità di riproduzione",
+		"scroll_to_end": "Vai in fondo"
 	},
 	"home": {
 		"good_morning": "Buongiorno",
@@ -187,14 +205,31 @@
 		"sections_hint": "Trascina una sezione per spostarla oppure seleziona la sua maniglia e usa i tasti freccia. Le sezioni nascoste mantengono la propria posizione.",
 		"move_section": "Sposta {title}",
 		"moved_section": "{title} spostato in posizione {position} di {total}",
-		"all_hidden": "Tutti gli elementi della schermata Home sono disattivati."
+		"all_hidden": "Tutti gli elementi della schermata Home sono disattivati.",
+		"live_now": "In diretta ora",
+		"kinds": {
+			"listen_again": "Ascolta di nuovo",
+			"listen_together": "Ascolta insieme",
+			"quick_picks": "Scelte rapide",
+			"from_library": "Dalla tua libreria",
+			"community": "Dalla community",
+			"fresh_finds": "Nuove scoperte, vecchi preferiti",
+			"albums_for_you": "Album per te",
+			"trending": "Brani di tendenza per te",
+			"featured_playlists": "Playlist in evidenza per te",
+			"new_releases": "Nuove uscite",
+			"mixed_for_you": "Mix per te",
+			"daily_discover": "Le tue scoperte quotidiane",
+			"music_videos": "Video musicali per te"
+		}
 	},
 	"artist": {
 		"subscribe": "Iscriviti",
 		"subscribed": "Iscritto",
 		"top_songs": "Brani più ascoltati",
 		"subscribe_to": "Iscriviti a {name}",
-		"unsubscribe_from": "Annulla iscrizione a {name}"
+		"unsubscribe_from": "Annulla iscrizione a {name}",
+		"appears_on": "Compare in"
 	},
 	"library": {
 		"title": "Libreria",
@@ -258,7 +293,11 @@
 		"suggestions_hint": "In base ai contenuti di questa playlist",
 		"suggestions_failed": "Impossibile caricare i suggerimenti.",
 		"suggestion_add": "Aggiungi {title} a questa playlist",
-		"suggestion_added": "Aggiunto"
+		"suggestion_added": "Aggiunto",
+		"suggestions_hide": "Nascondi",
+		"suggestions_show": "Mostra",
+		"suggestions_hidden": "Suggerimenti nascosti. Mostrali di nuovo dalla fine di una qualsiasi delle tue playlist.",
+		"saved_in_count": "{count} playlist"
 	},
 	"local": {
 		"scanning": "Scansione della cartella in corso...",
@@ -335,7 +374,9 @@
 			"system_titlebar": "Usa la barra del titolo di sistema",
 			"system_titlebar_hint": "Consenti al desktop di disegnare la cornice della finestra e i relativi pulsanti. Aura manterrà la propria barra degli strumenti sottostante.",
 			"track_notifications_focused": "Anche durante l'uso di Aura",
-			"track_notifications_focused_hint": "Mostra una notifica anche quando il brano successivo parte da solo mentre Aura è la finestra attiva. I brani avviati manualmente non mostrano mai alcuna notifica."
+			"track_notifications_focused_hint": "Mostra una notifica anche quando il brano successivo parte da solo mentre Aura è la finestra attiva. I brani avviati manualmente non mostrano mai alcuna notifica.",
+			"play_on_start": "Riprendi la riproduzione all'apertura",
+			"play_on_start_hint": "Avvia la riproduzione dell'ultima coda quando si apre Aura."
 		},
 		"themes": {
 			"interface_font": "Carattere interfaccia",
@@ -385,7 +426,54 @@
 			"accent_theme": "Accento del tema corrente",
 			"accent_artwork_note": "Durante la riproduzione, l'accento è tratto dalla copertina. Disattiva \"Adatta i colori alla copertina\" per visualizzare questo colore.",
 			"preview": "Anteprima",
-			"preview_hint": "I cursori e il selettore colore mostrano le modifiche in tempo reale mentre li trascini; l'app si adatterà al rilascio."
+			"preview_hint": "I cursori e il selettore colore mostrano le modifiche in tempo reale mentre li trascini; l'app si adatterà al rilascio.",
+			"empty_click_player": "Clicca sullo spazio vuoto per aprire o chiudere il player",
+			"empty_click_player_hint": "Se attivo, cliccando su una parte vuota della barra del player si apre o chiude la schermata del player, e cliccando intorno alla copertina la chiude. Se disattivato, funzionano solo i pulsanti freccia, Esc e la scorciatoia da tastiera.",
+			"classic_player": "Layout classico del player",
+			"classic_player_hint": "La schermata del player originale: solo la copertina su una copia sfocata della cover, con i dettagli del brano lasciati alla barra del player. Se disattivato, usa il nuovo layout, con titolo, artista e album sotto la copertina e la schermata illuminata dai colori della cover.",
+			"cover_lyric": "Riga del testo sotto la copertina",
+			"cover_lyric_hint": "Mostra la riga cantata tra la copertina e il titolo del brano, per i brani con testi sincronizzati. Cliccandola si aprono i testi. Solo nel nuovo layout.",
+			"cover_lyric_romanized": "Testo traslitterato sotto la copertina",
+			"cover_lyric_romanized_hint": "La riga del testo sotto la copertina mostra la traslitterazione al posto della scrittura originale, per i brani che la prevedono. La scheda dei testi mantiene il proprio interruttore Traslitterato. Solo nel nuovo layout.",
+			"player_album": "Album e anno sotto il titolo",
+			"player_album_hint": "Mostra album e anno di uscita del brano dopo gli artisti. Cliccando sull'album lo si apre. Solo nel nuovo layout.",
+			"enhanced_lyrics": "Testi avanzati",
+			"enhanced_lyrics_hint": "Le parole si animano e brillano mentre vengono cantate.",
+			"enhanced_lyrics_line_sync": "Anima anche i testi sincronizzati",
+			"enhanced_lyrics_line_sync_hint": "Stima il tempo delle parole per i testi che hanno solo la sincronizzazione per riga. Se disattivato, restano sincronizzati riga per riga.",
+			"lyrics_anim": "Animazione delle parole",
+			"lyrics_anim_hint": "Come si muove ogni parola mentre viene cantata.",
+			"lyrics_anim_bounce": "Rimbalzo",
+			"lyrics_anim_float": "Fluttua",
+			"lyrics_anim_wave": "Onda",
+			"lyrics_anim_pop": "Scatta",
+			"lyrics_anim_slide": "Scorri",
+			"lyrics_anim_none": "Nessuna",
+			"lyrics_style": "Stile di evidenziazione",
+			"lyrics_style_hint": "Come le parole cantate si riempiono ed evidenziano lungo la riga.",
+			"lyrics_style_feather": "Scorrimento morbido",
+			"lyrics_style_accent": "Tinta d'accento",
+			"lyrics_style_crisp": "Karaoke netto",
+			"lyrics_style_word": "Intera parola",
+			"lyrics_anim_strength": "Intensità dell'animazione",
+			"lyrics_anim_strength_hint": "Quanto si muovono le parole durante l'animazione del canto.",
+			"lyrics_glow": "Intensità del bagliore",
+			"lyrics_glow_hint": "Intensità del bagliore morbido sulle parole cantate.",
+			"blur_playlist_header": "Sfuma le intestazioni delle playlist",
+			"blur_playlist_header_hint": "Mostra la copertina della playlist sfocata dietro la sua intestazione. Ammorbidisce le copertine pixelate allungate a tutta larghezza.",
+			"now_playing_pill": "Pulsante del brano in riproduzione",
+			"now_playing_pill_hint": "Mostra un pulsante per tornare al brano in riproduzione quando esce dalla vista in una playlist o nella coda.",
+			"theater_clock": "Orologio della modalità cinema",
+			"theater_clock_hint": "Mostra l'ora in un angolo della modalità cinema, utile quando occupa tutto lo schermo e l'orologio di sistema non si vede.",
+			"theater_clock_side": "Angolo dell'orologio",
+			"theater_clock_left": "In alto a sinistra",
+			"theater_clock_right": "In alto a destra",
+			"theater_clock_format": "Formato dell'orologio",
+			"theater_clock_format_auto": "Automatico",
+			"theater_clock_format_12": "12 ore",
+			"theater_clock_format_24": "24 ore",
+			"matugen": "Tavolozza dello sfondo",
+			"matugen_hint": "Prendi ogni colore, accento incluso, dalla tavolozza che Matugen, wallust o pywal creano dallo sfondo. Prima configura il modello di Aura in quello strumento."
 		},
 		"playback": {
 			"audio_quality": "Qualità audio",
@@ -435,10 +523,55 @@
 			"lyrics_move_source": "Sposta {name}",
 			"lyrics_moved_source": "{name} spostato in posizione {position} di {total}",
 			"lyrics_use_source": "Usa {name}",
-			"lyrics_sources_none": "Tutte le fonti sono disattivate, pertanto non verrà trovato alcun testo."
+			"lyrics_sources_none": "Tutte le fonti sono disattivate, pertanto non verrà trovato alcun testo.",
+			"auto_pause_other_audio": "Metti in pausa quando altre app riproducono contenuti",
+			"auto_pause_other_audio_hint": "Mette in pausa mentre un'altra app, come una scheda del browser o un lettore video, riproduce contenuti, e riprende quando si ferma. I suoni di notifica e i giochi non contano.",
+			"videos_first": "Riproduci prima il video",
+			"videos_first_hint": "I brani di album e playlist che hanno un video musicale partono dal video. Disattiva per partire dal brano. L'interruttore Brano/Video nella schermata del player permette di passare dall'uno all'altro in ogni caso.",
+			"lyrics_prefer_words": "Preferisci i testi parola per parola",
+			"lyrics_prefer_words_hint": "I testi parola per parola di qualsiasi fonte hanno la precedenza su quelli riga per riga di una fonte sopra di essa. La prima volta che un brano viene riprodotto, i suoi testi possono comparire con qualche secondo di ritardo.",
+			"lyrics_whole_line": "Evidenzia intere righe",
+			"lyrics_whole_line_hint": "Si illumina l'intera riga mentre viene cantata, invece di una parola alla volta."
 		},
 		"data": {
-			"clear_cache_button": "Cancella cache"
+			"clear_cache_button": "Cancella cache",
+			"used": "Spazio utilizzato",
+			"used_hint": "Tutto ciò che Aura conserva su questo computer.",
+			"library": "Libreria e impostazioni",
+			"library_hint": "Le tue impostazioni, la cronologia di ascolto, i testi salvati e la libreria musicale locale.",
+			"audio": "Cache audio",
+			"audio_hint": "Audio tenuto durante la riproduzione dei brani e i link salvati per avviarli più rapidamente. Svuotarla può anche risolvere brani che non si caricano più.",
+			"karaoke": "Versioni karaoke",
+			"models": "Modelli karaoke",
+			"models_hint": "I modelli di rimozione vocale che hai scaricato e il motore che li esegue.",
+			"manage": "Gestisci",
+			"web": "Immagini e cache web",
+			"web_hint": "Copertine e altri file caricati dalla finestra dell'app, conservati dal motore web del sistema.",
+			"other": "Altro",
+			"other_hint": "Log, copertine dei file locali e piccoli file necessari a Aura per riprodurre i brani.",
+			"backup_export": "Esegui il backup dei dati",
+			"backup_export_hint": "Scrive impostazioni, playlist, cronologia di ascolto e connessioni in un unico file da conservare. Scegli tu cosa includere.",
+			"backup_export_action": "Esporta",
+			"backup_restore": "Ripristina da un backup",
+			"backup_restore_hint": "Rilegge un file di backup. Scegli tu quali parti ripristinare; sostituiranno quelle attuali.",
+			"backup_restore_action": "Importa",
+			"auto_backup": "Backup automatici",
+			"auto_backup_enable": "Abilita backup automatici",
+			"auto_backup_hours": "Ore",
+			"auto_backup_days": "Giorni",
+			"auto_backup_weeks": "Settimane",
+			"auto_backup_folder": "Cambia cartella",
+			"auto_backup_retention": "Aura mantiene i {count} backup automatici più recenti in questa cartella.",
+			"auto_backup_last": "Ultimo backup riuscito: {date}",
+			"auto_backup_pending": "Aspettando il primo backup.",
+			"auto_backup_load_failed": "Impossibile caricare le impostazioni dei backup automatici.",
+			"auto_backup_save_failed": "Impossibile salvare le impostazioni dei backup automatici: {error}",
+			"auto_backup_invalid_interval": "Scegli un numero intero tra 1 e {max}.",
+			"auto_backup_hint": "Salva le impostazioni, le playlist locali, la cronologia di ascolto e le connessioni mentre Aura è in esecuzione. I backup non eseguiti vengono avviati quando riapri l’app. Le credenziali di accesso sono escluse.",
+			"auto_backup_interval": "Esegui il backup ogni",
+			"auto_backup_unit": "Unità di tempo",
+			"auto_backup_paused": "I backup automatici sono sospesi mentre vengono applicate le impostazioni ripristinate.",
+			"auto_backup_failed": "Il backup automatico richiede attenzione. Aura riproverà: {error}"
 		},
 		"about": {
 			"description": "Un riproduttore musicale desktop leggero, veloce e moderno basato su Tauri e Svelte.",
@@ -474,7 +607,7 @@
 			"off": "Disattivato",
 			"rebind": "Riassegna",
 			"recording": "Tieni premuto un tasto modificatore e premi un tasto...",
-			"wayland_hint": "Potrebbe non funzionare su GNOME (Wayland).",
+			"wayland_hint": "Su Wayland funzionano solo quando Aura è in primo piano. Per usarne una ovunque, copia il relativo comando e assegnagli un tasto nelle impostazioni del desktop.",
 			"clear": "Cancella scorciatoia",
 			"reset": "Ripristina valori predefiniti",
 			"conflict": "Questa scorciatoia è già assegnata a \"{action}\"",
@@ -503,7 +636,18 @@
 			"action_toggle_repeat": "Cambia modalità di ripetizione",
 			"action_toggle_repeat_hint": "Alterna tra: disattivata, ripeti tutto, ripeti brano.",
 			"action_show_app": "Mostra applicazione",
-			"action_show_app_hint": "Porta la finestra di Aura in primo piano."
+			"action_show_app_hint": "Porta la finestra di Aura in primo piano.",
+			"hyprland_hint": "Su Hyprland funzionano solo quando Aura è in primo piano. Per usarne una ovunque, copia la relativa riga in hyprland.lua.",
+			"copy_command": "Copia comando",
+			"copied": "Copiato",
+			"section_library": "Libreria",
+			"action_toggle_playlist": "Aggiungi / rimuovi dalla playlist",
+			"action_toggle_playlist_hint": "Aggiunge il brano in riproduzione alla playlist di destinazione; premi di nuovo per rimuoverlo.",
+			"target_playlist": "Playlist di destinazione",
+			"target_playlist_hint": "Playlist usata dalla scorciatoia aggiungi / rimuovi.",
+			"target_playlist_none": "Nessuna",
+			"playlist_notify": "Mostra notifica",
+			"playlist_notify_hint": "Mostra una notifica sul desktop quando un brano viene aggiunto o rimosso."
 		},
 		"scrobbling": {
 			"account_disconnected": "Connetti il tuo account Last.fm per inviare lo scrobble dei brani che ascolti.",
@@ -586,9 +730,18 @@
 			"lb_problem_email": "Verifica l'indirizzo email associato a MetaBrainz affinché ListenBrainz accetti i tuoi ascolti.",
 			"lb_problem_rejected": "ListenBrainz non accetta più questo token. Connettiti nuovamente con un nuovo token.",
 			"lb_verify_email": "Verifica email",
+			"lb_custom_instance": "Istanza ListenBrainz personalizzata",
+			"lb_url_label": "Indirizzo API dell'istanza",
 			"preview": "Anteprima",
 			"preview_live": "In riproduzione",
 			"preview_sample": "Brano di esempio"
+		},
+		"search": {
+			"placeholder": "Cerca nelle impostazioni",
+			"hint": "Invio apre il primo risultato, Esc cancella la ricerca.",
+			"empty": "Nessuna impostazione corrisponde a “{query}”",
+			"empty_hint": "Prova con una parola più breve oppure con una presente nella descrizione di un'impostazione.",
+			"shown_when": "Visibile quando “{setting}” è attivo"
 		}
 	},
 	"dialogs": {
@@ -608,14 +761,24 @@
 			"artwork_note": "La copertina viene applicata subito nell'app e caricata su YouTube Music in background. Le immagini quadrate JPEG o PNG sono le più indicate.",
 			"pick_artwork": "Scegli la copertina della playlist",
 			"image_filter": "Immagini",
-			"local_artwork_note": "La copertina rimane memorizzata su questo computer. È consigliata un'immagine quadrata JPEG o PNG."
+			"local_artwork_note": "La copertina rimane memorizzata su questo computer. È consigliata un'immagine quadrata JPEG o PNG.",
+			"public_unlisted": "Solo chi ha il link può vedere questa playlist.",
+			"collaborate": "Collabora",
+			"collaborate_on": "Chi ha il link di invito può aggiungere brani a questa playlist.",
+			"collaborate_off": "Consenti ad altri di aggiungere brani con un link di invito.",
+			"collaborate_private_note": "Altri possono aggiungere brani con un link di invito. Attivando questa opzione la playlist diventa non in elenco.",
+			"get_invite_link": "Ottieni link di invito",
+			"invite_link": "Link di invito"
 		},
 		"share": {
 			"title": "Condividi",
 			"copy_link": "Copia link",
 			"public_link_on": "Chiunque abbia il link può aprirlo.",
 			"public_link_off": "Attiva per consentire a tutti di aprire il link.",
-			"private_note": "Questa playlist è privata. Chiunque riceva il link visualizzerà un errore."
+			"private_note": "Questa playlist è privata. Chiunque riceva il link visualizzerà un errore.",
+			"start_at": "Inizia da",
+			"start_invalid": "Inserisci un orario come 1:23.",
+			"start_too_long": "Supera la fine del brano ({length}). Il link non includerà un orario di inizio."
 		},
 		"shortcuts": {
 			"title": "Scorciatoie da tastiera",
@@ -637,13 +800,74 @@
 			"reset_zoom": "Ripristina zoom",
 			"show_this_list": "Mostra questo elenco",
 			"refresh_page": "Ricarica pagina",
-			"quit_app": "Esci da Aura"
+			"quit_app": "Esci da Aura",
+			"like_song": "Aggiungi o rimuovi Mi piace al brano"
 		},
 		"tempo_pitch": {
 			"title": "Controlli di tempo e tonalità",
 			"desc": "Si applica a tutto ciò che riproduci, fino a quando non lo modifichi di nuovo o riavvii l'app.",
 			"tempo": "Tempo",
-			"pitch": "Tonalità"
+			"pitch": "Tonalità",
+			"presets": "Preset",
+			"builtin": {
+				"original": "Originale",
+				"slowed": "Rallentato + riverbero",
+				"nightcore": "Nightcore",
+				"practice": "Pratica",
+				"hall": "Sala da concerto"
+			},
+			"builtin_hints": {
+				"original": "Il brano come è stato pubblicato",
+				"slowed": "Più lento e più profondo, in una stanza grande",
+				"nightcore": "Più veloce e più acuto, con un tocco di riverbero",
+				"practice": "Più lento, nella stessa tonalità",
+				"hall": "Come se fosse suonato dal vivo"
+			},
+			"preset_save": "Salva come preset",
+			"preset_save_hint": "Conserva ciò che senti ora per dopo",
+			"preset_save_none": "Prima modifica qualcosa qui sotto",
+			"preset_name": "Nome del preset",
+			"preset_replace": "Sostituisci",
+			"preset_delete": "Elimina {name}",
+			"preset_duplicate": "Hai già un preset con questo nome. Salvando lo sostituisci.",
+			"preset_save_error": "Impossibile salvare i preset. Riprova; i preset salvati non sono stati modificati.",
+			"preset_load_error": "Impossibile leggere i preset salvati. Il salvataggio è disattivato per proteggerli.",
+			"adjust": "Regola",
+			"normal": "Normale",
+			"pitch_short": "tonalità {n}",
+			"slower": "Più lento",
+			"faster": "Più veloce",
+			"lower": "Più basso",
+			"higher": "Più alto",
+			"song_length": "Questo brano dura {time}",
+			"reverb": "Riverbero",
+			"reverb_hint": "Fa sembrare che il brano stia suonando in una stanza.",
+			"reverb_room": "Ambiente",
+			"reverb_types": {
+				"small_room": "Stanza piccola",
+				"medium_room": "Stanza media",
+				"large_room": "Stanza grande",
+				"medium_hall": "Sala media",
+				"large_hall": "Sala grande",
+				"plate": "Piastra"
+			},
+			"reverb_amount": "Quantità",
+			"reverb_fine_tune": "Altre impostazioni del riverbero",
+			"reverb_controls": {
+				"dry": "Livello del brano",
+				"decay": "Durata",
+				"preDelay": "Pre-ritardo",
+				"damping": "Luminosità",
+				"reflections": "Riflessioni iniziali"
+			},
+			"reverb_control_hints": {
+				"dry": "Quanto è forte il brano stesso, sotto il riverbero.",
+				"decay": "Quanto dura il riverbero dopo ogni suono.",
+				"preDelay": "Una breve pausa prima che parta il riverbero. Di più dà l'idea di una stanza più grande.",
+				"damping": "Valori più bassi rendono il riverbero più scuro. Il brano non viene modificato.",
+				"reflections": "Quanto si sentono i primi echi sulle pareti."
+			},
+			"reset_all": "Ripristina tutto"
 		},
 		"link": {
 			"title": "Apri link",
@@ -659,6 +883,15 @@
 			"device_desc": "Nessun account richiesto, rimane memorizzata su questo computer",
 			"device_only": "Rimane memorizzata su questo computer, nessun account richiesto. Accedi per creare invece playlist su YouTube Music.",
 			"local_files": "I brani presenti sul tuo computer possono essere aggiunti solo a una playlist salvata su questo dispositivo."
+		},
+		"collab_invite": {
+			"desc": "Sei stato invitato a collaborare a questa playlist. Unendoti puoi aggiungere brani e la salvi nella tua libreria.",
+			"fallback_title": "Playlist collaborativa",
+			"loading": "Caricamento dei dettagli della playlist…",
+			"sign_in_required": "Accedi al tuo account YouTube Music per unirti a questa playlist come collaboratore.",
+			"view_only": "Visualizza",
+			"join": "Unisciti e collabora",
+			"joining": "Unione in corso…"
 		}
 	},
 	"integrations": {
@@ -715,7 +948,9 @@
 		"show_artwork": "Mostra copertina",
 		"show_video": "Mostra video",
 		"zoom": "Scala interfaccia",
-		"close_comments": "Chiudi commenti"
+		"close_comments": "Chiudi commenti",
+		"collaborate_playlist": "Collabora alla playlist",
+		"share_start_time": "Orario di inizio"
 	},
 	"lyrics": {
 		"title": "Testo",
@@ -758,14 +993,23 @@
 		"translation": "Traduzione",
 		"translation_hint": "Mostra la traduzione che alcune fonti inseriscono sotto ogni riga",
 		"about": {
-			"boidu": "Database di Better Lyrics. Parola per parola, per i brani già cercati in precedenza da altri utenti.",
 			"lyricsplus": "Testi di Apple Music, parola per parola, con la traslitterazione ufficiale di Apple.",
 			"lrclib": "Libreria aperta di testi sincronizzati con la copertura più ampia.",
 			"youtube": "I testi ufficiali forniti da YouTube Music, laddove siano regolarmente concessi in licenza.",
 			"netease": "Ampio catalogo cinese. Fornisce traduzioni in cinese per moltissimi brani.",
 			"qq": "Catalogo cinese, particolarmente ricco per Mandopop e Cantopop.",
-			"kugou": "Catalogo cinese, ideale per i brani più rari e di nicchia."
-		}
+			"kugou": "Catalogo cinese, ideale per i brani più rari e di nicchia.",
+			"unison": "I testi della community di Better Lyrics, per lo più parola per parola, sincronizzati con il video esatto.",
+			"lrcred": "Testi sincronizzati brano per brano, parola per parola quando disponibili."
+		},
+		"unison_rate": "Valuta questi testi su Unison",
+		"rate": "Questi testi sono buoni?",
+		"rate_hint": "Privato, non serve accedere.",
+		"text_size": "Dimensione del testo",
+		"text_size_hint": "Ingrandisci o riduci i testi",
+		"text_size_larger": "Testo più grande",
+		"text_size_smaller": "Testo più piccolo",
+		"lrcred_view": "Testi da Lrc.Red"
 	},
 	"queue": {
 		"title": "Coda"
@@ -856,7 +1100,14 @@
 		"comment_write_unconfirmed": "Impossibile confermare la pubblicazione del commento. Controlla prima di inviarlo nuovamente.",
 		"comment_posted": "Pubblicato. Apparirà al prossimo caricamento dei commenti.",
 		"comment_delete_failed": "Impossibile eliminare. Controlla la tua connessione e riprova.",
-		"comment_gone": "Questo commento non esiste più."
+		"comment_gone": "Questo commento non esiste più.",
+		"collab_disabled": "Collaborazione disattivata",
+		"collab_refused": "YouTube Music non ha fornito un link di invito per questa playlist.",
+		"collab_left_unlisted": "La collaborazione non si è attivata: la playlist ora è non in elenco invece che privata.",
+		"collab_joined": "Ti sei unito alla playlist collaborativa",
+		"collab_already_joined": "Collabori già a questa playlist.",
+		"collab_invite_invalid": "Questo link di invito non funziona più. Il proprietario potrebbe aver disattivato la collaborazione.",
+		"playlist_not_editable": "Solo il proprietario di {playlist} può aggiungere brani."
 	},
 	"history": {
 		"title": "Cronologia",
@@ -960,7 +1211,8 @@
 		"delete_title": "Eliminare questo commento?",
 		"delete_desc": "Questa operazione non può essere annullata. Verranno eliminate anche tutte le relative risposte.",
 		"held": "Commenti per {title}",
-		"follow_current": "Mostra brano corrente"
+		"follow_current": "Mostra brano corrente",
+		"jump_to": "Vai a {time}"
 	},
 	"import": {
 		"button": "Importa",
@@ -1064,7 +1316,10 @@
 			"gone": "Questa importazione non è più aperta.",
 			"not_found": "Impossibile trovare l'elemento su YouTube Music.",
 			"cooldown": "YouTube Music ha richiesto di rallentare: le importazioni sono in pausa fino alle {time}. Tutti i progressi effettuati sono salvati."
-		}
+		},
+		"keep_updated": "Mantieni aggiornato con Spotify",
+		"keep_updated_desc": "Aura controlla la playlist di Spotify all'avvio e ogni poche ore, e aggiunge, rimuove e riordina i brani per allinearla.",
+		"auto_update_done": "{name} aggiornata da Spotify: {added} aggiunti, {removed} rimossi"
 	},
 	"karaoke": {
 		"consent": {
@@ -1124,7 +1379,287 @@
 			"stopped": "La modalità karaoke si è interrotta inaspettatamente. Riavvia Aura per utilizzarla di nuovo."
 		},
 		"error": {
-			"incomplete_download": "Il download dell'audio del brano non è andato a buon fine. Nuovo tentativo tra poco."
-		}
+			"incomplete_download": "Il download dell'audio del brano non è andato a buon fine. Nuovo tentativo tra poco.",
+			"failed": "Impossibile estrarre la voce da questa canzone."
+		},
+		"download": "Scarica",
+		"cancel": "Cancella",
+		"retry": "Riprova",
+		"not_now": "Non ora",
+		"settings": {
+			"title": "Karaoke",
+			"model": "Modello IA",
+			"model_desc": "Scegli il modello per rimuovere le voci. Scarica una volta, funziona offline.",
+			"model_light": "Leggero",
+			"model_light_desc": "Più veloce, ma meno accurato. Funziona anche senza scheda grafica dedicata.",
+			"model_balanced": "Bilanciato",
+			"model_balanced_desc": "Pulito quasi come Più Accurato e più veloce. Funziona bene su processori veloci.",
+			"model_best": "Più Accurato",
+			"model_best_desc": "Miglior qualità, ma più lento. Su un processore fa fatica a tenere il passo con la riproduzione, pensato per schede grafiche dedicate.",
+			"model_installed": "Installato ({size})",
+			"model_missing": "Non installato",
+			"cache_limit": "Limite dimensione cache",
+			"title_hint": "Impostazioni rimozione voce",
+			"cache_limit_desc": "Le versioni karaoke preparate vengono salvate nella cache sul disco. Quando si supera il limite, vengono rimosse le più vecchie.",
+			"cache_custom": "Personalizzato {n} MB",
+			"cache_used": "Cache in uso",
+			"cache_used_desc": "Spazio occupato dalle versioni karaoke preparate.",
+			"clear": "Cancella cache",
+			"clear_confirm": "Clicca di nuovo per confermare",
+			"cleared": "Cache svuotata",
+			"delete": "Elimina modello",
+			"delete_confirm": "Clicca di nuovo per confermare",
+			"deleted": "Modello eliminato",
+			"delete_in_use": "Impossibile eliminare il modello attivo mentre il karaoke è attivo",
+			"delete_failed": "Impossibile eliminare il modello",
+			"status": "Stato",
+			"status_desc": "Dove viene eseguito il karaoke, o perché non può essere eseguito.",
+			"device": "Processore",
+			"device_desc": "Su cosa viene eseguito il modello karaoke. Auto usa la scheda grafica quando ha memoria sufficiente, altrimenti il processore.",
+			"device_desc_opt_in": "Su cosa viene eseguito il modello karaoke. La scheda grafica è spesso più veloce e, se non può essere usata, il karaoke torna al processore.",
+			"device_auto": "Auto",
+			"device_cpu": "Processore",
+			"device_gpu": "Scheda grafica",
+			"device_failed": "Impossibile cambiare l'impostazione del processore.",
+			"processor_gpu": "In esecuzione sulla scheda grafica",
+			"processor_cpu": "In esecuzione sul processore",
+			"not_started": "Non ancora usato in questa sessione",
+			"get_vc_redist": "Scaricalo da Microsoft",
+			"credit": "Crediti del modello"
+		},
+		"download_error": {
+			"network": "Download non riuscito. Controlla la connessione e riprova.",
+			"verify": "Il file scaricato non corrisponde a quello previsto. Riprova.",
+			"disk": "Impossibile salvare il file. Controlla lo spazio libero su disco e riprova.",
+			"failed": "Download non riuscito. Riprova."
+		},
+		"lyrics_hint": "Testo. Il karaoke è attivo e il suo interruttore si trova in fondo al testo."
+	},
+	"stats": {
+		"title": "Statistiche di ascolto",
+		"ranges": {
+			"week": "7 giorni",
+			"month": "30 giorni",
+			"year": "12 mesi",
+			"all": "Da sempre"
+		},
+		"listened": {
+			"week": "ascoltati negli ultimi 7 giorni",
+			"month": "ascoltati negli ultimi 30 giorni",
+			"year": "ascoltati negli ultimi 12 mesi",
+			"all": "ascoltati dal {date}"
+		},
+		"compared": {
+			"week": "rispetto ai 7 giorni precedenti",
+			"month": "rispetto ai 30 giorni precedenti",
+			"year": "rispetto ai 12 mesi precedenti"
+		},
+		"plays": "Riproduzioni",
+		"new_songs": "{count} novità",
+		"streak": "Serie giornaliera",
+		"best_streak": "Migliore: {count}",
+		"activity": "Attività di ascolto",
+		"daily_average": "Media giornaliera",
+		"monthly_average": "Media mensile",
+		"busiest_day": "Giorno più intenso",
+		"busiest_month": "Mese più intenso",
+		"busiest_weekday": "Giorno della settimana più intenso",
+		"busiest_hour": "Ora più intensa",
+		"top_songs": "Brani più ascoltati",
+		"top_artists": "Artisti più ascoltati",
+		"top_albums": "Album più ascoltati",
+		"share": "{percent} dei tuoi ascolti",
+		"when": "Quando ascolti",
+		"dayparts": {
+			"morning": "Mattina",
+			"afternoon": "Pomeriggio",
+			"evening": "Sera",
+			"night": "Notte"
+		},
+		"persona": {
+			"morning": "Mattiniero",
+			"afternoon": "Ascoltatore pomeridiano",
+			"evening": "Ascoltatore serale",
+			"night": "Nottambulo"
+		},
+		"persona_hint": "Ascolti di più tra le {from} e le {to}.",
+		"less": "Meno",
+		"more": "Più",
+		"nothing_in_range": "Nessuna riproduzione in questo periodo.",
+		"empty_title": "Le tue statistiche iniziano qui",
+		"empty": "Riproduci qualche brano e questa pagina si riempirà con cosa ascolti, quando e per quanto tempo.",
+		"on_device": "Conteggiato su questo dispositivo in base a ciò che riproduci in Aura. Non viene inviato nulla.",
+		"clear": "Cancella cronologia di ascolto",
+		"clear_title": "Cancellare la cronologia di ascolto?",
+		"clear_desc": "Vengono dimenticate tutte le riproduzioni conteggiate su questo dispositivo: le statistiche ripartono da zero e Ascolti frequenti si svuota. La cronologia di YouTube Music non viene modificata.",
+		"clear_confirm": "Cancella cronologia",
+		"cleared": "Cronologia di ascolto cancellata"
+	},
+	"columns": {
+		"label": "Colonne",
+		"choose": "Scegli colonne",
+		"title": "Titolo",
+		"album": "Album",
+		"added": "Data di aggiunta",
+		"by": "Aggiunto da",
+		"plays": "Riproduzioni",
+		"mine": "Le tue riproduzioni",
+		"duration": "Durata"
+	},
+	"recap": {
+		"banner_title": "Il tuo Recap {year} è arrivato",
+		"banner_body": "I brani, gli artisti e le ore che hanno segnato il tuo anno in Aura.",
+		"open": "Apri il Recap",
+		"title": "Recap {year}",
+		"close": "Chiudi il Recap",
+		"previous": "Precedente",
+		"next": "Successivo",
+		"go_to": "Diapositiva {n}",
+		"sound_on": "Riproduci la colonna sonora",
+		"sound_off": "Disattiva la colonna sonora",
+		"volume": "Volume della colonna sonora",
+		"intro_kicker": "Aura Recap",
+		"intro_title": "Il tuo anno, da riascoltare.",
+		"intro_partial": "Conteggiato dal primo ascolto registrato da Aura, il {date}.",
+		"intro_sticker": "{count} brani",
+		"start": "Cominciamo",
+		"first_kicker": "Primo giorno",
+		"first_lead": "Tutto è iniziato con",
+		"time_lead": "Quest'anno hai premuto play per",
+		"time_repeat": "Abbastanza per ascoltare “{song}” {count} volte di fila.",
+		"time_hours": "Sono {hours} di musica.",
+		"active_days": "Giorni con musica",
+		"active_days_of": "su {count}",
+		"every_day": "Tutti i giorni, nessuno escluso.",
+		"longest_streak": "Serie più lunga",
+		"biggest_day": "Giorno record",
+		"biggest_day_hint": "Cos'è successo quel giorno?",
+		"guess_kicker": "Domanda al volo",
+		"guess_title": "Qual è stato il tuo brano dell'anno?",
+		"guess_right": "Centrato in pieno. Ti conosci bene.",
+		"guess_wrong": "Non proprio! Era questo.",
+		"guess_reveal": "Scoprilo",
+		"song_kicker": "Brano dell'anno",
+		"song_lead": "Quello che non riuscivi a smettere di ascoltare",
+		"song_fact": "{plays}, {time} con questo solo brano.",
+		"song_grid": "Giorno per giorno",
+		"song_days": "Ascoltato in {days}",
+		"song_streak": "{days} di fila nel momento migliore",
+		"runners_up": "Ascoltati spesso anche",
+		"artist_kicker": "Artista dell'anno",
+		"artist_lead": "Non ne avevi mai abbastanza di",
+		"artist_fact": "{time} insieme: {percent} di tutto ciò che hai ascoltato.",
+		"album_kicker": "In rotazione continua",
+		"album_lead": "Il tuo album dell'anno",
+		"share_line": {
+			"morning": "{percent} dei tuoi ascolti è avvenuto al mattino.",
+			"afternoon": "{percent} dei tuoi ascolti è avvenuto nel pomeriggio.",
+			"evening": "{percent} dei tuoi ascolti è avvenuto la sera.",
+			"night": "{percent} dei tuoi ascolti è avvenuto di notte."
+		},
+		"weekday_line": "Il tuo giorno della settimana più intenso: {day}.",
+		"peak_hour": "La tua ora di punta",
+		"part_songs": {
+			"morning": "La colonna sonora delle tue mattine",
+			"afternoon": "La colonna sonora dei tuoi pomeriggi",
+			"evening": "La colonna sonora delle tue serate",
+			"night": "La colonna sonora delle tue notti"
+		},
+		"persona_line": {
+			"morning": "Caffè in una mano, musica nell'altra.",
+			"afternoon": "La tua colonna sonora dà il meglio dopo pranzo.",
+			"evening": "Ora dorata, playlist d'oro.",
+			"night": "Il mondo tace. Tu premi play."
+		},
+		"type_kicker": "Che ascoltatore sei",
+		"types": {
+			"loyalist": {
+				"name": "Il Fedelissimo",
+				"line": "Quando trovi il tuo artista, non lo lasci. {artist}: {percent} del tuo anno.",
+				"meaning": "I Fedelissimi trovano i propri artisti e non li lasciano. Un solo artista ha occupato almeno un quarto del tuo tempo di ascolto."
+			},
+			"replayer": {
+				"name": "Il Riascoltatore",
+				"line": "Perché cercare un nuovo preferito se quello vecchio funziona ancora? “{song}”: {plays}.",
+				"meaning": "I Riascoltatori sanno cosa amano e lo riascoltano. Alcuni brani sono tornati per tutto l'anno."
+			},
+			"explorer": {
+				"name": "L'Esploratore",
+				"line": "{songs} brani diversi. Non hai mai smesso di cercare.",
+				"meaning": "Gli Esploratori sono sempre a caccia del prossimo brano. La maggior parte di ciò che hai ascoltato l'hai sentita una o due volte."
+			},
+			"curator": {
+				"name": "Il Curatore",
+				"line": "{artists} artisti e {songs} brani, in perfetto equilibrio.",
+				"meaning": "I Curatori mantengono l'equilibrio. Nessun artista o brano ha dominato il tuo anno."
+			}
+		},
+		"type_means": "Cosa significa",
+		"type_all": "I quattro tipi",
+		"outro_kicker": "Il {year} si chiude qui",
+		"outro_title": "Portalo con te",
+		"outro_body": "Condividi la tua scheda o conserva i brani più ascoltati in una playlist.",
+		"save_image": "Salva immagine",
+		"copy_image": "Copia immagine",
+		"saved": "Immagine del Recap salvata",
+		"copied": "Immagine del Recap copiata",
+		"save_playlist": "Salva i brani più ascoltati in una playlist",
+		"play_top": "Riproduci i tuoi brani più ascoltati",
+		"playlist_name": "I miei brani più ascoltati del {year}",
+		"again": "Guarda di nuovo",
+		"card_alt": "La tua scheda Recap",
+		"card_song": "Brano dell'anno",
+		"card_minutes": "minuti di ascolto",
+		"empty_title": "Ancora niente da ripercorrere",
+		"empty": "Ascolta un po' di musica in Aura e il tuo Recap {year} si riempirà qui."
+	},
+	"recovery": {
+		"crashed": "La finestra di Aura non rispondeva più ed è stata ricaricata. La musica ha continuato a suonare.",
+		"unresponsive": "La finestra di Aura non rispondeva più ed è stata ricaricata. La musica ha continuato a suonare."
+	},
+	"backup": {
+		"export_title": "Esporta un backup",
+		"export_desc": "Scegli cosa includere nel file. Tutto viene letto in tempo reale da questo computer.",
+		"export_action": "Salva backup",
+		"export_done": "Backup salvato.",
+		"restore_title": "Ripristina da un backup",
+		"restore_desc": "Scegli un file di backup, poi quali parti ripristinare.",
+		"restore_action": "Ripristina e riavvia",
+		"restore_done": "Backup ripristinato.",
+		"choose_file": "Scegli un file di backup",
+		"choose_file_hint": "Un file creato da Aura, con estensione .json.",
+		"kind_settings": "Impostazioni",
+		"kind_settings_hint": "Preferenze, tema e aspetto, le tue Scorciatoie, playlist fissate ed elementi salvati.",
+		"kind_playlists": "Playlist",
+		"kind_playlists_hint": "Le playlist conservate su questo computer, con i loro brani, così si aprono anche senza connessione.",
+		"kind_history": "Cronologia di ascolto",
+		"kind_history_hint": "Ogni riproduzione: è ciò di cui sono fatte Statistiche e Ascolti frequenti.",
+		"kind_connections": "Connessioni",
+		"kind_connections_hint": "Quali servizi sono configurati e con quale nome: Last.fm, ListenBrainz.",
+		"kind_credentials": "Credenziali",
+		"kind_credentials_hint": "Le chiavi e i cookie che mantengono l'accesso a YouTube Music e a ciascuno dei servizi sopra.",
+		"group_data": "I tuoi dati",
+		"group_sign_in": "Accessi",
+		"unit_settings": "preferenze",
+		"unit_settings_one": "preferenza",
+		"unit_playlists": "playlist",
+		"unit_playlists_one": "playlist",
+		"unit_history": "riproduzioni",
+		"unit_history_one": "riproduzione",
+		"unit_connections": "voci",
+		"unit_connections_one": "voce",
+		"unit_credentials": "chiavi",
+		"unit_credentials_one": "chiave",
+		"not_in_file": "Non presente in questo file",
+		"picked": "{n} di {total} selezionati",
+		"file_made": "Creato con Aura {version} il {date}",
+		"change_file": "Cambia",
+		"warn_credentials": "Il file conterrà le chiavi dei tuoi account. Chiunque lo possieda può agire a tuo nome: conservalo dove terresti una password.",
+		"warn_credentials_restore": "Questo file contiene le chiavi di un account. Ripristinarlo fa accedere questo computer come chi ha creato il backup.",
+		"warn_replace": "Ciò che selezioni sostituisce quanto presente ora su questo computer.",
+		"restart_note": "Aura si riavvia per applicare le modifiche.",
+		"file_filter": "Backup di Aura",
+		"error_bad_file": "Questo file non è un backup di Aura oppure è danneggiato.",
+		"error_too_new": "Questo backup è stato creato da una versione più recente di Aura."
 	}
 }

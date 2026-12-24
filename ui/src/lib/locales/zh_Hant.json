@@ -186,7 +186,12 @@
 		"link_paused_on": "上次播放 {name}",
 		"link_continue_here": "從此處繼續",
 		"this_computer": "此裝置",
-		"live": "Live"
+		"live": "Live",
+		"shuffle_hint": "以隨機順序播放這些歌曲",
+		"dynamic_shuffle": "動態隨機播放",
+		"dynamic_shuffle_hint": "穿插您可能會喜歡的歌曲",
+		"karaoke": "卡拉 OK：去除人聲",
+		"suggested": "由動態隨機播放推薦"
 	},
 	"home": {
 		"good_morning": "讓今天從旋律開始",
@@ -236,7 +241,8 @@
 			"new_releases": "最新發布",
 			"mixed_for_you": "為您精選",
 			"daily_discover": "每日發現",
-			"music_videos": "為您推薦的 MV"
+			"music_videos": "為您推薦的 MV",
+			"listen_together": "共同收聽"
 		},
 		"live_now": "正在此裝置播放"
 	},
@@ -484,7 +490,22 @@
 			"lyrics_anim_strength": "動畫強度",
 			"lyrics_anim_strength_hint": "調整歌詞逐字動畫的移動幅度。",
 			"lyrics_glow": "高亮特效強度",
-			"lyrics_glow_hint": "調整演唱中字詞的柔和發光強度。"
+			"lyrics_glow_hint": "調整演唱中字詞的柔和發光強度。",
+			"cover_lyric": "在封面下方顯示一行歌詞",
+			"cover_lyric_hint": "對於有同步歌詞的歌曲，在封面與歌曲名稱之間顯示正在演唱的那一行歌詞。點擊即可開啟歌詞。僅適用於新版面。",
+			"cover_lyric_romanized": "在封面下方顯示羅馬拼音歌詞",
+			"cover_lyric_romanized_hint": "對於有羅馬拼音的歌曲，封面下方的歌詞會顯示羅馬拼音而非原文。歌詞分頁仍保有其各自的「羅馬拼音」開關。僅適用於新版面。",
+			"player_album": "在歌曲名稱下方顯示專輯與年份",
+			"player_album_hint": "在演出者之後顯示歌曲所屬的專輯與發行年份。點擊專輯即可開啟。僅適用於新版面。",
+			"theater_clock": "劇院模式時鐘",
+			"theater_clock_hint": "在劇院模式的角落顯示時間，適合在畫面佔滿整個螢幕、看不到系統時鐘時使用。",
+			"theater_clock_side": "時鐘位置",
+			"theater_clock_left": "左上角",
+			"theater_clock_right": "右上角",
+			"theater_clock_format": "時鐘格式",
+			"theater_clock_format_auto": "自動",
+			"theater_clock_format_12": "12 小時制",
+			"theater_clock_format_24": "24 小時制"
 		},
 		"playback": {
 			"audio_quality": "音訊品質",
@@ -538,10 +559,51 @@
 			"videos_first": "優先播放影片",
 			"videos_first_hint": "專輯或播放清單中的歌曲如果帶有 MV，則默認以影片形式播放。如果要以歌曲形式播放，請使用播放器的「歌曲/影片」功能切換。",
 			"lyrics_prefer_words": "優先使用逐字歌詞",
-			"lyrics_prefer_words_hint": "無論歌詞來源為何，逐字歌詞的優先順序都高於較高順位來源提供的逐行歌詞。歌曲首次播放時，歌詞可能需要多花幾秒才會顯示。"
+			"lyrics_prefer_words_hint": "無論歌詞來源為何，逐字歌詞的優先順序都高於較高順位來源提供的逐行歌詞。歌曲首次播放時，歌詞可能需要多花幾秒才會顯示。",
+			"auto_pause_other_audio": "其他應用程式播放媒體時暫停",
+			"auto_pause_other_audio_hint": "當其他應用程式（例如瀏覽器分頁或影片播放器）播放媒體時暫停，並在其停止後恢復播放。通知音效與遊戲不在此限。",
+			"lyrics_whole_line": "整行高亮",
+			"lyrics_whole_line_hint": "演唱時整行歌詞一起亮起，而非逐字亮起。"
 		},
 		"data": {
-			"clear_cache_button": "立即清除快取"
+			"clear_cache_button": "清除快取",
+			"backup_export": "備份您的資料",
+			"backup_export_hint": "將您的設定、播放清單、收聽紀錄與連線資訊寫入一個檔案由您保存。您可以自行選擇要包含哪些內容。",
+			"backup_export_action": "匯出",
+			"backup_restore": "從備份還原",
+			"backup_restore_hint": "讀取備份檔案。您可以選擇要還原哪些部分，所選部分將取代目前的資料。",
+			"backup_restore_action": "匯入",
+			"auto_backup": "自動備份",
+			"auto_backup_hint": "在 Aura 執行期間自動儲存設定、本機播放清單、收聽紀錄與連線資訊。錯過的備份會在您重新開啟應用程式時執行。不包含登入憑證。",
+			"auto_backup_enable": "啟用自動備份",
+			"auto_backup_interval": "備份間隔",
+			"auto_backup_unit": "時間單位",
+			"auto_backup_hours": "小時",
+			"auto_backup_days": "天",
+			"auto_backup_weeks": "週",
+			"auto_backup_folder": "變更資料夾",
+			"auto_backup_retention": "Aura 會在此資料夾中保留最新的 {count} 份自動備份。",
+			"auto_backup_last": "上次成功備份：{date}",
+			"auto_backup_pending": "正在等待第一次備份。",
+			"auto_backup_paused": "套用還原的設定期間，自動備份會暫停。",
+			"auto_backup_failed": "自動備份需要處理。Aura 將會重試：{error}",
+			"auto_backup_load_failed": "無法載入自動備份設定。",
+			"auto_backup_save_failed": "無法儲存自動備份設定：{error}",
+			"auto_backup_invalid_interval": "請選擇 1 到 {max} 之間的整數。",
+			"used": "已使用空間",
+			"used_hint": "Aura 在這部電腦上保存的所有資料。",
+			"library": "收藏庫與設定",
+			"library_hint": "您的設定、收聽紀錄、已儲存的歌詞與本地音樂收藏庫。",
+			"audio": "音訊快取",
+			"audio_hint": "歌曲播放時暫存的音訊，以及為了加快播放而儲存的連結。清除此快取也能修正無法載入的歌曲。",
+			"karaoke": "卡拉 OK 版本",
+			"models": "卡拉 OK 模型",
+			"models_hint": "您下載的去除人聲模型，以及執行這些模型的引擎。",
+			"manage": "管理",
+			"web": "圖片與網頁快取",
+			"web_hint": "應用程式視窗載入過的封面與其他檔案，由系統的網頁引擎保存。",
+			"other": "其他",
+			"other_hint": "記錄檔、本機檔案的封面，以及 Aura 播放歌曲所需的小型檔案。"
 		},
 		"about": {
 			"description": "基於 Tauri 與 Svelte 技術打造的美觀、極速且輕量級桌面音樂播放器。",
@@ -572,7 +634,7 @@
 		"hotkeys": {
 			"action_next_track_hint": "跳至待播清單中的下一首歌曲。",
 			"action_prev_track_hint": "返回待播清單中的上一首歌曲。",
-			"action_toggle_shuffle_hint": "開啟或關閉待播清單的隨機播放。",
+			"action_toggle_shuffle_hint": "在隨機播放、動態隨機播放與關閉之間切換待播清單。",
 			"title": "全域快速鍵",
 			"description": "即使 Aura 最小化或在背景執行，也能使用自訂的快速鍵隨時控制音樂播放。",
 			"enable": "啟用全域快速鍵",
@@ -580,7 +642,7 @@
 			"off": "關閉",
 			"rebind": "重新指派",
 			"recording": "請按住輔助鍵並按下目標鍵…",
-			"wayland_hint": "在 GNOME (Wayland) 環境下可能無法正常運作。",
+			"wayland_hint": "在 Wayland 上，這些快速鍵只有在 Aura 為作用中視窗時才有效。若要在任何地方使用，請複製其指令，並在桌面環境的設定中為它綁定按鍵。",
 			"clear": "清除快速鍵",
 			"reset": "重設為預設值",
 			"conflict": "此快速鍵已被指派給「{action}」",
@@ -606,7 +668,18 @@
 			"action_toggle_repeat": "切換循環模式",
 			"action_toggle_repeat_hint": "依序切換循環模式：關閉、全部循環、單曲循環。",
 			"action_show_app": "顯示應用程式視窗",
-			"action_show_app_hint": "將 Aura 視窗帶到螢幕最上層前景。"
+			"action_show_app_hint": "將 Aura 視窗帶到螢幕最上層前景。",
+			"hyprland_hint": "在 Hyprland 上，這些快速鍵只有在 Aura 為作用中視窗時才有效。若要在任何地方使用，請將對應的設定行複製到 hyprland.lua 中。",
+			"copy_command": "複製指令",
+			"copied": "已複製",
+			"section_library": "收藏庫",
+			"action_toggle_playlist": "新增至 / 移出播放清單",
+			"action_toggle_playlist_hint": "將正在播放的歌曲新增至目標播放清單，再按一次即可移除。",
+			"target_playlist": "目標播放清單",
+			"target_playlist_hint": "新增 / 移除快速鍵所使用的播放清單。",
+			"target_playlist_none": "無",
+			"playlist_notify": "顯示通知",
+			"playlist_notify_hint": "新增或移除歌曲時顯示桌面通知。"
 		},
 		"scrobbling": {
 			"account_disconnected": "連接您的 Last.fm 帳戶以保存您的收聽紀錄。",
@@ -689,9 +762,18 @@
 			"lb_problem_email": "檢查您的 MetaBrainz 電子郵件，讓 ListenBrainz 能夠接收您的收聽紀錄。",
 			"lb_problem_rejected": "ListenBrainz 不再接受此授權碼。請提供新的授權碼並重新連接。",
 			"lb_verify_email": "驗證電子郵件",
+			"lb_custom_instance": "自訂 ListenBrainz 執行個體",
+			"lb_url_label": "執行個體 API 位址",
 			"preview": "效果預覽",
 			"preview_live": "現正播放",
 			"preview_sample": "範例曲目"
+		},
+		"search": {
+			"placeholder": "搜尋設定",
+			"hint": "按 Enter 開啟第一個結果，按 Esc 清除搜尋。",
+			"empty": "沒有符合「{query}」的設定",
+			"empty_hint": "請嘗試較短的關鍵字，或使用設定說明中的字詞。",
+			"shown_when": "開啟「{setting}」時顯示"
 		}
 	},
 	"dialogs": {
@@ -711,7 +793,14 @@
 			"artwork_note": "封面圖片會立即套用，並在背景上傳至 YouTube Music。建議使用正方形的 JPEG 或 PNG 格式圖片。",
 			"pick_artwork": "選擇播放清單封面圖片",
 			"image_filter": "圖片檔案",
-			"local_artwork_note": "封面圖片僅會儲存在這部電腦本機。建議使用正方形 JPEG 或 PNG 格式。"
+			"local_artwork_note": "封面圖片僅會儲存在這部電腦本機。建議使用正方形 JPEG 或 PNG 格式。",
+			"public_unlisted": "只有知道連結的人才能看到此播放清單。",
+			"collaborate": "共同編輯",
+			"collaborate_on": "持有邀請連結的人可以在此播放清單中新增歌曲。",
+			"collaborate_off": "允許其他人透過邀請連結新增歌曲。",
+			"collaborate_private_note": "其他人可以透過邀請連結新增歌曲。開啟後，此播放清單將變為「不公開」。",
+			"get_invite_link": "取得邀請連結",
+			"invite_link": "邀請連結"
 		},
 		"share": {
 			"title": "分享",
@@ -743,7 +832,8 @@
 			"zoom_out": "縮小介面",
 			"reset_zoom": "重設縮放比例",
 			"show_this_list": "顯示此快速鍵清單",
-			"quit_app": "關閉 Aura"
+			"quit_app": "關閉 Aura",
+			"like_song": "喜歡或取消喜歡歌曲"
 		},
 		"tempo_pitch": {
 			"title": "播放速度、音高調整與混響",
@@ -825,6 +915,15 @@
 			"device_desc": "無需登入帳戶，歌曲清單僅保留在這部電腦上",
 			"device_only": "清單將儲存在這部電腦本機中，無需登入帳戶。若想建立可跨裝置同步的清單，請先登入 YouTube Music。",
 			"local_files": "電腦本機的音訊檔案僅能加入儲存於「這部裝置」的播放清單中。"
+		},
+		"collab_invite": {
+			"desc": "您受邀共同編輯此播放清單。加入後即可新增歌曲，並會將它儲存至您的收藏庫。",
+			"fallback_title": "共同編輯的播放清單",
+			"loading": "正在載入播放清單詳細資料…",
+			"sign_in_required": "請登入您的 YouTube Music 帳戶，以共同編輯者身分加入此播放清單。",
+			"view_only": "檢視",
+			"join": "加入並共同編輯",
+			"joining": "加入中…"
 		}
 	},
 	"integrations": {
@@ -882,7 +981,8 @@
 		"show_artwork": "顯示專輯封面",
 		"show_video": "顯示影片畫面",
 		"close_comments": "關閉留言",
-		"share_start_time": "開始時間"
+		"share_start_time": "開始時間",
+		"collaborate_playlist": "共同編輯播放清單"
 	},
 	"lyrics": {
 		"title": "歌詞",
@@ -925,20 +1025,23 @@
 		"translation": "歌詞翻譯",
 		"translation_hint": "在每行歌詞下方顯示翻譯文字（需來源支援）",
 		"about": {
-			"boidu": "Better Lyrics 歌詞庫。收錄社群查詢過的逐字歌詞。",
 			"lyricsplus": "Apple Music 歌詞，支援高精準度逐字滾動與 Apple 官方羅馬拼音。",
 			"lrclib": "開放原始碼同步歌詞庫，覆蓋全球音樂範圍最廣。",
 			"youtube": "YouTube Music 官方授權的歌詞來源。",
 			"netease": "網易雲音樂曲庫，擁有極為豐富的華語音樂目錄與優質中文翻譯。",
 			"qq": "QQ 音樂曲庫，在華語流行樂 (Mandopop) 與粵語流行樂 (Cantopop) 上極為強大。",
 			"kugou": "酷狗音樂曲庫，適合尋找各類小眾與稀有冷門歌曲。",
-			"unison": "Better Lyrics 社區的歌詞，大部分是逐字匹配，與影片同步。"
+			"unison": "Better Lyrics 社區的歌詞，大部分是逐字匹配，與影片同步。",
+			"lrcred": "依曲目提供的同步歌詞，若有逐字版本則提供逐字歌詞。"
 		},
 		"text_size": "字體大小",
 		"text_size_hint": "讓歌詞文字放大或縮小",
 		"text_size_larger": "放大",
 		"text_size_smaller": "縮小",
-		"unison_rate": "對 Unison 的歌詞進行評分"
+		"unison_rate": "對 Unison 的歌詞進行評分",
+		"lrcred_view": "歌詞來自 Lrc.Red",
+		"rate": "這份歌詞好嗎？",
+		"rate_hint": "不公開，無需登入。"
 	},
 	"queue": {
 		"title": "待播清單"
@@ -1029,7 +1132,14 @@
 		"comment_write_unconfirmed": "無法確認您的留言是否已發佈。請在重新發送前確認。",
 		"comment_posted": "已發佈。下次留言載入後將會顯示。",
 		"comment_delete_failed": "無法刪除。請檢查您的連接並再試一次。",
-		"comment_gone": "這條留言已經不存在了。"
+		"comment_gone": "這條留言已經不存在了。",
+		"collab_disabled": "已關閉共同編輯",
+		"collab_refused": "YouTube Music 未提供此播放清單的邀請連結。",
+		"collab_left_unlisted": "共同編輯未能開啟，且播放清單已從「私人」變為「不公開」。",
+		"collab_joined": "已加入共同編輯的播放清單",
+		"collab_already_joined": "您已經是此播放清單的共同編輯者。",
+		"collab_invite_invalid": "此邀請連結已失效。擁有者可能已關閉共同編輯。",
+		"playlist_not_editable": "只有「{playlist}」的擁有者可以在其中新增歌曲。"
 	},
 	"errors": {
 		"unreachable": "無法連線至 YouTube Music，請檢查您的網際網路連線。",
@@ -1140,7 +1250,7 @@
 		"from_spotify": "來自 Spotify",
 		"update": "更新",
 		"updating": "更新中…",
-		"update_tooltip": "同步 Spotify 播放清單中新增的曲目，並移除已刪除的曲目",
+		"update_tooltip": "加入 Spotify 播放清單中的新歌曲、移除已不在清單中的歌曲，並依照其排序",
 		"update_done": "已從 Spotify 更新：新增 {added} 首，移除 {removed} 首",
 		"update_none": "已與 Spotify 同步為最新狀態",
 		"nudge_title": "想從 Spotify 搬家？",
@@ -1159,7 +1269,10 @@
 			"not_found": "在 YouTube Music 上找不到此項目。",
 			"cooldown": "YouTube Music 要求 Aura 降低請求頻率，因此匯入已暫停至 {time}。目前已找到的內容皆已妥善保存。"
 		},
-		"paste_link_hint": "僅在 YouTube 上作為視頻？請在此貼上連結。"
+		"paste_link_hint": "僅在 YouTube 上作為視頻？請在此貼上連結。",
+		"keep_updated": "與 Spotify 保持同步",
+		"keep_updated_desc": "Aura 會在啟動時及每隔幾小時檢查 Spotify 播放清單，並新增、移除與重新排序歌曲以保持一致。",
+		"auto_update_done": "已從 Spotify 更新「{name}」：新增 {added} 首，移除 {removed} 首"
 	},
 	"stats": {
 		"title": "收聽統計",
@@ -1278,5 +1391,275 @@
 		"plays": "播放數",
 		"mine": "您的播放數",
 		"duration": "時長"
+	},
+	"karaoke": {
+		"consent": {
+			"source": "從模型的官方來源 GitHub（TRvlvr/model_repo）下載。",
+			"runtime": "同時也會從官方 GitHub Release 下載 ONNX Runtime（Microsoft，MIT 授權）。",
+			"runtime_windows": "同時也會從 Microsoft 官方的 NuGet 套件下載 ONNX Runtime 與 DirectML（皆由 Microsoft 提供）。",
+			"runtime_linux": "同時也會下載 ONNX Runtime（來自官方 GitHub Release）與 ONNX Runtime WebGPU 外掛（來自 files.pythonhosted.org）。",
+			"credit": "UVR-MDX-NET-Inst_HQ_3、UVR-MDX-NET-Inst_Main 與 UVR_MDXNET_3_9662，出自 Anjok07 與 aufr33 的 Ultimate Vocal Remover，MIT 授權。",
+			"credit_link": "Ultimate Vocal Remover",
+			"redownload": "為了處理歌曲，Aura 會再下載一次該歌曲的音訊。",
+			"directml": "使用顯示卡時，卡拉 OK 會透過 Microsoft DirectML 執行，可能會將使用資料傳送給 Microsoft。"
+		},
+		"experimental_tooltip": "此功能仍在調整中。「輕量」可能會殘留少許人聲，而「最佳」在沒有顯示卡時速度較慢。若處理結果有誤，請回報問題。",
+		"button": {
+			"options": "卡拉 OK 選項",
+			"ready": "卡拉 OK 已開啟：已去除人聲",
+			"preparing": "卡拉 OK 已開啟：正在處理此歌曲",
+			"failed": "卡拉 OK 無法處理此歌曲",
+			"too_long": "卡拉 OK 已開啟：此歌曲過長"
+		},
+		"panel": {
+			"title": "卡拉 OK",
+			"hint": "去除人聲，讓您跟著一起唱。",
+			"off": "開啟後將去除此歌曲與接下來兩首歌曲的人聲。",
+			"now_ready": "已去除人聲",
+			"now_starting": "正在處理此歌曲",
+			"now_progress": "已完成 {pct}%",
+			"now_progress_eta": "已完成 {pct}%，剩餘約 {min} 分鐘",
+			"now_progress_soon": "已完成 {pct}%，即將完成",
+			"now_swap": "處理完成後，會從目前的播放位置直接切換為去除人聲的版本。",
+			"now_too_long": "此歌曲超過 15 分鐘，因此會保留人聲。",
+			"try_again": "再試一次",
+			"up_next": "接下來",
+			"up_next_empty": "待播清單中沒有其他歌曲。",
+			"slot_ready": "已就緒",
+			"slot_waiting": "等待中",
+			"slot_failed": "無法處理",
+			"quality": "品質",
+			"settings": "卡拉 OK 設定"
+		},
+		"setup": {
+			"title": "設定卡拉 OK",
+			"desc": "Aura 會直接在這部電腦上去除歌曲的人聲。請選擇一種品質進行下載（只需下載一次），之後仍可變更。",
+			"local": "歌曲會在這部電腦上處理，不會上傳任何內容。",
+			"cache": "處理好的歌曲會保存在磁碟中，下次即可直接播放。",
+			"download": "下載 {size}",
+			"use": "使用 {name}",
+			"downloaded": "已下載",
+			"progress": "{done} / {total} MB"
+		},
+		"unavailable": {
+			"not_installed": "此版本的 Aura 未包含卡拉 OK 功能。",
+			"corrupt": "卡拉 OK 的檔案已損毀。請嘗試重新開啟卡拉 OK；若仍無法解決，請重新安裝 Aura。",
+			"vc_runtime": "卡拉 OK 需要較新版本的 Microsoft Visual C++ 可轉散發套件（14.44 或以上）。",
+			"load_failed": "卡拉 OK 無法在這部電腦上啟動。",
+			"proxy": "設定 Proxy 時無法使用卡拉 OK。",
+			"stopped": "卡拉 OK 意外停止。請重新啟動 Aura 以再次使用。"
+		},
+		"error": {
+			"incomplete_download": "歌曲音訊未完整下載，稍後將重試。",
+			"failed": "無法去除此歌曲的人聲。"
+		},
+		"download_error": {
+			"network": "下載失敗。請檢查網路連線後再試一次。",
+			"verify": "下載的檔案與預期不符。請再試一次。",
+			"disk": "無法儲存檔案。請檢查磁碟剩餘空間後再試一次。",
+			"failed": "下載失敗。請再試一次。"
+		},
+		"download": "下載",
+		"cancel": "取消",
+		"retry": "重試",
+		"not_now": "以後再說",
+		"settings": {
+			"title": "卡拉 OK",
+			"title_hint": "去除人聲設定",
+			"model": "AI 模型",
+			"model_desc": "選擇去除人聲的模型等級。只需下載一次，可離線使用。",
+			"model_light": "輕量",
+			"model_light_desc": "速度最快，但可能殘留少許人聲。使用處理器即可跟上播放速度。",
+			"model_balanced": "平衡",
+			"model_balanced_desc": "效果接近「最佳」，且速度更快。使用高效能處理器即可跟上播放速度。",
+			"model_best": "最佳",
+			"model_best_desc": "品質最佳，但速度較慢。使用處理器時無法跟上播放速度，建議搭配顯示卡使用。",
+			"model_installed": "已安裝（{size}）",
+			"model_missing": "未安裝",
+			"cache_limit": "快取容量上限",
+			"cache_limit_desc": "處理好的卡拉 OK 版本會快取在磁碟中。超過上限時，會先移除最舊的版本。",
+			"cache_custom": "自訂（{n} MB）",
+			"cache_used": "已使用的快取",
+			"cache_used_desc": "處理好的卡拉 OK 版本所佔用的空間。",
+			"clear": "清除快取",
+			"clear_confirm": "再按一次以確認",
+			"cleared": "快取已清除",
+			"delete": "刪除模型",
+			"delete_confirm": "再按一次以確認",
+			"deleted": "模型已刪除",
+			"delete_in_use": "卡拉 OK 開啟時無法刪除使用中的模型",
+			"delete_failed": "無法刪除模型",
+			"status": "狀態",
+			"status_desc": "卡拉 OK 在哪裡執行，或無法執行的原因。",
+			"device": "運算裝置",
+			"device_desc": "卡拉 OK 模型使用的運算裝置。「自動」會在顯示卡記憶體足夠時使用顯示卡，否則使用處理器。",
+			"device_desc_opt_in": "卡拉 OK 模型使用的運算裝置。顯示卡通常較快；若無法使用顯示卡，卡拉 OK 會改回使用處理器。",
+			"device_auto": "自動",
+			"device_cpu": "處理器",
+			"device_gpu": "顯示卡",
+			"device_failed": "無法變更運算裝置設定。",
+			"processor_gpu": "正在使用顯示卡執行",
+			"processor_cpu": "正在使用處理器執行",
+			"not_started": "本次啟動尚未使用",
+			"get_vc_redist": "從 Microsoft 下載",
+			"credit": "模型來源"
+		},
+		"lyrics_hint": "歌詞。卡拉 OK 已開啟，開關位於歌詞底部。"
+	},
+	"recap": {
+		"banner_title": "您的 {year} 年度回顧來了",
+		"banner_body": "回顧您這一年在 Aura 聽過的歌曲、演出者與時數。",
+		"open": "開啟年度回顧",
+		"title": "{year} 年度回顧",
+		"close": "關閉年度回顧",
+		"previous": "上一頁",
+		"next": "下一頁",
+		"go_to": "第 {n} 頁",
+		"sound_on": "播放背景音樂",
+		"sound_off": "將背景音樂靜音",
+		"volume": "背景音樂音量",
+		"intro_kicker": "Aura 年度回顧",
+		"intro_title": "重播您的這一年。",
+		"intro_partial": "從 Aura 記錄到的第一次播放（{date}）開始計算。",
+		"intro_sticker": "{count} 首歌曲",
+		"start": "開始吧",
+		"first_kicker": "第一天",
+		"first_lead": "一切都從這首歌開始",
+		"time_lead": "今年您按下播放的總時長",
+		"time_repeat": "足以將「{song}」連續播放 {count} 次。",
+		"time_hours": "相當於 {hours} 的音樂。",
+		"active_days": "有聽音樂的天數",
+		"active_days_of": "共 {count} 天",
+		"every_day": "每一天都沒有缺席。",
+		"longest_streak": "最長連續天數",
+		"biggest_day": "聽最多的一天",
+		"biggest_day_hint": "那天發生了什麼事？",
+		"guess_kicker": "小測驗",
+		"guess_title": "哪一首是您的年度歌曲？",
+		"guess_right": "答對了，您真了解自己。",
+		"guess_wrong": "差一點！是這一首。",
+		"guess_reveal": "揭曉答案",
+		"song_kicker": "年度歌曲",
+		"song_lead": "讓您停不下來的那首歌",
+		"song_fact": "{plays}，光是這首歌就聽了 {time}。",
+		"song_grid": "每日紀錄",
+		"song_days": "播放於 {days}",
+		"song_streak": "高峰期連續播放 {days}",
+		"runners_up": "同樣重複播放的歌曲",
+		"artist_kicker": "年度演出者",
+		"artist_lead": "讓您百聽不厭的是",
+		"artist_fact": "一起度過了 {time}，佔您所有播放的 {percent}。",
+		"album_kicker": "反覆收聽",
+		"album_lead": "您的年度專輯",
+		"share_line": {
+			"morning": "您有 {percent} 的收聽時間在早上。",
+			"afternoon": "您有 {percent} 的收聽時間在午後。",
+			"evening": "您有 {percent} 的收聽時間在夜間。",
+			"night": "您有 {percent} 的收聽時間在深夜。"
+		},
+		"weekday_line": "您一週當中最活躍的一天：{day}。",
+		"peak_hour": "您的收聽高峰時段",
+		"part_songs": {
+			"morning": "您的早晨配樂",
+			"afternoon": "您的午後配樂",
+			"evening": "您的夜晚配樂",
+			"night": "您的深夜配樂"
+		},
+		"persona_line": {
+			"morning": "一手咖啡，一手音樂。",
+			"afternoon": "午餐過後，您的配樂才進入高潮。",
+			"evening": "黃金時刻，配上黃金歌單。",
+			"night": "當世界安靜下來，您按下了播放。"
+		},
+		"type_kicker": "您的聆聽者類型",
+		"types": {
+			"loyalist": {
+				"name": "忠實粉絲",
+				"line": "一旦找到喜歡的演出者，您就不會離開。{artist} 佔了您這一年的 {percent}。",
+				"meaning": "忠實粉絲找到喜歡的演出者就會一直聽下去。單一演出者佔了您至少四分之一的收聽時間。"
+			},
+			"replayer": {
+				"name": "重播達人",
+				"line": "舊愛依然動人，何必另尋新歡？「{song}」：{plays}。",
+				"meaning": "重播達人清楚自己愛聽什麼，並且一聽再聽。有幾首歌整年不斷重複出現。"
+			},
+			"explorer": {
+				"name": "探索家",
+				"line": "{songs} 首不同的歌曲。您從未停止挖掘。",
+				"meaning": "探索家總是在尋找下一首歌。您播放過的歌曲大多只聽了一兩次。"
+			},
+			"curator": {
+				"name": "品味策展人",
+				"line": "{artists} 位演出者、{songs} 首歌曲，完美平衡。",
+				"meaning": "策展人總是保持平衡。沒有任何一位演出者或一首歌曲主宰您的這一年。"
+			}
+		},
+		"type_means": "這代表什麼",
+		"type_all": "四種類型",
+		"outro_kicker": "{year} 年到此告一段落",
+		"outro_title": "帶著它走吧",
+		"outro_body": "分享您的卡片，或將您最常聽的歌曲儲存為播放清單。",
+		"save_image": "儲存圖片",
+		"copy_image": "複製圖片",
+		"saved": "已儲存年度回顧圖片",
+		"copied": "已複製年度回顧圖片",
+		"save_playlist": "將最常聽的歌曲儲存為播放清單",
+		"play_top": "播放您最常聽的歌曲",
+		"playlist_name": "我的 {year} 年度最常聽歌曲",
+		"again": "再看一次",
+		"card_alt": "您的年度回顧卡片",
+		"card_song": "年度歌曲",
+		"card_minutes": "分鐘收聽時長",
+		"empty_title": "目前還沒有可回顧的內容",
+		"empty": "在 Aura 播放一些音樂，您的 {year} 年度回顧就會出現在這裡。"
+	},
+	"backup": {
+		"export_title": "匯出備份",
+		"export_desc": "選擇要寫入檔案的內容。這裡的所有資料都會從這部電腦重新讀取。",
+		"export_action": "儲存備份",
+		"export_done": "備份已儲存。",
+		"restore_title": "從備份還原",
+		"restore_desc": "選擇一個備份檔案，再選擇要還原其中哪些部分。",
+		"restore_action": "還原並重新啟動",
+		"restore_done": "備份已還原。",
+		"choose_file": "選擇備份檔案",
+		"choose_file_hint": "由 Aura 建立、副檔名為 .json 的檔案。",
+		"kind_settings": "設定",
+		"kind_settings_hint": "偏好設定、佈景主題與外觀、您的捷徑、釘選的播放清單與已儲存的項目。",
+		"kind_playlists": "播放清單",
+		"kind_playlists_hint": "儲存在這部電腦上的播放清單及其歌曲，無需連線即可開啟。",
+		"kind_history": "收聽紀錄",
+		"kind_history_hint": "每一次的播放紀錄，也就是「收聽統計」與「常聽歌曲」的資料來源。",
+		"kind_connections": "連線",
+		"kind_connections_hint": "已設定的服務及其使用的名稱：Last.fm, ListenBrainz。",
+		"kind_credentials": "憑證",
+		"kind_credentials_hint": "讓您保持登入 YouTube Music 與上述各服務的金鑰與 Cookie。",
+		"group_data": "您的資料",
+		"group_sign_in": "登入資訊",
+		"unit_settings": "偏好設定",
+		"unit_settings_one": "偏好設定",
+		"unit_playlists": "播放清單",
+		"unit_playlists_one": "播放清單",
+		"unit_history": "播放次數",
+		"unit_history_one": "播放次數",
+		"unit_connections": "項目",
+		"unit_connections_one": "項目",
+		"unit_credentials": "金鑰",
+		"unit_credentials_one": "金鑰",
+		"not_in_file": "此檔案中未包含",
+		"picked": "已選取 {n} / {total} 項",
+		"file_made": "於 {date} 以 Aura {version} 建立",
+		"change_file": "變更",
+		"warn_credentials": "此檔案將包含您帳號的金鑰。任何取得此檔案的人都能以您的身分操作，請像保管密碼一樣妥善保存。",
+		"warn_credentials_restore": "此檔案包含帳號的金鑰。還原後，這部電腦將以建立此備份的人的身分登入。",
+		"warn_replace": "您選取的內容將取代這部電腦上目前的資料。",
+		"restart_note": "Aura 會重新啟動以套用變更。",
+		"file_filter": "Aura 備份",
+		"error_bad_file": "該檔案不是 Aura 備份，或已損毀。",
+		"error_too_new": "該備份是由較新版本的 Aura 建立的。"
+	},
+	"recovery": {
+		"crashed": "Aura 視窗停止回應，已重新載入。您的音樂仍在持續播放。",
+		"unresponsive": "Aura 視窗停止回應，已重新載入。您的音樂仍在持續播放。"
 	}
 }
