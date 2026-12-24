@@ -6,6 +6,7 @@
 		Settings02Icon,
 		PaintBoardIcon,
 		PlayCircleIcon,
+		ComputerPhoneSyncIcon,
 		Database02Icon,
 		InformationCircleIcon,
 		KeyboardIcon,
@@ -31,10 +32,12 @@
 	import { HELP_COMBO, IS_MAC } from '$lib/shortcuts';
 	import { copyText } from '$lib/clipboard';
 	import * as api from '$lib/api';
+	import { license } from '$lib/license.svelte';
 	import { blocked, karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, ui, toast, unblockArtist, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
 	import AudioSettings from '$lib/components/AudioSettings.svelte';
+	import DevicesSettings from '$lib/components/DevicesSettings.svelte';
 	import Changelog from '$lib/components/Changelog.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
 	import { KARAOKE_TIERS, tierMB } from '$lib/karaoke-tiers';
@@ -65,6 +68,7 @@
 		{ id: 'audio', label: t('settings.tabs.audio'), hint: t('settings.tabs.audio_hint'), icon: AudioWave01Icon },
 		{ id: 'hotkeys', label: t('settings.tabs.hotkeys'), hint: t('settings.tabs.hotkeys_hint'), icon: KeyboardIcon },
 		{ id: 'scrobbling', label: t('settings.tabs.scrobbling'), hint: t('settings.tabs.scrobbling_hint'), icon: LastFmIcon },
+		{ id: 'devices', label: t('settings.tabs.devices'), hint: t('settings.tabs.devices_hint'), icon: ComputerPhoneSyncIcon },
 		{ id: 'data', label: t('settings.tabs.data'), hint: t('settings.tabs.data_hint'), icon: Database02Icon },
 		{ id: 'about', label: t('settings.tabs.about'), hint: t('settings.tabs.about_hint'), icon: InformationCircleIcon }
 	]);
@@ -928,6 +932,20 @@
 							>
 						</button>
 						<section class={GROUP}>
+							<h3 class={LABEL}>{t('settings.sections.license')}</h3>
+							<div data-settings-card class={CARD}>
+								{@render row({
+									title: t('settings.general.license'),
+									desc:
+										license.status?.state === 'demo'
+											? t('settings.general.license_demo', { days: license.status.demoDaysLeft })
+											: t('settings.general.license_active', { hint: license.status?.keyHint ?? '' }),
+									control: licenseButton
+								})}
+							</div>
+						</section>
+
+						<section class={GROUP}>
 							<h3 class={LABEL}>{t('settings.sections.language')}</h3>
 							<div data-settings-card class={CARD}>
 								{@render row({
@@ -1171,6 +1189,8 @@
 						</section>
 					{:else if tab === 'audio'}
 						<AudioSettings {settings} />
+					{:else if tab === 'devices'}
+						<DevicesSettings {settings} />
 					{:else if tab === 'hotkeys'}
 						<GlobalHotkeysSettings />
 					{:else if tab === 'data'}
@@ -1354,6 +1374,18 @@
 	/>
 {/snippet}
 
+{#snippet licenseButton()}
+	<Button
+		size="sm"
+		variant="outline"
+		onclick={() => {
+			ui.settingsOpen = false;
+			license.open = true;
+		}}
+	>
+		{t('settings.general.license_manage')}
+	</Button>
+{/snippet}
 {#snippet historySwitch()}<Switch checked={historyOn} onCheckedChange={setHistory} />{/snippet}
 {#snippet traySwitch()}<Switch checked={trayOn} onCheckedChange={setTray} />{/snippet}
 {#snippet trackNotificationsSwitch()}<Switch

@@ -263,6 +263,7 @@ pub fn status() -> Value {
 
 /// Start the engine for the life of the app.
 pub fn spawn(state: std::sync::Arc<crate::state::AppState>) {
+    let app = state.app.clone();
     let host = std::sync::Arc::new(host::AppHost(state));
     let (tx, rx) = unbounded_channel();
     if EVENTS.set(tx.clone()).is_err() {
@@ -274,6 +275,9 @@ pub fn spawn(state: std::sync::Arc<crate::state::AppState>) {
     });
     tauri::async_runtime::spawn(engine.run(rx));
     refresh();
+    // The license (license.rs) says so when a phone paired this computer or the key changed.
+    use tauri::Listener;
+    app.listen_any("device-sync-refresh", |_| refresh());
 }
 
 pub(crate) fn now_ms() -> i64 {
@@ -827,7 +831,7 @@ impl<H: Host> Engine<H> {
     async fn handover(&self) -> Result<NowState, Notice> {
         let state = self.host.now(now::TAKE_AHEAD, now::TAKE_ITEMS_CHARS).await;
         let mut state = state.ok_or(Notice::NothingPlaying)?;
-        let local = |i: &NowItem| crate::local::is_local_song(&i.id);
+        let local = |i: &NowItem| !host::travels(&i.id);
         if state.current().is_none_or(local) {
             return Err(Notice::LocalFile);
         }
@@ -1024,7 +1028,8 @@ impl<H: Host> Engine<H> {
             "deviceId": self.config.device_id,
             "deviceName": self.config.name,
             "code": code.as_deref().map(code::pretty),
-            "link": code.as_deref().map(code::pair_link),
+            "qr": code.as_deref().and_then(|c| license::link::qr_path(&code::pair_link(c)))
+                .map(|(path, side)| json!({ "path": path, "side": side })),
             "devices": self.devices,
             "remote": remote,
         });

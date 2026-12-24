@@ -1436,3 +1436,128 @@ export const onMatugenThemeChanged = (cb: (css: string | null) => void): Promise
 	listen<string | null>('matugen-theme-changed', (event) => cb(event.payload));
 export const startMatugenWatcher = () => invoke<void>('start_matugen_watcher');
 export const stopMatugenWatcher = () => invoke<void>('stop_matugen_watcher');
+
+// --- License (license.rs) -------------------------------------------------------------------
+export type LicenseState =
+	| 'first_run'
+	| 'demo'
+	| 'demo_expired'
+	| 'active'
+	| 'expired'
+	| 'needs_connection'
+	| 'device_blocked';
+export interface LicenseSnapshot {
+	state: LicenseState;
+	/** Whether the app opens and plays. */
+	entitled: boolean;
+	demoDaysLeft: number;
+	/** Last four characters of the key this computer holds. The key itself never leaves Rust. */
+	keyHint: string | null;
+}
+/** What the server said about an activation. */
+export type LicenseStatus =
+	| 'active'
+	| 'ended'
+	| 'invalid_key'
+	| 'device_mismatch'
+	| 'email_mismatch'
+	| 'network_error';
+export interface LicenseLinkCode {
+	code: string;
+	/** The QR as an SVG path in a `qrSide` × `qrSide` viewBox, quiet zone included. */
+	qrPath: string;
+	qrSide: number;
+	ttlMs: number;
+}
+export interface LicenseLinkEvent {
+	code: string;
+	step: 'waiting' | 'disconnected' | 'expired' | 'used' | 'invalid' | 'received' | 'done';
+	/** The phone's model. */
+	from?: string;
+	/** Absent when the phone had no license to send. */
+	license?: LicenseStatus;
+	/** Absent when the phone sent no Google session. */
+	signedIn?: boolean;
+}
+export const licenseStatus = () => invoke<LicenseSnapshot>('license_status');
+/** Asks the server now. */
+export const licenseCheck = () => invoke<LicenseSnapshot>('license_check');
+/** `false` when the server could not be reached. */
+export const licenseStartDemo = () => invoke<boolean>('license_start_demo');
+/** An empty key retries the one Rust already holds (`keyHint`) with this email. */
+export const licenseActivate = (key: string, email: string) =>
+	invoke<LicenseStatus>('license_activate', { key, email });
+export const licenseLinkStart = () => invoke<LicenseLinkCode>('license_link_start');
+export const licenseLinkStop = () => invoke<void>('license_link_stop');
+export const onLicenseChanged = (cb: (s: LicenseSnapshot) => void): Promise<UnlistenFn> =>
+	listen<LicenseSnapshot>('license-changed', (e) => cb(e.payload));
+export const onLicenseLink = (cb: (e: LicenseLinkEvent) => void): Promise<UnlistenFn> =>
+	listen<LicenseLinkEvent>('license-link', (e) => cb(e.payload));
+
+// --- the user's other devices (devicesync/) ---
+
+export interface SyncDevice {
+	id: string;
+	name: string;
+	/** `phone`, `tablet`, `tv`, `pc`… whatever the device calls itself. */
+	kind: string;
+}
+export interface SyncTrack {
+	id: string;
+	t: string;
+	a: string;
+	c: string;
+}
+/** The device in charge, and what it plays. */
+export interface RemotePlayback {
+	deviceId: string;
+	deviceName: string;
+	items: SyncTrack[];
+	index: number;
+	/** Paused: where it stopped. Playing: `null`, and `startedAt` is when the song began (Unix ms). */
+	positionMs: number | null;
+	startedAt: number | null;
+	durationMs: number;
+	playing: boolean;
+	shuffle: boolean | null;
+	/** 0 to 1000. */
+	volume: number | null;
+}
+export interface DeviceSyncStatus {
+	connection: 'off' | 'connecting' | 'connected';
+	pairedBy: 'code' | 'license' | null;
+	deviceId: string;
+	deviceName: string;
+	code: string | null;
+	/** The pairing QR as an SVG path, and the side of its viewBox. */
+	qr: { path: string; side: number } | null;
+	devices: SyncDevice[];
+	remote: RemotePlayback | null;
+}
+export type SyncNotice =
+	| { kind: 'no_link' | 'not_connected' | 'take_refused' | 'nothing_playing' | 'local_file' }
+	| { kind: 'no_answer' | 'queue_not_sent'; device: string }
+	| { kind: 'queue_sent'; next: boolean };
+/** `Order` in devicesync/mod.rs. */
+export type SyncOrder =
+	| { kind: 'toggle' | 'next' | 'prev' }
+	| { kind: 'seek'; ms: number }
+	| { kind: 'shuffle'; on: boolean | null }
+	| { kind: 'volume'; level: number }
+	| { kind: 'play_item' | 'like' | 'dislike'; id: string };
+
+export const deviceSyncStatus = () => invoke<DeviceSyncStatus | null>('device_sync_status');
+/** Joins the devices that share a code (typed, or the link in a pairing QR). Empty leaves them. */
+export const deviceSyncSetCode = (code: string) => invoke<void>('device_sync_set_code', { code });
+export const deviceSyncNewCode = () => invoke<void>('device_sync_new_code');
+export const deviceSyncConfigure = (o: { name?: string; auto?: boolean; handoff?: boolean }) =>
+	invoke<void>('device_sync_configure', o);
+export const deviceSyncControl = (order: SyncOrder) => invoke<void>('device_sync_control', { order });
+/** "Continue here". */
+export const deviceSyncTake = (device: string) => invoke<void>('device_sync_take', { device });
+/** Sends what plays here to another device. */
+export const deviceSyncSend = (device: string) => invoke<void>('device_sync_send', { device });
+export const onDeviceSync = (cb: (s: DeviceSyncStatus) => void): Promise<UnlistenFn> =>
+	listen<DeviceSyncStatus>('device-sync', (e) => cb(e.payload));
+export const onDeviceSyncNotice = (cb: (n: SyncNotice) => void): Promise<UnlistenFn> =>
+	listen<SyncNotice>('device-sync-notice', (e) => cb(e.payload));

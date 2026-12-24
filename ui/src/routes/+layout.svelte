@@ -45,9 +45,14 @@
 	import ImportDialog from '$lib/components/ImportDialog.svelte';
 	import KaraokeSetupDialog from '$lib/components/KaraokeSetupDialog.svelte';
 	import { handleImportDrop, initImport } from '$lib/import.svelte';
+	import RemoteBar from '$lib/components/RemoteBar.svelte';
+	import { devices, initDevices } from '$lib/devices.svelte';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import NowPlaying from '$lib/components/NowPlaying.svelte';
 	import TheaterMode from '$lib/components/TheaterMode.svelte';
+	import LicenseScreen from '$lib/components/LicenseScreen.svelte';
+	import AuraLoader from '$lib/components/AuraLoader.svelte';
+	import { initLicense, license } from '$lib/license.svelte';
 	import VideoSurface from '$lib/components/VideoSurface.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
 	import KeyboardShortcuts from '$lib/components/KeyboardShortcuts.svelte';
@@ -182,6 +187,18 @@
 	// routes below it are ever rendered. Constant for the window's lifetime.
 	const isMini = browser && getCurrentWindow().label === 'mini';
 
+	// Without a license the app is the license screen: no page, player or dialog behind it. Rust
+	// refuses to play on its own (license.rs), so this is only about what is on screen.
+	const locked = $derived(!license.status?.entitled);
+	$effect(() => {
+		if (locked) ui.theaterOpen = false;
+	});
+
+	// The player view is about this computer's song, and the bar below is what closes it.
+	$effect(() => {
+		if (devices.status?.remote) np.open = false;
+	});
+
 	// Apply the saved accent color before the first paint (ssr=false → nothing renders until now).
 	if (browser) initTheme();
 	// The custom app icon (#173) is a file on disk, so the titlebar has to ask Rust for it.
@@ -207,12 +224,16 @@
 		// Repeat while the app stays open: ✕ hides to tray by default, so this component can stay
 		// mounted for days and a mount-only check would never see a release published in between.
 		const updateTimer = setInterval(checkForUpdatesQuiet, QUIET_INTERVAL_MS);
+		const teardownLicense = initLicense();
+		const teardownDevices = initDevices();
 		const teardownApp = initApp();
 		const teardownZoom = initZoom();
 		const teardownShortcuts = initShortcuts();
 		initImport();
 		return () => {
 			clearInterval(updateTimer);
+			teardownLicense();
+			teardownDevices();
 			teardownApp();
 			teardownWin();
 			teardownZoom();
@@ -270,7 +291,14 @@
 			></div>
 		{/if}
 		<ResizeBorders />
-		<Titlebar />
+		<Titlebar bare={locked} />
+		{#if locked}
+			{#if license.status}
+				<LicenseScreen />
+			{:else}
+				<div class="flex flex-1 items-center justify-center"><AuraLoader /></div>
+			{/if}
+		{:else}
 		<!-- relative: the queue and lyrics panels are absolute overlays inside it (see QueuePanel). -->
 		<div class="relative flex min-h-0 flex-1">
 			<Sidebar />
@@ -305,8 +333,15 @@
 					queueOpen={showQueue}
 				/>{/if}
 			{#if showQueue}<QueuePanel onClose={() => (queueOpen = false)} />{/if}
+			{#if license.open}
+				<div class="absolute inset-0 z-40 flex flex-col">
+					<LicenseScreen onClose={() => (license.open = false)} />
+				</div>
+			{/if}
 		</div>
-		{#if playback.now}
+		{#if devices.status?.remote}
+			<div class="relative z-20"><RemoteBar remote={devices.status.remote} /></div>
+		{:else if playback.now}
 			<!-- Slides up from its own height on first play; leaves instantly (bar removal is rare).
 			     z-20 on the wrapper, not the bar: the intro's transform makes this a stacking context,
 			     so a z on the footer inside would be trapped under it. The now-playing view is z-20 and
@@ -334,11 +369,13 @@
 				/>
 			</div>
 		{/if}
+		{/if}
 	</div>
 
 	<!-- Theater mode covers everything, titlebar included, and puts the window in fullscreen for as
 	     long as it is mounted. Nothing playing means nothing to show, and that guard is also what
 	     closes it (and leaves fullscreen) when the queue runs out. -->
+	{#if !locked}
 	{#if ui.theaterOpen && playback.now}<TheaterMode />{/if}
 
 	<CommandPalette />
@@ -352,6 +389,7 @@
 	<LinkDialog />
 	<ImportDialog />
 	<KaraokeSetupDialog />
+	{/if}
 
 	<!-- The two notification banners below run at z-[100]. Dialogs and menus sit at z-50 and portal to
 	     <body>, so a z-50 banner loses the tie on DOM order and hides behind an open modal. The update

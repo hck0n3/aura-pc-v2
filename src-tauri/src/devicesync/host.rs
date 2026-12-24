@@ -35,6 +35,12 @@ pub fn default_name() -> String {
     }
 }
 
+/// Whether another device can play it: a YouTube id does, a file on this computer or a podcast's own
+/// audio address does not.
+pub fn travels(id: &str) -> bool {
+    !crate::local::is_local_song(id) && !id.is_empty() && id.len() <= 80 && !id.contains(':')
+}
+
 pub fn wire_item(s: &SongItem) -> NowItem {
     NowItem {
         id: s.video_id.clone(),
@@ -173,7 +179,7 @@ impl Host for AppHost {
             handoff: on(&self.0, HANDOFF),
             name: name.chars().take(40).collect(),
             device_id: text(DEVICE_ID),
-            licence: None,
+            licence: crate::license::sync_identity(db),
         }
     }
 
@@ -207,7 +213,7 @@ pub async fn connect(url: String) -> Result<Socket, String> {
     use base64::Engine as _;
     let key = base64::engine::general_purpose::STANDARD.encode(rand::random::<[u8; 16]>());
     let handshake = async {
-        let res = crate::http::client()
+        let res = crate::http::upgrade_client()
             .get(url)
             .header("Connection", "Upgrade")
             .header("Upgrade", "websocket")

@@ -327,7 +327,9 @@
 			"scrobbling": "Scrobbleo",
 			"scrobbling_hint": "Lo que el scrobbleo envía y lo que cuenta como reproducción.",
 			"audio": "Audio",
-			"audio_hint": "Ecualizador, efectos y dispositivo de salida."
+			"audio_hint": "Ecualizador, efectos y dispositivo de salida.",
+			"devices": "Dispositivos",
+			"devices_hint": "Tu teléfono, tableta y TV con Aura."
 		},
 		"sections": {
 			"language": "Idioma",
@@ -347,7 +349,10 @@
 			"whats_new": "Novedades",
 			"blocked": "Artistas bloqueados",
 			"colors": "Colores",
-			"interface": "Interfaz"
+			"interface": "Interfaz",
+			"license": "Licencia",
+			"devices": "Tus dispositivos",
+			"pair_code": "Unir con un código"
 		},
 		"general": {
 			"language": "Idioma de la interfaz",
@@ -374,7 +379,11 @@
 			"track_notifications_focused": "También al usar Aura",
 			"track_notifications_focused_hint": "Mostrar una notificación cuando la siguiente pista comience sola con Aura en primer plano. Las pistas que elijas manualmente nunca mostrarán notificación.",
 			"play_on_start": "Reanudar la reproducción al abrir",
-			"play_on_start_hint": "Empieza a reproducir tu última cola cuando se abre Aura."
+			"play_on_start_hint": "Empieza a reproducir tu última cola cuando se abre Aura.",
+			"license": "Licencia de Aura",
+			"license_active": "Activa. Clave terminada en {hint}.",
+			"license_demo": "Prueba gratis: quedan {days} días.",
+			"license_manage": "Activar o cambiar"
 		},
 		"themes": {
 			"interface_font": "Fuente de la interfaz",
@@ -766,6 +775,28 @@
 			"profiles_unreadable": "No se pudieron leer los perfiles guardados; guardar está desactivado para no perderlos.",
 			"apply_failed": "No se pudo aplicar el DSP: {error}",
 			"reset": "Restablecer"
+		},
+		"devices": {
+			"status": "Conexión",
+			"off": "Esta computadora no está unida a ningún dispositivo.",
+			"connecting": "Conectando con tus dispositivos…",
+			"connected_license": "Unida con tu licencia de Aura.",
+			"connected_code": "Unida con un código.",
+			"auto": "Unir con mi licencia",
+			"auto_hint": "Todos los dispositivos con tu licencia se unen solos, sin código.",
+			"handoff": "Controlar y continuar entre dispositivos",
+			"handoff_hint": "Muestra lo que suena en tus otros dispositivos para controlarlo desde aquí, y les permite controlar esta computadora.",
+			"name": "Nombre de esta computadora",
+			"name_hint": "Así la muestran tus otros dispositivos.",
+			"code": "Código para unir",
+			"code_hint": "Escanéalo con Aura en otro dispositivo, o escríbelo allí en Sincronizar dispositivos.",
+			"code_none": "Solo hace falta para unir dispositivos que no usan tu licencia.",
+			"code_join": "Entrar con un código",
+			"code_join_hint": "Escribe el código que muestra otro dispositivo.",
+			"code_create": "Crear un código",
+			"code_leave": "Dejar de usarlo",
+			"join": "Entrar",
+			"copy": "Copiar código"
 		}
 	},
 	"dialogs": {
@@ -1505,5 +1536,70 @@
 			"credit": "Crédito del modelo"
 		},
 		"lyrics_hint": "Letras. El karaoke está activo y su interruptor está en la parte inferior de las letras."
+	},
+	"license": {
+		"activated": "Licencia de Aura activada en esta computadora.",
+		"sign_in_failed": "No se pudo comprobar la sesión de Google de tu teléfono. Inicia sesión desde el menú de cuenta.",
+		"first_run_title": "Bienvenido a Aura",
+		"first_run_body": "Usa la misma licencia que ya tienes en Aura en tu teléfono o tu TV, o pruébala gratis 3 días.",
+		"demo_expired_title": "Tu prueba terminó",
+		"demo_expired_body": "Los 3 días de prueba terminaron. Para seguir usando Aura necesitas una suscripción. Si ya la tienes, actívala aquí.",
+		"expired_title": "Suscripción vencida",
+		"expired_body": "Tu suscripción no está activa. Renuévala para seguir usando Aura.",
+		"needs_connection_title": "Conéctate a internet",
+		"needs_connection_body": "Aura necesita verificar tu suscripción. Conéctate a internet para continuar.",
+		"device_blocked_title": "Licencia en uso en otro equipo",
+		"device_blocked_body": "Sin el correo de la compra, una licencia funciona en un solo equipo a la vez. Escribe el correo con el que la compraste para usarla en hasta 3.",
+		"activate_title": "Activa tu licencia",
+		"activate_body": "La misma licencia sirve para Aura en tu teléfono, tu TV y esta computadora.",
+		"qr_title": "Con tu teléfono",
+		"qr_body": "Escanea este código con la cámara, o en Aura en tu teléfono abre Ajustes, Cuentas, Iniciar sesión en la TV.",
+		"qr_type": "¿Sin cámara? Escribe allí este código",
+		"new_code": "Código nuevo",
+		"link_connecting": "Conectando…",
+		"link_waiting": "Esperando a tu teléfono. El código dura 2 minutos.",
+		"link_disconnected": "Se perdió la conexión. Reintentando…",
+		"link_expired": "El código caducó.",
+		"link_used": "Este código ya se usó.",
+		"link_invalid": "El código no funcionó. Prueba con uno nuevo.",
+		"link_received": "Recibido de {device}. Configurando…",
+		"link_done": "Tu teléfono respondió.",
+		"key_title": "Con tu clave de licencia",
+		"key_label": "Clave de licencia",
+		"key_saved": "Clave guardada, termina en {hint}",
+		"email_label": "Correo de la compra (opcional)",
+		"email_hint": "Con el correo con el que la compraste, la licencia funciona en hasta 3 equipos.",
+		"activate": "Activar",
+		"checking": "Verificando…",
+		"subscribe": "Suscribirme",
+		"renew": "Renovar en Gumroad",
+		"already_paid": "Ya pagué",
+		"not_paid_yet": "Todavía no aparece el pago. Si ya pagaste, espera un momento y vuelve a intentarlo.",
+		"try_demo": "Probar gratis (3 días)",
+		"prices": "Mensual {monthly}, trimestral {quarterly}, semestral {semiannual} o anual {yearly}, más impuestos. El plan se elige al pagar. Se renueva sola hasta que la canceles. No hay reembolsos.",
+		"problem_ended": "Esta suscripción está cancelada o vencida. Renuévala en Gumroad.",
+		"problem_invalid_key": "Clave inválida. Revisa que la copiaste completa.",
+		"problem_device_mismatch": "Esta clave ya está en uso en otro equipo. Para usarla en varios, escribe el correo con el que la compraste.",
+		"problem_full": "Esta licencia ya está en el máximo de equipos. Un equipo libera su lugar tras 2 días sin usar Aura.",
+		"problem_email_mismatch": "Ese no es el correo con el que se compró esta licencia.",
+		"problem_network_error": "No se pudo conectar con el servidor de licencias. Revisa tu conexión e inténtalo de nuevo.",
+		"problem_no_license": "Tu teléfono no tiene una licencia de Aura para compartir. Escribe tu clave aquí."
+	},
+	"devices": {
+		"a_device": "El otro dispositivo",
+		"send_to": "Reproducir en otro dispositivo",
+		"none": "Ahora mismo no hay otro dispositivo conectado. Abre Aura en tu teléfono y aparecerá aquí.",
+		"queue_of": "Cola de {device}",
+		"no_link": "Sin conexión con tus dispositivos. Prueba de nuevo en un momento.",
+		"not_connected": "Ese dispositivo ya no está conectado.",
+		"take_refused": "El otro dispositivo no puede enviar esta canción.",
+		"nothing_playing": "Aquí no está sonando nada.",
+		"local_file": "Esto solo puede sonar en esta computadora.",
+		"no_answer": "{device} no responde.",
+		"queue_not_sent": "{device} no agregó las canciones.",
+		"queue_sent": "Agregado a la cola del otro dispositivo.",
+		"queue_sent_next": "Sonará a continuación en el otro dispositivo.",
+		"bad_code": "Ese código no es válido. Tiene 20 letras y números.",
+		"copied": "Código copiado."
 	}
 }

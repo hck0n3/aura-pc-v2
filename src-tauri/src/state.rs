@@ -75,6 +75,8 @@ pub struct AppState {
     /// Last.fm + ListenBrainz scrobbler. Same feed again; each half parks until its own
     /// credential is set (session key via the titlebar button, user token via Scrobbling settings).
     pub lastfm: crate::lastfm::LastfmHandle,
+    /// Nothing starts playing without it (license.rs), whichever surface asked.
+    license: Arc<crate::license::License>,
     queue: Mutex<QueueState>,
     /// Bumped on every explicit `play`/jump so superseded async resolves discard their result
     /// (cancellation without JoinHandle bookkeeping). context/06 §6.
@@ -536,6 +538,7 @@ impl AppState {
         cache_dir: std::path::PathBuf,
         media: Option<MediaHandle>,
         lastfm: crate::lastfm::LastfmHandle,
+        license: Arc<crate::license::License>,
     ) -> Self {
         AppState {
             it,
@@ -547,6 +550,7 @@ impl AppState {
             cache_dir,
             media,
             lastfm,
+            license,
             queue: Mutex::new(QueueState::default()),
             playback_effects: Mutex::new(()),
             auth: tokio::sync::Mutex::default(),
@@ -1555,7 +1559,7 @@ impl AppState {
             return false;
         }
         let start = start.min(items.len().saturating_sub(1));
-        let sendable = |i: &&SongItem| !crate::local::is_local_song(&i.video_id);
+        let sendable = |i: &&SongItem| crate::devicesync::host::travels(&i.video_id);
         if items.get(start).filter(sendable).is_none() {
             return false;
         }
@@ -2007,6 +2011,9 @@ impl AppState {
                 return;
             }
         }
+        if self.player.is_paused() && !self.license.entitled() {
+            return;
+        }
         let _ = self.player.toggle();
     }
 
@@ -2368,6 +2375,9 @@ impl AppState {
         // Resolve the current track, auto-skipping any that no client can play (dead / region-locked
         // videos — context/06 "no client could resolve") instead of stalling the queue on them.
         // Bounded: each failure advances current by one, so the loop terminates at the queue tail.
+        if !self.license.entitled() {
+            return false;
+        }
         let (mut item, data) = loop {
             if self.generation.load(Ordering::SeqCst) != gen {
                 return false; // user moved on
@@ -3751,6 +3761,7 @@ impl AppState {
         } else if self.auto_paused.swap(false, Ordering::Relaxed)
             && self.player.is_paused()
             && !crate::devicesync::remote_in_charge()
+            && self.license.entitled()
         {
             let _ = self.player.play();
         }
@@ -5130,7 +5141,7 @@ fn queue_on_remote(items: &[SongItem], next: bool) -> bool {
     }
     let items: Vec<_> = items
         .iter()
-        .filter(|i| !crate::local::is_local_song(&i.video_id))
+        .filter(|i| crate::devicesync::host::travels(&i.video_id))
         .map(crate::devicesync::host::wire_item)
         .collect();
     !items.is_empty()

@@ -37,6 +37,9 @@
 	import { connectLastfm, disconnectLastfm, lastfm, watchLastfm } from '$lib/lastfm.svelte';
 	import { watchListenBrainz } from '$lib/listenbrainz.svelte';
 
+	/** Only the window's own controls: there is no app to navigate yet (the license screen). */
+	let { bare = false }: { bare?: boolean } = $props();
+
 	// `w` is this window; `win` (imported) is the shared frame state.
 	const w = getCurrentWindow();
 
@@ -130,6 +133,7 @@
 	<div class="flex h-full items-center {win.chrome === 'overlay' ? 'pl-[70px]' : ''}">
 		<!-- pointer-events-none: the logo is decoration; clicks on it should drag the window. -->
 		<img src={appIcon.src} alt="" class="pointer-events-none ml-3 mr-1 h-4 w-4" />
+		{#if !bare}
 		<!-- Bigger and heavier than the icons on the right: these are navigation, and at their
 		     weight the arrow read as decoration and got missed. -->
 		<button
@@ -162,9 +166,11 @@
 		>
 			<HugeiconsIcon icon={Refresh03Icon} strokeWidth={2.5} class="h-4 w-4" />
 		</button>
+		{/if}
 	</div>
 
 	<div class="flex h-full items-center">
+		{#if !bare}
 		<!-- Account first, then the integrations, then the window controls. The drag region lives on
 		     <header> only, so these children are ordinary buttons — don't add the attribute here. -->
 		<AccountMenu />
@@ -229,6 +235,7 @@
 		>
 			<HugeiconsIcon icon={MinimizeScreenIcon} class="h-4 w-4" />
 		</button>
+		{/if}
 
 		{#if win.chrome === 'off'}
 			<div class="mx-1.5 h-4 w-px bg-border"></div>
