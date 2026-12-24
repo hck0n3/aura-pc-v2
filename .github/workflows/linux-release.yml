@@ -265,7 +265,9 @@ jobs:
           # because you run it from ui/.
           # A release candidate builds only what the updater installs. The beta channel is its whole
           # audience, and a deb install can't take an update from it anyway.
-          BUNDLES=appimage,deb; [ "$PRERELEASE" = false ] || BUNDLES=appimage
+          # A dry run always builds the deb too: it is how a private beta reaches Debian and Ubuntu.
+          BUNDLES=appimage,deb
+          if [ "$PRERELEASE" = true ] && [ "${{ inputs.dry_run }}" != "true" ]; then BUNDLES=appimage; fi
           tauri build --bundles "$BUNDLES" --config '{"build":{"beforeBuildCommand":""}}'
           # Strip the bundled TLS trust stack + gio modules out of the AppDir and repack: they are
           # coupled to the build host's config and leave the webview with no TLS backend anywhere
@@ -385,7 +387,7 @@ jobs:
       # the release down with it, so a failure here costs the deb and nothing else.
       - name: Verify the .deb installs and resolves its libraries
         id: deb_check
-        if: ${{ env.PRERELEASE == 'false' }}
+        if: ${{ env.PRERELEASE == 'false' || inputs.dry_run }}
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -412,16 +414,18 @@ jobs:
       # it over as a workflow artifact, as the Windows workflow does with its installer: a branch
       # can then be run for a day as the build users would get (this runner's WebKitGTK, not the
       # developer's) before it is tagged. Artifacts are not release assets, so no user sees this
-      # and latest.json is untouched. One day, because it is an unreleased build and an artifact on
-      # a public repository can be downloaded by anyone.
-      - name: Dry run, keep the AppImage as an artifact
+      # and latest.json is untouched. Seven days, like the Windows and macOS dry runs, so one beta
+      # can be tried on all three systems in the same week.
+      - name: Dry run, keep the AppImage and the deb as an artifact
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aura-dry-run-${{ steps.rel.outputs.tag }}
-          path: target/release/bundle/appimage/*.AppImage
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/deb/*.deb
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           # Already squashfs: zipping it again buys nothing and costs a minute.
           compression-level: 0
 

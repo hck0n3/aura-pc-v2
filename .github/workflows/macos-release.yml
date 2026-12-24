@@ -414,9 +414,8 @@ jobs:
         if: ${{ inputs.dry_run }}
         run: echo "dry_run - every build step and guard passed; release assets left untouched."
 
-      # Nothing in this job launches the app, and nobody here owns a Mac, so the dry run hands the
-      # DMG over as a workflow artifact instead. That is the only way to click through a macOS build
-      # before it ships. Artifacts are not release assets, so no user is exposed to one.
+      # Nobody here owns a Mac, so the dry run hands the DMG over as a workflow artifact. That is the
+      # only way to click through a macOS build before it ships. Artifacts are not release assets, so no user is exposed to one.
       - name: Dry run, keep the DMG as an artifact
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -428,6 +427,29 @@ jobs:
             target/release/bundle/macos/*.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 7
+
+      # After the upload on purpose: a build that fails here is still worth downloading to debug.
+      # Launches the app out of the DMG, the way a user gets it. Homebrew's libraries are moved out
+      # of the way first, so a dependency that was missed by the bundling cannot be found here.
+      - name: Dry run, start the app from the DMG
+        if: ${{ inputs.dry_run }}
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          MNT="$(mktemp -d)"
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT"
+          ditto "$MNT/aura.app" /tmp/smoke/aura.app
+          hdiutil detach "$MNT" || true
+          sudo mv "$BREW_PREFIX/lib" "$BREW_PREFIX/lib.off"
+          "/tmp/smoke/aura.app/Contents/MacOS/$EXECUTABLE" > /tmp/smoke.log 2>&1 &
+          pid=$!
+          sleep 30
+          alive=0; kill -0 "$pid" 2>/dev/null && alive=1
+          sudo mv "$BREW_PREFIX/lib.off" "$BREW_PREFIX/lib"
+          tail -n 60 /tmp/smoke.log
+          [ "$alive" = 1 ] || { echo "::error::the app exited within 30 seconds of starting"; exit 1; }
+          kill "$pid" || true
+          echo "the app started and was still running after 30 seconds"
 
       - name: Attach the DMG + teach latest.json about macOS
         if: ${{ !inputs.dry_run }}

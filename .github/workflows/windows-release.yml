@@ -369,8 +369,7 @@ jobs:
         shell: bash
         run: echo "dry_run - build and signing succeeded; release assets left untouched."
 
-      # Nothing in this job ever launches the app, so a dry run can prove the build succeeded and
-      # not that the result starts. Hand the installer over as a workflow artifact instead: a
+      # The launch check below only proves the app starts, not that it works. Hand the installer over as a workflow artifact instead: a
       # toolchain change (the linker above, the mpv import lib) can then be installed and clicked
       # before it goes anywhere near a real release. Artifacts are not release assets, so no user
       # sees this, and latest.json is untouched.
@@ -384,6 +383,28 @@ jobs:
             target/release/bundle/nsis/*.sig
           if-no-files-found: error
           retention-days: 7
+
+      # After the upload on purpose: a build that fails here is still worth downloading to debug.
+      # Installs the setup silently and starts what it installed.
+      - name: Dry run, install and start the app
+        if: ${{ inputs.dry_run }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP "aura-smoke"
+          # /D= must be last and unquoted, that is how NSIS reads it.
+          $p = Start-Process $setup.FullName -ArgumentList "/S", "/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the installer exited with $($p.ExitCode)" }
+          $exe = Join-Path $dir "aura-app.exe"
+          if (-not (Test-Path $exe)) { Get-ChildItem $dir; throw "nothing installed at $exe" }
+          $app = Start-Process $exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP\smoke.log"
+          Start-Sleep -Seconds 30
+          Get-Content "$env:RUNNER_TEMP\smoke.log" -Tail 60
+          if ($app.HasExited) { throw "the app exited within 30 seconds of starting (code $($app.ExitCode))" }
+          Stop-Process -Id $app.Id -Force
+          Write-Host "the app installed, started and was still running after 30 seconds"
 
       - name: Attach installers + teach latest.json about Windows
         if: ${{ !inputs.dry_run }}
