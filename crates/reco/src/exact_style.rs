@@ -1334,3 +1334,87 @@ pub fn off_faith(facts: &Facts, songs: &[Song], seed_faith: Option<bool>) -> Has
     };
     songs.iter().filter(off).map(|s| s.id.clone()).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::Artist;
+
+    fn song(id: &str, title: &str, singer: &str) -> Song {
+        let artists = vec![Artist { id: Some(format!("UC{singer}")), name: singer.into() }];
+        Song { id: id.into(), title: title.into(), artists, ..Song::default() }
+    }
+
+    fn facts() -> Facts {
+        let genres = [
+            ("salsero", "Salsa y Tropical"),
+            ("salsera", "Salsa y Tropical"),
+            ("urbano", "Reggaeton"),
+            ("rockero", "Rock"),
+            ("salmista", "Christian & Gospel"),
+            ("adorador", "Christian & Gospel"),
+        ];
+        let genres: Genres = genres.map(|(a, g)| (a.to_owned(), g.to_owned())).into();
+        let faith = Sources { itunes_albums: genres.clone(), ..Sources::default() };
+        Facts { genres, faith, ..Facts::default() }
+    }
+
+    fn admitted(anchor: Song, found: &[Song]) -> Vec<String> {
+        let nobody = HashSet::new();
+        let ask = Ask {
+            site: Site::Append,
+            min_matches: 3,
+            language_only: false,
+            seed_pending: false,
+            rejected: &nobody,
+            related: &nobody,
+            heard: &nobody,
+            added: 0,
+        };
+        let ctx = Context { anchor: Some(anchor), ..Context::default() };
+        let mut st = Session::default();
+        let Opened::Gate(gate) = Gate::open(facts(), ask, &ctx, found, &mut st) else {
+            panic!("the style of the seed is known");
+        };
+        gate.finish(&nobody, true, &mut st).into_iter().map(|s| s.id).collect()
+    }
+
+    #[test]
+    fn a_salsa_queue_lets_in_salsa_only() {
+        let found = [
+            song("s1", "Salsa de la noche", "Salsera"),
+            song("s2", "Mi salsa", "Salsero"),
+            song("s3", "Salsa de la calle", "Otro"),
+            song("r1", "Reggaeton viejo", "Urbano"),
+            song("k1", "Heavy metal night", "Rockero"),
+        ];
+        let ids = admitted(song("seed", "Salsa de amor", "Salsero"), &found);
+        assert!(ids.contains(&"s1".into()) && ids.contains(&"s3".into()), "{ids:?}");
+        assert!(!ids.contains(&"r1".into()) && !ids.contains(&"k1".into()), "{ids:?}");
+    }
+
+    #[test]
+    fn a_christian_queue_lets_in_christian_music_only() {
+        let found = [
+            song("c1", "Adoración a mi Dios", "Adorador"),
+            song("c2", "Alabanza a Jesús", "Salmista"),
+            song("x1", "Fuego en la disco", "Urbano"),
+            song("x2", "Perreo toda la noche", "Rockero"),
+        ];
+        let ids = admitted(song("seed", "Adoración a Cristo", "Salmista"), &found);
+        assert!(ids.contains(&"c1".into()), "{ids:?}");
+        assert!(!ids.contains(&"x1".into()) && !ids.contains(&"x2".into()), "{ids:?}");
+    }
+
+    #[test]
+    fn two_quick_skips_of_one_style_rule_it_out() {
+        let mut st = Session::default();
+        let (a, b) = (song("a", "Reggaeton uno", "X"), song("b", "Reggaeton dos", "Y"));
+        assert!(st.song_ended(&a, End::EarlySkip, false, false, false).skip_run.is_empty());
+        let run = st.song_ended(&b, End::EarlySkip, false, false, false).skip_run;
+        let out = st.exclude_skip_run(&facts(), &run, &[], &Styles::new());
+        assert_eq!(out.as_deref(), Some("reggaeton"));
+        let asked = Styles::from(["reggaeton".to_owned()]);
+        assert_eq!(Session::default().exclude_skip_run(&facts(), &run, &[], &asked), None);
+    }
+}
