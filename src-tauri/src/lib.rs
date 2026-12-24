@@ -1568,6 +1568,7 @@ pub fn run() {
             commands::device_sync_new_code,
             commands::device_sync_configure,
             commands::device_sync_control,
+            commands::device_sync_resolve,
             commands::device_sync_take,
             commands::device_sync_send,
         ]))

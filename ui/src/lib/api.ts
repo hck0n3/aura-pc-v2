@@ -1523,7 +1523,17 @@ export interface RemotePlayback {
 	/** 0 to 1000. */
 	volume: number | null;
 }
+export interface LibrarySyncStatus {
+	state: 'off' | 'waiting' | 'syncing' | 'synced' | 'failed' | 'full' | 'outdated';
+	known: number;
+	pending: number;
+	/** Removals from other devices waiting for the user. */
+	held: number;
+	/** When it was last up to date, ms; 0 = not since the app started. */
+	at: number;
+}
 export interface DeviceSyncStatus {
+	library: LibrarySyncStatus | null;
 	connection: 'off' | 'connecting' | 'connected';
 	pairedBy: 'code' | 'license' | null;
 	deviceId: string;
@@ -1550,8 +1560,18 @@ export const deviceSyncStatus = () => invoke<DeviceSyncStatus | null>('device_sy
 /** Joins the devices that share a code (typed, or the link in a pairing QR). Empty leaves them. */
 export const deviceSyncSetCode = (code: string) => invoke<void>('device_sync_set_code', { code });
 export const deviceSyncNewCode = () => invoke<void>('device_sync_new_code');
-export const deviceSyncConfigure = (o: { name?: string; auto?: boolean; handoff?: boolean }) =>
-	invoke<void>('device_sync_configure', o);
+export const deviceSyncConfigure = (o: {
+	name?: string;
+	auto?: boolean;
+	handoff?: boolean;
+	library?: boolean;
+}) => invoke<void>('device_sync_configure', o);
+/** Answers the removals held back: apply them here, or give those things back to the others. */
+export const deviceSyncResolve = (apply: boolean) =>
+	invoke<void>('device_sync_resolve', { apply });
+/** Another device changed the playlists or the history here. */
+export const onPlaylistsSynced = (cb: () => void): Promise<UnlistenFn> =>
+	listen('playlists-synced', () => cb());
 export const deviceSyncControl = (order: SyncOrder) => invoke<void>('device_sync_control', { order });
 /** "Continue here". */
 export const deviceSyncTake = (device: string) => invoke<void>('device_sync_take', { device });

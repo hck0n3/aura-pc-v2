@@ -13,7 +13,9 @@
 
 pub mod code;
 pub mod host;
+pub mod library;
 pub mod now;
+mod registers;
 #[cfg(test)]
 mod room_tests;
 
@@ -71,6 +73,8 @@ pub trait Host: Send + Sync + 'static {
     /// The whole picture for the UI, whenever it changed.
     fn publish(&self, status: Value);
     fn notice(&self, notice: Notice);
+    /// Another device changed the playlists or the history here.
+    fn library_applied(&self);
     fn connect(&self, url: String) -> Boxed<Result<Socket, String>>;
 }
 
@@ -86,6 +90,8 @@ pub struct Config {
     /// Pair by the licence when there is no code.
     pub auto: bool,
     pub handoff: bool,
+    /// Keep the playlists and the history equal on every device.
+    pub library: bool,
     pub name: String,
     pub device_id: String,
     /// The licence's key and purchase email.
@@ -202,6 +208,11 @@ enum Event {
         reported_at: i64,
     },
     QueueUnconfirmed(u64),
+    LibraryChanged,
+    ResolveHeld {
+        apply: bool,
+    },
+    Library(library::Out),
 }
 
 // ── the door for the rest of the app ─────────────────────────────────────────────────────────────
@@ -238,6 +249,16 @@ pub fn redirect(order: Order) -> bool {
     remote
 }
 
+/// The playlists or the history changed here (db.rs).
+pub fn library_changed() {
+    emit(Event::LibraryChanged);
+}
+
+/// Apply the removals held back, or give those things back to the other devices.
+pub fn resolve_held(apply: bool) {
+    emit(Event::ResolveHeld { apply });
+}
+
 /// Another device is being shown: nothing may start sounding here on its own.
 pub fn remote_in_charge() -> bool {
     REMOTE.load(Ordering::Relaxed)
@@ -264,12 +285,14 @@ pub fn status() -> Value {
 /// Start the engine for the life of the app.
 pub fn spawn(state: std::sync::Arc<crate::state::AppState>) {
     let app = state.app.clone();
+    let db = state.db.clone();
     let host = std::sync::Arc::new(host::AppHost(state));
     let (tx, rx) = unbounded_channel();
     if EVENTS.set(tx.clone()).is_err() {
         return;
     }
-    let engine = Engine::new(host, tx, |remote, status| {
+    let library = spawn_library(db, tx.clone());
+    let engine = Engine::new(host, tx, library, |remote, status| {
         REMOTE.store(remote, Ordering::Relaxed);
         *LAST_STATUS.lock().unwrap() = Some(status);
     });
@@ -278,6 +301,18 @@ pub fn spawn(state: std::sync::Arc<crate::state::AppState>) {
     // The license (license.rs) says so when a phone paired this computer or the key changed.
     use tauri::Listener;
     app.listen_any("device-sync-refresh", |_| refresh());
+}
+
+fn spawn_library(
+    db: std::sync::Arc<crate::db::Db>,
+    engine: UnboundedSender<Event>,
+) -> UnboundedSender<library::Event> {
+    let (tx, rx) = unbounded_channel();
+    let library = library::Library::new(db, move |out| {
+        let _ = engine.send(Event::Library(out));
+    });
+    tauri::async_runtime::spawn(library.run(rx));
+    tx
 }
 
 pub(crate) fn now_ms() -> i64 {
@@ -322,6 +357,8 @@ struct Published {
 struct Engine<H: Host> {
     host: std::sync::Arc<H>,
     tx: UnboundedSender<Event>,
+    library: UnboundedSender<library::Event>,
+    library_status: Value,
     /// Tells the rest of the app whether another device is in charge, with the UI's picture.
     mirror: Box<dyn Fn(bool, Value) + Send + Sync>,
     config: Config,
@@ -360,11 +397,14 @@ impl<H: Host> Engine<H> {
     fn new(
         host: std::sync::Arc<H>,
         tx: UnboundedSender<Event>,
+        library: UnboundedSender<library::Event>,
         mirror: impl Fn(bool, Value) + Send + Sync + 'static,
     ) -> Self {
         Self {
             host,
             tx,
+            library,
+            library_status: Value::Null,
             mirror: Box::new(mirror),
             config: Config::default(),
             paired_by: None,
@@ -413,6 +453,10 @@ impl<H: Host> Engine<H> {
         });
     }
 
+    fn tell_library(&self, ev: library::Event) {
+        let _ = self.library.send(ev);
+    }
+
     fn server_now(&self) -> i64 {
         now_ms() + self.server_offset
     }
@@ -429,6 +473,15 @@ impl<H: Host> Engine<H> {
     async fn handle(&mut self, ev: Event) {
         match ev {
             Event::Refresh => self.reconfigure(),
+            Event::LibraryChanged => self.tell_library(library::Event::Changed),
+            Event::ResolveHeld { apply } => {
+                self.tell_library(library::Event::Resolve { apply });
+            }
+            Event::Library(library::Out::Send(m)) => {
+                self.send(m);
+            }
+            Event::Library(library::Out::Status(s)) => self.library_status = s,
+            Event::Library(library::Out::Applied) => self.host.library_applied(),
             Event::Poke => {
                 if self.connected && !std::mem::replace(&mut self.poked, true) {
                     self.later(POKE_SETTLE, Event::Report);
@@ -461,6 +514,7 @@ impl<H: Host> Engine<H> {
                     self.link_lost_at = now_ms();
                 }
                 self.connected = false;
+                self.tell_library(library::Event::Disconnected);
                 self.out = None;
                 self.devices.clear();
                 if replaced {
@@ -519,6 +573,9 @@ impl<H: Host> Engine<H> {
         self.remote = None;
         self.asked = None;
         self.published = None;
+        self.tell_library(library::Event::Disconnected);
+        let room = self.config.room().filter(|_| self.config.library).map(|(room, _)| room);
+        self.tell_library(library::Event::Room(room));
         let url = self.config.url();
         self.paired_by = url.as_ref().map(|(_, by)| *by);
         if let Some((url, by)) = url {
@@ -535,6 +592,10 @@ impl<H: Host> Engine<H> {
                     self.server_offset = t - now_ms();
                 }
                 self.connected = true;
+                self.tell_library(library::Event::Connected {
+                    lib: m["lib"].as_i64().unwrap_or(0),
+                    clock: self.server_offset,
+                });
                 self.set_devices(&m["devices"]);
                 self.nows.clear();
                 let listed =
@@ -546,6 +607,7 @@ impl<H: Host> Engine<H> {
                 self.published = None;
                 self.settle(true).await;
             }
+            "lib_state" | "lib_ops" | "lib_ack" => self.tell_library(library::Event::Message(m)),
             "devices" => self.set_devices(&m["devices"]),
             "now" => {
                 self.heard(&m["state"]);
@@ -580,7 +642,7 @@ impl<H: Host> Engine<H> {
 
     fn heard(&mut self, state: &Value) {
         let Some(state) = NowState::parse(state, self.server_now()) else { return };
-        let newer = self.nows.get(&state.device_id).is_none_or(|old| state.at_ms >= old.at_ms);
+        let newer = self.nows.get(&state.device_id).map_or(true, |old| state.at_ms >= old.at_ms);
         if newer {
             self.nows.insert(state.device_id.clone(), state);
         }
@@ -832,7 +894,7 @@ impl<H: Host> Engine<H> {
         let state = self.host.now(now::TAKE_AHEAD, now::TAKE_ITEMS_CHARS).await;
         let mut state = state.ok_or(Notice::NothingPlaying)?;
         let local = |i: &NowItem| !host::travels(&i.id);
-        if state.current().is_none_or(local) {
+        if state.current().map_or(true, local) {
             return Err(Notice::LocalFile);
         }
         let dropped = state.items[..state.index].iter().filter(|i| local(i)).count();
@@ -1031,6 +1093,7 @@ impl<H: Host> Engine<H> {
             "qr": code.as_deref().and_then(|c| license::link::qr_path(&code::pair_link(c)))
                 .map(|(path, side)| json!({ "path": path, "side": side })),
             "devices": self.devices,
+            "library": self.library_status,
             "remote": remote,
         });
         if same_status(&status, &self.last_status) {

@@ -3,7 +3,7 @@
 import * as api from './api';
 import type { DeviceSyncStatus, SyncNotice } from './api';
 import { t } from './i18n.svelte';
-import { toast } from './player.svelte';
+import { refreshLocalPlaylists, toast } from './player.svelte';
 
 export const devices = $state<{ status: DeviceSyncStatus | null }>({ status: null });
 
@@ -29,7 +29,11 @@ function say(n: SyncNotice): void {
 }
 
 export function initDevices(): () => void {
-	const subs = [api.onDeviceSync((s) => (devices.status = s)), api.onDeviceSyncNotice(say)];
+	const subs = [
+		api.onDeviceSync((s) => (devices.status = s)),
+		api.onDeviceSyncNotice(say),
+		api.onPlaylistsSynced(refreshLocalPlaylists)
+	];
 	api.deviceSyncStatus()
 		.then((s) => (devices.status ??= s))
 		.catch(() => {});

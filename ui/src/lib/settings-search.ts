@@ -258,6 +258,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.devices.status'],
 			['settings.devices.auto', 'settings.devices.auto_hint'],
 			['settings.devices.handoff', 'settings.devices.handoff_hint'],
+			['settings.devices.library', 'settings.devices.library_hint'],
 			['settings.devices.name', 'settings.devices.name_hint']
 		]
 	],

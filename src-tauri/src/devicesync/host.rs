@@ -17,6 +17,7 @@ pub const CODE: &str = "device_sync_code";
 pub const SERVER: &str = "device_sync_server";
 pub const AUTO: &str = "device_sync_auto";
 pub const HANDOFF: &str = "device_sync_handoff";
+pub const LIBRARY: &str = "device_sync_library";
 pub const NAME: &str = "device_sync_name";
 pub const DEVICE_ID: &str = "device_sync_id";
 
@@ -177,6 +178,7 @@ impl Host for AppHost {
             code: text(CODE),
             auto: on(&self.0, AUTO),
             handoff: on(&self.0, HANDOFF),
+            library: on(&self.0, LIBRARY),
             name: name.chars().take(40).collect(),
             device_id: text(DEVICE_ID),
             licence: crate::license::sync_identity(db),
@@ -193,6 +195,10 @@ impl Host for AppHost {
 
     fn notice(&self, notice: Notice) {
         let _ = self.0.app.emit("device-sync-notice", notice);
+    }
+
+    fn library_applied(&self) {
+        let _ = self.0.app.emit("playlists-synced", ());
     }
 
     fn connect(&self, url: String) -> Boxed<Result<Socket, String>> {

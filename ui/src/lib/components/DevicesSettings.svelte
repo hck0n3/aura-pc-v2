@@ -37,10 +37,19 @@
 		);
 	});
 
+	const library = $derived(devices.status?.library);
+	const libraryText = $derived.by(() => {
+		const hint = t('settings.devices.library_hint');
+		if (!library || library.state === 'off') return hint;
+		return `${hint} ${t(`settings.devices.library_${library.state}`)}`;
+	});
+	const resolve = (apply: boolean) =>
+		api.deviceSyncResolve(apply).catch((e) => toast.error(String(e)));
+
 	const iconOf = (kind: string) =>
 		kind === 'pc' ? ComputerIcon : kind === 'tv' ? Tv01Icon : kind === 'tablet' ? Tablet01Icon : SmartPhone01Icon;
 
-	function toggle(key: 'auto' | 'handoff', on: boolean) {
+	function toggle(key: 'auto' | 'handoff' | 'library', on: boolean) {
 		settings[`device_sync_${key}`] = on ? 'true' : 'false';
 		api.deviceSyncConfigure({ [key]: on }).catch((e) => toast.error(String(e)));
 	}
@@ -108,6 +117,18 @@
 		checked={isOn('handoff')}
 		onCheckedChange={(v) => toggle('handoff', v)}
 	/>{/snippet}
+{#snippet librarySwitch()}<Switch
+		checked={isOn('library')}
+		onCheckedChange={(v) => toggle('library', v)}
+	/>{/snippet}
+{#snippet heldButtons()}
+	<Button size="sm" variant="outline" onclick={() => resolve(false)}>
+		{t('settings.devices.held_keep')}
+	</Button>
+	<Button size="sm" variant="destructive" onclick={() => resolve(true)}>
+		{t('settings.devices.held_apply')}
+	</Button>
+{/snippet}
 {#snippet nameInput()}
 	<Input
 		class="w-52"
@@ -181,6 +202,14 @@
 			desc: t('settings.devices.handoff_hint'),
 			control: handoffSwitch
 		})}
+		{@render row({ title: t('settings.devices.library'), desc: libraryText, control: librarySwitch })}
+		{#if library?.held}
+			{@render row({
+				title: t('settings.devices.held', { count: library.held }),
+				desc: t('settings.devices.held_hint'),
+				control: heldButtons
+			})}
+		{/if}
 		{@render row({ title: t('settings.devices.name'), desc: t('settings.devices.name_hint'), control: nameInput })}
 	</div>
 </section>

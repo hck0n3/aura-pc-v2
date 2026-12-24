@@ -278,6 +278,7 @@ impl Db {
         // Same for the AlbumArtist tag, which older scans read but never stored. The SCAN_VERSION
         // bump in local.rs is what refills it; this only makes the column exist.
         let _ = conn.execute("ALTER TABLE local_tracks ADD COLUMN album_artist TEXT", []);
+        let _ = conn.execute_batch(crate::devicesync::library::SCHEMA);
         // Older rows get pos = id so their relative order remains unchanged after adding position ordering.
         let _ = conn.execute("ALTER TABLE local_playlist_tracks ADD COLUMN pos INTEGER", []);
         let _ = conn.execute("UPDATE local_playlist_tracks SET pos = id WHERE pos IS NULL", []);
@@ -481,6 +482,11 @@ impl Db {
         stmt.query_map([prefix], |r| Ok((r.get(0)?, r.get(1)?)))
             .map(|rows| rows.flatten().collect())
             .unwrap_or_default()
+    }
+
+    /// The connection, for a module that keeps tables of its own (devicesync/library.rs).
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.0.lock().unwrap()
     }
 
     pub fn delete_setting(&self, key: &str) {
@@ -901,6 +907,7 @@ impl Db {
         now: i64,
         secs: i64,
     ) -> Option<i64> {
+        crate::devicesync::library_changed();
         let conn = self.0.lock().unwrap();
         let _ = conn.execute(
             "INSERT INTO listen_songs(video_id, song_json) VALUES(?1, ?2)
@@ -1131,6 +1138,7 @@ impl Db {
     // happened: a playlist edit that silently did nothing is a lost edit.
 
     pub fn create_local_playlist(&self, title: &str, now: i64) -> rusqlite::Result<i64> {
+        crate::devicesync::library_changed();
         let conn = self.0.lock().unwrap();
         conn.execute(
             "INSERT INTO local_playlists(title, created_at, updated_at) VALUES(?1, ?2, ?2)",
@@ -1205,6 +1213,7 @@ impl Db {
         songs: &[(String, String)],
         now: i64,
     ) -> rusqlite::Result<Vec<bool>> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let exists: bool =
@@ -1240,6 +1249,7 @@ impl Db {
         before: Option<i64>,
         now: i64,
     ) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let mut ids = {
@@ -1287,6 +1297,7 @@ impl Db {
 
     /// Put the playlist's rows in this order (row ids). Scoped to the playlist like the removal.
     pub fn order_local_playlist(&self, id: i64, rows: &[i64], now: i64) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         for (pos, row) in rows.iter().enumerate() {
@@ -1307,6 +1318,7 @@ impl Db {
         rows: &[i64],
         now: i64,
     ) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         for row in rows {
@@ -1328,6 +1340,7 @@ impl Db {
         description: Option<&str>,
         now: i64,
     ) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let conn = self.0.lock().unwrap();
         let n = conn.execute(
             "UPDATE local_playlists SET title = COALESCE(?1, title),
@@ -1341,6 +1354,7 @@ impl Db {
     }
 
     pub fn delete_local_playlist(&self, id: i64) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM local_playlist_tracks WHERE playlist_id = ?1", [id])?;

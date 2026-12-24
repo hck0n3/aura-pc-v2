@@ -17,6 +17,7 @@ async fn fake_room() -> String {
     struct Room {
         members: HashMap<String, (Value, UnboundedSender<String>)>,
         nows: HashMap<String, Value>,
+        library: Vec<Value>,
     }
     impl Room {
         fn devices(&self) -> Vec<Value> {
@@ -86,6 +87,23 @@ async fn fake_room() -> String {
                             let t = if sent { "cmd_ok" } else { "cmd_fail" };
                             let _ = tx.send(json!({ "t": t, "cmd": m["cmd"] }).to_string());
                         }
+                        "lib_push" => {
+                            let ops = m["ops"].as_array().unwrap();
+                            room.library.extend(ops.iter().cloned());
+                            let ids: Vec<_> = ops.iter().map(|o| o[3].clone()).collect();
+                            let seq = room.library.len();
+                            let _ = tx.send(json!({ "t": "lib_ack", "ids": ids }).to_string());
+                            room.others(&me, &json!({ "t": "lib_ops", "seq": seq }));
+                        }
+                        "lib_pull" => {
+                            let since = m["since"].as_u64().unwrap() as usize;
+                            let to = room.library.len().min(since + 100);
+                            let page = json!({
+                                "t": "lib_state", "items": &room.library[since..to],
+                                "seq": to, "more": to < room.library.len(),
+                            });
+                            let _ = tx.send(page.to_string());
+                        }
                         _ => {}
                     }
                 }
@@ -102,6 +120,7 @@ struct FakeHost {
     events: OnceLock<UnboundedSender<Event>>,
     status: Mutex<Value>,
     notices: Mutex<Vec<Notice>>,
+    db: Arc<crate::db::Db>,
 }
 
 #[derive(Default)]
@@ -195,6 +214,7 @@ impl Host for FakeHost {
     fn notice(&self, notice: Notice) {
         self.notices.lock().unwrap().push(notice);
     }
+    fn library_applied(&self) {}
     fn connect(&self, url: String) -> Boxed<Result<Socket, String>> {
         Box::pin(host::connect(url))
     }
@@ -259,6 +279,7 @@ async fn device((server, code): &(String, String), name: &str) -> Arc<FakeHost> 
             server: server.clone(),
             code: code.clone(),
             handoff: true,
+            library: true,
             name: name.into(),
             device_id: new_device_id(),
             ..Config::default()
@@ -267,13 +288,50 @@ async fn device((server, code): &(String, String), name: &str) -> Arc<FakeHost> 
         events: OnceLock::new(),
         status: Mutex::default(),
         notices: Mutex::default(),
+        db: Arc::new(crate::db::Db::open(std::path::Path::new(":memory:")).unwrap()),
     });
     let (tx, rx) = unbounded_channel();
     let _ = host.events.set(tx.clone());
-    tokio::spawn(Engine::new(host.clone(), tx, |_, _| {}).run(rx));
+    let library = spawn_library(host.db.clone(), tx.clone());
+    tokio::spawn(Engine::new(host.clone(), tx, library, |_, _| {}).run(rx));
     host.tell(Event::Refresh);
     until("connected", || host.status.lock().unwrap()["connection"] == "connected").await;
     host
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_library_goes_through_the_same_link() {
+    let room = meeting().await;
+    let pc = device(&room, "PC").await;
+    let phone = device(&room, "Phone").await;
+    let list = pc.db.create_local_playlist("Lista", 1).unwrap();
+    // More than one batch, so the pushes and their answers interleave.
+    let songs: Vec<_> = (0..250)
+        .map(|i| {
+            let id = format!("s{i:03}");
+            let song = innertube::SongItem { video_id: id.clone(), ..Default::default() };
+            (id, serde_json::to_string(&song).unwrap())
+        })
+        .collect();
+    pc.db.add_local_playlist_tracks(list, &songs, 1).unwrap();
+    pc.tell(Event::LibraryChanged);
+    let arrived = || {
+        let there = phone.db.local_playlists();
+        there.first().map_or(0, |p| phone.db.local_playlist_tracks(p.id).len())
+    };
+    until("the whole list is there", || arrived() == 250).await;
+    let there = phone.db.local_playlists()[0].id;
+    let row = phone.db.local_playlist_tracks(there)[0].0;
+    phone.db.remove_local_playlist_tracks(there, &[row], 2).unwrap();
+    phone.db.edit_local_playlist(there, Some("Otra"), None, 2).unwrap();
+    phone.tell(Event::LibraryChanged);
+    until("the changes come back", || {
+        let p = pc.db.local_playlist(list).unwrap();
+        p.title == "Otra" && p.count == 249
+    })
+    .await;
+    let settled = |h: &FakeHost| h.status.lock().unwrap()["library"]["pending"] == 0;
+    until("nothing left to send", || settled(&pc) && settled(&phone)).await;
 }
 
 // One test, in order: `USER_START` is the process's.

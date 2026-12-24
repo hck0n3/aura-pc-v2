@@ -1389,8 +1389,7 @@ pub async fn get_library(state: St<'_>) -> Result<Vec<BrowseItem>, String> {
     }
     // The playlists on this machine next, signed in or not: they belong to no account.
     let at = usize::from(items.first().is_some_and(|i| i.id == ON_REPEAT_ID));
-    let local: Vec<BrowseItem> =
-        state.db.local_playlists().iter().map(|p| local_playlist_card(&state, p)).collect();
+    let local = local_playlist_cards(&state);
     items.splice(at..at, local);
     // A card has nowhere to put two images, so a custom cover simply is the artwork here.
     for item in &mut items {
@@ -1943,6 +1942,20 @@ pub async fn add_to_playlist(
     // Also on `false`: YouTube refusing a duplicate means the playlist holds the track, which is
     // exactly what the index should say. A stale index is how it got asked in the first place.
     state.db.add_playlist_track(&playlist_id, &video_id);
+    if let Some(copy) = state.db.synced_copy(&playlist_id) {
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(client) = metadata_client(&state) else { return };
+            let Ok(next) = state.it.next(client, Some(&video_id), None).await else { return };
+            let Some(song) = next.items.into_iter().find(|i| i.video_id == video_id) else {
+                return;
+            };
+            if let Ok(json) = serde_json::to_string(&song) {
+                let now = crate::db::now_secs();
+                let _ = state.db.add_local_playlist_tracks(copy, &[(video_id, json)], now);
+            }
+        });
+    }
     Ok(added)
 }
 
@@ -1964,6 +1977,7 @@ pub async fn remove_from_playlist(
         .await
         .map_err(|e| e.to_string())?;
     state.db.remove_playlist_track(&playlist_id, &video_id);
+    remove_from_synced_copy(&state, &playlist_id, &[&video_id]);
     Ok(())
 }
 
@@ -1993,7 +2007,26 @@ pub async fn remove_many_from_playlist(
     for (video_id, _) in &tracks {
         state.db.remove_playlist_track(&playlist_id, video_id);
     }
+    let gone: Vec<&str> = tracks.iter().map(|(video_id, _)| video_id.as_str()).collect();
+    remove_from_synced_copy(&state, &playlist_id, &gone);
     Ok(())
+}
+
+/// The user's other devices learn about an edit to a YouTube playlist from the copy kept here
+/// (devicesync/library.rs).
+fn remove_from_synced_copy(state: &Arc<AppState>, playlist_id: &str, video_ids: &[&str]) {
+    let Some(copy) = state.db.synced_copy(playlist_id) else { return };
+    let rows: Vec<i64> = state
+        .db
+        .local_playlist_tracks(copy)
+        .into_iter()
+        .filter(|(_, json, _)| {
+            serde_json::from_str::<SongItem>(json)
+                .is_ok_and(|s| video_ids.contains(&s.video_id.as_str()))
+        })
+        .map(|(row, ..)| row)
+        .collect();
+    let _ = state.db.remove_local_playlist_tracks(copy, &rows, crate::db::now_secs());
 }
 
 /// Move a track within a playlist. `before_set_video_id` None = move to the end;
@@ -2083,7 +2116,11 @@ pub async fn edit_playlist_details(
             privacy,
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if let (Some(copy), Some(name)) = (state.db.synced_copy(&playlist_id), name.as_deref()) {
+        let _ = state.db.edit_local_playlist(copy, Some(name), None, crate::db::now_secs());
+    }
+    Ok(())
 }
 
 /// Custom playlist artwork, in both places it lives.
@@ -2285,6 +2322,9 @@ pub async fn delete_playlist(state: St<'_>, playlist_id: String) -> Result<(), S
     }
     let client = editable_playlist(&state, &playlist_id)?;
     state.it.delete_playlist(client, &playlist_id).await.map_err(|e| e.to_string())?;
+    if let Some(copy) = state.db.synced_copy(&playlist_id) {
+        let _ = state.db.delete_local_playlist(copy);
+    }
     state.db.forget_playlist(&playlist_id);
     crate::import::forget_source(&state, &playlist_id);
     Ok(())
@@ -2336,6 +2376,18 @@ fn local_playlist_card(state: &Arc<AppState>, p: &crate::db::LocalPlaylist) -> B
     }
 }
 
+/// Without the ones that are copies of a playlist the signed-in account already lists: those exist so
+/// the user's other devices can be told about them (devicesync/library.rs).
+fn local_playlist_cards(state: &Arc<AppState>) -> Vec<BrowseItem> {
+    let twice = if state.it.is_logged_in() {
+        state.db.synced_duplicates()
+    } else {
+        std::collections::HashSet::new()
+    };
+    let own = state.db.local_playlists();
+    own.iter().filter(|p| !twice.contains(&p.id)).map(|p| local_playlist_card(state, p)).collect()
+}
+
 fn local_playlist_page(state: &Arc<AppState>, id: &str) -> Result<PlaylistPage, String> {
     let key = local_key(id)?;
     let p = state.db.local_playlist(key).ok_or(GONE)?;
@@ -2384,7 +2436,7 @@ fn remove_local_rows(state: &Arc<AppState>, playlist_id: &str, rows: &[i64]) -> 
 /// library can't be fetched, since these need no network.
 #[tauri::command]
 pub async fn local_playlists(state: St<'_>) -> Result<Vec<BrowseItem>, String> {
-    Ok(state.db.local_playlists().iter().map(|p| local_playlist_card(&state, p)).collect())
+    Ok(local_playlist_cards(&state))
 }
 
 /// Add tracks to a playlist on this machine, answering per track whether it went in (`false`: it
@@ -3449,17 +3501,25 @@ pub fn device_sync_configure(
     name: Option<String>,
     auto: Option<bool>,
     handoff: Option<bool>,
+    library: Option<bool>,
 ) {
     use crate::devicesync::host;
     if let Some(name) = name {
         state.db.set_setting(host::NAME, name.trim());
     }
-    for (key, on) in [(host::AUTO, auto), (host::HANDOFF, handoff)] {
+    for (key, on) in [(host::AUTO, auto), (host::HANDOFF, handoff), (host::LIBRARY, library)] {
         if let Some(on) = on {
             state.db.set_setting(key, if on { "true" } else { "false" });
         }
     }
     crate::devicesync::refresh();
+}
+
+/// The answer to the removals from other devices that were held back: apply them here, or keep what is
+/// here and give it back to the others.
+#[tauri::command]
+pub fn device_sync_resolve(apply: bool) {
+    crate::devicesync::resolve_held(apply);
 }
 
 /// An order for the device in charge, from its bar.
