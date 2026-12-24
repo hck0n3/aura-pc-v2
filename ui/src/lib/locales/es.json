@@ -1259,7 +1259,8 @@
 		"unreachable": "No se pudo conectar con YouTube Music. Comprueba tu conexión.",
 		"offline_title": "Sin conexión",
 		"offline_body": "Aura no pudo conectarse a YouTube Music. Comprueba tu conexión a internet e intenta de nuevo.",
-		"generic_title": "Algo salió mal"
+		"generic_title": "Algo salió mal",
+		"needs_account": "YouTube pide una cuenta para reproducir en esta conexión. Inicia sesión con Google desde el menú de cuenta, arriba."
 	},
 	"search": {
 		"recent": "Búsquedas recientes",
@@ -2288,6 +2289,7 @@
 		"label": "Pedir música",
 		"hint": "Algo tranquilo para estudiar…",
 		"empty": "No encontré nada para eso. Prueba describiéndolo de otra forma.",
+		"unreachable": "YouTube Music no respondió. Inténtalo de nuevo en un momento.",
 		"card_subtitle": "Describe un momento y empieza a sonar",
 		"working": "Buscando música…",
 		"working_count": "{done} de {total} listas",

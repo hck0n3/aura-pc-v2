@@ -222,6 +222,9 @@ pub struct InnerTube {
     /// Pinged when a response's `Set-Cookie` actually changed the stored jar, so the app can
     /// write the rotated cookie back to disk. See [`InnerTube::absorb_cookies`].
     cookie_changed: Arc<Notify>,
+    /// Set in the clones [`InnerTube::as_account_in`] hands out: every search carries the account,
+    /// and all is asked in this language and country.
+    account_locale: Option<Locale>,
     /// Where `post` sends to: [`BASE_URL`], except in tests, which point it at a local server.
     base_url: String,
 }
@@ -249,15 +252,27 @@ impl InnerTube {
             session_rejected: Arc::new(Notify::new()),
             heal: Arc::new(watch::Sender::new(HealState::default())),
             cookie_changed: Arc::new(Notify::new()),
+            account_locale: None,
             base_url: BASE_URL.to_owned(),
         })
     }
 
     /// The same client with no account, asking in another language and country. What is hidden or
-    /// blocked stays so.
+    /// blocked stays so, and so does the visitor: YouTube trusts one with no visitor at all less.
     pub fn anonymous_in(&self, locale: Locale) -> InnerTube {
-        let session = Session { locale, ..Session::default() };
-        InnerTube { session: Arc::new(RwLock::new(session)), ..self.clone() }
+        let session = Session { locale, visitor_data: self.visitor_data(), ..Session::default() };
+        InnerTube { session: Arc::new(RwLock::new(session)), account_locale: None, ..self.clone() }
+    }
+
+    /// The account's client asking in another language and country, with the account in its searches
+    /// too, for when YouTube refuses the anonymous ones. They stay in the account's search history.
+    /// `None` when signed out. The session is the shared one, so a rotated cookie is not lost.
+    pub fn as_account_in(&self, locale: Locale) -> Option<InnerTube> {
+        self.is_logged_in().then(|| InnerTube { account_locale: Some(locale), ..self.clone() })
+    }
+
+    pub(crate) fn searches_as_account(&self) -> bool {
+        self.account_locale.is_some()
     }
 
     /// Point `post` somewhere else (a local test server).
@@ -417,7 +432,11 @@ impl InnerTube {
         // `onBehalfOfUser` makes Google *require* a credential: with no cookie it turns a request
         // that would have worked anonymously into a hard 401. Only send it when we can authenticate.
         let dsid = s.cookie.as_ref().and(s.data_sync_id.as_deref());
-        client.to_context(&s.locale, s.visitor_data.as_deref(), dsid)
+        client.to_context(
+            self.account_locale.as_ref().unwrap_or(&s.locale),
+            s.visitor_data.as_deref(),
+            dsid,
+        )
     }
 
     /// A context with no account attached, for requests that must not be attributed to the user:
@@ -427,7 +446,11 @@ impl InnerTube {
         client: &YouTubeClient,
     ) -> crate::models::context::Context {
         let s = self.session.read().unwrap();
-        client.to_context(&s.locale, s.visitor_data.as_deref(), None)
+        client.to_context(
+            self.account_locale.as_ref().unwrap_or(&s.locale),
+            s.visitor_data.as_deref(),
+            None,
+        )
     }
 
     /// Build a one-off authenticated context for identity validation without changing the shared
@@ -440,7 +463,11 @@ impl InnerTube {
     ) -> crate::models::context::Context {
         let s = self.session.read().unwrap();
         let dsid = s.cookie.as_ref().map(|_| data_sync_id);
-        client.to_context(&s.locale, s.visitor_data.as_deref(), dsid)
+        client.to_context(
+            self.account_locale.as_ref().unwrap_or(&s.locale),
+            s.visitor_data.as_deref(),
+            dsid,
+        )
     }
 
     /// POST a JSON body to an InnerTube endpoint with this client's headers, retrying
@@ -670,7 +697,11 @@ impl InnerTube {
         set(&mut h, "user-agent", &client.user_agent);
 
         let s = self.session.read().unwrap();
-        set(&mut h, "accept-language", &s.locale.accept_language());
+        set(
+            &mut h,
+            "accept-language",
+            &self.account_locale.as_ref().unwrap_or(&s.locale).accept_language(),
+        );
         if let Some(vd) = &s.visitor_data {
             set(&mut h, "x-goog-visitor-id", vd);
         }
@@ -1339,6 +1370,28 @@ mod tests {
         let mut it = InnerTube::new(session, None).unwrap();
         it.set_base_url(&server.base_url);
         it
+    }
+
+    #[tokio::test]
+    async fn a_search_carries_the_account_only_when_asked_to() {
+        let server = crate::test_server::MockServer::start(|_| (200, "{}".into()));
+        let it = signed_in_against(&server);
+        it.set_visitor_data(Some("visitor".into()));
+        let clients = crate::clients::Clients::bundled();
+        let web = clients.get(crate::clients::METADATA_CLIENT).unwrap();
+        let spanish = Locale { gl: "HN".into(), hl: "es".into() };
+        let anonymous = it.anonymous_in(spanish.clone());
+        anonymous.search_songs(web, "x", false).await.unwrap();
+        let account = it.as_account_in(spanish.clone()).unwrap();
+        account.search_songs(web, "x", false).await.unwrap();
+        it.search_songs(web, "x", false).await.unwrap();
+        assert!(anonymous.as_account_in(spanish).is_none());
+
+        let sent = server.requests();
+        let has = |i: usize, name: &str| sent[i].headers.iter().any(|(k, _)| k == name);
+        assert_eq!([0, 1, 2].map(|i| has(i, "cookie")), [false, true, false]);
+        assert!(has(0, "x-goog-visitor-id"));
+        assert_eq!([0, 1, 2].map(|i| sent[i].body.contains(r#""gl":"HN""#)), [true, true, false]);
     }
 
     /// #736: the ping names a brand channel in `X-Goog-PageId`, and only while requests are being

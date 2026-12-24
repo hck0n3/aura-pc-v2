@@ -3,12 +3,14 @@
 import * as api from './api';
 import { toast } from './player.svelte';
 
-export const request = $state<{ now: api.MusicRequest; focus: api.MusicFocus; field: string }>({
+export const request = $state<{ now: api.MusicRequest; focus: api.MusicFocus; field: string; last: string }>({
 	now: { phase: { kind: 'idle' }, found: null, history: [] },
 	/** The filter chosen, for the next request. */
 	focus: 'all',
 	/** What is in the text field. */
-	field: ''
+	field: '',
+	/** What was asked last, to try it again. */
+	last: ''
 });
 
 let connected = false;
@@ -22,5 +24,6 @@ export async function connectRequest() {
 
 export function ask(text: string) {
 	if (!text.trim() || request.now.phase.kind === 'working') return;
+	request.last = text;
 	api.askForMusic(text, request.focus).catch((e) => toast(String(e)));
 }

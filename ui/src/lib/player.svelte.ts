@@ -20,7 +20,7 @@ import * as pl from './personal';
 import type { Personal } from './personal';
 import { appearance } from './theme.svelte';
 import { currentLocale, pushLocaleToRust, t } from './i18n.svelte';
-import { friendlyNetError, isUnreachable } from './neterr';
+import { friendlyNetError, isUnreachable, needsAccount } from './neterr';
 import { whenBackOnline } from './reconnect';
 import { parseScrobbleConfig } from './scrobble';
 import { shuffleProgress } from './shufflememory';
@@ -1684,13 +1684,14 @@ function show(msg: string, kind: Toast['kind'], action?: ToastAction) {
 	// The one chokepoint every `toast.error(String(e))` and every `playback-error` event goes
 	// through, so a dead connection is worded once here instead of at forty call sites. Anything
 	// that isn't a network failure (including every `t()` string passing through) is untouched.
-	ui.toast = { msg: friendlyNetError(msg, t('errors.unreachable')), kind, action };
-	// One with a button stays long enough to reach it.
+	const text = needsAccount(msg) ? t('errors.needs_account') : msg;
+	ui.toast = { msg: friendlyNetError(text, t('errors.unreachable')), kind, action };
+	// One with a button stays long enough to reach it, and an error long enough to be read.
 	setTimeout(
 		() => {
 			if (seq === id) ui.toast = null;
 		},
-		action ? 8000 : 2500
+		action || kind === 'error' ? 8000 : 2500
 	);
 }
 
