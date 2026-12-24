@@ -14,6 +14,7 @@ mod commands;
 mod db;
 mod devicesync;
 mod diagnostics;
+mod dictation;
 mod discography;
 mod discover;
 mod downloads;
@@ -122,10 +123,10 @@ fn spawn_heap_trimmer() {
 /// **259 MiB → 247 MiB** PSS at T+180s (236 → 223 at T+60s).
 ///
 /// `media` is the one exception, and only the main window passes `true`: the player view draws a
-/// `<video>` for music videos (plan 031), and names a song by the microphone (`media_stream` and
+/// `<video>` for music videos (plan 031), and listens to the microphone (`media_stream` and
 /// `webaudio`). The video is a plain `<video src>`, so `mediasource`, `media_capabilities`,
-/// `encrypted_media`, `webrtc` and `webgl` all stay off. The mini player has no video surface, so it keeps the whole media stack off. WebGL
-/// comes back on in the main window only while the ambient light is on ([`set_webgl`]).
+/// `encrypted_media`, `webrtc` and `webgl` all stay off. The mini player has no video surface, so it
+/// keeps the whole media stack off. WebGL comes back on in the main window only while the ambient light is on ([`set_webgl`]).
 ///
 /// Applies to one webview, because WebKit settings are per-view: the main window and the mini
 /// player each cost their own web process, so each has to be told. The hidden cipher/PoToken
@@ -159,7 +160,8 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
             settings.set_enable_page_cache(false);
             settings.set_enable_media(media);
             settings.set_enable_mediasource(false);
-            // The microphone, for naming the song playing in the room: only the main window asks.
+            // The microphone, for asking for music by voice and naming the song playing in the room:
+            // only the main window asks.
             settings.set_enable_media_stream(media);
             settings.set_enable_media_capabilities(false);
             settings.set_enable_encrypted_media(false);
@@ -201,7 +203,7 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
 }
 
 /// WebKitGTK refuses the microphone unless the app answers for the user; Windows and macOS ask them
-/// on their own. The page only opens it from the "listen" button, and never the camera.
+/// on their own. The page only opens it from a button, and never the camera.
 #[cfg(target_os = "linux")]
 fn allow_microphone(webview: &webkit2gtk::WebView) {
     use webkit2gtk::glib::prelude::Cast;
@@ -1616,6 +1618,13 @@ pub fn run() {
             commands::dismiss_music_request,
             commands::forget_music_request,
             commands::suggest_for_music_request,
+            commands::dictation_model,
+            commands::dictation_download,
+            commands::dictation_cancel_download,
+            commands::dictation_start,
+            commands::dictation_feed,
+            commands::dictation_finish,
+            commands::dictation_stop,
             commands::search,
             commands::search_all,
             commands::search_suggestions,

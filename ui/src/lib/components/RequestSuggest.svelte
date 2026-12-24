@@ -1,11 +1,20 @@
 <script lang="ts">
 	// The text field of "Ask for music", with the artists and songs that fit the name being typed. A
 	// pick is written into the sentence ("something like " + "Marc Anthony"), which can go on.
+	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { ArrowUp02Icon, SparklesIcon } from '@hugeicons/core-free-icons';
+	import { ArrowUp02Icon, Mic01Icon, SparklesIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
+	import { Button } from '$lib/components/ui/button';
+	import {
+		cancelDictation,
+		connectDictation,
+		dictate,
+		dictation,
+		finishDictation
+	} from '$lib/dictation.svelte';
 	import { thumb } from '$lib/thumb';
-	import { t } from '$lib/i18n.svelte';
+	import { t, type TranslationKey } from '$lib/i18n.svelte';
 
 	let {
 		value = $bindable(''),
@@ -52,8 +61,48 @@
 
 	function send() {
 		close();
+		cancelDictation();
 		onsend();
 	}
+
+	/** The offer to download the recognizer is open. */
+	let offering = $state(false);
+	const model = $derived(dictation.model);
+	const talking = $derived(dictation.stage !== 'off');
+
+	onMount(() => {
+		connectDictation();
+		return cancelDictation;
+	});
+	// A search that starts another way ends the dictation.
+	$effect(() => {
+		if (busy) cancelDictation();
+	});
+
+	function talk() {
+		close();
+		if (talking) return finishDictation();
+		dictation.trouble = null;
+		if (model?.kind !== 'ready') offering = !offering;
+		else {
+			offering = false;
+			dictate(
+				(text) => (value = text),
+				(text) => {
+					value = text;
+					send();
+				}
+			);
+		}
+	}
+
+	const PROBLEMS: Record<string, TranslationKey> = {
+		network: 'request.voice_network',
+		disk: 'request.voice_disk',
+		verify: 'request.voice_download_failed',
+		failed: 'request.voice_download_failed'
+	};
+	const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && found.length) {
@@ -70,11 +119,16 @@
 	}
 </script>
 
+<!-- From anywhere: the microphone button has the focus while they talk. -->
+<svelte:window onkeydown={(e) => e.key === 'Escape' && cancelDictation()} />
+
 <form
 	class="relative max-w-3xl"
 	onsubmit={(e) => {
 		e.preventDefault();
-		send();
+		// While they talk, sending is saying that they are done.
+		if (talking) finishDictation();
+		else send();
 	}}
 	onfocusout={(e) => {
 		if (!e.currentTarget.contains(e.relatedTarget as Node | null)) close();
@@ -100,8 +154,32 @@
 		aria-activedescendant={active >= 0 ? `request-name-${active}` : undefined}
 		oninput={typed}
 		{onkeydown}
-		class="h-14 w-full rounded-full border border-input bg-input/30 pl-14 pr-16 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60"
+		class="h-14 w-full rounded-full border border-input bg-input/30 pl-14 {model && model.kind !== 'unsupported'
+			? 'pr-28'
+			: 'pr-16'} text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60"
 	/>
+	{#if model && model.kind !== 'unsupported'}
+		<button
+			type="button"
+			onclick={talk}
+			disabled={busy}
+			aria-pressed={talking}
+			aria-label={t(talking ? 'request.voice_done' : 'request.voice')}
+			title={t(talking ? 'request.voice_done' : 'request.voice')}
+			class="absolute right-14 top-2 grid h-10 w-10 cursor-pointer place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-40 {talking
+				? 'bg-primary/20 text-primary'
+				: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+		>
+			{#if talking}
+				<span
+					class="absolute inset-0 rounded-full bg-primary/25 transition-transform duration-100"
+					style="transform: scale({1 + dictation.level * 0.6})"
+					aria-hidden="true"
+				></span>
+			{/if}
+			<HugeiconsIcon icon={Mic01Icon} class="relative h-5 w-5" />
+		</button>
+	{/if}
 	<button
 		disabled={busy || !value.trim()}
 		aria-label={t('request.send')}
@@ -150,3 +228,50 @@
 		</div>
 	{/if}
 </form>
+
+<!-- What the microphone is doing, or what it needs. -->
+<div class="max-w-3xl" aria-live="polite">
+	{#if talking}
+		<div class="mt-3 flex items-center gap-3 px-5 text-sm">
+			<p class="flex-1 text-foreground/80">
+				{t(dictation.stage === 'opening' ? 'request.voice_opening' : 'request.voice_listening')}
+			</p>
+			<Button variant="ghost" size="sm" onclick={cancelDictation}>{t('request.cancel')}</Button>
+			<Button size="sm" onclick={finishDictation}>{t('request.voice_done')}</Button>
+		</div>
+	{:else if dictation.trouble}
+		<p class="mt-3 px-5 text-sm text-muted-foreground">
+			{t(`request.voice_${dictation.trouble}` as TranslationKey)}
+		</p>
+	{:else if offering && model?.kind === 'missing'}
+		<div class="mt-3 rounded-2xl border bg-card p-5 text-card-foreground">
+			<p class="font-semibold">{t('request.voice_get_title')}</p>
+			<p class="mt-1 text-sm text-muted-foreground">
+				{model.error
+					? t(PROBLEMS[model.error])
+					: t('request.voice_get_body', { size: mb(model.size) })}
+			</p>
+			<div class="mt-4 flex gap-2">
+				<Button size="sm" onclick={() => api.downloadSpeechModel()}>{t('request.voice_get')}</Button>
+				<Button variant="ghost" size="sm" onclick={() => (offering = false)}>
+					{t('request.voice_later')}
+				</Button>
+			</div>
+		</div>
+	{:else if model?.kind === 'downloading'}
+		{@const percent = Math.floor((model.done / model.size) * 100)}
+		<div class="mt-3 flex items-center gap-4 rounded-2xl border bg-card p-5">
+			<div class="flex-1">
+				<p class="text-sm">{t('request.voice_downloading', { percent })}</p>
+				<div class="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+					<div class="h-full bg-primary" style="width: {percent}%"></div>
+				</div>
+			</div>
+			<Button variant="ghost" size="sm" onclick={() => api.cancelSpeechModel()}>
+				{t('request.cancel')}
+			</Button>
+		</div>
+	{:else if offering && model?.kind === 'ready'}
+		<p class="mt-3 px-5 text-sm text-muted-foreground">{t('request.voice_ready')}</p>
+	{/if}
+</div>

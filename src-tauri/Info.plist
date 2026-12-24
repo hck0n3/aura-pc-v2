@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Aura listens for a few seconds to name the song that is playing around you.</string>
+	<string>Aura listens when you ask it to: to write down the music you ask for, or to name the song playing around you.</string>
 </dict>
 </plist>

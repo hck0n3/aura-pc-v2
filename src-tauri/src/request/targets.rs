@@ -14,7 +14,7 @@ const PREFIX: &str = "MR:";
 pub struct Aim {
     pub style: Option<Target>,
     pub artist: Option<Lock>,
-    /// The songs asked for are all there is (a karaoke song): the queue ends with them.
+    /// The karaoke of one song was asked for: what follows it is originals, not more karaoke.
     pub closed: bool,
 }
 

@@ -4,6 +4,7 @@ members = [
     "crates/export",
     "crates/innertube",
     "crates/player",
+    "crates/dictation",
     "crates/karaoke",
     "crates/discography",
     "crates/license",
@@ -39,6 +40,9 @@ strip = "symbols"
 
 # karaoke DSP is far too slow unoptimized in dev builds
 [profile.dev.package.karaoke]
+opt-level = 3
+
+[profile.dev.package.dictation]
 opt-level = 3
 
 [profile.dev.package.realfft]

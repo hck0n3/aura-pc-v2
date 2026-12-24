@@ -4160,6 +4160,60 @@ pub async fn suggest_for_music_request(
     Ok(session::suggest(&state, &text, &picked).await)
 }
 
+// --- Dictating a request (see `dictation`) ---
+
+#[tauri::command]
+pub async fn dictation_model(app: tauri::AppHandle) -> Result<crate::dictation::Model, String> {
+    Ok(crate::dictation::model(&app))
+}
+
+/// The UI follows the `dictation-model` event.
+#[tauri::command]
+pub async fn dictation_download(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn(async move { crate::dictation::download(&app).await });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn dictation_cancel_download(app: tauri::AppHandle) -> Result<(), String> {
+    crate::dictation::cancel_download(&app);
+    Ok(())
+}
+
+/// `rate`: of the samples to come. The answer is the id that the rest take and that the `dictation`
+/// event carries.
+#[tauri::command]
+pub async fn dictation_start(
+    app: tauri::AppHandle,
+    rate: usize,
+    hint: String,
+) -> Result<u64, String> {
+    crate::dictation::start(&app, rate, &hint)
+}
+
+/// `audio`: 16-bit little-endian mono samples, in base64. The answer is whether to go on.
+#[tauri::command]
+pub async fn dictation_feed(id: u64, audio: String) -> Result<bool, String> {
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, audio)
+        .map_err(|e| e.to_string())?;
+    let samples = bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]));
+    let samples: Vec<f32> = samples.map(|s| f32::from(s) / 32768.0).collect();
+    Ok(crate::dictation::feed(id, &samples))
+}
+
+/// Without waiting for the silence.
+#[tauri::command]
+pub async fn dictation_finish(id: u64) -> Result<(), String> {
+    crate::dictation::finish(id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn dictation_stop(id: u64) -> Result<(), String> {
+    crate::dictation::stop(id);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

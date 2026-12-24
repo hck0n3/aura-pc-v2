@@ -53,6 +53,7 @@ aura-reco = { path = "../crates/reco" }
 innertube = { path = "../crates/innertube" }
 discography = { path = "../crates/discography" }
 player = { path = "../crates/player" }
+dictation = { path = "../crates/dictation" }
 karaoke = { path = "../crates/karaoke" }
 license = { path = "../crates/license" }
 # Downloads (downloads.rs): the MP3 and MP4 writers, and squaring a cover. `image` was in the

@@ -19,6 +19,14 @@ on Linux/macOS next to the library in `<app data dir>/runtime/onnxruntime-1.24.4
   [TRvlvr/model_repo](https://github.com/TRvlvr/model_repo), only when the user asks for it, and
   checked against a pinned size and SHA-256 (`crates/karaoke/src/models.rs`).
 
+## Whisper small (dictating in "Ask for music")
+
+- OpenAI's [Whisper](https://github.com/openai/whisper), MIT License, © OpenAI, converted to ONNX and
+  quantized by the [onnx-community](https://huggingface.co/onnx-community/whisper-small) (Apache-2.0).
+- Downloaded from Hugging Face only when the user asks for it, and checked against pinned sizes and
+  SHA-256 sums (`crates/dictation/src/model.rs`). It runs on the user's computer, over the ONNX
+  Runtime below.
+
 ## ONNX Runtime 1.24.4
 
 - © Microsoft Corporation, MIT License. On Windows, `onnxruntime.dll` from the NuGet package

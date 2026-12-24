@@ -25,7 +25,7 @@ pub struct Source<'a> {
     pub size: u64,
     /// Lower or upper hex.
     pub sha256: &'a str,
-    /// Hosts the URL and every redirect may point at.
+    /// Hosts the URL and every redirect may point at; ".example.com" allows every host under it.
     pub hosts: &'a [&'a str],
     /// Refuse plain `http://` (only tests turn this off, for a local server).
     pub https_only: bool,
@@ -132,7 +132,11 @@ impl Cancel {
 fn check_url(url: &reqwest::Url, src: &Source<'_>) -> Result<(), Error> {
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
     let scheme_ok = url.scheme() == "https" || (!src.https_only && url.scheme() == "http");
-    if scheme_ok && src.hosts.iter().any(|h| h.eq_ignore_ascii_case(&host)) {
+    let host_ok = |h: &&str| match h.strip_prefix('.') {
+        Some(_) => host.ends_with(&h.to_ascii_lowercase()),
+        None => h.eq_ignore_ascii_case(&host),
+    };
+    if scheme_ok && src.hosts.iter().any(host_ok) {
         Ok(())
     } else {
         Err(Error::HostNotAllowed(format!("{}://{host}", url.scheme())))
@@ -425,6 +429,16 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
+
+    #[test]
+    fn a_dot_allows_the_hosts_under_a_domain_and_no_others() {
+        let hosts = ["huggingface.co", ".hf.co"];
+        let src = Source { url: "", size: 0, sha256: "", hosts: &hosts, https_only: true };
+        let ok = |url: &str| check_url(&reqwest::Url::parse(url).unwrap(), &src).is_ok();
+        assert!(ok("https://huggingface.co/a") && ok("https://us.aws.cdn.HF.co/a"));
+        assert!(!ok("https://evilhf.co/a") && !ok("https://hf.co.evil.com/a"));
+        assert!(!ok("https://cdn.huggingface.co/a") && !ok("http://cdn.hf.co/a"));
+    }
 
     /// What the test server does with one request.
     #[derive(Clone, Copy)]
