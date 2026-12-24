@@ -18,6 +18,7 @@ mod dictation;
 mod discography;
 mod discover;
 mod downloads;
+mod guest;
 mod home_taste;
 mod hotkeys;
 mod http;
@@ -1157,7 +1158,11 @@ pub fn run() {
 
             // Shared: the PoToken generator persists its session token through the same file,
             // and it is built before AppState takes ownership of everything else.
-            let (db, quarantined) = match Db::open_or_quarantine(&data_dir.join("aura.sqlite")) {
+            // The guest profile, when it is on, has its own database and folder (guest.rs).
+            let owner_db = guest::init(&data_dir);
+            let profile_dir = guest::dir(&data_dir);
+            std::fs::create_dir_all(&profile_dir).ok();
+            let (db, quarantined) = match Db::open_or_quarantine(&profile_dir.join("aura.sqlite")) {
                 Ok(v) => v,
                 Err(e) => fatal(
                     "Aura could not open or create its database",
@@ -1202,6 +1207,7 @@ pub fn run() {
             if let Some(config) = app.config().app.windows.first() {
                 let w =
                     http::proxied(tauri::WebviewWindowBuilder::from_config(&handle, config)?)
+                        .initialization_script(guest::page_script(&data_dir))
                         .build()?;
                 // On the main thread a failed window is handled synchronously and only logged,
                 // so a getter on a window the runtime never kept errors right away.
@@ -1315,7 +1321,10 @@ pub fn run() {
             );
 
             // Decided from what is stored before anything can play; the server is asked below.
-            let license = license::License::new(db.clone(), handle.clone());
+            let license = license::License::new(
+                owner_db.map_or_else(|| db.clone(), Arc::new),
+                handle.clone(),
+            );
             app.manage(license.clone());
 
             let (engine, engine_events) = tokio::sync::mpsc::unbounded_channel();
@@ -1414,7 +1423,7 @@ pub fn run() {
             app.manage(karaoke_engine);
             app_state.spawn_karaoke_listener();
 
-            downloads::start(app_state.clone(), &data_dir);
+            downloads::start(app_state.clone(), &profile_dir);
 
             // A custom app icon (#173) has to be pushed at each surface every launch, since only
             // the .exe/.desktop icon is baked in and that one we can't touch. Guarded, rather than
@@ -1434,7 +1443,10 @@ pub fn run() {
                 });
             }
 
-            tauri::async_runtime::spawn(discover::radar::watch(app_state.clone()));
+            // It ends in a notice, and the guest will be gone by the next one.
+            if !guest::active() {
+                tauri::async_runtime::spawn(discover::radar::watch(app_state.clone()));
+            }
 
             // First-run visitorData bootstrap, off the startup path. `set_visitor_data` writes
             // through the shared session (Arc<RwLock>), so the orchestrator's InnerTube clone sees
@@ -1698,6 +1710,7 @@ pub fn run() {
             commands::switch_account,
             commands::sign_out,
             commands::login_webview,
+            guest::switch_guest_mode,
             commands::get_google_accounts,
             commands::switch_google_account,
             commands::remove_google_account,

@@ -8,6 +8,7 @@
 	import * as Select from '$lib/components/ui/select';
 	import * as api from '$lib/api';
 	import { autoBackup, backupError, restoreBackup, saveBackup } from '$lib/backup.svelte';
+	import { isGuest } from '$lib/guest';
 	import { t } from '$lib/i18n.svelte';
 	import { toast } from '$lib/player.svelte';
 
@@ -167,14 +168,14 @@
 		})}
 		{@render row({
 			title: t('settings.backup.restore'),
-			desc: t('settings.backup.restore_hint'),
-			control: restoreButton,
+			desc: isGuest ? t('guest.not_available') : t('settings.backup.restore_hint'),
+			control: isGuest ? undefined : restoreButton,
 			tall: true
 		})}
 		{@render row({
 			title: t('settings.backup.auto'),
-			desc: t('settings.backup.auto_hint'),
-			control: autoSwitch,
+			desc: isGuest ? t('guest.not_available') : t('settings.backup.auto_hint'),
+			control: isGuest ? undefined : autoSwitch,
 			below: status?.enabled ? autoStatus : undefined,
 			tall: true
 		})}

@@ -398,7 +398,9 @@ impl License {
         let from = Some(session.from.as_str());
         let _ =
             self.app.emit("license-link", LinkEvent { from, ..LinkEvent::step(code, "received") });
-        if session.pairing != Pairing::None {
+        // The license is the computer's, but a guest never gets the phone's pairing or account.
+        let guest = crate::guest::active();
+        if !guest && session.pairing != Pairing::None {
             save_pairing(&self.db, &session.pairing);
             let _ = self.app.emit("device-sync-refresh", ());
         }
@@ -413,7 +415,7 @@ impl License {
             license = Some(status);
         }
         let mut signed_in = None;
-        if !session.cookie.is_empty() {
+        if !guest && !session.cookie.is_empty() {
             if let Some(state) = self.app.try_state::<Arc<AppState>>().map(|s| s.inner().clone()) {
                 let result = state.sign_in(session.cookie, None).await;
                 if let Err(e) = &result {

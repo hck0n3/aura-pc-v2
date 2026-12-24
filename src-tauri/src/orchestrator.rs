@@ -84,6 +84,9 @@ pub enum ResolveError {
     /// (issue #292).
     #[error("YouTube would not serve {0} without an account. Sign in from the account menu.")]
     SignInRequired(String),
+    /// The same, for a guest, who has nowhere to sign in.
+    #[error("YouTube would not serve this song without an account, and guest mode has none.")]
+    GuestSignIn,
     /// A local file that was in the library but is no longer on disk (context: local.rs).
     #[error("this file is no longer on your disk: {0}")]
     LocalMissing(String),
@@ -107,6 +110,7 @@ impl ResolveError {
             self,
             ResolveError::Unreachable(_)
                 | ResolveError::SignInRequired(_)
+                | ResolveError::GuestSignIn
                 | ResolveError::Cloud(Self::CLOUD_RECONNECT | Self::CLOUD_OFFLINE)
         )
     }
@@ -1268,7 +1272,9 @@ fn nothing_played(
     if !reached {
         return ResolveError::Unreachable(video_id.to_owned());
     }
-    if login_wanted && !logged_in {
+    if login_wanted && crate::guest::active() {
+        ResolveError::GuestSignIn
+    } else if login_wanted && !logged_in {
         ResolveError::SignInRequired(video_id.to_owned())
     } else {
         ResolveError::AllClientsFailed(video_id.to_owned())
