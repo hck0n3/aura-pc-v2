@@ -49,6 +49,7 @@ http-body-util = "0.1"
 aura-reco = { path = "../crates/reco" }
 innertube = { path = "../crates/innertube" }
 player = { path = "../crates/player" }
+dictation = { path = "../crates/dictation" }
 karaoke = { path = "../crates/karaoke" }
 souvlaki = { version = "0.8.3", default-features = false, features = ["use_zbus"] }
 futures-util = { workspace = true }

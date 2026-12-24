@@ -4,7 +4,7 @@
 pub mod ai;
 mod ai_music;
 mod karaoke;
-mod listener;
+pub mod listener;
 mod produce;
 mod search;
 pub mod session;
