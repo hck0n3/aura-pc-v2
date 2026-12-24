@@ -4,6 +4,7 @@ members = [
     "crates/innertube",
     "crates/player",
     "crates/karaoke",
+    "crates/reco",
     "src-tauri",
 ]
 

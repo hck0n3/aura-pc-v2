@@ -10,6 +10,7 @@ pub mod comments_session;
 pub mod ctoken;
 pub mod endpoints;
 pub mod models;
+pub mod radio;
 pub mod rustypipe_fallback;
 #[cfg(test)]
 mod test_server;
@@ -40,6 +41,7 @@ pub use models::player::{
     find_format, find_video_format, pick_hls_variant, AudioQuality, Format, Live, PlaybackTracking,
     PlayerResponse, StreamingData,
 };
+pub use radio::SongPage;
 pub use rustypipe_fallback::{FallbackError, StreamCandidate};
 pub use transport::{
     cookie_sapisid, generate_cpn, without_healing, Error, Healing, InnerTube, Session, Watchtime,

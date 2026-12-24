@@ -53,6 +53,9 @@ export interface SongItem {
 	queued_from?: string;
 	/** Appended by autoplay radio continuation — drives the queue's "Autoplay" divider + badge. */
 	autoplay?: boolean;
+	/** Woven in by the smart mix: a new song, not one of the list's. Its value is the title of the
+	 *  song of the list it goes with, or empty. */
+	suggested?: string;
 	/** YouTube flags the track explicit. Browse/search rows only: `/next` carries no badge, so a
 	 *  radio- or autoplay-appended track arrives without it. */
 	explicit?: boolean;
@@ -230,10 +233,14 @@ export const LOCAL_ARTIST_PREFIX = 'LOCALARTIST:';
 export const LOCAL_PLAYLIST_PREFIX = 'LOCALPLAYLIST:';
 export const isLocalPlaylist = (id: string | undefined | null): boolean =>
 	!!id && id.startsWith(LOCAL_PLAYLIST_PREFIX);
+/** A live radio station in the queue (mirrors `STATION_PREFIX` in live_radio.rs). */
+export const isStationId = (id: string | undefined | null): boolean =>
+	!!id && id.startsWith('RADIO:');
 /** Anything with no YouTube item behind it: nothing to share, no radio, no account to save it to. */
 export const isLocalId = (id: string | undefined | null): boolean =>
 	!!id &&
 	(id.startsWith(LOCAL_SONG_PREFIX) ||
+		isStationId(id) ||
 		id.startsWith(LOCAL_ALBUM_PREFIX) ||
 		id.startsWith(LOCAL_ARTIST_PREFIX) ||
 		id.startsWith(LOCAL_PLAYLIST_PREFIX));
@@ -1436,3 +1443,140 @@ export const onMatugenThemeChanged = (cb: (css: string | null) => void): Promise
 	listen<string | null>('matugen-theme-changed', (event) => cb(event.payload));
 export const startMatugenWatcher = () => invoke<void>('start_matugen_watcher');
 export const stopMatugenWatcher = () => invoke<void>('stop_matugen_watcher');
+
+// --- discovering music (src-tauri/src/discover) ------------------------------------------------
+
+/** The songs of a list its shuffle already played in the current lap. */
+export const shuffleHeard = (sourceId: string, items: SongItem[]) =>
+	invoke<string[]>('shuffle_heard', { sourceId, items });
+export const restartShuffle = (sourceId: string, items: SongItem[]) =>
+	invoke<void>('restart_shuffle', { sourceId, items });
+/** A song counted as heard, or a lap started over, here or on another device. */
+export const onShuffleMemory = (cb: () => void): Promise<UnlistenFn> =>
+	listen('shuffle-memory-changed', () => cb());
+
+/** How many songs of the list and how many new ones the mix is made of. */
+export interface SmartMix {
+	own: number;
+	suggestions: number;
+}
+/** `items` is the whole list. With no suggestions nothing plays: the caller shuffles the list. */
+export const playSmartMix = (items: SongItem[], sourceId: string, sourceName?: string) =>
+	invoke<SmartMix>('play_smart_mix', { items, sourceId, sourceName });
+export const removeSuggestions = () => invoke<void>('remove_suggestions');
+/** The suggestion was added to the list: it is one of its songs now. */
+export const keepSuggestion = (videoId: string) => invoke<void>('keep_suggestion', { videoId });
+
+export interface Release {
+	id: string;
+	artistId: string;
+	artist: string;
+	title: string;
+	kind: 'single' | 'ep' | 'album';
+	/** `YYYY-MM-DD`; absent when only the year is known. */
+	date?: string | null;
+	albumId?: string | null;
+	thumbnail?: string | null;
+}
+export interface Radar {
+	out: Release[];
+	upcoming: Release[];
+	following: number;
+	refreshing: boolean;
+	/** Unix seconds. */
+	updatedAt?: number | null;
+}
+export const getRadar = () => invoke<Radar>('get_radar');
+export const refreshRadar = () => invoke<Radar>('refresh_radar');
+/** Tell the radar who is saved on this machine; the account's artists it reads itself. */
+export const followInRadar = (saved: { id: string; name: string }[]) =>
+	invoke<Radar>('follow_in_radar', { saved });
+export const onRadarChanged = (cb: () => void): Promise<UnlistenFn> =>
+	listen('radar-changed', () => cb());
+
+export interface Station {
+	id: string;
+	name: string;
+	url: string;
+	icon?: string | null;
+	country: string;
+	language: string;
+	tags: string[];
+	codec: string;
+	bitrate: number;
+	votes: number;
+	clicks: number;
+	works: boolean;
+}
+export type StationCategory = 'popular' | 'music' | 'rock' | 'jazz' | 'news' | 'worldwide';
+export interface StationPage {
+	stations: Station[];
+	next?: number | null;
+}
+export interface KeptStations {
+	favorites: Station[];
+	recent: Station[];
+}
+export const keptStations = () => invoke<KeptStations>('kept_stations');
+export const browseStations = (
+	category: StationCategory,
+	country: string | null,
+	language: string,
+	offset: number
+) => invoke<StationPage>('browse_stations', { category, country, language, offset });
+export const searchStations = (query: string, offset: number) =>
+	invoke<StationPage>('search_stations', { query, offset });
+/** Two-letter codes, the countries with most stations first. */
+export const stationCountries = () => invoke<string[]>('station_countries');
+export const playStation = (station: Station) => invoke<KeptStations>('play_station', { station });
+export const favoriteStation = (station: Station, on: boolean) =>
+	invoke<KeptStations>('favorite_station', { station, on });
+
+export interface RecognizedSong {
+	id: number;
+	/** Unix seconds. */
+	at: number;
+	title: string;
+	artist: string;
+	album?: string | null;
+	cover?: string | null;
+}
+export type Recognition =
+	| { kind: 'found'; song: RecognizedSong }
+	| { kind: 'unknown' | 'silent' | 'offline' };
+/** `sound`: base64 of 16-bit mono samples at 16 kHz. */
+export const recognizeSong = (sound: string) => invoke<Recognition>('recognize_song', { sound });
+export const findSong = (title: string, artist: string) =>
+	invoke<SongItem | null>('find_song', { title, artist });
+export const recognizedSongs = () => invoke<RecognizedSong[]>('recognized_songs');
+/** One, or all of them. */
+export const forgetRecognized = (id?: number) =>
+	invoke<RecognizedSong[]>('forget_recognized', { id });
+
+export interface PlaylistEditPlan {
+	/** Places in the list that was sent. */
+	remove: number[];
+	add: SongItem[];
+	skipped: number;
+}
+/** Rejects with `busy` (the AI can't be asked now) or `unclear` (it proposed nothing). */
+export const planPlaylistEdit = (songs: SongItem[], wish: string) =>
+	invoke<PlaylistEditPlan>('plan_playlist_edit', { songs, wish });
+
+export interface TasteArtist {
+	id?: string | null;
+	name: string;
+	pinned: boolean;
+	less: boolean;
+}
+export interface MyTaste {
+	artists: TasteArtist[];
+	styles: { name: string; percent: number }[];
+	day: { name: 'morning' | 'afternoon' | 'night' | 'late'; percent: number }[];
+	maxPins: number;
+}
+export type TasteCorrection = 'pin' | 'unpin' | 'less' | 'enough' | 'forget';
+export const myTaste = () => invoke<MyTaste>('my_taste');
+/** `null` when no more artists can be pinned. */
+export const correctTaste = (artist: TasteArtist, correction: TasteCorrection) =>
+	invoke<MyTaste | null>('correct_taste', { id: artist.id, name: artist.name, correction });
