@@ -1,0 +1,312 @@
+//! The mixes as libmpv plays them: each graph over real audio, rendered to memory.
+use super::*;
+use crate::Player;
+
+/// The decoder's own, so that nothing is resampled.
+const RATE: usize = 44_100;
+const TAU: f64 = std::f64::consts::TAU;
+
+fn sound(format: &'static str) -> Sound {
+    Sound { rate: RATE as u32, channels: 2, format }
+}
+
+/// 16-bit stereo, the right side at half the level of the left.
+fn wav(path: &std::path::Path, secs: f64, signal: impl Fn(f64) -> f64) {
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: RATE as u32,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut file = hound::WavWriter::create(path, spec).unwrap();
+    for i in 0..(secs * RATE as f64) as usize {
+        let x = signal(i as f64 / RATE as f64) * 16_000.0;
+        file.write_sample(x as i16).unwrap();
+        file.write_sample((x / 2.0) as i16).unwrap();
+    }
+    file.finalize().unwrap();
+}
+
+/// The left side of `input` through `graph`.
+fn render(dir: &std::path::Path, input: &std::path::Path, graph: &str) -> Vec<f64> {
+    let out = dir.join("out.wav");
+    let filters = format!("@dj:lavfi=graph=%{}%{graph}", graph.len());
+    let opts = crate::DecodeOptions {
+        filters: &filters,
+        float: true,
+        max_secs: None,
+        progress: &mut |_| {},
+    };
+    crate::decode_file(input.to_str().unwrap(), &out, &Default::default(), &false.into(), opts)
+        .unwrap();
+    let mut file = hound::WavReader::open(&out).unwrap();
+    assert_eq!((file.spec().channels, file.spec().sample_rate as usize), (2, RATE));
+    file.samples::<f32>().step_by(2).map(|s| f64::from(s.unwrap())).collect()
+}
+
+/// The level of one tone between two instants, in dB.
+fn level(samples: &[f64], hz: f64, from: f64, to: f64) -> f64 {
+    let part = &samples[(from * RATE as f64) as usize..(to * RATE as f64) as usize];
+    let n = part.len() as f64;
+    let (re, im) = part.iter().enumerate().fold((0.0, 0.0), |(re, im), (i, x)| {
+        let w = 1.0 - (TAU * i as f64 / n).cos();
+        let phase = TAU * hz * i as f64 / RATE as f64;
+        (re + x * w * phase.cos(), im + x * w * phase.sin())
+    });
+    20.0 * (2.0 * (re * re + im * im).sqrt() / n).max(1e-9).log10()
+}
+
+fn tones(t: f64) -> f64 {
+    [60.0, 1_000.0, 9_000.0].iter().map(|hz| (TAU * hz * t).sin() / 3.5).sum()
+}
+
+fn leaving(style: Style) -> Leaving<'static> {
+    Leaving { style, start: 2.0, fade: 6.0, roll: None, response: None }
+}
+
+#[test]
+fn each_sweep_takes_away_what_it_should_and_nothing_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 10.0, tones);
+    let as_is = render(dir.path(), &input, "anull");
+    let change =
+        |out: &[f64], hz, from| level(out, hz, from, from + 0.3) - level(&as_is, hz, 1.0, 1.3);
+
+    let low = render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving(Style::LowPass)));
+    for hz in [60.0, 1_000.0, 9_000.0] {
+        assert!(change(&low, hz, 1.0).abs() < 0.1, "{hz} before the mix");
+    }
+    assert!(change(&low, 9_000.0, 3.2) < -50.0);
+    // The peak at the cutoff that makes the sweep heard.
+    assert!((3.0..9.0).contains(&change(&low, 1_000.0, 3.2)));
+    assert!(change(&low, 1_000.0, 6.5) < -40.0);
+    assert!(change(&low, 60.0, 4.0).abs() < 0.5, "the bass stays until the middle");
+    assert!(change(&low, 60.0, 6.5) < -20.0, "and goes after it");
+
+    let high =
+        render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving(Style::HighPass)));
+    assert!(change(&high, 60.0, 1.0).abs() < 0.1);
+    assert!(change(&high, 60.0, 6.5) < -50.0 && change(&high, 9_000.0, 6.5).abs() < 0.5);
+
+    let clean = render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving(Style::Clean)));
+    assert!(change(&clean, 1_000.0, 6.5).abs() < 0.5 && change(&clean, 60.0, 6.5) < -20.0);
+
+    let new = render(dir.path(), &input, &graph::incoming(&sound("s16"), 2.0, 6.0, Style::LowPass));
+    assert!(change(&new, 60.0, 2.0) < -40.0 && change(&new, 1_000.0, 2.0).abs() < 0.5);
+    assert!(change(&new, 60.0, 9.3).abs() < 0.1, "whole again at the end");
+}
+
+/// A graph that drops, repeats or delays a sample would show up as a jump in a pure tone.
+#[test]
+fn nothing_clicks_as_the_filters_come_and_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 9.5, |t| (TAU * 220.0 * t).sin() * 0.7);
+    let jump = |samples: &[f64]| {
+        // Nothing for a pure tone of any level, and all of what is not one.
+        let turn = 2.0 * (TAU * 220.0 / RATE as f64).cos();
+        let bends = samples.windows(3).map(|w| (w[2] - turn * w[1] + w[0]).abs());
+        bends.skip(RATE / 2).take(83 * RATE / 10).fold(0.0, f64::max)
+    };
+    let plain = jump(&render(dir.path(), &input, "anull"));
+    for style in [Style::LowPass, Style::HighPass, Style::Clean] {
+        let old =
+            jump(&render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving(style))));
+        let new =
+            jump(&render(dir.path(), &input, &graph::incoming(&sound("s16"), 2.0, 6.0, style)));
+        assert!(old.max(new) < plain + 1.5e-3, "{style:?}: {plain} {old} {new}");
+    }
+}
+
+#[test]
+fn the_echo_and_the_room_ring_on_after_the_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    // A note that stops at 7 s, a second before the mix does.
+    wav(&input, 9.5, |t| if t < 7.0 { (TAU * 700.0 * t).sin() * 0.7 } else { 0.0 });
+    let player = Player::new(dir.path().to_str().unwrap()).unwrap();
+    let option = crate::afir_normalization(&player.decks).unwrap();
+    let mut picker = Picker::new(|| 0.5);
+    let (_, flavor) = picker.next(Ask::default());
+    for style in [Style::Echo, Style::Reverb] {
+        let wav = graph::response(RATE as u32, &flavor, style, 0.375);
+        let path = keep_response(&player.decks, &wav).unwrap();
+        let leaving = Leaving { response: Some((&path, option)), ..leaving(style) };
+        let out = render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving));
+        let at = |from: f64| level(&out, 700.0, from, from + 0.1);
+        let full = at(1.0);
+        assert!((at(1.5) - full).abs() < 0.2, "{style:?}: nothing before the mix");
+        assert!((-30.0..-3.0).contains(&(at(7.1) - full)), "{style:?}: {}", at(7.1) - full);
+        assert!(at(8.6) < at(7.1) - 10.0, "{style:?}: it dies away");
+        if style == Style::Echo {
+            // Whole repeats of 375 ms: 7 dB and the darkening between one and the next.
+            let step = at(7.1 + 0.375) - at(7.1);
+            assert!((-9.0..-6.0).contains(&step), "{step}");
+        }
+    }
+}
+
+#[test]
+fn a_loop_roll_repeats_its_beat_shorter_and_shorter() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    // Every beat of half a second is another note, and only its first eighth sounds.
+    let note = |beat: usize| 400.0 + 200.0 * beat as f64;
+    wav(&input, 9.0, |t| {
+        let beat = (t * 2.0) as usize;
+        if t * 2.0 - beat as f64 > 0.125 {
+            0.0
+        } else {
+            (TAU * note(beat) * t).sin() * 0.7
+        }
+    });
+    let roll = Leaving { roll: Some((5.0, 0.5)), ..leaving(Style::LoopRoll) };
+    let out = render(dir.path(), &input, &graph::outgoing(&sound("s16"), roll));
+    let hit = |at: f64, beat: usize| level(&out, note(beat), at, at + 0.06);
+    let full = hit(1.0, 2);
+    assert!((hit(4.5, 9) - full).abs() < 1.0, "the song before it");
+    // The beat, two halves, two quarters, eight eighths.
+    let starts = [0.0, 0.5, 0.75, 1.0, 1.125, 1.25, 1.3125, 1.375, 1.4375];
+    for at in starts {
+        assert!((hit(5.0 + at, 10) - full).abs() < 1.5, "{at}: {} {full}", hit(5.0 + at, 10));
+    }
+    assert!(hit(5.0 + 1.6875, 10) < full - 10.0, "the last ones fade");
+    assert!(out[(6.8 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3), "then nothing");
+}
+
+/// Two silent outputs that keep real time, as in the crossfade tests.
+fn decks(dir: &std::path::Path) -> Player {
+    let p = Player::new(dir.to_str().unwrap()).unwrap();
+    p.set_crossfade(Some(3.0));
+    p.set_dj(true);
+    p.mpv().set_property("ao", "null").unwrap();
+    p.idle_mpv().unwrap().set_property("ao", "null").unwrap();
+    p
+}
+
+fn wait_for(what: &str, secs: f64, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs_f64(secs);
+    while !ready() {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn drum(bpm: f64) -> impl Fn(f64) -> f64 {
+    move |t| {
+        let since = t % (60.0 / bpm);
+        (since * 60.0 * TAU).sin() * (-since * 18.0).exp()
+    }
+}
+
+#[test]
+fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    wav(path(0).as_ref(), 14.0, drum(120.0));
+    wav(path(1).as_ref(), 20.0, drum(123.0));
+    let mut p = decks(dir.path());
+    let mut events = p.take_events().unwrap();
+    let grid = |bpm, beat_ms| Some(Grid { bpm, beat_ms, bar: false });
+    let out = Facts { tail_ms: Some(0.0), ending: grid(120.0, 0.0), ..Facts::default() };
+    let next = Facts { lead_ms: Some(600.0), intro: grid(123.0, 0.0), ..Facts::default() };
+    let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, loudness_db: None };
+    p.set_dj_track(&path(0), track(out));
+    p.set_dj_track(&path(1), track(next));
+    p.load(&path(0), &Default::default(), None, Some(5.0), false).unwrap();
+    p.play().unwrap();
+    p.enqueue(&path(1)).unwrap();
+
+    wait_for("the mix", 12.0, || p.is_crossfading());
+    let incoming = p.mpv().clone();
+    let outgoing = p.decks.mpv(p.decks.idle_deck()).unwrap().clone();
+    let af = |mpv: &Mpv| mpv.get_property::<String>("af").unwrap();
+    assert!(af(&incoming).contains("@dj") && af(&outgoing).contains("@dj"));
+    assert!((incoming.get_property::<f64>("speed").unwrap() - 120.0 / 123.0).abs() < 1e-6);
+    std::thread::sleep(Duration::from_millis(1400));
+    let (a, b) = (position(&outgoing).unwrap(), position(&incoming).unwrap());
+    let beats = plan::natural(5.0, 14.0, 3.0, &side(track(out)), &side(track(next)), true).beats;
+    let error = beats.unwrap().error(a, b);
+    assert!(error.abs() < 0.06, "the beats are {error} s apart at {a} {b}");
+
+    wait_for("the end of the mix", 5.0, || !p.is_crossfading());
+    // A tempo of its own again, and no filter left.
+    wait_for("its own sound", 5.0, || !af(&incoming).contains("@dj"));
+    assert_eq!(incoming.get_property::<f64>("speed").unwrap(), 1.0);
+    assert_eq!(af(&outgoing), "");
+    let seen: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
+    assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::TrackEnded)).count(), 1);
+    assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::DjMemory(_))).count(), 1);
+}
+
+/// The effects that need a room, a clock or the speed, one song after another on the same decks.
+#[test]
+fn every_effect_leaves_the_decks_as_it_found_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let styles = [Style::Echo, Style::TapeStop, Style::LoopRoll, Style::Reverb, Style::LowPassEcho];
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    let p = decks(dir.path());
+    p.set_crossfade(Some(3.0));
+    for n in 0..=styles.len() {
+        wav(path(n).as_ref(), 8.0, drum(180.0));
+        let ending = Some(Grid { bpm: 180.0, beat_ms: 0.0, bar: false });
+        let facts = Facts { ending, tail_ms: Some(0.0), ..Facts::default() };
+        p.set_dj_track(&path(n), Track { facts: Some(facts), ..Track::default() });
+    }
+    p.load(&path(0), &Default::default(), None, None, false).unwrap();
+    p.play().unwrap();
+    for (n, style) in styles.into_iter().enumerate() {
+        let from = p.decks.active.load(Ordering::SeqCst);
+        let get = |name: &str| p.decks.mpv(from).unwrap().get_property::<String>(name).unwrap();
+        p.enqueue(&path(n + 1)).unwrap();
+        let (_, flavor) = Picker::new(|| 0.5).next(Ask::default());
+        let gen = p.decks.preload_gen.load(Ordering::SeqCst);
+        *p.decks.dj.reserved.lock().unwrap() = Some((gen, style, flavor));
+        wait_for(style.name(), 9.0, || p.is_crossfading());
+        let af = get("af");
+        let sign = match style {
+            Style::Echo | Style::LowPassEcho | Style::Reverb => "afir",
+            Style::LoopRoll => "adelay",
+            _ => "lowshelf",
+        };
+        assert!(af.contains(sign), "{style:?}: {af}");
+        let mut slowest = 1.0f64;
+        wait_for("its end", 6.0, || {
+            slowest = slowest.min(get("speed").parse().unwrap());
+            !p.is_crossfading()
+        });
+        assert_eq!(slowest < 0.3, style == Style::TapeStop, "{style:?}: {slowest}");
+        let left = (get("af"), get("speed").parse::<f64>().unwrap(), get("audio-pitch-correction"));
+        assert_eq!(left, (String::new(), 1.0, "yes".into()), "{style:?}");
+    }
+}
+
+#[test]
+fn a_skip_is_mixed_and_a_pause_cuts_it_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    (0..3).for_each(|n| wav(path(n).as_ref(), 20.0, tones));
+    let p = decks(dir.path());
+    let af = |deck: usize| p.decks.mpv(deck).unwrap().get_property::<String>("af").unwrap();
+    p.load_fading(&path(0), &Default::default(), Some(-4.0), None, false).unwrap();
+    p.play().unwrap();
+    wait_for("the first song", 3.0, || p.clock().is_some_and(|t| t > 0.5));
+    assert!(!af(0).contains("@dj"));
+
+    assert!(p.load_fading(&path(1), &Default::default(), Some(-6.0), Some(3.0), false).unwrap());
+    wait_for("the mix", 3.0, || p.is_crossfading());
+    assert!(af(0).contains("@dj") && af(1).contains("@dj") && af(1).contains("-6dB"));
+    wait_for("the new song", 1.0, || p.clock().is_some_and(|t| t > 3.2));
+    p.pause().unwrap();
+    wait_for("the cut", 1.0, || !p.is_crossfading());
+    assert_eq!((af(0).contains("@dj"), af(1).contains("@dj")), (false, false));
+
+    // Off again, a change fades as it always did.
+    p.play().unwrap();
+    p.set_dj(false);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(p.load_fading(&path(2), &Default::default(), None, None, false).unwrap());
+    wait_for("the fade", 3.0, || p.is_crossfading());
+    assert_eq!((af(0).contains("@dj"), af(1).contains("@dj")), (false, false));
+}

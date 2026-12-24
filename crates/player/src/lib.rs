@@ -21,6 +21,8 @@ pub use decode::{decode_edge, decode_file, decode_to_wav, DecodeOptions, EDGE_RA
 
 mod starve;
 
+pub mod dj;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("mpv: {0}")]
@@ -80,6 +82,9 @@ pub enum PlayerEvent {
     /// load or a seek causes (`starve.rs`). Whether another copy of the stream is worth asking for
     /// is the app's call.
     Starving(String),
+    /// What the DJ mix remembers of the effects it used changed: keep it for
+    /// [`Player::restore_dj_memory`].
+    DjMemory(String),
     Error(String),
 }
 
@@ -253,6 +258,7 @@ struct Decks {
     /// The native window mpv draws the picture into, 0 for none (the render API). See
     /// [`Player::set_video_window`].
     wid: AtomicI64,
+    dj: dj::State,
 }
 
 impl Decks {
@@ -504,6 +510,7 @@ impl Player {
             video_visible: AtomicBool::new(false),
             on_new_deck: OnceLock::new(),
             wid: AtomicI64::new(0),
+            dj: dj::State::new(),
         });
         spawn_deck_events(&a, 0, decks.clone())?;
         Ok(Player { decks, events: Some(rx) })
@@ -856,6 +863,10 @@ impl Player {
         if cut_fade {
             self.cancel_fade();
         }
+        // A mix made ready for that track. One being heard takes its own filters off.
+        if !self.decks.fading.load(Ordering::Acquire) {
+            (0..2).for_each(|deck| dj::clear(&self.decks, deck, None));
+        }
         // `armed` covers the window before `preloaded` is set, when a file is already on its way.
         if self.decks.preloaded.swap(false, Ordering::AcqRel) || armed {
             if let Some(m) = self.decks.mpv(self.decks.idle_deck()) {
@@ -1118,6 +1129,7 @@ impl Player {
         if reverb.enabled && reverb.wet != 0 {
             ensure_reverb_asset(&self.decks, reverb.preset)?;
         }
+        self.decks.dj.forget_stretch();
         let previous = *af;
         let wanted = AudioFilters { speed, semitones, reverb, ..previous };
         for deck in 0..2 {
@@ -1191,6 +1203,13 @@ fn ensure_reverb_asset(decks: &Decks, preset: u8) -> Result<std::path::PathBuf, 
 fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Error> {
     let Some(mpv) = decks.mpv(deck) else { return Ok(()) };
     let mut chain = af_chain(af.gain[deck], 0, 1.0);
+    let mix = decks.dj.filter(deck);
+    if !mix.is_empty() {
+        if !chain.is_empty() {
+            chain.push(',');
+        }
+        chain.push_str(&mix);
+    }
     if af.reverb.enabled {
         if !chain.is_empty() {
             chain.push(',');
@@ -1204,22 +1223,7 @@ fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Er
             chain.push_str(&format!("@reverb:lavfi=graph=%{}%{graph}:o=%9%threads=1", graph.len()));
         } else {
             let path = ensure_reverb_asset(decks, af.reverb.preset)?;
-            let normalization = if let Some(option) = decks.afir_normalization.get() {
-                *option
-            } else {
-                // Release tags and git builds do not have consistently parseable version strings.
-                // Probe the actual option once without touching either playing deck.
-                let option = choose_afir_normalization(|option| {
-                    let graph = format!(
-                        "[in]asplit[signal][ir];[ir]atrim=end_sample=1[impulse];\
-                         [signal][impulse]afir={option}[out]"
-                    );
-                    validate_lavfi(&format!("lavfi=graph=%{}%{graph}", graph.len()))
-                })
-                .map_err(|e| Error::Reverb(e.to_string()))?;
-                let _ = decks.afir_normalization.set(option);
-                option
-            };
+            let normalization = afir_normalization(decks)?;
             chain.push_str(&reverb_filter(&path, af.reverb, normalization, af.speed, af.semitones));
         }
     }
@@ -1244,7 +1248,7 @@ fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Er
             Error::Mpv(e)
         }
     })?;
-    mpv.set_property("speed", af.speed)?;
+    mpv.set_property("speed", af.speed * decks.dj.stretch(deck))?;
     Ok(())
 }
 
@@ -1256,6 +1260,24 @@ fn set_filter_chain(mpv: &Mpv, chain: &str) -> Result<(), libmpv2::Error> {
         validate_lavfi(chain)?;
     }
     mpv.command("af", &["set", &quoted(chain)])
+}
+
+/// The option that makes this ffmpeg's `afir` leave a response as loud as it is.
+fn afir_normalization(decks: &Decks) -> Result<&'static str, Error> {
+    if let Some(option) = decks.afir_normalization.get() {
+        return Ok(option);
+    }
+    // Release tags and git builds do not have consistently parseable version strings.
+    // Probe the actual option once without touching either playing deck.
+    let option = choose_afir_normalization(|option| {
+        let graph = format!(
+            "[in]asplit[signal][ir];[ir]atrim=end_sample=1[impulse];\
+             [signal][impulse]afir={option}[out]"
+        );
+        validate_lavfi(&format!("lavfi=graph=%{}%{graph}", graph.len()))
+    })
+    .map_err(|e| Error::Reverb(e.to_string()))?;
+    Ok(decks.afir_normalization.get_or_init(|| option))
 }
 
 fn choose_afir_normalization(
@@ -1294,15 +1316,7 @@ fn reverb_filter(
     speed: f64,
     semitones: i32,
 ) -> String {
-    // Two parsers: amovie's option value, then lavfi's graph. Escape both, including Windows
-    // drive letters and cache directories containing apostrophes, spaces, or graph delimiters.
-    let filename: String = path
-        .to_string_lossy()
-        .replace('\\', "/")
-        .chars()
-        .flat_map(|c| if "\\': ".contains(c) { vec!['\\', c] } else { vec![c] })
-        .flat_map(|c| if "\\'[],;".contains(c) { vec!['\\', c] } else { vec![c] })
-        .collect();
+    let filename = filter_path(path);
     // afir's dry/wet options are input/output gain, NOT a dry/wet blend. Mix explicitly.
     // Keep the song at unity gain and add reflections at an independent wet level.
     // Changing presets, seeking, or skipping rebuilds the room and resets its tail.
@@ -1342,6 +1356,18 @@ fn reverb_filter(
         filter.push_str(&format!(",scaletempo=scale={}:overlap=0:search=0", 1.0 / speed));
     }
     filter
+}
+
+/// A path as `amovie` takes it inside a graph.
+fn filter_path(path: &std::path::Path) -> String {
+    // Two parsers: amovie's option value, then lavfi's graph. Escape both, including Windows
+    // drive letters and cache directories containing apostrophes, spaces, or graph delimiters.
+    path.to_string_lossy()
+        .replace('\\', "/")
+        .chars()
+        .flat_map(|c| if "\\': ".contains(c) { vec!['\\', c] } else { vec![c] })
+        .flat_map(|c| if "\\'[],;".contains(c) { vec!['\\', c] } else { vec![c] })
+        .collect()
 }
 
 fn lavfi_stretch(speed: f64, semitones: i32) -> String {
@@ -1483,7 +1509,7 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                         // Not while paused: mpv reports `time-pos` on a seek too, and a seek
                         // into the last seconds of a paused track must not start the next one.
                         if live() && !paused && !idle && !leaving && !on_air {
-                            maybe_crossfade(&decks, deck, p, duration);
+                            maybe_crossfade(&decks, deck, &path, p, duration);
                         }
                         if live()
                             && !leaving
@@ -1714,6 +1740,7 @@ fn set_deck_loop_file(mpv: &Mpv, on: bool) -> Result<(), Error> {
 
 /// Load `url` on the idle deck, paused and silent, ready for [`start_crossfade`] to bring it up.
 fn preload(decks: &Decks, mpv: &Arc<Mpv>, url: &str) -> Result<(), Error> {
+    decks.dj.set_next(url);
     let mut af = decks.af.lock().unwrap();
     af.gain[decks.idle_deck()] = af.gain[decks.active.load(Ordering::SeqCst)];
     let src = decks.active_mpv();
@@ -1721,6 +1748,10 @@ fn preload(decks: &Decks, mpv: &Arc<Mpv>, url: &str) -> Result<(), Error> {
         if let Ok(v) = src.get_property::<String>(key) {
             let _ = mpv.set_property(key, v.as_str());
         }
+    }
+    // The deck playing may still have the last mix on, and that is not to be inherited.
+    if decks.dj.is_on() || !decks.dj.filter(1 - decks.idle_deck()).is_empty() {
+        apply_filters(decks, decks.idle_deck(), &af)?;
     }
     mpv.set_property("pause", true)?;
     mpv.set_property("volume", 0.0)?;
@@ -1777,24 +1808,29 @@ struct Transition {
     advance: bool,
     /// Linux only: where the incoming track starts, for the switch back from the null output.
     rewind: f64,
+    /// What a DJ mix does besides the volumes. `None` is a plain fade.
+    dj: Option<dj::Mix>,
 }
 
 /// Called on every position tick of the active deck. Everything has to line up: crossfading is on,
 /// the next track is already loaded and paused on the other deck, no fade is running, and this
 /// track is not looping (repeat-one never ends, so it must never fade into anything).
-fn maybe_crossfade(decks: &Arc<Decks>, deck: usize, pos: f64, duration: f64) {
+fn maybe_crossfade(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, duration: f64) {
     if decks.loop_file.load(Ordering::Relaxed)
         || decks.fading.load(Ordering::Acquire)
         || !decks.preloaded.load(Ordering::Acquire)
     {
         return;
     }
+    if decks.dj.is_on() {
+        return dj::tick(decks, deck, path, pos, duration);
+    }
     // mpv positions follow the source clock, whereas the volume worker sleeps in real time.
     let speed = decks.speed();
     let Some(fade) = fade_due(decks.crossfade_secs(), pos / speed, duration / speed) else {
         return;
     };
-    start_crossfade(decks, deck, Transition { fade, advance: true, rewind: 0.0 });
+    start_crossfade(decks, deck, Transition { fade, advance: true, rewind: 0.0, dj: None });
 }
 
 /// Start the armed overlap, once the deck really holds the file it was armed for. The `path` read
@@ -1810,20 +1846,19 @@ fn start_manual_fade(decks: &Arc<Decks>, deck: usize, armed: u64) {
         if mpv.get_property::<String>("path").ok() != wanted {
             return;
         }
+        let gen = decks.preload_gen.load(Ordering::SeqCst);
+        let from = decks.active.load(Ordering::SeqCst);
+        let rewind = f64::from_bits(decks.manual_fade_rewind.load(Ordering::Relaxed));
+        let fade = armed as f64 / 1000.0;
+        let mix = if decks.dj.is_on() { dj::manual(&decks, from, fade, rewind) } else { None };
         // Still armed: a newer skip would have re-armed it or dropped it. `start_crossfade` is
         // what clears it, once `fading` says the swap owns the decks.
-        if decks.manual_fade_ms.load(Ordering::Acquire) != armed {
+        if decks.manual_fade_ms.load(Ordering::Acquire) != armed
+            || decks.preload_gen.load(Ordering::SeqCst) != gen
+        {
             return;
         }
-        start_crossfade(
-            &decks,
-            decks.active.load(Ordering::SeqCst),
-            Transition {
-                fade: armed as f64 / 1000.0,
-                advance: false,
-                rewind: f64::from_bits(decks.manual_fade_rewind.load(Ordering::Relaxed)),
-            },
-        );
+        start_crossfade(&decks, from, Transition { fade, advance: false, rewind, dj: mix });
     });
 }
 
@@ -1921,6 +1956,13 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
         let (decks, out, incoming) = (ramp, fade_out, fade_in);
         let started = std::time::Instant::now();
         let mut cancelled = false;
+        if let Some(mix) = &t.dj {
+            let cancelled = dj::ramp(&decks, from, fade, mix, gen);
+            if let Some(url) = finish_fade(&decks, &out, &incoming, cancelled) {
+                preload_pending(&decks, url);
+            }
+            return dj::settle(&decks, from, mix);
+        }
         loop {
             std::thread::sleep(FADE_STEP);
             // A pause, a seek or a skip landed. Stop writing volumes: by now one of these decks
@@ -1992,6 +2034,12 @@ fn finish_fade(
     let _ = out.set_property("volume", decks.level(1.0));
     if cancelled {
         let _ = incoming.set_property("volume", decks.level(1.0));
+    }
+    // The filters of a DJ mix. After one that ran whole, the new song's come off later, by
+    // themselves (`dj::settle`).
+    dj::clear(decks, decks.idle_deck(), None);
+    if cancelled {
+        dj::clear(decks, 1 - decks.idle_deck(), None);
     }
     let mut pending = decks.pending.lock().unwrap();
     decks.fading.store(false, Ordering::Release);
@@ -2936,7 +2984,7 @@ mod tests {
             let decks = p.decks.clone();
             let (tx, rx) = mpsc::channel();
             let worker = std::thread::spawn(move || {
-                maybe_crossfade(&decks, 0, position, 10.0);
+                maybe_crossfade(&decks, 0, "", position, 10.0);
                 tx.send(()).unwrap();
             });
             let finished = rx.recv_timeout(std::time::Duration::from_secs(1));

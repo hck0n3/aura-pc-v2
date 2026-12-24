@@ -96,6 +96,9 @@ pub fn decode_edge(
     Ok(bytes?.chunks_exact(2).map(|b| i16::from_ne_bytes([b[0], b[1]])).collect())
 }
 
+/// Without a second of the song in this long, a decode is given up. Longer than any network timeout.
+const STALLED: std::time::Duration = std::time::Duration::from_secs(120);
+
 fn decode(
     input: &str,
     out_wav: &Path,
@@ -161,6 +164,8 @@ fn decode(
     ev.disable_deprecated_events().ok();
 
     let mut result = Ok(());
+    // mpv can miss its own wake-up on a busy machine and then wait forever.
+    let mut moved = (0.0, std::time::Instant::now());
     loop {
         if cancel.load(Ordering::Relaxed) {
             result = Err(anyhow::anyhow!("cancelled"));
@@ -168,6 +173,13 @@ fn decode(
         }
         if let Ok(percent) = mpv.get_property::<f64>("percent-pos") {
             progress(percent / 100.0);
+            if percent != moved.0 {
+                moved = (percent, std::time::Instant::now());
+            }
+        }
+        if moved.1.elapsed() > STALLED {
+            result = Err(anyhow::anyhow!("mpv stopped decoding"));
+            break;
         }
         match ev.wait_event(0.1) {
             Some(Ok(Event::EndFile(reason))) => {

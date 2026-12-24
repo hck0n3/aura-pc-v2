@@ -32,8 +32,8 @@ const ENDED_RETRIES: [Duration; 3] =
 
 /// The song has to be more than a glimpse, and its own loading long over.
 const MEASURE_AFTER: Duration = Duration::from_secs(20);
-const MEASURED_SECS: std::ops::RangeInclusive<f64> = 60.0..=1_200.0;
-static MEASURING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) const MEASURED_SECS: std::ops::RangeInclusive<f64> = 60.0..=1_200.0;
+pub(super) static MEASURING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A song's radio, already fetched.
 pub(crate) struct SongRadio {
