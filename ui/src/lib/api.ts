@@ -1456,6 +1456,12 @@ function cloudText(msg: string): string {
 			return t('cloud.play_failed');
 		case 'YouTube would not serve this song without an account, and guest mode has none.':
 			return t('guest.needs_account');
+		case "Your audio device is unavailable. Press play once it's back.":
+			return t('player.audio_device_lost');
+		case "Windows can't open this audio device in its current format.":
+			return t('player.audio_device_format');
+		case 'Waiting for your audio device.':
+			return t('player.audio_device_waiting');
 	}
 	const gone = /^(.*) is no longer in your cloud$/.exec(msg);
 	return gone ? t('cloud.song_gone', { title: gone[1] }) : msg;
