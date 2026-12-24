@@ -225,7 +225,11 @@
 		"top_songs": "Canciones principales",
 		"subscribe_to": "Suscribirse a {name}",
 		"unsubscribe_from": "Desuscribirse de {name}",
-		"appears_on": "Aparece en"
+		"appears_on": "Aparece en",
+		"shelf_albums": "Álbumes",
+		"shelf_singles": "Sencillos y EP",
+		"shelf_live": "Álbumes en vivo",
+		"shelf_compilations": "Recopilaciones"
 	},
 	"library": {
 		"title": "Biblioteca",

@@ -8,6 +8,7 @@ mod cipher;
 mod commands;
 mod db;
 mod diagnostics;
+mod discography;
 mod hotkeys;
 mod http;
 mod import;
@@ -1489,6 +1490,10 @@ pub fn run() {
             commands::remove_local_folder,
             commands::allow_font_file,
             commands::get_artist,
+            discography::complete_artist,
+            discography::complete_guests,
+            discography::complete_list,
+            discography::stop_completing,
             commands::get_artist_appears_on,
             commands::get_browse_grid,
             commands::get_moods,

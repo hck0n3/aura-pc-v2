@@ -1,0 +1,102 @@
+//! Debug tool: complete an artist against the live services and print what was added.
+//!   cargo run -p discography --example complete -- "<artist>" [region] [folder to keep it in]
+
+use std::sync::Mutex;
+use std::time::Instant;
+
+use discography::engine::Engine;
+use discography::item::{Artist, Item};
+use discography::kept::{Shelf, View};
+use discography::list::Ask;
+use discography::memory::Memory;
+use discography::page::{is_singles_shelf, Labels};
+use discography::youtube::YouTube;
+use innertube::{Clients, InnerTube, Session, METADATA_CLIENT};
+
+fn show(label: &str, items: &[Item]) {
+    println!("\n== {label}: {}", items.len());
+    for i in items {
+        println!(
+            "  {:<5} {:<60} {}",
+            i.year.map_or(String::new(), |y| y.to_string()),
+            i.title,
+            i.id
+        );
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    let mut args = std::env::args().skip(1);
+    let name = args.next().expect("usage: complete <artist> [region] [folder]");
+    let region = args.next().unwrap_or_else(|| "us".to_owned());
+    let folder =
+        args.next().map_or_else(|| std::env::temp_dir().join("aura-discography"), Into::into);
+
+    let it = InnerTube::new(Session::default(), None).unwrap();
+    let visitor_data = it.fetch_visitor_data().await.ok();
+    let it = InnerTube::new(Session { visitor_data, ..Session::default() }, None).unwrap();
+    let clients = Clients::bundled();
+    let client = clients.get(METADATA_CLIENT).unwrap();
+    let found = it.search_cards(client, &name, "artists").await.expect("artist search");
+    let id = found.first().expect("no such artist").id.clone();
+    let page = it.artist(client, &id).await.expect("artist page");
+    let artist = Artist::new(&id, page.name.as_deref().unwrap_or(&name));
+    println!("{} ({id})", artist.name);
+
+    let memory = Memory::default();
+    let web = reqwest::Client::new();
+    let yt = YouTube { it: &it, client };
+    let engine = Engine { yt: &yt, web: &web, memory: &memory, region: &region };
+    let shelf = Shelf(&folder);
+    for s in &page.sections {
+        println!("  shelf {:<30} {}", s.title, s.items.len());
+    }
+    let start = Instant::now();
+    let labels = Labels {
+        albums: "Albums".into(),
+        singles: "Singles & EPs".into(),
+        live: "Live albums".into(),
+        compilations: "Compilations".into(),
+    };
+    let last: Mutex<Option<View>> = Mutex::new(None);
+    engine
+        .open_page(&shelf, &artist, &page, &[], &labels, &|v| {
+            println!("  [{:>5.1?}] page", start.elapsed());
+            *last.lock().unwrap() = Some(v);
+        })
+        .await;
+    let view = last.into_inner().unwrap().expect("a page");
+    for s in &view.sections {
+        show(&s.title, &s.items.iter().map(Item::card).collect::<Vec<_>>());
+    }
+    show("Appears on", &view.appears_on.iter().map(Item::card).collect::<Vec<_>>());
+
+    for s in &page.sections {
+        let Some(more) = &s.more_browse_id else { continue };
+        if !s.items.iter().all(|i| i.kind == "album") {
+            continue;
+        }
+        let grid = it.browse_grid(client, more, s.more_params.as_deref()).await.expect("grid");
+        let ask = Ask {
+            artist: artist.clone(),
+            base: grid.iter().map(Item::card).collect(),
+            singles: is_singles_shelf(&page.sections, &s.title),
+        };
+        let start = Instant::now();
+        let last = Mutex::new(Vec::new());
+        engine
+            .open_list(&shelf, &ask, &|items| {
+                println!("  [{:>5.1?}] {} -> {}", start.elapsed(), ask.base.len(), items.len());
+                *last.lock().unwrap() = items;
+            })
+            .await;
+        let items = last.into_inner().unwrap();
+        let new: Vec<Item> =
+            items.iter().filter(|i| !ask.base.iter().any(|b| b.id == i.id)).cloned().collect();
+        show(&format!("{} (see all) new", s.title), &new);
+        let gone: Vec<Item> =
+            ask.base.iter().filter(|b| !items.iter().any(|i| b.id == i.id)).cloned().collect();
+        show(&format!("{} (see all) replaced or merged", s.title), &gone);
+    }
+}

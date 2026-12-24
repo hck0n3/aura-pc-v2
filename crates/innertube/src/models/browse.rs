@@ -726,7 +726,8 @@ fn list_item_to_browse_item(node: &Value) -> Option<BrowseItem> {
             thumbnail,
             duration: None,
             album_id: None,
-            artist_runs: Vec::new(),
+            // Who it is by, linked: a namesake shares the name and never the channel.
+            artist_runs: flex_runs(node, 1).map(|r| artist_runs(r)).unwrap_or_default(),
             play_count: None,
             is_video: false,
             is_upload: false,

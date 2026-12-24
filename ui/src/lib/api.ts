@@ -1,6 +1,6 @@
 // The UI's only door to Rust. context/11 UI contract — commands in, events out. The UI never
 // touches YouTube; everything here is a Tauri command or event payload.
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { t } from './i18n.svelte';
 
@@ -230,12 +230,19 @@ export const LOCAL_ARTIST_PREFIX = 'LOCALARTIST:';
 export const LOCAL_PLAYLIST_PREFIX = 'LOCALPLAYLIST:';
 export const isLocalPlaylist = (id: string | undefined | null): boolean =>
 	!!id && id.startsWith(LOCAL_PLAYLIST_PREFIX);
+/**
+ * A release YouTube Music has neither album nor playlist for, played from its songs there (Rust
+ * `discography.rs`). It opens the album page; there is no YouTube album to share, save or start a
+ * radio from.
+ */
+export const BUILT_ALBUM_PREFIX = 'AURA-REL:';
 /** Anything with no YouTube item behind it: nothing to share, no radio, no account to save it to. */
 export const isLocalId = (id: string | undefined | null): boolean =>
 	!!id &&
 	(id.startsWith(LOCAL_SONG_PREFIX) ||
 		id.startsWith(LOCAL_ALBUM_PREFIX) ||
 		id.startsWith(LOCAL_ARTIST_PREFIX) ||
+		id.startsWith(BUILT_ALBUM_PREFIX) ||
 		id.startsWith(LOCAL_PLAYLIST_PREFIX));
 
 export interface LocalLibrary {
@@ -969,6 +976,66 @@ export const getArtist = (id: string) => invoke<ArtistPage>('get_artist', { id }
 /** Other artists' releases this one is featured on (#456). `songsId` is the page's `topSongsId`. */
 export const getArtistAppearsOn = (id: string, songsId: string) =>
 	invoke<BrowseItem[]>('get_artist_appears_on', { id, songsId });
+/** An artist page completed with what the other stores list (Rust `discography.rs`). */
+export interface Discography {
+	/** The page's shelves, in place of its own. */
+	sections: ArtistPage['sections'];
+	/** Guest records to add after the ones "Appears on" already shows. */
+	appearsOn: BrowseItem[];
+	/** There are guest records left, for `completeGuests`. */
+	moreGuests: boolean;
+}
+
+/** The user's country, which picks the store whose catalogue is read ("es-HN" is "HN"). */
+const region = () => {
+	for (const l of navigator.languages) {
+		const r = new Intl.Locale(l).region;
+		if (r) return r;
+	}
+	return '';
+};
+
+/** A completion under way: `done` settles when it ends, and `stop` ends it early. */
+export interface Completion {
+	done: Promise<void>;
+	stop: () => void;
+}
+
+let runs = 0;
+function completing<T>(command: string, args: object, onfound: (found: T) => void): Completion {
+	const run = `${Date.now()}-${++runs}`;
+	let on = true;
+	const found = new Channel<T>();
+	found.onmessage = (m) => {
+		if (on) onfound(m);
+	};
+	const done = invoke<void>(command, { ...args, run, region: region(), found });
+	return {
+		done,
+		stop: () => {
+			on = false;
+			invoke<void>('stop_completing', { run }).catch(() => {});
+		}
+	};
+}
+
+/** Complete an artist page. `guests` is the "Appears on" shelf it already shows. */
+export const completeArtist = (
+	id: string,
+	guests: BrowseItem[],
+	labels: { albums: string; singles: string; live: string; compilations: string },
+	onfound: (found: Discography) => void
+) => completing('complete_artist', { id, guests, labels }, onfound);
+/** Look for the guest records `completeArtist` left. Each batch is of new ones only. */
+export const completeGuests = (id: string, onfound: (found: BrowseItem[]) => void) =>
+	completing('complete_guests', { id }, onfound);
+/** Complete the list an artist's shelf called `title` opens. Each answer is the whole list. */
+export const completeList = (
+	id: string,
+	title: string,
+	base: BrowseItem[],
+	onfound: (found: BrowseItem[]) => void
+) => completing('complete_list', { id, title, base }, onfound);
 /** A Moods & Genres tile. `params` browses `MOODS_CATEGORY_ID` into that mood's playlists. */
 export interface Mood {
 	title: string;

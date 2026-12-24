@@ -20,7 +20,7 @@
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
 	import * as api from '$lib/api';
-	import type { ArtistPage, BrowseItem, PlaylistPage } from '$lib/api';
+	import type { ArtistPage, BrowseItem, Completion, Discography, PlaylistPage } from '$lib/api';
 	import {
 		addPick,
 		blockArtist,
@@ -47,6 +47,14 @@
 	let subBusy = $state(false);
 	let shuffleBusy = $state(false);
 	let appearsOn = $state<BrowseItem[]>([]);
+	// What the other stores list and YouTube Music doesn't show, once found.
+	let found = $state<Discography | null>(null);
+	let foundAll = $state(false);
+	const guests = $derived.by(() => {
+		const have = new Set(appearsOn.map((i) => i.id));
+		return [...appearsOn, ...(found?.appearsOn ?? []).filter((i) => !have.has(i.id))];
+	});
+	let completions: Completion[] = [];
 
 	const id = $derived(page.params.id ?? '');
 	const nowId = $derived(playback.now?.videoId);
@@ -66,14 +74,19 @@
 		}
 		error = null;
 		expanded = false;
-		appearsOn = getCached<BrowseItem[]>(`appears:${cid}`) ?? [];
+		const shown = getCached<BrowseItem[]>(`appears:${cid}`) ?? [];
+		appearsOn = shown;
+		found = getCached<Discography>(`discography:${cid}`);
+		foundAll = false;
 		try {
 			const fresh = await api.getArtist(cid);
 			if (cid !== id) return; // superseded by navigation — drop the stale response
 			artist = fresh;
 			subscribed = fresh.subscribed;
 			putCached(key, fresh);
-			if (!appearsOn.length) loadAppearsOn(cid, fresh);
+			loading = false;
+			if (!shown.length) await loadAppearsOn(cid, fresh);
+			if (cid === id && !left) complete(cid);
 		} catch (e) {
 			if (cid !== id) return;
 			if (!hit) error = String(e);
@@ -95,8 +108,49 @@
 		} catch {}
 	}
 
+	// Add what YouTube Music leaves out of the discography, as it is found. Last, because it asks
+	// several stores: the page is whole and usable before it starts, and leaving the page ends it.
+	async function complete(cid: string) {
+		const labels = {
+			albums: t('artist.shelf_albums'),
+			singles: t('artist.shelf_singles'),
+			live: t('artist.shelf_live'),
+			compilations: t('artist.shelf_compilations')
+		};
+		const run = api.completeArtist(cid, $state.snapshot(appearsOn), labels, (d) => {
+			if (cid !== id) return;
+			found = d;
+			putCached(`discography:${cid}`, d);
+		});
+		completions.push(run);
+		// A failure leaves the page as YouTube Music has it.
+		await run.done.catch(() => {});
+		if (cid === id) foundAll = true;
+	}
+
+	function moreGuests() {
+		const cid = id;
+		if (!found) return;
+		found = { ...found, moreGuests: false };
+		const run = api.completeGuests(cid, (items) => {
+			if (cid !== id || !found) return;
+			found = { ...found, appearsOn: [...found.appearsOn, ...items] };
+		});
+		completions.push(run);
+		run.done.catch(() => {});
+	}
+
+	// The page can be gone by the time its first requests answer.
+	let left = false;
 	$effect(() => {
 		if (id) load(id);
+		return () => {
+			for (const c of completions) c.stop();
+			completions = [];
+		};
+	});
+	$effect(() => () => {
+		left = true;
 	});
 
 	// ⋯ options menu, positioned `fixed` at the button so it isn't clipped (matches the album page).
@@ -173,7 +227,7 @@
 	}
 
 	function showMore(section: { title: string; moreBrowseId?: string; moreParams?: string }) {
-		const q = new URLSearchParams({ id: section.moreBrowseId!, title: section.title });
+		const q = new URLSearchParams({ id: section.moreBrowseId!, title: section.title, artist: id });
 		if (section.moreParams) q.set('params', section.moreParams);
 		goto(`/list?${q.toString()}`);
 	}
@@ -307,7 +361,7 @@
 			</section>
 		{/if}
 
-		{#each artist.sections as section, i (i + ':' + section.title)}
+		{#each found?.sections ?? artist.sections as section, i (i + ':' + section.title)}
 			<Shelf
 				title={section.title}
 				items={section.items}
@@ -315,8 +369,12 @@
 			/>
 		{/each}
 
-		{#if appearsOn.length}
-			<Shelf title={t('artist.appears_on')} items={appearsOn} />
+		{#if guests.length}
+			<Shelf
+				title={t('artist.appears_on')}
+				items={guests}
+				onMore={foundAll && found?.moreGuests ? moreGuests : undefined}
+			/>
 		{/if}
 	</div>
 {/if}

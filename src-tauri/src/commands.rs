@@ -930,7 +930,7 @@ pub async fn show_main(state: St<'_>, window: tauri::WebviewWindow) -> Result<bo
 
 // --- browse / library (context/08) ---------------------------------------------------------
 
-fn metadata_client(state: &Arc<AppState>) -> Result<&innertube::YouTubeClient, String> {
+pub(crate) fn metadata_client(state: &Arc<AppState>) -> Result<&innertube::YouTubeClient, String> {
     state.clients.get(innertube::METADATA_CLIENT).ok_or_else(|| "metadata client missing".into())
 }
 
@@ -1567,7 +1567,11 @@ pub async fn get_playlist_suggestions(
 
 /// An album page. `id` is the album browseId (`MPRE…`).
 #[tauri::command]
-pub async fn get_album(state: St<'_>, id: String) -> Result<AlbumPage, String> {
+pub async fn get_album(
+    app: tauri::AppHandle,
+    state: St<'_>,
+    id: String,
+) -> Result<AlbumPage, String> {
     // A local album is built from SQLite, so it opens the same page while offline (local.rs).
     if let Some(key) = id.strip_prefix(crate::local::ALBUM_PREFIX) {
         return Ok(crate::local::album_page(&state.db, key));
@@ -1576,6 +1580,10 @@ pub async fn get_album(state: St<'_>, id: String) -> Result<AlbumPage, String> {
     // YouTube furniture applies to files on disk (see `local::artist_page`).
     if let Some(name) = id.strip_prefix(crate::local::ARTIST_PREFIX) {
         return Ok(crate::local::artist_page(&state.db, name));
+    }
+    // A release YouTube Music has no album for, played from its songs (discography.rs).
+    if id.starts_with(::discography::build::PREFIX) {
+        return crate::discography::album_page(&app, &state, &id).await;
     }
     let client = metadata_client(&state)?;
     let mut page = state.it.album(client, &id).await.map_err(|e| e.to_string())?;
@@ -1593,7 +1601,9 @@ pub async fn get_album(state: St<'_>, id: String) -> Result<AlbumPage, String> {
 #[tauri::command]
 pub async fn get_artist(state: St<'_>, id: String) -> Result<ArtistPage, String> {
     let client = metadata_client(&state)?;
-    state.it.artist(client, &id).await.map_err(|e| e.to_string())
+    let page = state.it.artist(client, &id).await.map_err(|e| e.to_string())?;
+    crate::discography::remember(&id, &page);
+    Ok(page)
 }
 
 /// The artist page's "Appears on" shelf (#456). `songs_id` is the page's `topSongsId`. Its own

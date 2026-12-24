@@ -47,6 +47,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 
 innertube = { path = "../crates/innertube" }
+discography = { path = "../crates/discography" }
 player = { path = "../crates/player" }
 karaoke = { path = "../crates/karaoke" }
 souvlaki = { version = "0.8.3", default-features = false, features = ["use_zbus"] }
