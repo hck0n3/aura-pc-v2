@@ -62,6 +62,13 @@ ENGINE = {
     "playback/QueueEnergy.kt": None,
     "playback/DjStylePicker.kt": "\ninternal enum class DjPairFit(",
     "playback/audio/DjBeatAnalysis.kt": None,
+    "reco/ArtistRadioMix.kt": None,
+    "reco/SeasonalShelf.kt": None,
+    "reco/SuggestionFit.kt": None,
+    "reco/TimeCapsule.kt": None,
+    "reco/DayMixName.kt": None,
+    "reco/WeeklyDiscoveryPlan.kt": None,
+    "reco/DailyListPlan.kt": None,
 }
 PHONE_IMPORTS = ("iad1tya.echo.music.applicationScope", "iad1tya.echo.music.utils.dataStore")
 MEMORY = "Map<String, Map<String, Int>>"
@@ -113,6 +120,9 @@ def main():
             if stop:
                 assert stop in text, f"{name} no longer has {stop!r}"
                 text = text[: text.index(stop)] + ("}\n" if stop.startswith(" ") else "")
+            # What is stored on the phone is one of the questions.
+            text = re.sub(r"    fun storedKnowledge\(.*?\n    \)\n", "", text, flags=re.S)
+            text = re.sub(r"Artist(Style|Language)Memory\.Memory\b", MEMORY, text)
             for line in PHONE_IMPORTS:
                 text = text.replace(f"import {line}\n", "")
             (src / Path(name).name).write_text(text)
@@ -120,10 +130,24 @@ def main():
             (src / f"Stub{i}.kt").write_text(stub)
         gate = (main_kt / "playback/ExactStyleGate.kt").read_text()
         steer = gate[gate.index("internal fun steerFaithQuery(") : gate.index("internal suspend fun MusicService.continuationSearchPage")]
+        faith = gate[gate.index("internal const val CONTEXT_ERA_MIN_KNOWN") : gate.index("internal fun faithKnownChristian(")]
+        (src / "Faith.kt").write_text(
+            "package iad1tya.echo.music.playback\nimport iad1tya.echo.music.reco.*\n" + faith
+        )
         (src / "Steer.kt").write_text(
             "package iad1tya.echo.music.playback\nimport iad1tya.echo.music.reco.*\n"
             ""
             "class AutoplayChip { enum class Kind { RELATED, ARTIST, MIX } }\n" + steer[: steer.rindex("}") + 1] + "\n"
+        )
+        # The search's memory, as far as it only reads text.
+        memory = (main_kt / "reco/SearchMemory.kt").read_text()
+        rules = (main_kt / "viewmodels/LiveSearchRules.kt").read_text()
+        (src / "Search.kt").write_text(
+            "package iad1tya.echo.music.reco\nimport iad1tya.echo.music.dislike.*\n"
+            "import java.text.Normalizer\nimport kotlin.math.pow\n"
+            + rules[rules.index("object LiveSearchRules") : rules.index("    fun isSearchable(")]
+            + rules[(at := rules.index("    private fun isCombiningMark(")) : rules.index("\n    }\n", at) + 7] + "}\n"
+            + memory[memory.index("object SearchMemory") : memory.index("    fun art(")] + "}\n"
         )
         generator = body(main_kt / "playlistimport/AiPlaylistGenerator.kt", "internal fun soloIdMatch(")
         resolver = body(main_kt / "playlistimport/SongResolver.kt", "internal fun pickSearchHit(")

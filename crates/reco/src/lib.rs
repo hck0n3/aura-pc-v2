@@ -54,3 +54,16 @@ pub mod song_chain;
 pub mod song_map;
 pub mod tail_rerank;
 pub mod types;
+
+// Home, the lists Aura makes by itself, the radio of an artist and the search.
+pub mod artist_radio_mix;
+pub mod calendar;
+pub mod day_mix;
+pub mod discovery_plan;
+pub mod home_impressions;
+pub mod search_memory;
+pub mod seasonal_shelf;
+pub mod suggestion_fit;
+pub mod taste_mix;
+pub mod taste_seeds;
+pub mod time_capsule;

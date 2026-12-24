@@ -1020,6 +1020,29 @@ export const homeTaste = () => invoke<TasteArtist[]>('home_taste');
 /** A Moods & Genres category, shelf by shelf (`getBrowseGrid` flattens them). */
 export const getMoodShelves = (params: string) =>
 	invoke<HomeSection[]>('get_mood_shelves', { params });
+/** One of the shelves Aura makes for Home by itself. `smarthome.ts` has their titles. */
+export type SmartShelf = {
+	id: string;
+	/** The part of its title that changes: a year, a style, a season, what it is similar to. */
+	name?: string;
+	label?: { style: string | null; praise: boolean; calm: boolean };
+	items: BrowseItem[];
+};
+export type SmartGroup = 'local' | 'mixes' | 'similar' | 'seasonal' | 'weekly' | 'daily';
+export const homeShelves = (group: SmartGroup, spanish: boolean, country?: string) =>
+	invoke<SmartShelf[]>('home_shelves', { group, spanish, country });
+/** Song cards in the listener's order; what was shown for days and never played goes last. */
+export const homeRanked = (items: BrowseItem[]) => invoke<BrowseItem[]>('home_ranked', { items });
+export const homeShown = (ids: string[]) => invoke<void>('home_shown', { ids });
+export const homeTapped = (id: string) => invoke<void>('home_tapped', { id });
+/** Fifty of the listener's own songs, others each time. */
+export const tasteMix = (current?: string) => invoke<SongItem[]>('taste_mix', { current });
+/** What the search learns from: a search made, something opened from one, one taken out or all. */
+export const searchMade = (query: string) => invoke<void>('search_made', { query });
+export const searchOpened = (item: BrowseItem) => invoke<void>('search_opened', { item });
+export const searchForgotten = (query?: string) => invoke<void>('search_forgotten', { query });
+export const searchSeed = (searches: [string, number][]) =>
+	invoke<void>('search_seed', { searches });
 /** The songs of an artist's radio, not played. */
 export const artistRadio = (artistId: string) =>
 	invoke<SongItem[]>('artist_radio', { artistId });

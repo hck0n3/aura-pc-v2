@@ -14,7 +14,7 @@
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import ItemMenu from './ItemMenu.svelte';
 	import { searchSuggestions, type BrowseItem, type SearchSuggestions } from '$lib/api';
-	import { openItem, rowMeta } from '$lib/browse';
+	import { learnFromSearch, openItem, rowMeta } from '$lib/browse';
 	import { MOD } from '$lib/shortcuts';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
@@ -96,6 +96,7 @@
 
 	function choose(item: BrowseItem) {
 		close();
+		learnFromSearch(item);
 		openItem(item); // a song plays, everything else opens its page
 		onpick?.();
 	}

@@ -165,6 +165,21 @@ impl InnerTube {
         Ok(items)
     }
 
+    /// Everything the Related tab shows, as cards: songs, albums, artists and playlists.
+    pub async fn related_cards(
+        &self,
+        client: &YouTubeClient,
+        video_id: &str,
+    ) -> Result<Vec<BrowseItem>, Error> {
+        let Some(page) = self.related_page(client, video_id).await? else {
+            return Ok(Vec::new());
+        };
+        let sections = browse::parse_home(&page).sections;
+        let mut cards: Vec<BrowseItem> = sections.into_iter().flat_map(|s| s.items).collect();
+        cards.retain(|c| self.may_show(c));
+        Ok(cards)
+    }
+
     /// The radios of the artists and playlists of the Related tab.
     pub async fn related_radios(
         &self,

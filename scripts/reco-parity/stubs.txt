@@ -33,6 +33,7 @@ data class EventWithSong(val event: Event, val song: Song)
 //--
 package iad1tya.echo.music.dislike
 object DislikeStore { data class Disliked(val songs: Set<String> = emptySet(), val artists: Set<String> = emptySet(), val albums: Set<String> = emptySet(), val playlists: Set<String> = emptySet(), val softSongs: Set<String> = emptySet(), val softArtists: Set<String> = emptySet(), val songKeys: Map<String, String> = emptyMap()) }
+object DislikeMatch { fun artistBlocked(ids: Set<String>, names: Set<String>, id: String?, name: String?) = if (!id.isNullOrBlank()) id in ids else name != null && name.trim().lowercase() in names }
 //--
 package iad1tya.echo.music.reco
 object DeezerRelated { fun key(artistName: String): String = artistName.trim().lowercase() }

@@ -9,7 +9,7 @@
 
 <script lang="ts">
 	import { pinned } from '$lib/topglass.svelte';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -55,7 +55,7 @@
 		playSong,
 		playback
 	} from '$lib/player.svelte';
-	import { asSong } from '$lib/browse';
+	import { asSong, learnFromSearch, songCard } from '$lib/browse';
 	import { appIcon } from '$lib/appicon.svelte';
 	import { thumb } from '$lib/thumb';
 	import { currentLocale, t } from '$lib/i18n.svelte';
@@ -83,6 +83,11 @@
 	let searching = $state(false);
 	let error = $state<string | null>(null);
 	let cat = $state<Cat>(lastCat);
+
+	// The searches from before the search learnt from them; Rust takes them once.
+	onMount(() => {
+		api.searchSeed(personal.searches.map((s) => [s.q, s.at_ms])).catch(() => {});
+	});
 
 	// The query of the most recent runSearch call, so an older in-flight one can't clobber it.
 	let latest = '';
@@ -389,7 +394,10 @@
 				selectionKey={sel.visibleKeys[i]}
 				columns={cols.shown}
 				active={playback.now?.videoId === song.video_id}
-				onplay={() => playSong(song)}
+				onplay={() => {
+					learnFromSearch(songCard(song));
+					playSong(song);
+				}}
 				onAdd={() => openAddToPlaylist(song)}
 			/>
 		{:else}

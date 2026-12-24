@@ -847,14 +847,17 @@ export function touchPick(id: string) {
 export function noteSearch(query: string) {
 	if (!pl.noteSearch(personal, query)) return;
 	savePersonal();
+	api.searchMade(query).catch(() => {});
 }
 export function forgetSearch(query: string) {
 	pl.forgetSearch(personal, query);
 	savePersonal();
+	api.searchForgotten(query).catch(() => {});
 }
 export function clearSearches() {
 	pl.clearSearches(personal);
 	savePersonal();
+	api.searchForgotten().catch(() => {});
 }
 
 /**

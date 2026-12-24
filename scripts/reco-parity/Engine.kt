@@ -6,8 +6,10 @@ import android.content.SharedPreferences
 import iad1tya.echo.music.db.entities.*
 import iad1tya.echo.music.dislike.DislikeStore
 import iad1tya.echo.music.reco.*
+import iad1tya.echo.music.stats.StatsPlayRow
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Random
@@ -42,6 +44,7 @@ val FAMILIES = listOf("latin", "urban", "rock", "pop")
 val NAMES = listOf("Ana", "Beto", "Caro", "Dani", "Eva", "Fito", "Gala", "Hugo", " ANA ", "Marcos Witt", "Lilly Goodman")
 val GENRES = listOf("Salsa y Tropical", "Christian & Gospel", "Rock", "Pop Latino", "Hip-Hop/Rap", "Música Mexicana", "Dance", "Worship", "Urbano latino", "Alternative")
 val TITLES = listOf("Amor eterno", "Love me now", "Dios es bueno", "Holy is the Lord", "Noche de salsa", "Fuego (En Vivo)", "Baila bachata", "Heart of rock", "Mi corazón", "Jesús te ama", "Perreo", "One")
+val LONG_TITLES = listOf("Por eso te quiero con el alma", "The night you were with me", "Amor de mi vida (feat. The Boys)", "Alabanza a mi Dios", "Você é o amor da minha vida")
 val LANGS = listOf("es", "en", "pt", "x")
 
 val TEMPOS = listOf(70.0, 84.5, 85.0, 90.0, 100.0, 101.0, 117.9, 118.0, 128.0, 128.0, 174.0)
@@ -351,6 +354,84 @@ class Asker(private val out: java.io.Writer, private val r: Random) {
       answer = catalogue.map { p.score(it) } + catalogue.map { p.scoreNames(it.artists.map { a -> a.name }, it.song.title) } +
         NAMES.map { p.artistWeight(it) } + catalogue.map { p.softPenalty(it.song.id, it.artists.map { a -> a.id }, it.artists.map { a -> a.name }) })
   }
+
+  // --- Home, the lists Aura makes by itself, the radio of an artist and the search ---------------------------
+
+  fun seasons() {
+    val day = LocalDate.of(2024 + n(12), 1, 1).plusDays(n(366).toLong()); val southern = yes(3)
+    val season = SeasonalShelf.seasonOf(day, southern)
+    val total = n(12).toLong(); val christian = if (total == 0L) 0L else n(total.toInt() + 1).toLong()
+    val taste = SeasonalShelf.tasteOf(christian, total); val spanish = yes()
+    say("season", day.toEpochDay(), southern, christian, total, spanish,
+      answer = listOf<Any>(season.name.lowercase()) + SeasonalShelf.queries(season, taste, spanish))
+    val (aFrom, aTo) = TimeCapsule.oneYearAgo(day); val (bFrom, bTo) = TimeCapsule.lastYear(day)
+    say("capsule", day.toEpochDay(), answer = listOf(aFrom, aTo, bFrom, bTo).map { it.toInstant(ZoneOffset.UTC).toEpochMilli() })
+  }
+
+  fun entry() = SuggestionFit.Entry(of(TITLES + LONG_TITLES), listOf(of(NAMES)) + (if (yes(5)) listOf(of(NAMES)) else emptyList()), maybe(TITLES, 2))
+  fun told(e: SuggestionFit.Entry) = arrayOf(e.title, e.artists.joinToString(";"), e.album)
+  fun <T> known(value: () -> T) = some(NAMES, 4).associate { it.trim().lowercase() to value() }
+  fun fits() {
+    val genres = genres()
+    val styles = known { of(STYLES) }; val languages = known { of(LANGS.take(3)) }; val tags = known { of(STYLES) }
+    val studied = known { yes() }; val brainz = known { yes() }
+    val knowledge = SuggestionFit.Knowledge(
+      styles = styles.mapValues { mapOf(it.value to 3) }, languages = languages.mapValues { mapOf(it.value to 3) }, musicBrainzStyles = tags,
+      seedChristian = studied.filterValues { it }, seedSecular = studied.filterValues { !it }.mapValues { true }, musicBrainzFaith = brainz)
+    val list = (0 until n(14)).map { entry() }
+    val kind = n(3); val name = maybe(listOf("Salsa vieja", "Para orar", "Ana y más", "Rock en español")); val seed = entry()
+    val taste = SuggestionFit.profileOf(list, genres, knowledge = knowledge, styleShare = SuggestionFit.TASTE_STYLE_SHARE, taste = true)
+    var p = when (kind) {
+      0 -> taste
+      1 -> SuggestionFit.profileOf(list, genres, name, knowledge)
+      else -> SuggestionFit.seedOrTaste(SuggestionFit.seedProfile(seed, genres, knowledge), taste)
+    }
+    val cut = n(4)
+    if (cut == 1) p = SuggestionFit.withoutLanguage(p)
+    if (cut == 2) p = SuggestionFit.faithOnly(p)
+    val asks = (0 until 12).map { entry() }
+    say("fit", genres.map { it.key to it.value }, styles.map { it.key to it.value }, languages.map { it.key to it.value }, tags.map { it.key to it.value },
+      studied.map { it.key to it.value }, brainz.map { it.key to it.value }, list.map { told(it) }, kind, name, listOf(told(seed)), cut, asks.map { told(it) },
+      answer = listOf(sorted(p.target.styles).replace("|", ";"), p.target.language, p.target.christian, p.secular, sorted(p.languages).replace("|", ";")) +
+        asks.map { SuggestionFit.verdictOf(p, it) to SuggestionFit.surelyFits(p, it) })
+  }
+
+  fun mixes() {
+    val plays = (0 until n(60)).map { StatsPlayRow("s${n(12)}", NOW - n(28 * 24) * HOUR + it, 1) }
+    val hour = TimeOfDayTaste.hourOfStored(NOW)
+    say("day_mix", plays.map { it.songId to it.timestamp },
+      answer = arrayOf(DayMixName.slotIds(plays, DayMixName.dayOfStored(NOW), DayMixName.partOf(hour)).joinToString(";"),
+        TimeOfDayTaste.topIds(plays, TimeOfDayTaste.bucketOf(hour)).joinToString(";")))
+    val a = of(TEMPOS + 0.0); val b = of(TEMPOS + 0.0)
+    say("slow", a, b, answer = DayMixName.isSlow(a, b))
+    val songs = (0 until n(40)).map { WeeklyDiscoveryPlan.Candidate("s${n(50)}", of(TITLES) + " " + n(4), listOf(of(NAMES)), listOf(null), null) }
+    val ids = some((0 until 50).map { "s$it" }, 8); val keys = songs.take(3).map { WeeklyDiscoveryPlan.songKey(it) }.toSet(); val artists = some(NAMES, 4)
+    fun row(c: WeeklyDiscoveryPlan.Candidate) = arrayOf(c.id, c.title, c.artistNames[0])
+    say("weekly", songs.map { row(it) }, ids, artists,
+      answer = WeeklyDiscoveryPlan.plan(songs, ids, keys, { it in artists }, { false }).map { it.id })
+    val limit = n(25); val chosen = songs.take(n(4))
+    say("fill", songs.map { row(it) }, chosen.size, limit,
+      answer = DailyListPlan.fill(chosen, songs, limit, { WeeklyDiscoveryPlan.songKey(it) }, { NoRepeatKey.normalizeArtist(it.artistNames[0]).ifEmpty { "#" + it.id } }).map { it.id })
+  }
+
+  fun search() {
+    val words = NAMES + TITLES + listOf("musica para dormir", "Música  para orar", "salsa", "ana y beto", "Ñandú", "¿?", "भक्ति गीत")
+    var entries = emptyList<SearchMemory.Entry>()
+    val steps = (0 until n(30)).map { arrayOf<Any?>(yes(), of(words), maybe(listOf("UC1", "UC2")), NOW - n(400) * 24 * HOUR) }.sortedBy { it[3] as Long }
+    for ((artist, text, id, at) in steps) {
+      text as String; at as Long
+      val key = LiveSearchRules.key(text)
+      if (key.isEmpty()) continue
+      val same = entries.filter { it.artist == artist && it.key == key }
+      val old = if (artist == false) same.firstOrNull() else if (id == null) same.maxByOrNull { it.scoreAt(at) } else same.firstOrNull { it.id == id } ?: same.firstOrNull { it.id == null }
+      val score = (old?.scoreAt(at) ?: 0.0) + 1.0
+      entries = entries.filter { it != old } + SearchMemory.Entry(artist as Boolean, key, LiveSearchRules.clean(text), if (artist) id as String? ?: old?.id else null, null, score, at)
+    }
+    val query = of(words).let { it.take(1 + n(it.length)) }
+    val remote = some(words, 5).toList()
+    val learned = SearchMemory.Learned(entries, NOW)
+    say("search", steps, query, remote, answer = listOf(LiveSearchRules.key(query)) + SearchMemory.suggestions(query, remote, learned))
+  }
 }
 
 fun main(args: Array<String>) {
@@ -363,5 +444,6 @@ fun main(args: Array<String>) {
       if (it % 20 == 0) ask.map()
       if (it % 8 == 0) ask.beats()
     }
+    repeat(rounds) { repeat(3) { ask.seasons(); ask.fits(); ask.search() }; ask.mixes() }
   }
 }

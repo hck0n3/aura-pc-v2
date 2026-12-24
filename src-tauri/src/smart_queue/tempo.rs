@@ -10,7 +10,7 @@ use aura_reco::session_moment::{artist_tempos, tempo_of};
 use super::SmartQueue;
 use crate::music_facts::now_ms;
 
-const STORE: &str = "song_tempo";
+pub(super) const STORE: &str = "song_tempo";
 const SONGS_KEPT: usize = 401;
 const START_SECS: f64 = 30.0;
 const END_SECS: f64 = 60.0;
@@ -34,7 +34,7 @@ pub fn measure(
 
 /// How the start and the end of a song were measured. Zero: no steady beat.
 #[derive(Debug, Clone, PartialEq)]
-struct Measured {
+pub(super) struct Measured {
     at: i64,
     start: f64,
     end: f64,
@@ -42,7 +42,7 @@ struct Measured {
 }
 
 impl Measured {
-    fn read(row: &str) -> Option<Self> {
+    pub(super) fn read(row: &str) -> Option<Self> {
         let mut parts = row.splitn(4, '\t');
         let mut number = || parts.next()?.parse::<f64>().ok();
         let (at, start, end) = (number()?, number()?, number()?);
@@ -55,6 +55,10 @@ impl Measured {
 
     fn tempo(&self) -> Option<f64> {
         tempo_of(self.start, self.end)
+    }
+
+    pub(super) fn slow(&self) -> bool {
+        aura_reco::day_mix::is_slow(Some(self.start), Some(self.end))
     }
 }
 

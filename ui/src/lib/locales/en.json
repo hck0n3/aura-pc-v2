@@ -338,6 +338,51 @@
 		"scroll_to_end": "Scroll to bottom"
 	},
 	"home": {
+		"smart": {
+			"mixes": "Daily mixes",
+			"daily_mix": "Daily mix {name}",
+			"seasonal": "For this time of year",
+			"day_mix": "Mix of the day",
+			"weekly": "Weekly discovery",
+			"daily": "Recommended for you",
+			"on_repeat": "On repeat",
+			"style_mix": "Mix of your style",
+			"style_mix_of": "Your {name} mix",
+			"one_year_ago": "A year ago you were listening to",
+			"last_year": "Your favourites of last year",
+			"last_year_of": "Your favourites of {name}",
+			"similar": "Similar to what you play",
+			"similar_to": "Similar to {name}",
+			"taste_mix": "Mix of your taste",
+			"taste_mix_note": "Your songs",
+			"taste_mix_short": "Listen to a few more songs and this mix will have enough to start.",
+			"praise": "praise",
+			"calm": "calm {name}",
+			"named": "{day}: {music}"
+		},
+		"seasons": {
+			"new_year": "Ring in the New Year",
+			"winter": "Music for winter",
+			"valentine": "For Valentine's Day",
+			"holy_week": "For Easter week",
+			"spring": "Music for spring",
+			"mothers_day": "For Mother's Day",
+			"summer": "Music for summer",
+			"autumn": "Music for autumn",
+			"christmas": "For Christmas"
+		},
+		"day_parts": {
+			"morning": "{day} morning",
+			"afternoon": "{day} afternoon",
+			"night": "{day} night",
+			"late_night": "{day} late night"
+		},
+		"part_mixes": {
+			"morning": "Morning mix",
+			"afternoon": "Afternoon mix",
+			"night": "Night mix",
+			"late_night": "Night mix"
+		},
 		"today_title": "Your sound today",
 		"starts_with": "Starts with",
 		"top_picks": "Top Picks for You",
