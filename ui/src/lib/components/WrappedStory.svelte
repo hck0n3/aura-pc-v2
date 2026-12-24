@@ -97,16 +97,18 @@
 		{#if card}
 			<Dialog.Title class="text-sm font-semibold text-primary">{card.kicker}</Dialog.Title>
 			<!-- Two buttons under the text, a third and two thirds wide, so a click anywhere turns the
-			     card and a keyboard or a screen reader still finds both. -->
+			     card. The arrows below are the same two for a keyboard or a screen reader. -->
 			<div class="relative min-h-0 flex-1">
 				<button
 					class="absolute inset-y-0 left-0 w-1/3 cursor-pointer"
-					aria-label={t('wrapped.previous')}
+					tabindex="-1"
+					aria-hidden="true"
 					onclick={back}
 				></button>
 				<button
 					class="absolute inset-y-0 right-0 w-2/3 cursor-pointer"
-					aria-label={t('wrapped.next')}
+					tabindex="-1"
+					aria-hidden="true"
 					onclick={next}
 				></button>
 				{#key at}
