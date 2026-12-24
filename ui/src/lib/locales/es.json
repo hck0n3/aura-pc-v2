@@ -36,6 +36,31 @@
 			"balanced": "Equilibrado",
 			"discover": "Descubrir"
 		},
+		"steer": {
+			"following": "Siguiendo: {style}",
+			"christian": "cristiana",
+			"detecting": "Detectando estilo…",
+			"detected": "Estilo exacto (detectado)",
+			"similar": "Estilos parecidos",
+			"any": "Cualquier estilo",
+			"change_to": "Cambiar a",
+			"style_hint": "Cambiar el estilo que sigue la cola",
+			"not_christian": "No es cristiana",
+			"is_christian": "Es cristiana",
+			"rebuild_christian": "Cambiar la cola a cristiana",
+			"rebuild_secular": "Cambiar la cola a secular",
+			"moment": "Momento: {moment}",
+			"moments": {
+				"exercise": "Ejercicio",
+				"party": "Fiesta",
+				"focus": "Concentración",
+				"relax": "Relax"
+			},
+			"moment_remove": "Quitar",
+			"moment_hint": "Cambiar el momento que sigue la cola",
+			"related": "Relacionado",
+			"nothing_new": "Esa radio no tiene canciones nuevas para esta cola"
+		},
 		"reasons": {
 			"liked_artist": "Porque te gusta {artist}",
 			"chain_song": "Sueles ponerla después de lo que estaba sonando",

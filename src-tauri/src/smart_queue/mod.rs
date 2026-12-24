@@ -470,6 +470,12 @@ impl SmartQueue {
         let _ = self.events.send(Event::Reorder);
     }
 
+    /// The listener chose another [`Focus`]: what is queued follows it at once.
+    pub fn focus_changed(&self) {
+        let _ = self.events.send(Event::Reorder);
+        let _ = self.events.send(Event::Steering);
+    }
+
     async fn taste(&self) -> Arc<TasteProfile> {
         if let Some(known) = lock(&self.taste).get() {
             return known;

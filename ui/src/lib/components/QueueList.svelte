@@ -7,6 +7,7 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { ArrowTurnBackwardIcon, InfinityIcon } from '@hugeicons/core-free-icons';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import QueueSteering from '$lib/components/QueueSteering.svelte';
 	import NowPlayingPill from '$lib/components/NowPlayingPill.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
@@ -404,6 +405,11 @@
 					<HugeiconsIcon icon={InfinityIcon} class="h-3.5 w-3.5" />
 					<span class="text-xs font-medium">{t('player.autoplay')}</span>
 				</div>
+			{/if}
+			{#if playback.queue.autoplay ?? prefs.autoplay}
+				<QueueSteering />
+			{/if}
+			{#if view.autoplay.length}
 				{@render rows(view.autoplay, wins[1])}
 			{/if}
 		{:else}

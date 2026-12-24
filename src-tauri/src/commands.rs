@@ -558,6 +558,9 @@ pub async fn set_setting(
     if key == "hide_videos" {
         state.it.set_hide_videos(value == "true");
     }
+    if key == crate::smart_queue::FOCUS_SETTING {
+        state.smart.focus_changed();
+    }
     // Cached lyrics outlive the order that produced them, so a reorder would otherwise reach only
     // songs never played. Songs whose source was picked by hand keep it.
     if key == "lyrics_providers" || key == "lyrics_prefer_words" {
