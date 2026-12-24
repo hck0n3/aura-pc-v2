@@ -1496,3 +1496,5 @@ export const podcastPlay = (show: PodcastShow, episodes: PodcastEpisode[], index
 export const podcastResume = (url: string) => invoke<void>('podcast_resume', { url });
 export const onPodcastsChanged = (cb: () => void): Promise<UnlistenFn> =>
 	listen('podcasts-changed', () => cb());
+/** A picture the webview could not load, fetched by the app instead. */
+export const fetchCover = (url: string) => invoke<ArrayBuffer>('fetch_cover', { url });
