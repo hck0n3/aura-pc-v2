@@ -1100,6 +1100,15 @@ export const setAutoDownloadPlaylist = (id: string, on: boolean) =>
 	invoke<void>('set_auto_download_playlist', { id, on });
 
 export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id });
+/** By the name asked for. Absent: not known yet. Empty: iTunes has none. */
+export const artistGenres = (names: string[]) =>
+	invoke<Record<string, string>>('artist_genres', { names });
+/** By album id. Absent: its page didn't load. Empty: it says none, or is a compilation. */
+export const albumYears = (albums: { id: string; title?: string }[]) =>
+	invoke<Record<string, string>>('album_years', { albums });
+/** What iTunes says about this very album. `released` is `YYYY-MM-DD`. */
+export const albumFacts = (artist: string, title: string, year?: string) =>
+	invoke<{ genre: string | null; released: string | null }>('album_facts', { artist, title, year });
 export const getArtist = (id: string) => invoke<ArtistPage>('get_artist', { id });
 /** Other artists' releases this one is featured on (#456). `songsId` is the page's `topSongsId`. */
 export const getArtistAppearsOn = (id: string, songsId: string) =>

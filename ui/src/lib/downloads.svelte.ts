@@ -20,6 +20,11 @@ class Downloads {
 	get(videoId: string, kind: DownloadKind): Download | undefined {
 		return this.byKey.get(key(kind, videoId));
 	}
+	/** The song in whatever form there is, the finished one first. */
+	any(videoId: string): Download | undefined {
+		const forms = (['offline', 'mp3', 'video'] as const).flatMap((k) => this.get(videoId, k) ?? []);
+		return forms.find((d) => d.status === 'done') ?? forms[0];
+	}
 	percent(d: Download): number {
 		return this.progress[key(d.kind, d.videoId)] ?? d.progress;
 	}

@@ -8,6 +8,7 @@
 	import MediaCard from './MediaCard.svelte';
 	import TrackFilter from './TrackFilter.svelte';
 	import TrackRow from './TrackRow.svelte';
+	import TrackColumns, { ListColumns } from './TrackColumns.svelte';
 	import * as api from '$lib/api';
 	import { indexCards, indexSongs, match } from '$lib/localsearch';
 	import { t } from '$lib/i18n.svelte';
@@ -72,6 +73,8 @@
 		openPlayer();
 		api.playPlaylist(songs, null, undefined, all.source, shuffle);
 	}
+
+	const cols = new ListColumns(() => songs);
 </script>
 
 <Tabs.Root bind:value={view}>
@@ -129,12 +132,14 @@
 	</Tabs.Content>
 	<Tabs.Content value="songs">
 		{#if view === 'songs'}
-			<div class="content-in">
+			<div class="content-in" bind:clientWidth={cols.px}>
+				<TrackColumns available={cols.available} columns={cols.shown} />
 				{#each songs.slice(0, shown) as song, i (song.video_id)}
 					<TrackRow
 						{song}
 						index={i}
 						lazy
+						columns={cols.shown}
 						active={song.video_id === nowId}
 						onplay={() => {
 							openPlayer();

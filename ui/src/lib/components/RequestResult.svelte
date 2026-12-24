@@ -11,6 +11,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import * as Tabs from '$lib/components/ui/tabs';
 	import TrackRow from './TrackRow.svelte';
+	import TrackColumns, { ListColumns } from './TrackColumns.svelte';
 	import * as api from '$lib/api';
 	import type { MusicFound, MusicReason, SongItem } from '$lib/api';
 	import { openAddToPlaylist, playback, refreshLocalPlaylists, toast } from '$lib/player.svelte';
@@ -88,6 +89,8 @@
 		const reason = found.reasons[song.video_id];
 		return reason && t(REASONS[reason]);
 	};
+
+	const cols = new ListColumns(() => songs);
 </script>
 
 <section aria-label={found.title}>
@@ -173,30 +176,36 @@
 				{/if}
 			</p>
 		{/if}
-		{#each shown as song, i (song.video_id)}
-			<TrackRow
-				{song}
-				index={i}
-				note={note(song)}
-				active={playback.now?.videoId === song.video_id}
-				onplay={() => play(i)}
-				onAdd={() => openAddToPlaylist(song)}
-				trailing={tab === 'this' && !found.saved ? leaveOut : undefined}
-			/>
-			{#snippet leaveOut()}
-				<button
-					onclick={(e) => {
-						e.stopPropagation();
-						api.leaveOutOfMusicRequest(song.video_id);
-					}}
-					aria-label={t('request.remove_from_save')}
-					title={t('request.remove_from_save')}
-					class="invisible grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground group-focus-within:visible group-hover:visible"
-				>
-					<HugeiconsIcon icon={Cancel01Icon} class="h-4 w-4" />
-				</button>
-			{/snippet}
-		{/each}
+		<div bind:clientWidth={cols.px}>
+			{#if shown.length}
+				<TrackColumns available={cols.available} columns={cols.shown} sticky={false} trailing={tab === 'this' && !found.saved} />
+			{/if}
+			{#each shown as song, i (song.video_id)}
+				<TrackRow
+					{song}
+					columns={cols.shown}
+					index={i}
+					note={note(song)}
+					active={playback.now?.videoId === song.video_id}
+					onplay={() => play(i)}
+					onAdd={() => openAddToPlaylist(song)}
+					trailing={tab === 'this' && !found.saved ? leaveOut : undefined}
+				/>
+				{#snippet leaveOut()}
+					<button
+						onclick={(e) => {
+							e.stopPropagation();
+							api.leaveOutOfMusicRequest(song.video_id);
+						}}
+						aria-label={t('request.remove_from_save')}
+						title={t('request.remove_from_save')}
+						class="invisible grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground group-focus-within:visible group-hover:visible"
+					>
+						<HugeiconsIcon icon={Cancel01Icon} class="h-4 w-4" />
+					</button>
+				{/snippet}
+			{/each}
+		</div>
 		{#if songs.length > SHOWN}
 			<Button variant="link" class="mt-1" onclick={() => (all = !all)}>
 				{all ? t('request.show_less') : t('request.show_all', { count: songs.length })}

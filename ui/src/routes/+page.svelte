@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { pageTop } from '$lib/topglass.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { goto } from '$app/navigation';
@@ -96,18 +97,6 @@
 	const showChips = $derived(chips.length > 0 && (personal.home.chips || !!selected));
 	/** Anything in the chip row besides Edit Home: the chips, or their skeletons on a cold load. */
 	const chipRow = $derived(showChips || (loading && personal.home.chips));
-	// The chip bar sits on the header's artwork until it pins to the top, and only then needs a
-	// background of its own. Opaque at rest, it cut a hard band across the artwork right under the
-	// greeting. The sentinel is the line the bar leaves behind when it sticks.
-	let stuck = $state(false);
-	function stickWatch(node: HTMLElement) {
-		const io = new IntersectionObserver(
-			([e]) => (stuck = !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0)),
-			{ root: node.closest('main') }
-		);
-		io.observe(node);
-		return () => io.disconnect();
-	}
 
 	// "Forgotten favourites" is pulled out of the feed and rendered as a list above it (see the
 	// markup) — the shelf's cards say nothing about a song, and this one is meant to be read.
@@ -437,22 +426,18 @@
 </script>
 
 <!-- isolate: the day's photo sits at -z-10 and must stay inside this page, above the window's
-     background rather than behind it. --home-top: the control row's height plus whatever chrome lies
-     over the page (layout.css), which is how far up the photo has to reach from under the row. -->
-<div class="relative isolate" style="--home-top:calc(3.5rem + var(--chrome-top, 0px))">
+     background rather than behind it. --home-top: the control row's height, which is how far
+     up the photo has to reach from under it. -->
+<div class="relative isolate" style="--home-top:3.5rem">
 	<div class="pointer-events-none absolute inset-x-0 top-0 h-[400px]" {@attach watchScroll}></div>
 	<!-- The feed's control row: Edit Home, then the mood chips. Sticky, so both
 	     stay reachable while the feed scrolls under them instead of leaving with the header.
 	     Always rendered, even with the chips switched off in Edit home: the button that switches them
 	     back on lives here, so this row is the one part of the page that can't be hidden.
-	     Opaque when pinned rather than blurred: a backdrop-filter repainting on every scroll frame
-	     is the one thing WebKitGTK reliably chokes on. Under it, a short fade instead of a rule. -->
-	<div class="-mb-px h-px" {@attach stickWatch}></div>
+	     `top-glass` (layout.css) is what it wears once pinned. -->
 	<div
-		class="sticky top-0 z-20 flex h-(--home-top) items-start gap-2 px-6 pb-2.5 transition-colors duration-200 {stuck
-			? 'bg-background'
-			: ''}"
-		style="padding-top:calc(0.625rem + var(--chrome-top, 0px))"
+		data-stuck={pageTop.scrolled ? '' : undefined}
+		class="top-glass sticky top-0 z-20 flex h-(--home-top) items-start gap-2 px-6 py-2.5"
 	>
 		<!-- Leads the row, ahead of the chips, and never scrolls away with them: the only way into
 		     arranging home. An icon beside the chips (the tooltip names it); labelled once the chips
@@ -523,11 +508,6 @@
 		>
 			<HugeiconsIcon icon={HistoryIcon} class="h-5 w-5" />
 		</button>
-		{#if stuck}
-			<div
-				class="pointer-events-none absolute inset-x-0 top-full h-5 bg-gradient-to-b from-background to-transparent"
-			></div>
-		{/if}
 	</div>
 	{#if !selected}
 		<HomeHero />
