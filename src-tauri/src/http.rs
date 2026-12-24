@@ -40,6 +40,11 @@ pub fn has_proxy() -> bool {
     PROXY.get().is_some()
 }
 
+/// The user's proxy, for a program of ours that opens its own connections (rclone).
+pub fn proxy() -> Option<&'static str> {
+    PROXY.get().map(String::as_str)
+}
+
 /// The proxy setting in the one shape a webview takes: `http://` or `socks5://` with an explicit
 /// port. Anything else fails the window build in `tauri-runtime-wry` (`parse_proxy_url`), so it
 /// leaves the webviews on the system proxy instead. Credentials do not reach WebView2, which wry
@@ -90,20 +95,26 @@ pub fn client() -> &'static reqwest::Client {
     HTTP.get_or_init(|| {
         // No default User-Agent and no default timeout: both are set per request, by the callers
         // that actually need them.
-        let mut b = reqwest::Client::builder();
-        if let Some(p) = PROXY.get() {
-            match reqwest::Proxy::all(p.as_str()) {
-                Ok(proxy) => b = b.proxy(proxy),
-                // Scheme only: the URI can carry credentials in its userinfo, and this lands in
-                // aura.log, which is what users attach to bug reports.
-                Err(e) => {
-                    let scheme = p.split_once("://").map_or("(none)", |(s, _)| s);
-                    tracing::warn!(scheme, "unusable proxy setting, going direct: {e}")
-                }
+        builder().build().unwrap_or_default()
+    })
+}
+
+/// A client on the user's proxy, for the one kind of caller [`client`] can't serve: redirects are
+/// decided per client, and the Amazon Music import must not follow any.
+pub fn builder() -> reqwest::ClientBuilder {
+    let mut b = reqwest::Client::builder();
+    if let Some(p) = PROXY.get() {
+        match reqwest::Proxy::all(p.as_str()) {
+            Ok(proxy) => b = b.proxy(proxy),
+            // Scheme only: the URI can carry credentials in its userinfo, and this lands in
+            // aura.log, which is what users attach to bug reports.
+            Err(e) => {
+                let scheme = p.split_once("://").map_or("(none)", |(s, _)| s);
+                tracing::warn!(scheme, "unusable proxy setting, going direct: {e}")
             }
         }
-        b.build().unwrap_or_default()
-    })
+    }
+    b
 }
 
 /// Whether YouTube Music answers at all. Any status counts, only getting no reply means the

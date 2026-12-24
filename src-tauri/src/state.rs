@@ -1270,7 +1270,16 @@ impl AppState {
     ) -> Result<PlaybackData, ResolveError> {
         // A local file is its own "stream": no network, no cache, no extraction (local.rs).
         if let Some(path) = crate::local::song_path(video_id) {
-            return crate::local::playback_data(video_id, path).map_err(|_| {
+            // Or in one of the user's clouds, where it can also be out of reach for now.
+            let data = if path.starts_with(crate::cloud::SCHEME) {
+                match crate::cloud::playback_data(&self.db, video_id, path).await {
+                    Err(code) if code != "missing" => return Err(ResolveError::cloud(code)),
+                    data => data.ok(),
+                }
+            } else {
+                crate::local::playback_data(video_id, path).ok()
+            };
+            return data.ok_or_else(|| {
                 // Gone since the last scan. Forget it here rather than at the next scan, and say
                 // so — the UI drops the row (and any Shortcuts tile) on the spot instead of
                 // leaving something that can only fail again.
@@ -2256,7 +2265,10 @@ impl AppState {
                     };
                     self.emit_queue().await;
                     self.persist_queue().await;
-                    self.emit_notice(&format!("{} is no longer on your disk", item.title));
+                    let cloud = crate::local::song_path(&item.video_id)
+                        .is_some_and(|p| p.starts_with(crate::cloud::SCHEME));
+                    let place = if cloud { "in your cloud" } else { "on your disk" };
+                    self.emit_notice(&format!("{} is no longer {place}", item.title));
                     if exhausted {
                         return false;
                     }

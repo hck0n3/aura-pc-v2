@@ -207,9 +207,20 @@ fn mtime_of(path: &Path) -> i64 {
 /// thin label.
 fn read_track(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> LocalTrack {
     let tagged = lofty::probe::Probe::open(file).ok().and_then(|p| p.read().ok());
-    let duration_secs =
-        tagged.as_ref().map(|t| t.properties().duration().as_secs() as i64).unwrap_or(0);
-    let tag = tagged.as_ref().and_then(|t| t.primary_tag().or_else(|| t.first_tag()));
+    track_of(tagged.as_ref(), file, path, mtime, covers_dir)
+}
+
+/// The library's row for a file from whatever could be read of it. `path` is what identifies it,
+/// which for a file in a cloud (cloud/index.rs) is not where `file` says it is.
+pub(crate) fn track_of(
+    tagged: Option<&lofty::file::TaggedFile>,
+    file: &Path,
+    path: &str,
+    mtime: i64,
+    covers_dir: &Path,
+) -> LocalTrack {
+    let duration_secs = tagged.map(|t| t.properties().duration().as_secs() as i64).unwrap_or(0);
+    let tag = tagged.and_then(|t| t.primary_tag().or_else(|| t.first_tag()));
     let str_tag = |get: fn(&lofty::tag::Tag) -> Option<std::borrow::Cow<'_, str>>| {
         tag.and_then(get).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
     };
@@ -295,12 +306,25 @@ fn split_filename(stem: &str) -> (Option<String>, String) {
     }
 }
 
+/// The cloud's music in the shape of the Local tab's (cloud/mod.rs). Nothing is scanned for it.
+pub fn cloud_library(db: &Db) -> LocalLibrary {
+    let tracks = db.cloud_tracks(None);
+    LocalLibrary {
+        albums: albums_of(&tracks),
+        artists: artists_of(&tracks),
+        songs: songs_of(&tracks),
+        ..Default::default()
+    }
+}
+
 /// Forget a single file the moment it turns out to be gone (a play attempt found nothing there).
 /// Returns the ids the UI might still be showing: the song, plus its album when that was the last
 /// track left in it. Same shape as a scan's `removed`, so both feed one prune on the UI side.
 pub fn forget_missing(db: &Db, path: &str) -> Vec<String> {
-    let all = db.local_tracks(None);
+    let mut all = db.local_tracks(None);
+    all.extend(db.cloud_tracks(None));
     db.delete_local_tracks(&[path.to_owned()]);
+    db.delete_cloud_tracks(&[path.to_owned()]);
     let mut ids = vec![format!("{SONG_PREFIX}{path}")];
     let Some(gone) = all.iter().find(|t| t.path == path) else { return ids };
     let others: Vec<&LocalTrack> = all.iter().filter(|t| t.path != path).collect();
@@ -564,7 +588,8 @@ fn album_artist(tracks: &[&LocalTrack]) -> String {
 
 /// The album page for a local album, in the same shape the YouTube one uses so the route is shared.
 pub fn album_page(db: &Db, album_key: &str) -> AlbumPage {
-    let tracks = db.local_tracks(Some(album_key));
+    let mut tracks = db.local_tracks(Some(album_key));
+    tracks.extend(db.cloud_tracks(Some(album_key)));
     let title = tracks.first().map(|t| t.album.clone());
     let artist = (!tracks.is_empty()).then(|| album_artist(&tracks.iter().collect::<Vec<_>>()));
     page_of(title, artist, &tracks)
@@ -574,8 +599,12 @@ pub fn album_page(db: &Db, album_key: &str) -> AlbumPage {
 /// order). It renders through the *album* route, because a file on disk has no YouTube channel
 /// behind it — nothing the real artist page offers (subscribe, radio, related) applies.
 pub fn artist_page(db: &Db, name: &str) -> AlbumPage {
-    let tracks: Vec<LocalTrack> =
-        db.local_tracks(None).into_iter().filter(|t| primary_artist(&t.artist) == name).collect();
+    let tracks: Vec<LocalTrack> = db
+        .local_tracks(None)
+        .into_iter()
+        .chain(db.cloud_tracks(None))
+        .filter(|t| primary_artist(&t.artist) == name)
+        .collect();
     page_of(Some(name.to_owned()), None, &tracks)
 }
 
@@ -588,7 +617,11 @@ fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack])
         artist_id: None,
         artist_runs: Vec::new(),
         artist_thumbnail: None,
-        subtitle: Some("On this device".into()),
+        subtitle: Some(if tracks.iter().all(|t| t.path.starts_with(crate::cloud::SCHEME)) {
+            "In your cloud".into()
+        } else {
+            "On this device".into()
+        }),
         second_subtitle: Some(format!(
             "{} song{} • {}",
             tracks.len(),
@@ -625,9 +658,19 @@ pub fn playback_data(video_id: &str, path: &str) -> Result<crate::orchestrator::
     if !Path::new(path).is_file() {
         return Err(());
     }
-    Ok(crate::orchestrator::PlaybackData {
+    Ok(playback_of(video_id, path.to_owned(), "local"))
+}
+
+/// The same for the user's own file wherever it is read from: `url` is a path here, an address of
+/// the audio proxy for a cloud song.
+pub(crate) fn playback_of(
+    video_id: &str,
+    url: String,
+    source: &str,
+) -> crate::orchestrator::PlaybackData {
+    crate::orchestrator::PlaybackData {
         video_id: video_id.to_owned(),
-        stream_url: path.to_owned(),
+        stream_url: url,
         itag: 0,
         headers: HashMap::new(),
         // Never expires, and never enters the URL cache (see `AppState::resolve`).
@@ -643,8 +686,8 @@ pub fn playback_data(video_id: &str, path: &str) -> Result<crate::orchestrator::
         is_episode: None,
         live: false,
         thumbnail: None,
-        stream_client: "local".to_owned(),
-    })
+        stream_client: source.to_owned(),
+    }
 }
 
 /// Let the webview fetch exactly the artwork we hand it, and nothing else.

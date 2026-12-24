@@ -2414,11 +2414,12 @@ pub async fn unblock_artist(state: St<'_>, key: String) -> Result<Vec<BlockedArt
 /// files, or a CSV). Answers what it holds; the tracks stay here until `import_start`.
 #[tauri::command]
 pub async fn import_read(
+    app: tauri::AppHandle,
     link: Option<String>,
     path: Option<String>,
 ) -> Result<crate::import::Preview, String> {
     if let Some(link) = link {
-        return crate::import::read_link(&link).await;
+        return crate::import::read_link(&app, &link).await;
     }
     let path = path.ok_or("nothing_read")?;
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
@@ -2442,6 +2443,17 @@ pub async fn import_read_file(
         .map(|v| v.into_owned())
         .unwrap_or_default();
     crate::import::read_file(bytes, &name)
+}
+
+/// Read a Tidal or Amazon Music library, through a sign-in window of theirs.
+#[tauri::command]
+pub async fn import_sign_in(
+    app: tauri::AppHandle,
+    service: String,
+    title: String,
+    store: Option<String>,
+) -> Result<crate::import::Preview, String> {
+    crate::import::sign_in(&app, &service, title, &store.unwrap_or_default()).await
 }
 
 /// Start matching the lists picked out of the last read (their indices in its preview).
@@ -2566,6 +2578,149 @@ async fn scan_local(state: &Arc<AppState>) -> Result<crate::local::LocalLibrary,
     // Artwork reaches the page over the asset protocol, which starts out allowing nothing.
     crate::local::allow_covers(&app, &lib.songs);
     Ok(lib)
+}
+
+// --- cloud music (cloud/) --------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn cloud_status(state: St<'_>) -> Result<crate::cloud::Status, String> {
+    Ok(crate::cloud::status(&state.db))
+}
+
+#[tauri::command]
+pub async fn cloud_library(state: St<'_>) -> Result<crate::local::LocalLibrary, String> {
+    let app = state.app.clone();
+    let state = state.inner().clone();
+    let lib = blocking(move || crate::local::cloud_library(&state.db)).await?;
+    crate::local::allow_covers(&app, &lib.songs);
+    Ok(lib)
+}
+
+/// Returns once the user has signed in on the provider's page, or given up. `page` holds the
+/// words, in the UI's language, of the page their browser ends on.
+#[tauri::command]
+pub async fn cloud_connect(
+    state: St<'_>,
+    provider: crate::cloud::Provider,
+    page: crate::cloud::login::ReturnPage,
+) -> Result<crate::cloud::Status, String> {
+    crate::cloud::connect(&state.db, provider, page).await
+}
+
+#[tauri::command]
+pub fn cloud_cancel() {
+    crate::cloud::cancel();
+}
+
+#[tauri::command]
+pub async fn cloud_disconnect(
+    state: St<'_>,
+    provider: crate::cloud::Provider,
+) -> Result<crate::cloud::Status, String> {
+    crate::cloud::disconnect(&state.db, provider).await
+}
+
+#[tauri::command]
+pub async fn cloud_browse(
+    state: St<'_>,
+    provider: crate::cloud::Provider,
+    path: String,
+) -> Result<Vec<crate::cloud::Folder>, String> {
+    crate::cloud::browse(&state.db, provider, &path).await
+}
+
+/// Which folders hold the music ("" is the whole cloud). Reads them right away.
+#[tauri::command]
+pub async fn cloud_set_folders(
+    state: St<'_>,
+    provider: crate::cloud::Provider,
+    folders: Vec<String>,
+) -> Result<crate::cloud::Status, String> {
+    Ok(crate::cloud::set_folders(state.inner(), provider, folders))
+}
+
+#[tauri::command]
+pub async fn cloud_sync(state: St<'_>) -> Result<(), String> {
+    crate::cloud::sync(state.inner().clone(), usize::MAX);
+    Ok(())
+}
+
+// --- backup (backup.rs) ----------------------------------------------------------------------
+//
+// `web` is the window's localStorage, which only the page can read; backup.rs picks what it keeps.
+
+#[tauri::command]
+pub async fn backup_save(
+    state: St<'_>,
+    path: std::path::PathBuf,
+    web: crate::backup::Web,
+) -> Result<crate::backup::Summary, String> {
+    let state = state.inner().clone();
+    let now = crate::db::now_secs();
+    blocking(move || crate::backup::save(&state.db, &web, &path, now)).await?
+}
+
+/// What a copy holds, once the whole file has been read and checked.
+#[tauri::command]
+pub async fn backup_inspect(path: std::path::PathBuf) -> Result<crate::backup::Summary, String> {
+    blocking(move || crate::backup::inspect(&path)).await?
+}
+
+#[derive(serde::Serialize)]
+pub struct RestoredWeb {
+    /// What to write into localStorage.
+    entries: crate::backup::Web,
+    /// Everything a restore owns there, so what the copy lacks goes back to its default.
+    keys: &'static [&'static str],
+}
+
+/// Replace the library and settings with a copy's. The page writes its own part and restarts.
+#[tauri::command]
+pub async fn backup_restore(
+    state: St<'_>,
+    path: std::path::PathBuf,
+    web: crate::backup::Web,
+) -> Result<RestoredWeb, String> {
+    use tauri::Manager;
+    let dir = state.app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let safety = dir.join("backups").join("before-restore.backup");
+    let state = state.inner().clone();
+    let now = crate::db::now_secs();
+    let entries =
+        blocking(move || crate::backup::restore(&state.db, &web, &path, &safety, now)).await??;
+    Ok(RestoredWeb { entries, keys: crate::backup::web_keys() })
+}
+
+#[tauri::command]
+pub async fn backup_status(state: St<'_>) -> Result<crate::backup::Status, String> {
+    Ok(crate::backup::status(&state.db))
+}
+
+#[tauri::command]
+pub async fn backup_set_auto(
+    state: St<'_>,
+    enabled: bool,
+    weekly: bool,
+    folder: Option<String>,
+) -> Result<crate::backup::Status, String> {
+    Ok(crate::backup::set_auto(&state.db, enabled, weekly, folder.as_deref()))
+}
+
+/// The page asks on launch and every hour; `force` is "Back up now".
+#[tauri::command]
+pub async fn backup_auto(
+    state: St<'_>,
+    web: crate::backup::Web,
+    force: bool,
+) -> Result<crate::backup::Status, String> {
+    let state = state.inner().clone();
+    let now = crate::db::now_secs();
+    blocking(move || crate::backup::auto(&state.db, &web, force, now)).await
+}
+
+/// Disk work off the async runtime's worker threads.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
 // --- lyrics ---------------------------------------------------------------------------------

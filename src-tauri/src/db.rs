@@ -55,6 +55,13 @@ pub fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+/// A table's columns, empty when it doesn't exist.
+fn table_columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
+    let names = stmt.query_map([table], |r| r.get(0))?.collect();
+    names
+}
+
 /// One row of `import_matches`: a Spotify track and what it is on YouTube Music. `video_id` is
 /// `None` for a track that wasn't found. The JSON columns are whole `SongItem`s.
 pub struct ImportMatch {
@@ -217,6 +224,26 @@ impl Db {
                 disc_no       INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS local_tracks_album ON local_tracks(album_key);
+            -- The songs in the user's clouds (cloud/). `id` stands where a local track has its
+            -- path; `file` is where it is in the cloud. `tagged` 0 = known by its name only.
+            CREATE TABLE IF NOT EXISTS cloud_tracks (
+                id            TEXT PRIMARY KEY,
+                remote        TEXT NOT NULL,
+                file          TEXT NOT NULL,
+                size          INTEGER NOT NULL,
+                fingerprint   TEXT NOT NULL,
+                tagged        INTEGER NOT NULL,
+                title         TEXT NOT NULL,
+                artist        TEXT NOT NULL,
+                album         TEXT NOT NULL,
+                album_key     TEXT NOT NULL,
+                album_artist  TEXT,
+                track_no      INTEGER NOT NULL,
+                disc_no       INTEGER NOT NULL,
+                duration_secs INTEGER NOT NULL,
+                cover         TEXT
+            );
+            CREATE INDEX IF NOT EXISTS cloud_tracks_album ON cloud_tracks(album_key);
             CREATE TABLE IF NOT EXISTS playlist_track (
                 playlist_id TEXT NOT NULL,
                 video_id    TEXT NOT NULL,
@@ -1348,6 +1375,111 @@ impl Db {
         tx.commit()
     }
 
+    // --- backup (backup.rs) -------------------------------------------------------------------
+
+    /// The rows of `table` matching `filter`, or `None` when there is no such table. Both come from
+    /// the backup's own list, never from a file.
+    pub fn dump_table(
+        &self,
+        table: &str,
+        filter: &str,
+    ) -> rusqlite::Result<Option<crate::backup::Rows>> {
+        use rusqlite::types::ValueRef;
+        let conn = self.0.lock().unwrap();
+        if table_columns(&conn, table)?.is_empty() {
+            return Ok(None);
+        }
+        let mut stmt = conn.prepare(&format!("SELECT * FROM {table} WHERE {filter}"))?;
+        let columns: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+        let count = columns.len();
+        let rows = stmt
+            .query_map([], |r| {
+                (0..count)
+                    .map(|i| {
+                        Ok(match r.get_ref(i)? {
+                            ValueRef::Integer(n) => n.into(),
+                            ValueRef::Real(n) => n.into(),
+                            ValueRef::Text(t) => String::from_utf8_lossy(t).into(),
+                            ValueRef::Null | ValueRef::Blob(_) => serde_json::Value::Null,
+                        })
+                    })
+                    .collect()
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some(crate::backup::Rows { columns, rows }))
+    }
+
+    /// Swap the backed-up tables and settings for what the copy holds, in one transaction. Only the
+    /// columns this build knows are taken from it, and settings outside `ours` are left alone.
+    pub fn restore_backup(
+        &self,
+        data: &crate::backup::Data,
+        tables: &[(&str, &str)],
+        ours: fn(&str) -> bool,
+    ) -> rusqlite::Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        for (table, filter) in tables {
+            let known = table_columns(&tx, table)?;
+            // A copy from before the table existed says nothing about it.
+            let (false, Some(from)) = (known.is_empty(), data.tables.get(*table)) else { continue };
+            tx.execute(&format!("DELETE FROM {table} WHERE {filter}"), [])?;
+            let (at, names): (Vec<usize>, Vec<&str>) = from
+                .columns
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| known.contains(c))
+                .map(|(i, c)| (i, c.as_str()))
+                .unzip();
+            if names.is_empty() {
+                continue;
+            }
+            let marks = vec!["?"; names.len()].join(", ");
+            let sql =
+                format!("INSERT OR REPLACE INTO {table}({}) VALUES({marks})", names.join(", "));
+            let mut stmt = tx.prepare(&sql)?;
+            for row in &from.rows {
+                let values = at.iter().map(|&i| match &row[i] {
+                    serde_json::Value::Null => rusqlite::types::Value::Null,
+                    serde_json::Value::Bool(b) => i64::from(*b).into(),
+                    serde_json::Value::Number(n) => n
+                        .as_i64()
+                        .map(Into::into)
+                        .or(n.as_f64().map(Into::into))
+                        .unwrap_or(rusqlite::types::Value::Null),
+                    serde_json::Value::String(s) => s.clone().into(),
+                    other => other.to_string().into(),
+                });
+                stmt.execute(rusqlite::params_from_iter(values))?;
+            }
+        }
+        let stored: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT key FROM settings")?;
+            let keys = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            keys
+        };
+        for key in stored.iter().filter(|k| ours(k)) {
+            tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        }
+        for (key, value) in data.settings.iter().filter(|(k, _)| ours(k)) {
+            tx.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)", [key, value])?;
+        }
+        tx.commit()
+    }
+
+    /// `now` as `YYYYMMDDHHMMSS` on this machine's clock, for a file name.
+    pub fn local_stamp(&self, now: i64) -> String {
+        self.0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT strftime('%Y%m%d%H%M%S', ?1, 'unixepoch', 'localtime')",
+                [now],
+                |r| r.get(0),
+            )
+            .unwrap_or_else(|_| format!("{now:014}"))
+    }
+
     // --- local music library (local.rs) -------------------------------------------------------
 
     /// Every known file with its recorded mtime — the scanner re-reads tags only where it differs.
@@ -1438,28 +1570,143 @@ impl Db {
                 out.extend(rows.flatten());
             }
         }
-        // Disc before track, since every disc numbers from 1 (issue #315). The folder sits between
-        // them for a rip with no disc tag: CD1/ and CD2/ keep their tracks apart instead of
-        // interleaving them. It changes nothing for an album that lives in one folder.
-        //
-        // The album itself goes right after the title, or two albums sharing one ("Greatest Hits")
-        // are dealt out a disc at a time. With no album artist the key is the folder's digest
-        // (`local::tagged_album_key`), so the folder stands in for it there: it sorts by name,
-        // which keeps an untagged CD1/ ahead of CD2/.
-        fn order(
-            t: &LocalTrack,
-        ) -> (&str, &str, Option<&std::path::Path>, i64, Option<&std::path::Path>, i64, &str)
-        {
-            let dir = std::path::Path::new(&t.path).parent();
-            let (key, key_dir) = match t.album_artist {
-                Some(_) => (t.album_key.as_str(), None),
-                None => ("", dir),
-            };
-            (&t.album, key, key_dir, t.disc_no, dir, t.track_no, &t.title)
-        }
-        out.sort_by(|a, b| order(a).cmp(&order(b)));
+        out.sort_by(|a, b| album_order(a, &a.path).cmp(&album_order(b, &b.path)));
         out
     }
+
+    /// The songs of the user's clouds, all or one album's, in album order (cloud/).
+    pub fn cloud_tracks(&self, album_key: Option<&str>) -> Vec<LocalTrack> {
+        let mut out = self.read_cloud("?1 IS NULL OR album_key = ?1", [album_key]);
+        out.sort_by(|a, b| album_order(&a.track, &a.file).cmp(&album_order(&b.track, &b.file)));
+        out.into_iter().map(|t| t.track).collect()
+    }
+
+    /// The ones known by their file name alone, in the order they are laid out in the cloud.
+    pub fn untagged_cloud_tracks(&self) -> Vec<CloudTrack> {
+        self.read_cloud("tagged = 0 ORDER BY remote, file", [])
+    }
+
+    /// What the last run found in one cloud.
+    pub fn cloud_files(&self, remote: &str) -> Vec<CloudFile> {
+        let conn = self.0.lock().unwrap();
+        all(
+            &conn,
+            "SELECT id, file, fingerprint FROM cloud_tracks WHERE remote = ?1",
+            [remote],
+            |r| Ok(CloudFile { id: r.get(0)?, path: r.get(1)?, fingerprint: r.get(2)? }),
+        )
+    }
+
+    /// Where a cloud song is: its remote and its path there.
+    pub fn cloud_file(&self, id: &str) -> Option<(String, String)> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row("SELECT remote, file FROM cloud_tracks WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .ok()
+    }
+
+    /// How many there are, and how many still wait for their tags.
+    pub fn count_cloud_tracks(&self) -> (i64, i64) {
+        let conn = self.0.lock().unwrap();
+        conn.query_row("SELECT COUNT(*), COALESCE(SUM(tagged = 0), 0) FROM cloud_tracks", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap_or_default()
+    }
+
+    pub fn put_cloud_tracks(&self, tracks: &[CloudTrack]) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for c in tracks {
+            let t = &c.track;
+            let _ = tx.execute(
+                "INSERT OR REPLACE INTO cloud_tracks(id, remote, file, size, fingerprint, tagged,
+                     title, artist, album, album_key, album_artist, track_no, disc_no,
+                     duration_secs, cover)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                rusqlite::params![
+                    t.path,
+                    c.remote,
+                    c.file,
+                    c.size,
+                    c.fingerprint,
+                    c.tagged,
+                    t.title,
+                    t.artist,
+                    t.album,
+                    t.album_key,
+                    t.album_artist,
+                    t.track_no,
+                    t.disc_no,
+                    t.duration_secs,
+                    t.cover,
+                ],
+            );
+        }
+        let _ = tx.commit();
+    }
+
+    pub fn delete_cloud_tracks(&self, ids: &[String]) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for id in ids {
+            let _ = tx.execute("DELETE FROM cloud_tracks WHERE id = ?1", [id]);
+        }
+        let _ = tx.commit();
+    }
+
+    fn read_cloud(&self, filter: &str, args: impl rusqlite::Params) -> Vec<CloudTrack> {
+        let conn = self.0.lock().unwrap();
+        let sql = format!(
+            "SELECT id, title, artist, album, album_key, album_artist, track_no, duration_secs,
+                    cover, disc_no, remote, file, size, fingerprint, tagged
+             FROM cloud_tracks WHERE {filter}"
+        );
+        all(&conn, &sql, args, |r| {
+            Ok(CloudTrack {
+                track: LocalTrack {
+                    path: r.get(0)?,
+                    title: r.get(1)?,
+                    artist: r.get(2)?,
+                    album: r.get(3)?,
+                    album_key: r.get(4)?,
+                    album_artist: r.get(5)?,
+                    track_no: r.get(6)?,
+                    duration_secs: r.get(7)?,
+                    cover: r.get(8)?,
+                    disc_no: r.get(9)?,
+                    mtime: 0,
+                },
+                remote: r.get(10)?,
+                file: r.get(11)?,
+                size: r.get(12)?,
+                fingerprint: r.get(13)?,
+                tagged: r.get(14)?,
+            })
+        })
+    }
+}
+
+/// Disc before track, since every disc numbers from 1 (issue #315). The folder sits between
+/// them for a rip with no disc tag: CD1/ and CD2/ keep their tracks apart instead of
+/// interleaving them. It changes nothing for an album that lives in one folder.
+///
+/// The album itself goes right after the title, or two albums sharing one ("Greatest Hits")
+/// are dealt out a disc at a time. With no album artist the key is the folder's digest
+/// (`local::tagged_album_key`), so the folder stands in for it there: it sorts by name,
+/// which keeps an untagged CD1/ ahead of CD2/.
+fn album_order<'a>(
+    t: &'a LocalTrack,
+    file: &'a str,
+) -> (&'a str, &'a str, Option<&'a std::path::Path>, i64, Option<&'a std::path::Path>, i64, &'a str)
+{
+    let dir = std::path::Path::new(file).parent();
+    let (key, key_dir) = match t.album_artist {
+        Some(_) => (t.album_key.as_str(), None),
+        None => ("", dir),
+    };
+    (&t.album, key, key_dir, t.disc_no, dir, t.track_no, &t.title)
 }
 
 /// See [`Listening::songs`].
@@ -1576,6 +1823,24 @@ pub struct LocalTrack {
     /// Absolute path to the cover image (extracted or found next to the files).
     pub cover: Option<String>,
     pub mtime: i64,
+}
+
+/// One song in one of the user's clouds (cloud/). `track.path` is its id, never where it is.
+#[derive(Debug, Clone)]
+pub struct CloudTrack {
+    pub remote: String,
+    pub file: String,
+    pub size: i64,
+    /// Size and date: what says the file changed.
+    pub fingerprint: String,
+    pub tagged: bool,
+    pub track: LocalTrack,
+}
+
+pub struct CloudFile {
+    pub id: String,
+    pub path: String,
+    pub fingerprint: String,
 }
 
 /// A playlist kept on this machine, as the library grid and the playlist header need it.

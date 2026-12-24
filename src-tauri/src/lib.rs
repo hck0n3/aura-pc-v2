@@ -3,8 +3,10 @@
 mod appicon;
 mod audioproxy;
 mod autopause;
+mod backup;
 mod blocked;
 mod cipher;
+mod cloud;
 mod commands;
 mod db;
 mod diagnostics;
@@ -33,6 +35,7 @@ mod orchestrator;
 mod potoken;
 mod romanize;
 mod session;
+mod sources;
 mod spotify;
 mod state;
 mod stats;
@@ -1151,6 +1154,9 @@ pub fn run() {
             // several MB/s on the same URL. audioproxy.rs has the measurements.
             audioproxy::start();
 
+            cloud::init(&handle);
+            cloud::spawn_auto_sync(app_state.clone());
+
             // Local music artwork reaches the webview over the asset protocol, whose configured
             // scope is empty — the folders it may read are the ones the user picked (local.rs).
             local::allow_music_paths(&handle, &app_state.db);
@@ -1513,6 +1519,7 @@ pub fn run() {
             commands::subscribe,
             commands::import_read,
             commands::import_read_file,
+            commands::import_sign_in,
             commands::import_start,
             commands::import_status,
             commands::import_rows,
@@ -1546,6 +1553,20 @@ pub fn run() {
             commands::diagnostics_summary,
             commands::save_diagnostics,
             commands::log_ui,
+            commands::cloud_status,
+            commands::cloud_library,
+            commands::cloud_connect,
+            commands::cloud_cancel,
+            commands::cloud_disconnect,
+            commands::cloud_browse,
+            commands::cloud_set_folders,
+            commands::cloud_sync,
+            commands::backup_save,
+            commands::backup_inspect,
+            commands::backup_restore,
+            commands::backup_status,
+            commands::backup_set_auto,
+            commands::backup_auto,
         ]))
         .on_window_event(|window, event| {
             // Close-to-tray: ✕ hides the main window and playback keeps running; real quit is
@@ -1606,6 +1627,7 @@ pub fn run() {
                     state.flush_position();
                 }
                 mini::save_position(handle);
+                cloud::shutdown();
             }
         });
 }

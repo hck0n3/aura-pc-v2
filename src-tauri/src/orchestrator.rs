@@ -87,6 +87,10 @@ pub enum ResolveError {
     /// A local file that was in the library but is no longer on disk (context: local.rs).
     #[error("this file is no longer on your disk: {0}")]
     LocalMissing(String),
+    /// A song in the user's cloud that can't be opened: what the cloud answered, as one of the
+    /// sentences in [`cloud`](Self::cloud), which the UI translates.
+    #[error("{0}")]
+    Cloud(&'static str),
     /// Nothing answered at all: no client's `/player` call came back, and neither did the
     /// rustypipe net. That is the network, a dead proxy or a captive portal, and it says nothing
     /// about this particular track, so the queue must not skip past it or drop it.
@@ -99,7 +103,24 @@ impl ResolveError {
     /// forward, or to delete a row, has to know: skipping is right for a track YouTube refused and
     /// wrong for an outage, where it walks the whole queue and deletes what it passes.
     pub fn affects_every_track(&self) -> bool {
-        matches!(self, ResolveError::Unreachable(_) | ResolveError::SignInRequired(_))
+        matches!(
+            self,
+            ResolveError::Unreachable(_)
+                | ResolveError::SignInRequired(_)
+                | ResolveError::Cloud(Self::CLOUD_RECONNECT | Self::CLOUD_OFFLINE)
+        )
+    }
+
+    const CLOUD_RECONNECT: &'static str = "Connect your cloud again in Library, Cloud.";
+    const CLOUD_OFFLINE: &'static str = "Your cloud can't be reached. Check your connection.";
+
+    /// From the codes of `cloud::playback_data`.
+    pub fn cloud(code: &str) -> Self {
+        ResolveError::Cloud(match code {
+            "reconnect" => Self::CLOUD_RECONNECT,
+            "offline" => Self::CLOUD_OFFLINE,
+            _ => "This song from your cloud could not be opened.",
+        })
     }
 }
 

@@ -591,7 +591,9 @@ impl Player {
     /// so this is fine; per-track header divergence is a Phase 2+ concern (WEB_REMIX `&pot=`).
     pub fn enqueue(&self, url: &str) -> Result<(), Error> {
         if self.decks.crossfade_ms.load(Ordering::Relaxed) == 0 {
-            self.mpv().command("loadfile", &[&quoted(url), "append"])?;
+            let args = loadfile_with(url, "append", vec![], loadfile_has_index(self.mpv()));
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            self.mpv().command("loadfile", &refs)?;
             return Ok(());
         }
         // Crossfading needs the next track on the *other* deck: an appended playlist entry can
@@ -1510,7 +1512,9 @@ fn preload(decks: &Decks, mpv: &Arc<Mpv>, url: &str) -> Result<(), Error> {
     // Not `preloaded = true`: that waits for this deck's `FileLoaded` (see the field). Armed
     // before the load, so a `drop_preload` landing during it invalidates this generation.
     decks.preload_armed.store(decks.preload_gen.load(Ordering::SeqCst), Ordering::SeqCst);
-    mpv.command("loadfile", &[&quoted(url), "replace"])?;
+    let args = loadfile_with(url, "replace", vec![], loadfile_has_index(mpv));
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    mpv.command("loadfile", &refs)?;
     Ok(())
 }
 
@@ -1713,7 +1717,15 @@ fn loadfile_args(
         opts.push(format!("start={pos}"));
     }
     opts.extend(file_opts.iter().map(|o| o.to_string()));
-    let mut args = vec![quoted(url), "replace".to_owned()];
+    loadfile_with(url, "replace", opts, has_index)
+}
+
+fn loadfile_with(url: &str, mode: &str, mut opts: Vec<String>, has_index: bool) -> Vec<String> {
+    // Aura's own loopback streams never go through the user's proxy, which can't reach them.
+    if url.starts_with("http://127.0.0.1:") {
+        opts.push("http-proxy=".to_owned());
+    }
+    let mut args = vec![quoted(url), mode.to_owned()];
     if !opts.is_empty() {
         if has_index {
             args.push("-1".to_owned());

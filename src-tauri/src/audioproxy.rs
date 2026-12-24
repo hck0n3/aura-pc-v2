@@ -86,9 +86,16 @@ struct Meta {
 }
 
 struct Registration {
-    url: String,
+    source: Source,
     headers: HashMap<String, String>,
     meta: Mutex<Option<Meta>>,
+}
+
+enum Source {
+    Url(String),
+    /// A file in one of the user's clouds: (remote, path). Its address is asked for on every
+    /// request, because what serves it stops when nothing plays (cloud/rclone.rs).
+    Cloud(String, String),
 }
 
 struct Registry {
@@ -159,13 +166,18 @@ pub fn register(url: &str, headers: &HashMap<String, String>) -> Option<String> 
     {
         return None;
     }
+    add(Source::Url(url.to_owned()), headers.clone())
+}
+
+/// The loopback URL that plays a file in the user's cloud (cloud/mod.rs).
+pub fn register_cloud(remote: &str, path: &str) -> Option<String> {
+    add(Source::Cloud(remote.to_owned(), path.to_owned()), HashMap::new())
+}
+
+fn add(source: Source, headers: HashMap<String, String>) -> Option<String> {
     let (port, token) = ENDPOINT.get()?;
     let id = format!("{:016x}", rand::random::<u64>());
-    let reg = Arc::new(Registration {
-        url: url.to_owned(),
-        headers: headers.clone(),
-        meta: Mutex::new(None),
-    });
+    let reg = Arc::new(Registration { source, headers, meta: Mutex::new(None) });
     {
         let mut r = REGISTRY.get()?.lock().ok()?;
         while r.order.len() >= MAX_REGISTRATIONS {
@@ -416,15 +428,30 @@ async fn probe(reg: &Registration) -> Result<Meta, StatusCode> {
 /// A bounded upstream range request with the registration's headers. Range and content-encoding do
 /// not mix: without the explicit `identity` reqwest offers gzip/br and the server could answer 200
 /// with an encoded whole file, which is exactly the throttled shape this proxy exists to avoid.
-fn upstream_request(reg: &Registration, start: u64, end: u64) -> reqwest::RequestBuilder {
-    let mut req = crate::http::client()
-        .get(&reg.url)
+///
+/// The second half keeps a cloud's file server up, and has to outlive the body being read.
+async fn upstream_request(
+    reg: &Registration,
+    start: u64,
+    end: u64,
+) -> io::Result<(reqwest::RequestBuilder, Option<crate::cloud::Opened>)> {
+    let (req, held) = match &reg.source {
+        Source::Url(url) => (crate::http::client().get(url), None),
+        Source::Cloud(remote, path) => {
+            let o = crate::cloud::open(remote, path).await.map_err(io::Error::other)?;
+            let req = crate::cloud::rclone::direct()
+                .get(&o.url)
+                .header(header::AUTHORIZATION.as_str(), &o.authorization);
+            (req, Some(o))
+        }
+    };
+    let mut req = req
         .header(header::RANGE.as_str(), format!("bytes={start}-{end}"))
         .header(header::ACCEPT_ENCODING.as_str(), "identity");
     for (k, v) in &reg.headers {
         req = req.header(k.as_str(), v.as_str());
     }
-    req
+    Ok((req, held))
 }
 
 async fn upstream_get(
@@ -432,7 +459,9 @@ async fn upstream_get(
     start: u64,
     end: u64,
 ) -> Result<reqwest::Response, StatusCode> {
-    let sent = no_stall(upstream_request(reg, start, end).send()).await.map_err(|e| {
+    let (request, _held) =
+        upstream_request(reg, start, end).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let sent = no_stall(request.send()).await.map_err(|e| {
         tracing::debug!(error = %e, "audio proxy: upstream stalled");
         StatusCode::GATEWAY_TIMEOUT
     })?;
@@ -468,7 +497,14 @@ async fn pump_chunks(
     let mut pos = start;
     while pos <= end {
         let last = chunk_end(pos, end);
-        let resp = match no_stall(upstream_request(&reg, pos, last).send()).await {
+        let (request, _held) = match upstream_request(&reg, pos, last).await {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = tx.send(Err(e)).await;
+                return;
+            }
+        };
+        let resp = match no_stall(request.send()).await {
             Ok(Ok(r)) if r.status() == reqwest::StatusCode::PARTIAL_CONTENT => r,
             Ok(Ok(r)) => {
                 let _ = tx

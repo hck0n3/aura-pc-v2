@@ -32,6 +32,7 @@ use tauri::Emitter;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use crate::db::{now_secs, ImportMatch};
+use crate::sources;
 use crate::spotify::{self, LinkKind, ListKind, SavedAlbum, SourceList, SourceTrack};
 use crate::state::{is_local_playlist, AppState, LOCAL_PLAYLIST_PREFIX};
 
@@ -876,10 +877,33 @@ fn keep(lib: spotify::Library) -> Preview {
     preview
 }
 
-pub async fn read_link(link: &str) -> Result<Preview, String> {
+pub async fn read_link(app: &tauri::AppHandle, link: &str) -> Result<Preview, String> {
+    if let Some(link) = sources::deezer::parse_link(link) {
+        return Ok(keep(sources::deezer::read(Some(app), link).await?));
+    }
     let (kind, id) = spotify::parse_link(link).ok_or("not_spotify")?;
     let list = spotify::read_link(kind, &id).await?;
     Ok(keep(spotify::Library { lists: vec![list] }))
+}
+
+/// Sign in to a service that has no public links to read, and read the user's own library there.
+/// `title` is the sign-in window's; `store` is which Amazon it is.
+pub async fn sign_in(
+    app: &tauri::AppHandle,
+    service: &str,
+    title: String,
+    store: &str,
+) -> Result<Preview, String> {
+    let read = match service {
+        "tidal" => sources::tidal::read(app, title).await,
+        "amazon" => sources::amazon::read(app, title, store).await,
+        _ => return Err("not_spotify".into()),
+    };
+    match &read {
+        Ok(lib) => tracing::info!(service, lists = lib.lists.len(), "import: library read"),
+        Err(code) => tracing::info!(service, code, "import: library not read"),
+    }
+    Ok(keep(read?))
 }
 
 pub fn read_file(bytes: &[u8], name: &str) -> Result<Preview, String> {
