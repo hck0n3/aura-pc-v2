@@ -287,7 +287,7 @@ async fn resolve(
     target: usize,
     christian: bool,
 ) -> Vec<Song> {
-    let allowed = solo.is_none_or(|solo| artist_matches(&t.artist, solo));
+    let allowed = |t: &Track| solo.is_none_or(|solo| artist_matches(&t.artist, solo));
     let tracks = tracks.into_iter().filter(allowed);
     let faithful = |s: &Song| {
         moods::looks_christian(&s.title) || s.names().into_iter().any(moods::looks_christian_artist)

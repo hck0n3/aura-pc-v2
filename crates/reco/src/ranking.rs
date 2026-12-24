@@ -187,7 +187,7 @@ struct Scored {
 pub fn order(
     candidates: Vec<Candidate>,
     signals: &Signals,
-    same_song: impl Fn(&Song) -> Option<String>,
+    same_song: impl Fn(&Song) -> String,
     rng: &mut impl Rng,
 ) -> Vec<Ranked> {
     let pattern = signals
@@ -203,10 +203,8 @@ pub fn order(
     scored.sort_by(|a, b| a.at.total_cmp(&b.at));
     let mut ids = HashSet::new();
     let mut keys = HashSet::new();
-    scored.retain(|s| {
-        ids.insert(s.ranked.song.id.clone())
-            && same_song(&s.ranked.song).is_none_or(|k| keys.insert(k))
-    });
+    scored
+        .retain(|s| ids.insert(s.ranked.song.id.clone()) && keys.insert(same_song(&s.ranked.song)));
     let nobody = HashSet::new();
     let exempt = signals.context.as_ref().map_or(&nobody, |c| &c.profile.artist_set);
     let artist = |s: &Scored| name_key(s.ranked.song.primary());

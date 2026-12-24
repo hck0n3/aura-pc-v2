@@ -50,3 +50,17 @@ on Linux/macOS next to the library in `<app data dir>/runtime/onnxruntime-1.24.4
 ## Microsoft Visual C++ Redistributable (Windows)
 
 - Limusic ships four Microsoft Visual C++ runtime DLLs in the Windows installer, in the `vcruntime` folder next to the app: vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll and msvcp140_1.dll (under 1 MB in total, version 14.44 or newer), unmodified, copied from the Visual Studio redistributable folder that Microsoft's licence terms allow applications to redistribute. `onnxruntime.dll` needs them. They are only loaded when karaoke is turned on; the loader refuses a copy older than 14.44, and if the folder is missing it uses the system's copy instead (the Microsoft Visual C++ Redistributable 14.44 or newer), showing a message with Microsoft's download link when that is missing or older.
+
+## AI artist list (`src-tauri/assets/ai_artists.txt`)
+
+YouTube channel ids of artists that publish AI-generated music, copied unmodified from Aura Hi-Res for
+Android, which compiled it from three public lists (ids only, filtered and merged; no names are shipped)
+and from what YouTube itself marks as AI on each artist's page:
+
+- [Soul Over AI](https://souloverai.com) ([xoundbyte/soul-over-ai](https://github.com/xoundbyte/soul-over-ai)),
+  data provided by Soul Over AI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [mankidev/aimusic-blocklist](https://github.com/mankidev/aimusic-blocklist), Copyright (c) 2026
+  mankidev, MIT.
+- [CennoxX/spotify-ai-blocker](https://github.com/CennoxX/spotify-ai-blocker), Copyright (c) 2026
+  CennoxX, MIT. It includes entries of [loved.music](https://loved.music) (CC BY 4.0) and of
+  eye-wave/spotify-ai-blocklist (GPL-3.0).

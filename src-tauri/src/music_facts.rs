@@ -12,7 +12,7 @@ use aura_reco::artist_sources::{self as sources, Track};
 use aura_reco::aura_candidates::Budget;
 use aura_reco::genre_lane::{is_christian_genre, Genres};
 use aura_reco::types::{key, Prefs};
-use aura_reco::{artist_language_memory, artist_style_memory};
+use aura_reco::{artist_language_memory, artist_style_memory, seed_artist_study};
 use tokio::time::Instant;
 
 use crate::db::Db;
@@ -32,6 +32,8 @@ const STUDY: &str = "seed_artist_study";
 
 const MAX_GENRE_BATCH: usize = 15;
 const MAX_RELATED_BATCH: usize = 5;
+/// iTunes lookups a minute kept for questions the queue cannot do without.
+const RESERVED_LOOKUPS: usize = 4;
 const MAX_FAILURES_IN_A_ROW: usize = 3;
 const RELATED_RETRY: Duration = Duration::from_secs(5 * 60);
 const MUSICBRAINZ_GAP: Duration = Duration::from_millis(1_100);
@@ -46,6 +48,7 @@ struct Asked {
     similar_failed: HashMap<String, Instant>,
     asking: HashSet<(&'static str, String)>,
     itunes: Budget,
+    itunes_reserved: Budget,
 }
 
 static ASKED: LazyLock<Mutex<Asked>> = LazyLock::new(|| {
@@ -56,6 +59,7 @@ static ASKED: LazyLock<Mutex<Asked>> = LazyLock::new(|| {
         similar_failed: HashMap::new(),
         asking: HashSet::new(),
         itunes: Budget::new(MAX_GENRE_BATCH, 60_000),
+        itunes_reserved: Budget::new(RESERVED_LOOKUPS, 60_000),
     })
 });
 
@@ -117,6 +121,15 @@ pub fn without_genre(db: &Db, names: &[String]) -> Vec<String> {
 }
 
 pub async fn enrich_genres(db: &Db, names: &[String]) {
+    enrich(db, names, false).await;
+}
+
+/// [`enrich_genres`] with the lookups kept aside for what cannot wait.
+pub async fn enrich_genres_reserved(db: &Db, names: &[String]) {
+    enrich(db, names, true).await;
+}
+
+async fn enrich(db: &Db, names: &[String], reserved: bool) {
     let mut pending = without_genre(db, names);
     pending.truncate(MAX_GENRE_BATCH);
     let mut failures = 0;
@@ -125,8 +138,13 @@ pub async fn enrich_genres(db: &Db, names: &[String]) {
             break;
         }
         let lookups = four.iter().map(|name| async move {
-            if !asked().itunes.try_take(now_ms()) {
-                return None;
+            {
+                let mut asked = asked();
+                let now = now_ms();
+                if !(reserved && asked.itunes_reserved.try_take(now)) && !asked.itunes.try_take(now)
+                {
+                    return None;
+                }
             }
             Some((
                 key(name),
@@ -251,9 +269,7 @@ pub fn faith_sources(db: &Db, itunes_albums: &Genres) -> Sources {
             _ => return None,
         };
         let age = now - at.parse::<i64>().ok()?;
-        (0..aura_reco::seed_artist_study::FAITH_TTL_MS)
-            .contains(&age)
-            .then(|| (artist.to_string(), christian))
+        (0..seed_artist_study::FAITH_TTL_MS).contains(&age).then(|| (artist.to_string(), christian))
     });
     let said = |rows: Prefs, yes: &str, no: &str| {
         let answer = |v: String| if v == yes { Some(true) } else { (v == no).then_some(false) };
@@ -268,7 +284,95 @@ pub fn faith_sources(db: &Db, itunes_albums: &Genres) -> Sources {
     }
 }
 
+/// Whether this artist's own page was read lately.
+pub fn is_studied(db: &Db, browse_id: &str) -> bool {
+    let at = db.reco_get(STUDY, &format!("t:{browse_id}")).and_then(|v| v.parse::<i64>().ok());
+    at.is_some_and(|at| (0..seed_artist_study::TTL_MS).contains(&(now_ms() - at)))
+}
+
+/// Artists whose neighbours were found not to be Christian.
+pub fn secular_circle(db: &Db) -> HashSet<String> {
+    let now = now_ms();
+    let fresh = |at: &str| {
+        let at = at.parse::<i64>().ok();
+        at.is_some_and(|at| (0..seed_artist_study::FAITH_TTL_MS).contains(&(now - at)))
+    };
+    let rows = db.reco(STUDY).into_iter();
+    rows.filter(|(_, at)| fresh(at))
+        .filter_map(|(k, _)| k.strip_prefix("n:").map(str::to_owned))
+        .collect()
+}
+
+/// Keep what an artist's page said about them.
+pub fn record_study(
+    db: &Db,
+    browse_id: &str,
+    artist: &str,
+    christian: Option<bool>,
+    circle_secular: bool,
+) {
+    let now = now_ms();
+    db.reco_edit(STUDY, |rows| {
+        rows.retain(|k, at| {
+            let ttl = if k.starts_with("t:") {
+                seed_artist_study::TTL_MS
+            } else {
+                seed_artist_study::FAITH_TTL_MS
+            };
+            at.parse::<i64>().is_ok_and(|at| (0..ttl).contains(&(now - at)))
+        });
+        rows.insert(format!("t:{browse_id}"), now.to_string());
+        let artist = key(artist);
+        if artist.is_empty() {
+            return;
+        }
+        let mut put = |kind: &str, on: bool| {
+            let row = format!("{kind}:{artist}");
+            if on {
+                rows.insert(row, now.to_string());
+            } else {
+                rows.remove(&row);
+            }
+        };
+        if let Some(christian) = christian {
+            put("c", christian);
+            put("s", !christian);
+        }
+        put("n", circle_secular);
+    });
+}
+
+/// Everything stored about artists, for one batch of songs.
+pub fn all(db: &Db, years: HashMap<String, i32>) -> aura_reco::exact_style::Facts {
+    let genres = genres(db);
+    aura_reco::exact_style::Facts {
+        faith: faith_sources(db, &genres),
+        genres,
+        styles: artist_styles(db),
+        languages: artist_languages(db),
+        tagged: tagged_styles(db),
+        secular_circle: secular_circle(db),
+        years,
+    }
+}
+
 // --- related artists ------------------------------------------------------------------------
+
+/// The artists related to any of these, one list per source, in lower case.
+pub fn related_by_source(db: &Db, names: &[String]) -> [HashSet<String>; 2] {
+    [DEEZER, SIMILAR].map(|source| {
+        let rows = names.iter().filter_map(|n| db.reco_get(source, &key(n)));
+        rows.flat_map(|row| row.split('\n').map(key).collect::<Vec<_>>())
+            .filter(|r| !r.is_empty())
+            .collect()
+    })
+}
+
+/// Those whose style or faith MusicBrainz was never asked about.
+pub fn without_tags(db: &Db, names: &[String]) -> Vec<String> {
+    let (styles, faith) = (db.reco(MB_STYLES), db.reco(MB_FAITH));
+    unknown(names, |k| styles.contains_key(k) && faith.contains_key(k))
+}
 
 /// The artists related to any of these, Deezer's first, in lower case.
 pub fn related(db: &Db, names: &[String]) -> Vec<String> {

@@ -80,6 +80,10 @@ impl Facts {
         self.faith.of(song.primary())
     }
 
+    pub fn faith_of_name(&self, artist: &str) -> Option<bool> {
+        self.faith.of(Some(artist))
+    }
+
     pub fn christian(&self, song: &Song) -> bool {
         let evidence = self.faith.evidence(song.primary());
         if evidence.vote() == Some(true) {
@@ -310,6 +314,21 @@ impl Session {
         let run: Vec<_> = run.iter().map(|s| facts.style_or_learned(s)).collect();
         let out = session::skipped_style(&run, &kept)?;
         self.skip_run_styles.insert(out.clone()).then_some(out)
+    }
+
+    /// The seed's own page was read: hold on to its style now, if it was not known.
+    pub fn lock_anchor(&mut self, facts: &Facts, anchor: &Song) {
+        if self.locked_styles.iter().all(|s| style::is_learned(s)) {
+            if let Some(style) = facts.style_of(anchor) {
+                self.locked_styles = Styles::from([style]);
+            }
+        }
+        if facts.faith_of(anchor) == Some(true) {
+            self.start_faith = true;
+            self.faith_seen = true;
+            self.seed_faith = Some(true);
+            self.follow.christian = true;
+        }
     }
 
     /// Whether to stop rather than fill the queue with another style.
