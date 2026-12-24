@@ -1280,6 +1280,10 @@ pub fn run() {
                 hotkeys::LAST_NONZERO_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
             }
             player.set_crossfade(state::saved_crossfade(&db));
+            player.set_dj(state::saved_dj(&db));
+            if let Some(memory) = db.get_setting(state::DJ_MEMORY) {
+                player.restore_dj_memory(&memory);
+            }
             let events = match player.take_events() {
                 Some(ev) => ev,
                 None => fatal(
@@ -2120,6 +2124,7 @@ fn spawn_event_pump(
                 }
                 PlayerEvent::VideoFailed(audio) => state.on_video_failed(&audio).await,
                 PlayerEvent::Starving(path) => state.on_starving(&path).await,
+                PlayerEvent::DjMemory(m) => state.db.set_setting(state::DJ_MEMORY, &m),
                 PlayerEvent::Error(msg) => {
                     tracing::error!(error = %msg, "player error");
                     let _ = app.emit("playback-error", serde_json::json!({ "message": msg }));

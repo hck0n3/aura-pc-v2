@@ -56,6 +56,8 @@
 	});
 	const byId = $derived(new Map(of(tab).map((d) => [d.videoId, d])));
 	const songs = $derived(filterTracks(of(tab).map((d) => d.song), query));
+	/** What can be deleted: not the owner's files, for a guest. */
+	const own = $derived(of(tab).filter((d) => !d.borrowed));
 	const bytes = $derived(of(tab).reduce((n, d) => n + d.bytes, 0));
 	const size = (n: number) =>
 		n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`;
@@ -264,14 +266,16 @@
 				</Button>
 			{/if}
 			<span class="text-xs text-muted-foreground">{size(bytes)}</span>
-			<Button
-				size="sm"
-				variant="ghost"
-				class="ml-auto gap-2 text-muted-foreground"
-				onclick={() => (removing = of(tab))}
-			>
-				<HugeiconsIcon icon={Delete02Icon} class="h-4 w-4" /> {t('downloads.delete_all')}
-			</Button>
+			{#if own.length}
+				<Button
+					size="sm"
+					variant="ghost"
+					class="ml-auto gap-2 text-muted-foreground"
+					onclick={() => (removing = own)}
+				>
+					<HugeiconsIcon icon={Delete02Icon} class="h-4 w-4" /> {t('downloads.delete_all')}
+				</Button>
+			{/if}
 		</div>
 		{#each songs.slice(0, shown) as song, i (tab + song.video_id)}
 			{@const d = byId.get(song.video_id)!}
@@ -297,17 +301,19 @@
 							<HugeiconsIcon icon={Folder01Icon} class="h-4 w-4" />
 						</button>
 					{/if}
-					<button
-						class="{ACTION} hover:text-destructive"
-						title={t('common.delete')}
-						aria-label={t('common.delete')}
-						onclick={(e) => {
-							e.stopPropagation();
-							removing = [d];
-						}}
-					>
-						<HugeiconsIcon icon={Delete02Icon} class="h-4 w-4" />
-					</button>
+					{#if !d.borrowed}
+						<button
+							class="{ACTION} hover:text-destructive"
+							title={t('common.delete')}
+							aria-label={t('common.delete')}
+							onclick={(e) => {
+								e.stopPropagation();
+								removing = [d];
+							}}
+						>
+							<HugeiconsIcon icon={Delete02Icon} class="h-4 w-4" />
+						</button>
+					{/if}
 				{/snippet}
 			</TrackRow>
 		{/each}

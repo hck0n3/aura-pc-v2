@@ -1,0 +1,374 @@
+//! When a mix starts and how the two beats are put together. Port of the decisions of
+//! `CrossfadePlanning.kt`, `DjMixPlanning.kt` and `DjBeatPlanning.kt` from Aura for Android. All in
+//! seconds; the position in a song is its media time.
+
+use super::facts::{Facts, Grid};
+use super::style::Genre;
+
+/// The new song is stretched by this share at most, and not at all under the second.
+const MAX_STRETCH: f64 = 0.08;
+const MIN_STRETCH: f64 = 0.002;
+/// Closer than this to the mix, or to the end of the song, the start is not moved any more.
+const MIN_ALIGN: f64 = 2.0;
+/// Every song keeps at least this much before its own mix, or a wrong tail would eat it.
+const MIN_PLAY: f64 = 3.0;
+const PHRASE_BARS: f64 = 8.0;
+const PHRASE_MAX_EARLY_BARS: f64 = 4.0;
+/// The old song is silent this long before its file ends.
+const END_HEADROOM: f64 = 0.25;
+
+/// What is known of one of the two songs.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Side {
+    pub facts: Facts,
+    pub genre: Genre,
+}
+
+/// Both songs on one beat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct BeatMatch {
+    /// The speed of the new song while they are together.
+    pub ratio: f64,
+    out_anchor: f64,
+    out_beat: f64,
+    in_anchor: f64,
+    in_beat: f64,
+}
+
+/// A mix at the end of a song.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Plan {
+    /// Where in the old song it starts.
+    pub start: f64,
+    /// Where in the new one: past its silence.
+    pub incoming_start: f64,
+    pub fade: f64,
+    pub beats: Option<BeatMatch>,
+}
+
+/// `now` is where the old song is, `duration` how long it is and `fade` the length asked for.
+/// `natural`: neither song is slowed down, sped up or shifted, so the beats may be matched.
+pub(crate) fn natural(
+    now: f64,
+    duration: f64,
+    fade: f64,
+    out: &Side,
+    incoming: &Side,
+    natural: bool,
+) -> Plan {
+    let fade = fade.min(duration / 2.0);
+    let incoming_start = lead_skip(&incoming.facts);
+    let mut tail = out.facts.tail_ms.unwrap_or(0.0) / 1000.0;
+    if tail < 2.0 || tail > duration / 2.0 {
+        tail = 0.0;
+    }
+    tail = tail.min(duration * 0.4);
+    if duration - tail - fade < MIN_PLAY {
+        tail = 0.0;
+    }
+    let mut start = duration - tail - fade;
+    // A mastered fade-out: mixed over the chorus going away, earlier and longer. Never a ballad's
+    // farewell.
+    let mut longer = false;
+    if let Some(from_end) = out.facts.fade_out_ms.filter(|_| out.genre != Genre::Soft) {
+        let earlier = duration - (from_end / 1000.0).min(2.0 * fade);
+        if earlier < start && earlier >= MIN_PLAY {
+            (start, longer) = (earlier, true);
+        }
+    }
+    let room = if longer { 0.0 } else { fade - tail };
+    let mut beats = None;
+    if natural && start - now >= MIN_ALIGN {
+        if let Some((at, phrase, found)) =
+            align(now, start, duration, room, out, incoming, incoming_start)
+        {
+            start = at;
+            longer |= phrase;
+            beats = Some(found);
+        }
+    }
+    let fade =
+        if longer { (duration - start - END_HEADROOM).clamp(fade, 2.0 * fade) } else { fade };
+    Plan { start, incoming_start, fade, beats }
+}
+
+/// The start moved so that the beats of both songs fall together, on a bar or a phrase when both
+/// are known. Also whether it moved to a phrase, which makes the mix longer.
+fn align(
+    now: f64,
+    start: f64,
+    duration: f64,
+    phrase_room: f64,
+    out: &Side,
+    incoming: &Side,
+    in_start: f64,
+) -> Option<(f64, bool, BeatMatch)> {
+    let (a, b): (Grid, Grid) = (out.facts.ending?, incoming.facts.intro?);
+    let ratio = stretch_ratio(a.bpm, b.bpm)?;
+    let (out_beat, in_beat) = (60.0 / a.bpm, 60.0 / b.bpm);
+    let out_anchor = duration - a.beat_ms / 1000.0;
+    let in_anchor = b.beat_ms / 1000.0;
+    let same_octave = (a.bpm / (b.bpm * ratio) - 1.0).abs() < 0.01;
+    let bars = same_octave && a.bar && b.bar;
+    let period = if bars { 4.0 * out_beat } else { out_beat.min(in_beat / ratio) };
+    let in_period = if bars { 4.0 * in_beat } else { in_beat };
+    let first_in = in_anchor + ((in_start - in_anchor) / in_period).ceil() * in_period;
+    // How long after the mix starts the new song's first beat is heard.
+    let until_beat = (first_in - in_start) / ratio;
+    let mut shift = wrap(out_anchor - (start + until_beat), period);
+    if start + shift < now {
+        shift += period;
+    }
+    if start + shift > duration - MIN_ALIGN {
+        return None;
+    }
+    // Counted from the last bar of the music, not of the silence after it.
+    let bar = 4.0 * out_beat;
+    let music_end = out.facts.tail_ms.filter(|_| bars && out.genre != Genre::Soft);
+    let early = music_end.map_or(0.0, |tail| {
+        let end = duration - tail / 1000.0;
+        let last_bar = out_anchor - ((out_anchor - end) / bar).ceil() * bar;
+        let bars_left = ((last_bar - (start + shift + until_beat)) / bar).round();
+        if bars_left <= 0.0 {
+            return 0.0;
+        }
+        let extra = (-bars_left).rem_euclid(PHRASE_BARS);
+        let early = extra * bar;
+        let fits = extra <= PHRASE_MAX_EARLY_BARS
+            && early - shift.min(0.0) <= phrase_room
+            && start + shift - early - now >= MIN_ALIGN;
+        if fits {
+            early
+        } else {
+            0.0
+        }
+    });
+    let found = BeatMatch { ratio, out_anchor, out_beat, in_anchor, in_beat };
+    Some((start + shift - early, early > 0.0, found))
+}
+
+/// Where the new song starts: just before its first sound, when it is worth a jump.
+fn lead_skip(facts: &Facts) -> f64 {
+    match facts.lead_ms {
+        Some(lead) if (300.0..=10_000.0).contains(&lead) => (lead - 100.0) / 1000.0,
+        _ => 0.0,
+    }
+}
+
+/// The speed that brings the new song to the old one's tempo, or to its half or double.
+fn stretch_ratio(bpm_out: f64, bpm_in: f64) -> Option<f64> {
+    [1.0, 2.0, 0.5]
+        .map(|octave| bpm_out / (bpm_in * octave))
+        .into_iter()
+        .filter(|r| (r - 1.0).abs() <= MAX_STRETCH)
+        .min_by(|a, b| (a - 1.0).abs().total_cmp(&(b - 1.0).abs()))
+        .map(|r| if (r - 1.0).abs() < MIN_STRETCH { 1.0 } else { r })
+}
+
+/// Under this nobody hears two drums instead of one.
+const PHASE_OK: f64 = 0.008;
+const NUDGE_SHARE: f64 = 0.03;
+const NUDGE_MAX: f64 = 2.0;
+
+/// What to do about the beats, heard to be this far apart.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Phase {
+    Together,
+    /// This speed for this many seconds brings them together.
+    Nudge(f64, f64),
+    /// Too far: better each at its own tempo.
+    Apart,
+}
+
+impl BeatMatch {
+    /// How far ahead of the old song's beat the new one's is, both positions read at once.
+    pub fn error(&self, out_pos: f64, in_pos: f64) -> f64 {
+        let fine = self.out_beat.min(self.in_beat / self.ratio);
+        wrap((in_pos - self.in_anchor) / self.ratio - (out_pos - self.out_anchor), fine)
+    }
+
+    pub fn correct(&self, error: f64) -> Phase {
+        if error.abs() < PHASE_OK {
+            return Phase::Together;
+        }
+        let secs = (error.abs() / NUDGE_SHARE).min(NUDGE_MAX);
+        let share = -error / secs;
+        if share.abs() > NUDGE_SHARE + 1e-9 {
+            return Phase::Apart;
+        }
+        Phase::Nudge(self.ratio * (1.0 + share), secs)
+    }
+}
+
+/// The next speed on the way back to the song's own.
+pub(crate) fn ease(speed: f64) -> f64 {
+    speed + (1.0 - speed).clamp(-0.02, 0.02)
+}
+
+/// How long the old song takes to go: it must be gone before its file ends.
+pub(crate) fn outgoing_fade(fade: f64, left: f64) -> f64 {
+    fade.min((left - END_HEADROOM).max(0.6))
+}
+
+/// The beat a loop roll starts on and its length: the first past 45 % of the fade, with room for
+/// the beat it takes and its two and a half beats of repeats.
+pub(crate) fn roll(
+    start: f64,
+    fade_out: f64,
+    duration: f64,
+    ending: Option<Grid>,
+) -> Option<(f64, f64)> {
+    let grid = ending.filter(|g| (60.0..=200.0).contains(&g.bpm))?;
+    let beat = 60.0 / grid.bpm;
+    let anchor = duration - grid.beat_ms / 1000.0;
+    let wanted = start + 0.45 * fade_out;
+    if anchor < wanted {
+        return None;
+    }
+    let at = anchor - ((anchor - wanted) / beat).floor() * beat;
+    (at + 3.5 * beat <= duration && duration - at <= 30.0).then_some((at, beat))
+}
+
+/// How much quieter, in dB, a louder new song comes in. Loudness as YouTube gives it.
+pub(crate) fn trim_db(out: Option<f64>, incoming: Option<f64>) -> f64 {
+    let louder = incoming.zip(out).map_or(0.0, |(i, o)| i - o);
+    if louder < 1.0 {
+        0.0
+    } else {
+        -louder.min(6.0)
+    }
+}
+
+/// Into half a period to either side of 0.
+fn wrap(x: f64, period: f64) -> f64 {
+    let y = x.rem_euclid(period);
+    if y > period / 2.0 {
+        y - period
+    } else {
+        y
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grid(bpm: f64, beat_ms: f64, bar: bool) -> Option<Grid> {
+        Some(Grid { bpm, beat_ms, bar })
+    }
+
+    #[test]
+    fn nothing_known_starts_a_fade_before_the_end() {
+        let plan = natural(10.0, 200.0, 6.0, &Side::default(), &Side::default(), true);
+        let expected = Plan { start: 194.0, incoming_start: 0.0, fade: 6.0, beats: None };
+        assert_eq!(plan, expected);
+        assert_eq!(natural(0.0, 8.0, 6.0, &Side::default(), &Side::default(), true).fade, 4.0);
+    }
+
+    #[test]
+    fn the_mix_ends_with_the_music_and_skips_the_silence_ahead() {
+        let mut out = Side::default();
+        out.facts.tail_ms = Some(9_000.0);
+        let mut next = Side::default();
+        next.facts.lead_ms = Some(2_100.0);
+        let plan = natural(10.0, 200.0, 6.0, &out, &next, true);
+        assert_eq!((plan.start, plan.incoming_start), (185.0, 2.0));
+        // Under two seconds there is no tail worth the name.
+        out.facts.tail_ms = Some(1_900.0);
+        assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, true).start, 194.0);
+    }
+
+    #[test]
+    fn a_fading_chorus_is_mixed_longer_but_not_a_ballads_goodbye() {
+        let mut out = Side::default();
+        out.facts.fade_out_ms = Some(10_000.0);
+        let plan = natural(10.0, 200.0, 6.0, &out, &Side::default(), true);
+        assert_eq!((plan.start, plan.fade), (190.0, 9.75));
+        out.genre = Genre::Soft;
+        assert_eq!(natural(10.0, 200.0, 6.0, &out, &Side::default(), true).start, 194.0);
+    }
+
+    #[test]
+    fn matched_songs_share_their_bars() {
+        let mut out = Side::default();
+        out.facts.ending = grid(120.0, 1_300.0, true);
+        out.facts.tail_ms = Some(0.0);
+        let mut next = Side::default();
+        next.facts.intro = grid(124.0, 700.0, true);
+        for fade in [3.0, 6.0, 9.0] {
+            let plan = natural(10.0, 200.0, fade, &out, &next, true);
+            let beats = plan.beats.unwrap();
+            assert!((beats.ratio - 120.0 / 124.0).abs() < 1e-9);
+            // The first bar of the new song is heard on a bar of the old one.
+            let heard = plan.start + 0.7 / beats.ratio;
+            let off = wrap(heard - (200.0 - 1.3), 2.0);
+            assert!(off.abs() < 1e-9, "{fade}: {off}");
+            assert!(plan.start >= 200.0 - 2.0 * fade - 1.0 && plan.start <= 200.0 - fade + 1.0);
+            assert!(beats.error(plan.start, 0.0).abs() < 1e-9);
+        }
+        assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, false).beats, None);
+        next.facts.intro = grid(100.0, 700.0, true);
+        assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, true).beats, None);
+    }
+
+    #[test]
+    fn a_phrase_is_reached_when_it_is_near() {
+        // Bars of 2 s to the very end, counted in eights from there.
+        let mut out = Side::default();
+        out.facts.ending = grid(120.0, 2_000.0, true);
+        out.facts.tail_ms = Some(0.0);
+        let mut next = Side::default();
+        next.facts.intro = grid(120.0, 0.0, true);
+        // Five bars before the end: three more make a phrase, and the mix lasts until the end.
+        let plan = natural(10.0, 200.0, 10.0, &out, &next, true);
+        assert_eq!((plan.start, plan.fade), (184.0, 15.75));
+        // One or two bars before it, the phrase is too far.
+        assert!(natural(10.0, 200.0, 3.0, &out, &next, true).start >= 196.0);
+        // A ballad keeps its goodbye, and so does a song that would not last until the end.
+        out.genre = Genre::Soft;
+        assert_eq!(natural(10.0, 200.0, 10.0, &out, &next, true).start, 190.0);
+        out.genre = Genre::Unknown;
+        out.facts.tail_ms = Some(5_000.0);
+        let plan = natural(10.0, 200.0, 6.0, &out, &next, true);
+        assert!(plan.start >= 187.0 && plan.fade == 6.0, "{plan:?}");
+    }
+
+    #[test]
+    fn beats_a_little_apart_are_pulled_together() {
+        let beats = BeatMatch {
+            ratio: 1.0,
+            out_anchor: 100.0,
+            out_beat: 0.5,
+            in_anchor: 0.0,
+            in_beat: 0.5,
+        };
+        assert_eq!(beats.correct(beats.error(101.5, 1.505)), Phase::Together);
+        let error = beats.error(101.5, 1.53);
+        assert!((error - 0.03).abs() < 1e-9);
+        let Phase::Nudge(speed, secs) = beats.correct(error) else { panic!() };
+        assert!(((speed - 1.0) * secs + error).abs() < 1e-9 && speed < 1.0);
+        assert_eq!(beats.correct(0.09), Phase::Apart);
+        let mut speed = 1.07;
+        for _ in 0..4 {
+            speed = ease(speed);
+        }
+        assert_eq!(speed, 1.0);
+    }
+
+    #[test]
+    fn a_roll_needs_its_beat_inside_the_fade() {
+        let (at, beat) = roll(194.0, 5.75, 200.0, grid(120.0, 100.0, false)).unwrap();
+        assert_eq!(beat, 0.5);
+        assert!((196.5..197.1).contains(&at) && ((199.9 - at) / 0.5).fract().min(1.0) < 1e-6);
+        assert_eq!(roll(197.0, 2.75, 200.0, grid(70.0, 100.0, false)), None);
+        assert_eq!(roll(194.0, 5.75, 200.0, None), None);
+    }
+
+    #[test]
+    fn only_a_louder_song_is_turned_down() {
+        assert_eq!(trim_db(Some(-3.0), Some(1.0)), -4.0);
+        assert_eq!(trim_db(Some(-9.0), Some(3.0)), -6.0);
+        assert_eq!(trim_db(Some(1.0), Some(-3.0)), 0.0);
+        assert_eq!(trim_db(None, Some(3.0)), 0.0);
+    }
+}

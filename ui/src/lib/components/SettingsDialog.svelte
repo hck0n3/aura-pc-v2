@@ -391,6 +391,7 @@
 	const normalizeOn = $derived(settings.normalize_volume !== 'false');
 	// Off by default: experimental, and it runs a second decoder while tracks overlap.
 	const crossfadeOn = $derived(settings.crossfade === 'true');
+	const djOn = $derived(settings.dj_transition === 'true');
 	// A room carries one track and one position, so an overlap cannot be synced: the backend
 	// suspends the fade for as long as we are in one (`AppState::apply_crossfade`). Say so here,
 	// or it reads as crossfade quietly breaking.
@@ -569,6 +570,12 @@
 	async function setCrossfade(on: boolean) {
 		settings.crossfade = on ? 'true' : 'false';
 		await api.setSetting('crossfade', settings.crossfade);
+	}
+
+	// On by itself it mixes every change, with crossfade's length.
+	async function setDj(on: boolean) {
+		settings.dj_transition = on ? 'true' : 'false';
+		await api.setSetting('dj_transition', settings.dj_transition);
 	}
 
 	async function setCrossfadeSecs(secs: number) {
@@ -1074,7 +1081,13 @@
 									control: crossfadeSwitch,
 									tall: true
 								})}
-								{#if crossfadeOn}
+								{@render row({
+									title: t('settings.playback.dj'),
+									desc: t('settings.playback.dj_hint'),
+									control: djSwitch,
+									tall: true
+								})}
+								{#if crossfadeOn || djOn}
 									{@render row({
 										title: t('settings.playback.crossfade_duration'),
 										desc: t('settings.playback.crossfade_duration_hint'),
@@ -1524,6 +1537,8 @@
 {#snippet autoplaySwitch()}<Switch checked={prefs.autoplay} onCheckedChange={setAutoplay} />{/snippet}
 
 {#snippet crossfadeSwitch()}<Switch checked={crossfadeOn} onCheckedChange={setCrossfade} />{/snippet}
+
+{#snippet djSwitch()}<Switch checked={djOn} onCheckedChange={setDj} />{/snippet}
 
 {#snippet crossfadeSlider()}
 	<div class="flex w-44 shrink-0 items-center gap-3">

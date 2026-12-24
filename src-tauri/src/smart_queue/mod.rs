@@ -7,6 +7,7 @@
 //! keeps the style, the language and the faith of the seed, [`rank`] puts the taste on top, and
 //! [`learn`] takes note of each song that ends.
 
+mod dj;
 mod gate;
 pub mod home;
 mod hunt;
