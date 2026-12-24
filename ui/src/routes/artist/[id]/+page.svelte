@@ -17,6 +17,7 @@
 	} from '@hugeicons/core-free-icons';
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import TrackColumns, { ListColumns } from '$lib/components/TrackColumns.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import ArtistBio from '$lib/components/ArtistBio.svelte';
 	import ArtistPinned from '$lib/components/ArtistPinned.svelte';
@@ -241,6 +242,8 @@
 		if (section.moreParams) q.set('params', section.moreParams);
 		goto(`/list?${q.toString()}`);
 	}
+
+	const cols = new ListColumns(() => topSongs);
 </script>
 
 {#snippet shelves(list: ArtistPage['sections'])}
@@ -365,15 +368,18 @@
 						<h2 class="truncate font-heading text-xl font-bold">{t('artist.top_songs')}</h2>
 					{/if}
 				</div>
-				{#each topSongs as song, i (song.video_id + i)}
-					<TrackRow
-						{song}
-						showPlayCount
-						active={song.video_id === nowId}
-						onplay={() => playFrom(asItem(), topSongs, i)}
-						onAdd={() => openAddToPlaylist(song)}
-					/>
-				{/each}
+				<div bind:clientWidth={cols.px}>
+					<TrackColumns available={cols.available} columns={cols.shown} numbered={false} sticky={false} />
+					{#each topSongs as song, i (song.video_id + i)}
+						<TrackRow
+							{song}
+							columns={cols.shown}
+							active={song.video_id === nowId}
+							onplay={() => playFrom(asItem(), topSongs, i)}
+							onAdd={() => openAddToPlaylist(song)}
+						/>
+					{/each}
+				</div>
 			</section>
 		{/if}
 

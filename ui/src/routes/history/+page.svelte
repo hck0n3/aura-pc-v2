@@ -11,6 +11,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import TrackFilter, { filterTracks } from '$lib/components/TrackFilter.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import TrackColumns, { ListColumns } from '$lib/components/TrackColumns.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import * as api from '$lib/api';
@@ -110,6 +111,8 @@
 		openPlayer();
 		api.playPlaylist(flat, start, undefined, t('history.title'), shuffle);
 	}
+
+	const cols = new ListColumns(() => flat);
 </script>
 
 <div class="p-6">
@@ -187,7 +190,8 @@
 		</div>
 
 		{#if visible.length}
-			<div class="content-in">
+			<div class="content-in" bind:clientWidth={cols.px}>
+				<TrackColumns available={cols.available} columns={cols.shown} numbered={false} sticky={false} />
 				{#each visible as group (group.title)}
 					<!-- Sticky per bucket, so the day you are reading stays named while you scroll it. The
 					     blur is what keeps the rows legible as they pass underneath. -->
@@ -206,6 +210,7 @@
 						<TrackRow
 							{song}
 							lazy
+							columns={cols.shown}
 							active={song.video_id === nowId}
 							onplay={() => play(flat.indexOf(song))}
 							onAdd={() => openAddToPlaylist(song)}

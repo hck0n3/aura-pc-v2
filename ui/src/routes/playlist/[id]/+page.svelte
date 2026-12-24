@@ -39,8 +39,7 @@
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
 	import CoverFallback from '$lib/components/CoverFallback.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
-	import TrackColumns, { chosen, loadMyPlays, myPlays } from '$lib/components/TrackColumns.svelte';
-	import { availableColumns, fitColumns } from '$lib/trackcolumns';
+	import TrackColumns, { ListColumns, loadMyPlays, myPlays } from '$lib/components/TrackColumns.svelte';
 	import TrackSelectionBar from '$lib/components/TrackSelectionBar.svelte';
 	import TrackSelectButton from '$lib/components/TrackSelectButton.svelte';
 	import { trackSelection } from '$lib/selection.svelte';
@@ -49,6 +48,7 @@
 	import ShuffleCount from '$lib/components/discover/ShuffleCount.svelte';
 	import EditPlaylistDialog from '$lib/components/EditPlaylistDialog.svelte';
 	import { topMark } from '$lib/topglass.svelte';
+	import type { TrackColumn } from '$lib/trackcolumns';
 	import TrackFilter, { filterTracks } from '$lib/components/TrackFilter.svelte';
 	import PlaylistSuggestions from '$lib/components/PlaylistSuggestions.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
@@ -404,11 +404,10 @@
 	// The track list's optional columns (`TrackColumns`): what this list can fill, and of that, what
 	// the user has chosen. Not Date added on a collaborative playlist: the value it reads is what
 	// "Top voted" sorts by, and it was only ever checked to be the add time where nobody votes.
-	const availCols = $derived(
-		availableColumns(pl?.items ?? []).filter((c) => c !== 'added' || !pl?.collaborative)
-	);
-	let listPx = $state(0);
-	const cols = $derived(fitColumns(availCols.filter((c) => chosen.list.includes(c)), listPx));
+	const list = new ListColumns(() => pl?.items ?? []);
+	const datable = (c: TrackColumn) => c !== 'added' || !pl?.collaborative;
+	const availCols = $derived(list.available.filter(datable));
+	const cols = $derived(list.shown.filter(datable));
 
 	// A sort has to cover the whole playlist, not the pages scrolled so far, so pull the rest in.
 	// Stops on a failed page (`moreError`), on navigation, and on any pass that made no progress.
@@ -1519,7 +1518,7 @@
 			>
 				{#if shown.length}
 					<!-- Its width decides which columns fit (`fitColumns`). -->
-					<div bind:clientWidth={listPx}>
+					<div bind:clientWidth={list.px}>
 						<TrackColumns available={availCols} columns={cols} selecting={selection.active} />
 						<!-- The padding stands in for the rows outside the window, so the scrollbar is the
 						     length of the whole playlist even though only ~30 rows exist.
