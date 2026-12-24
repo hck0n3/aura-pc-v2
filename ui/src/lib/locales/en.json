@@ -2351,5 +2351,19 @@
 		"cancel": "Cancel",
 		"songs": "{count} songs",
 		"songs_one": "1 song"
+	},
+	"guest": {
+		"mode": "Guest mode",
+		"exit": "Exit guest mode",
+		"enter_hint": "A new profile that doesn't touch your account or your recommendations",
+		"exit_hint": "Back to your profile and your account",
+		"badge": "Guest",
+		"not_available": "Not available in guest mode",
+		"not_available_hint": "Guest mode never uses the owner's accounts, devices or backups.",
+		"enter_body": "Aura will open as a new profile, without your account, history, likes or recommendations. Nothing played as the guest reaches your profile or your account, and it is deleted when you exit. The music will stop and the app will restart.",
+		"exit_body": "You go back to your profile and your account just as you left them. Everything from the guest (history, likes, playlists, offline songs and recommendations) will be deleted. The music will stop and the app will restart.",
+		"enter_confirm": "Enter",
+		"exit_confirm": "Exit",
+		"needs_account": "You are in guest mode, which never uses your account, and YouTube asks for one to play this song. Exit guest mode to play it with your account."
 	}
 }

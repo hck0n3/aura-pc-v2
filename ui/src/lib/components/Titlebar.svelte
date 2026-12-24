@@ -31,6 +31,7 @@
 	import { appIcon } from '$lib/appicon.svelte';
 	import * as api from '$lib/api';
 	import { openMiniPlayer, playback, prefs, refreshView, toast, ui } from '$lib/player.svelte';
+	import { isGuest } from '$lib/guest';
 	import { win } from '$lib/win.svelte';
 	import { zoom } from '$lib/zoom.svelte';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
@@ -196,6 +197,8 @@
 		</button>
 
 
+		<!-- What a guest plays is nobody's scrobble. -->
+		{#if !isGuest}
 		<button
 			class="flex h-full w-8 items-center justify-center text-muted-foreground transition-colors hover:bg-accent/10 hover:text-foreground {connected
 				? 'text-foreground'
@@ -218,6 +221,7 @@
 				{/if}
 			</span>
 		</button>
+		{/if}
 
 		<!-- Theater mode: fullscreen, cover and lyrics, nothing else. Next to the mini player because
 		     the pair are the same idea in opposite directions (shrink the app / become the screen),
