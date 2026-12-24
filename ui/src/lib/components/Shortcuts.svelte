@@ -25,7 +25,7 @@
 		PlayIcon,
 		ListRestartIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import SectionHeading from './SectionHeading.svelte';
 	import ShortcutPicker from './ShortcutPicker.svelte';
@@ -204,7 +204,7 @@
 										{#if onRepeat}
 											<HugeiconsIcon icon={ListRestartIcon} class="h-7 w-7" />
 										{:else}
-											<LogoMark class="size-3/4" />
+											<CoverFallback />
 										{/if}
 									</div>
 								{/if}

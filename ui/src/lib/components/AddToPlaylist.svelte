@@ -15,6 +15,7 @@
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { t } from '$lib/i18n.svelte';
 	import {
 		ui,
@@ -25,6 +26,7 @@
 		loadLibrary
 	} from '$lib/player.svelte';
 	import { Button } from '$lib/components/ui/button';
+	import CoverFallback from './CoverFallback.svelte';
 
 	// The library the sidebar already holds, which every in-app create, rename, delete and add keeps
 	// current, so the picker opens filled (#654). On Repeat and Liked Music are dropped: On Repeat is
@@ -225,9 +227,9 @@
 								</span>
 								{#if pl.thumbnail}
 									<!-- thumb(): a playlist on this machine can wear a local file's art, a path. -->
-									<img src={thumb(pl.thumbnail, 96)} alt="" class="h-10 w-10 rounded-md object-cover" />
+									<img src={thumb(pl.thumbnail, 96)} alt="" onerror={coverMissed} class="h-10 w-10 rounded-md object-cover" />
 								{:else}
-									<div class="h-10 w-10 rounded-md bg-muted"></div>
+									<div class="h-10 w-10 rounded-md"><CoverFallback /></div>
 								{/if}
 								<div class="min-w-0">
 									<div class="truncate text-sm font-medium">{pl.title}</div>
@@ -280,9 +282,9 @@
 						{#each dupeRows as { pl, n } (pl.id)}
 							<div class="flex items-center gap-3 rounded-lg p-2">
 								{#if pl.thumbnail}
-									<img src={thumb(pl.thumbnail, 96)} alt="" class="h-10 w-10 rounded-md object-cover" />
+									<img src={thumb(pl.thumbnail, 96)} alt="" onerror={coverMissed} class="h-10 w-10 rounded-md object-cover" />
 								{:else}
-									<div class="h-10 w-10 rounded-md bg-muted"></div>
+									<div class="h-10 w-10 rounded-md"><CoverFallback /></div>
 								{/if}
 								<div class="min-w-0 flex-1">
 									<div class="truncate text-sm font-medium">{pl.title}</div>

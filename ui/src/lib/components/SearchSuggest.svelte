@@ -8,7 +8,7 @@
 	// (run it in place, or navigate to /search).
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Search01Icon, HistoryIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { Input } from '$lib/components/ui/input';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import ExplicitIcon from './ExplicitIcon.svelte';
@@ -17,6 +17,7 @@
 	import { openItem, rowMeta } from '$lib/browse';
 	import { MOD } from '$lib/shortcuts';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { t } from '$lib/i18n.svelte';
 
 	let {
@@ -211,18 +212,19 @@
 							<img
 								src={thumb(item.thumbnail, 400)}
 								alt=""
+								onerror={coverMissed}
 								class="h-10 w-10 shrink-0 object-cover {item.kind === 'artist'
 									? 'rounded-full'
 									: 'rounded-md'}"
 							/>
 						{:else}
 							<div
-								class="flex h-10 w-10 shrink-0 items-center justify-center bg-muted text-muted-foreground/20 {item.kind ===
+								class="flex h-10 w-10 shrink-0 items-center justify-center bg-muted {item.kind ===
 								'artist'
 									? 'rounded-full'
 									: 'rounded-md'}"
 							>
-								<LogoMark class="size-3/4" />
+								<CoverFallback />
 							</div>
 						{/if}
 						<div class="min-w-0 flex-1">

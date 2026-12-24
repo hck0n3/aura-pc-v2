@@ -22,7 +22,7 @@
 		GoBackward15SecIcon,
 		GoForward15SecIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { fade } from 'svelte/transition';
 	import { goto } from '$app/navigation';
 	import { Button } from '$lib/components/ui/button';
@@ -42,6 +42,7 @@
 		wheelVolume
 	} from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { appearance } from '$lib/theme.svelte';
 	import ArtistLine from './ArtistLine.svelte';
 	import M3SeekWave from './M3SeekWave.svelte';
@@ -181,6 +182,7 @@
 					data-player-art
 					src={thumb(playback.now.thumbnail, 120)}
 					alt=""
+					onerror={coverMissed}
 					style="max-width:none"
 					class="h-12 w-12 shrink-0 rounded-lg object-cover"
 					in:fade={{ duration: 250 }}
@@ -188,9 +190,9 @@
 			{:else}
 				<div
 					data-player-art
-					class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground/20"
+					class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted"
 				>
-					<LogoMark class="size-3/4" />
+					<CoverFallback />
 				</div>
 			{/if}
 		{/key}

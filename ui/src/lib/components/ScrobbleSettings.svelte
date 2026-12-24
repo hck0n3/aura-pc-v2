@@ -20,7 +20,7 @@
 		PencilEdit02Icon
 	} from '@hugeicons/core-free-icons';
 	import AuraLoader from './AuraLoader.svelte';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { untrack, type Snippet } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -33,6 +33,7 @@
 	import { playback, prefs, toast, ui } from '$lib/player.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import LastFmIcon from '$lib/components/LastFmIcon.svelte';
 	import { connectLastfm, disconnectLastfm, lastfm } from '$lib/lastfm.svelte';
 	import {
@@ -889,9 +890,9 @@
 				<div class="flex items-center gap-3">
 					<div class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
 						{#if track.thumbnail}
-							<img src={thumb(track.thumbnail, 96)} alt="" class="size-full object-cover" draggable="false" />
+							<img src={thumb(track.thumbnail, 96)} alt="" onerror={coverMissed} class="size-full object-cover" draggable="false" />
 						{:else}
-							<LogoMark class="size-3/4 text-muted-foreground/20" />
+							<CoverFallback />
 						{/if}
 					</div>
 					<div class="min-w-0 flex-1">

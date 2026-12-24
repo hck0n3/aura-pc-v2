@@ -16,6 +16,7 @@
         BookmarkCheck02Icon,
     } from "@hugeicons/core-free-icons";
     import TrackRow from "$lib/components/TrackRow.svelte";
+    import CoverFallback from "$lib/components/CoverFallback.svelte";
     import TrackColumns, { chosen } from "$lib/components/TrackColumns.svelte";
     import { availableColumns, fitColumns } from "$lib/trackcolumns";
     import TrackSelectionBar from "$lib/components/TrackSelectionBar.svelte";
@@ -47,6 +48,7 @@
     } from "$lib/player.svelte";
     import { getCached, putCached } from "$lib/pagecache";
     import { thumb } from "$lib/thumb";
+    import { coverMissed } from "$lib/cover";
     import { anchorMenu, fitMenu, NO_ANCHOR, toBody } from "$lib/menu";
     import { t } from "$lib/i18n.svelte";
 
@@ -254,14 +256,17 @@
                     <img
                         src={thumb(album.thumbnail, 400)}
                         alt=""
+                        onerror={coverMissed}
                         style="width:7rem;height:7rem"
                         class="shrink-0 rounded-xl object-cover shadow-2xl"
                     />
                 {:else}
                     <div
                         style="width:7rem;height:7rem"
-                        class="shrink-0 rounded-xl bg-muted"
-                    ></div>
+                        class="shrink-0 rounded-xl shadow-2xl"
+                    >
+                        <CoverFallback />
+                    </div>
                 {/if}
                 <div class="min-w-0">
                     <div

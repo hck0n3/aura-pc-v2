@@ -4,7 +4,7 @@
 	// kind, and the few rows YouTube pairs with it (an artist's hits, a song's other takes).
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import type { BrowseItem } from '$lib/api';
 	import { asSong, openItem, playItem } from '$lib/browse';
@@ -88,7 +88,7 @@
 			title={item.subtitle ? `${item.title} • ${item.subtitle}` : item.title}
 		>
 			<div
-				class="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden bg-muted text-muted-foreground/20 shadow-xl {round
+				class="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden bg-muted shadow-xl {round
 					? 'rounded-full'
 					: 'rounded-xl'}"
 			>
@@ -101,7 +101,7 @@
 						onerror={() => (attempt = attempt === 0 && sized !== item.thumbnail ? 1 : 2)}
 					/>
 				{:else}
-					<LogoMark class="size-3/4" />
+					<CoverFallback />
 				{/if}
 			</div>
 			<div class="min-w-0">

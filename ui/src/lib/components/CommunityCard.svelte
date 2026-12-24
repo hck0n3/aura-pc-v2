@@ -5,12 +5,13 @@
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon, PlayListAddIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import * as api from '$lib/api';
 	import type { BrowseItem, PlaylistPage } from '$lib/api';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { getCached, putCached } from '$lib/pagecache';
 	import { openAddManyToPlaylist, playFrom, toast, touchPick } from '$lib/player.svelte';
 	import ItemMenu from './ItemMenu.svelte';
@@ -146,19 +147,20 @@
 			{#if mosaic.length === 4}
 				<div class="grid h-full w-full grid-cols-2 grid-rows-2">
 					{#each mosaic as m (m)}
-						<img src={thumb(m, 200)} alt="" class="h-full w-full object-cover" loading="lazy" />
+						<img src={thumb(m, 200)} alt="" onerror={coverMissed} class="h-full w-full object-cover" loading="lazy" />
 					{/each}
 				</div>
 			{:else if cover}
 				<img
 					src={thumb(cover, 400)}
 					alt=""
+					onerror={coverMissed}
 					class="h-full w-full object-cover"
 					loading="lazy"
 				/>
 			{:else}
 				<div class="flex h-full w-full items-center justify-center text-muted-foreground/20">
-					<LogoMark class="size-3/4" />
+					<CoverFallback />
 				</div>
 			{/if}
 		</div>
@@ -183,6 +185,7 @@
 						<img
 							src={thumb(t.thumbnail, 100)}
 							alt=""
+							onerror={coverMissed}
 							class="h-8 w-8 shrink-0 rounded-md bg-muted object-cover"
 							loading="lazy"
 						/>

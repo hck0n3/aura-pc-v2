@@ -3,7 +3,7 @@
 	// emblem) with up to three lines over its foot, so its colours are the card's own and stay put
 	// in every theme; only the frame and the focus ring are the app's.
 	import AuraLoader from './AuraLoader.svelte';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import MoodArt from './MoodArt.svelte';
 	import type { SongItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
@@ -95,6 +95,9 @@
 				class="absolute rounded-full object-cover object-[center_22%]"
 				style="width:{d * 100}%;aspect-ratio:1;left:{(x - d / 2) * 100}%;top:{y * 100 - d * 37.5}%"
 			/>
+		{:else}
+			<!-- None of its songs has a cover, or none loaded. -->
+			<div class="absolute inset-x-[16%] top-[8%] aspect-square rounded-full"><CoverFallback /></div>
 		{/each}
 	{:else if mood && pick?.type === 'mood'}
 		<div class="absolute inset-x-[16%] top-[8%] aspect-square">
@@ -144,9 +147,7 @@
 		/>
 		<div class="foot absolute inset-0"></div>
 	{:else}
-		<div class="absolute inset-0 grid place-items-center pb-[25%] text-foreground/15">
-			<LogoMark class="size-1/2" />
-		</div>
+		<CoverFallback class="sleeve absolute inset-x-0 top-0 aspect-square h-auto!" />
 		<div class="foot absolute inset-0"></div>
 	{/if}
 

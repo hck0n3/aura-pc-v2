@@ -25,7 +25,7 @@
 		PlayIcon,
 		PauseIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import { appIcon } from '$lib/appicon.svelte';
 	import { playItem } from '$lib/browse';
@@ -33,6 +33,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { ON_REPEAT_ID, isLocalPlaylist, openExternal, togglePause, type BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import PlaylistMenu from './PlaylistMenu.svelte';
 	import {
 		library,
@@ -291,6 +292,7 @@
 									<img
 										src={thumb(pl.thumbnail, 96)}
 										alt=""
+										onerror={coverMissed}
 										class="h-full w-full object-cover"
 										loading="lazy"
 									/>
@@ -304,7 +306,7 @@
 										{#if pl.id === ON_REPEAT_ID}
 											<HugeiconsIcon icon={ListRestartIcon} class="h-5 w-5" />
 										{:else}
-											<LogoMark class="size-3/4" />
+											<CoverFallback />
 										{/if}
 									</div>
 								{/if}

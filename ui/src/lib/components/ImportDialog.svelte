@@ -13,7 +13,6 @@
 		Copy01Icon,
 		FileImportIcon,
 		Link01Icon,
-		MusicNote01Icon,
 		PlayIcon,
 		Search01Icon,
 		SpotifyIcon,
@@ -29,9 +28,11 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import ExperimentalBadge from './ExperimentalBadge.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import * as api from '$lib/api';
 	import { copyText } from '$lib/clipboard';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { parseYtLink } from '$lib/ytlink';
 	import { rowScroller } from '$lib/rows.svelte';
 	import { rowWindow } from '$lib/rows';
@@ -269,11 +270,9 @@
 
 {#snippet art(url: string | null | undefined, cls: string)}
 	{#if url}
-		<img src={thumb(url, 96)} alt="" class="{cls} shrink-0 rounded-md object-cover" loading="lazy" />
+		<img src={thumb(url, 96)} alt="" onerror={coverMissed} class="{cls} shrink-0 rounded-md object-cover" loading="lazy" />
 	{:else}
-		<div class="{cls} flex shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-			<HugeiconsIcon icon={MusicNote01Icon} class="h-4 w-4" />
-		</div>
+		<div class="{cls} shrink-0 rounded-md"><CoverFallback /></div>
 	{/if}
 {/snippet}
 
