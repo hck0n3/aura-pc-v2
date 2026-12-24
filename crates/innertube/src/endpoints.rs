@@ -162,6 +162,31 @@ impl InnerTube {
         Ok(r)
     }
 
+    /// The first two pages of a song search, for a caller that wants more than the best few. The
+    /// second is a bonus: when it doesn't come, the first is the answer.
+    pub async fn search_songs_twice(
+        &self,
+        client: &YouTubeClient,
+        query: &str,
+    ) -> Result<Vec<SongItem>, Error> {
+        #[derive(Serialize)]
+        struct ContinuationBody {
+            context: Context,
+        }
+        let first = self.search_raw(client, query, Some(FILTER_SONG), false).await?;
+        let mut items = metadata::parse_search(&first).items;
+        if let Some(token) = browse::continuation_token(&first) {
+            let enc = urlencoding::encode(&token);
+            let path = format!("search?ctoken={enc}&continuation={enc}&type=next");
+            let body = ContinuationBody { context: self.context_anonymous(client) };
+            if let Ok(more) = self.post(&path, client, &body, false).await {
+                items.extend(metadata::parse_search(&more).items);
+            }
+        }
+        self.drop_video_songs(&mut items);
+        Ok(items)
+    }
+
     /// Search video uploads only (`FILTER_VIDEO`): the covers, live sets and remixes that never
     /// got an official release, which `FILTER_SONG` cannot return by definition (#209, #266).
     /// context/08.
@@ -178,6 +203,37 @@ impl InnerTube {
         // No history: the search page already recorded this query with its other two searches.
         let value = self.search_raw(metadata_client, query, Some(FILTER_VIDEO), false).await?;
         Ok(metadata::parse_search(&value))
+    }
+
+    /// [`Self::search_videos`] without what users uploaded, each with whether it is the artist's own
+    /// music video.
+    pub async fn search_official_videos(
+        &self,
+        client: &YouTubeClient,
+        query: &str,
+    ) -> Result<Vec<(SongItem, bool)>, Error> {
+        if self.hide_videos() {
+            return Ok(Vec::new());
+        }
+        let value = self.search_raw(client, query, Some(FILTER_VIDEO), false).await?;
+        let of = |kind| metadata::videos_of_type(&value, kind);
+        let (official, users) = (of(metadata::OFFICIAL_VIDEO_TYPE), of(metadata::USER_VIDEO_TYPE));
+        Ok(metadata::parse_search(&value)
+            .items
+            .into_iter()
+            .filter(|s| !users.contains(&s.video_id))
+            .map(|s| {
+                let is_official = official.contains(&s.video_id);
+                (s, is_official)
+            })
+            .collect())
+    }
+
+    /// Whether the user's settings let a card kept from another day be shown: no music video when
+    /// they are hidden, no artist they blocked since.
+    pub fn may_show(&self, card: &BrowseItem) -> bool {
+        !(card.is_video && self.hide_videos())
+            && !(card.kind == "artist" && self.blocked().blocks_card(card))
     }
 
     /// Unfiltered search → categorized sections (top / songs / albums / artists / playlists).

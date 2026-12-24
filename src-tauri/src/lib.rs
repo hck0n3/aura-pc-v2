@@ -12,6 +12,7 @@ mod commands;
 mod db;
 mod devicesync;
 mod diagnostics;
+mod discography;
 mod discover;
 mod downloads;
 mod home_taste;
@@ -1738,6 +1739,12 @@ pub fn run() {
             commands::remove_local_folder,
             commands::allow_font_file,
             commands::get_artist,
+            discography::complete_artist,
+            discography::complete_guests,
+            discography::complete_list,
+            discography::missing_songs,
+            discography::stop_completing,
+            discography::translate_about,
             commands::get_artist_appears_on,
             commands::get_browse_grid,
             commands::get_moods,

@@ -51,6 +51,7 @@ tokio-tungstenite = { version = "0.26", default-features = false, features = ["h
 
 aura-reco = { path = "../crates/reco" }
 innertube = { path = "../crates/innertube" }
+discography = { path = "../crates/discography" }
 player = { path = "../crates/player" }
 karaoke = { path = "../crates/karaoke" }
 license = { path = "../crates/license" }

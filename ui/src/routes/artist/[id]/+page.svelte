@@ -18,9 +18,12 @@
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
+	import ArtistBio from '$lib/components/ArtistBio.svelte';
+	import ArtistPinned from '$lib/components/ArtistPinned.svelte';
+	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
 	import * as api from '$lib/api';
-	import type { ArtistPage, BrowseItem, PlaylistPage } from '$lib/api';
+	import type { ArtistPage, BrowseItem, Completion, Discography, PlaylistPage } from '$lib/api';
 	import {
 		addPick,
 		blockArtist,
@@ -42,13 +45,25 @@
 	let artist = $state<ArtistPage | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
-	let expanded = $state(false);
 	let subscribed = $state(false);
 	let subBusy = $state(false);
 	let shuffleBusy = $state(false);
 	let appearsOn = $state<BrowseItem[]>([]);
+	// What the other stores list and YouTube Music doesn't show, once found.
+	let found = $state<Discography | null>(null);
+	let foundAll = $state(false);
+	const guests = $derived.by(() => {
+		const have = new Set(appearsOn.map((i) => i.id));
+		return [...appearsOn, ...(found?.appearsOn ?? []).filter((i) => !have.has(i.id))];
+	});
+	const sections = $derived(found?.sections ?? artist?.sections ?? []);
+	const tail = $derived(found?.tail ?? sections.length);
+	const topSongs = $derived(found?.topSongs ?? artist?.topSongs ?? []);
+	let completions: Completion[] = [];
 
 	const id = $derived(page.params.id ?? '');
+	// The whole list of their songs, which the playlist page then completes.
+	const songsHref = $derived(`/playlist/${artist?.topSongsId}?artist=${id}`);
 	const nowId = $derived(playback.now?.videoId);
 	// Saved to the library on this machine (the signed-out counterpart of subscribing).
 	const savedHere = $derived(isSaved(id));
@@ -65,15 +80,19 @@
 			artist = null;
 		}
 		error = null;
-		expanded = false;
-		appearsOn = getCached<BrowseItem[]>(`appears:${cid}`) ?? [];
+		const shown = getCached<BrowseItem[]>(`appears:${cid}`) ?? [];
+		appearsOn = shown;
+		found = getCached<Discography>(`discography:${cid}`);
+		foundAll = false;
 		try {
 			const fresh = await api.getArtist(cid);
 			if (cid !== id) return; // superseded by navigation — drop the stale response
 			artist = fresh;
 			subscribed = fresh.subscribed;
 			putCached(key, fresh);
-			if (!appearsOn.length) loadAppearsOn(cid, fresh);
+			loading = false;
+			if (!shown.length) await loadAppearsOn(cid, fresh);
+			if (cid === id && !left) complete(cid);
 		} catch (e) {
 			if (cid !== id) return;
 			if (!hit) error = String(e);
@@ -95,8 +114,52 @@
 		} catch {}
 	}
 
+	// Add what YouTube Music leaves out of the discography, as it is found. Last, because it asks
+	// several stores: the page is whole and usable before it starts, and leaving the page ends it.
+	async function complete(cid: string) {
+		const labels = {
+			albums: t('artist.shelf_albums'),
+			singles: t('artist.shelf_singles'),
+			live: t('artist.shelf_live'),
+			compilations: t('artist.shelf_compilations'),
+			playlists: t('artist.shelf_playlists'),
+			videos: t('artist.shelf_videos'),
+			similar: t('artist.shelf_similar')
+		};
+		const run = api.completeArtist(cid, $state.snapshot(appearsOn), labels, (d) => {
+			if (cid !== id) return;
+			found = d;
+			putCached(`discography:${cid}`, d);
+		});
+		completions.push(run);
+		// A failure leaves the page as YouTube Music has it.
+		await run.done.catch(() => {});
+		if (cid === id) foundAll = true;
+	}
+
+	function moreGuests() {
+		const cid = id;
+		if (!found) return;
+		found = { ...found, moreGuests: false };
+		const run = api.completeGuests(cid, (items) => {
+			if (cid !== id || !found) return;
+			found = { ...found, appearsOn: [...found.appearsOn, ...items] };
+		});
+		completions.push(run);
+		run.done.catch(() => {});
+	}
+
+	// The page can be gone by the time its first requests answer.
+	let left = false;
 	$effect(() => {
 		if (id) load(id);
+		return () => {
+			for (const c of completions) c.stop();
+			completions = [];
+		};
+	});
+	$effect(() => () => {
+		left = true;
 	});
 
 	// ⋯ options menu, positioned `fixed` at the button so it isn't clipped (matches the album page).
@@ -143,7 +206,7 @@
 				shuffleBusy = false;
 			}
 		}
-		if (artist.topSongs.length) playFrom(asItem(), artist.topSongs, null, undefined, true);
+		if (topSongs.length) playFrom(asItem(), topSongs, null, undefined, true);
 	}
 
 	async function toggleSub() {
@@ -173,11 +236,21 @@
 	}
 
 	function showMore(section: { title: string; moreBrowseId?: string; moreParams?: string }) {
-		const q = new URLSearchParams({ id: section.moreBrowseId!, title: section.title });
+		const q = new URLSearchParams({ id: section.moreBrowseId!, title: section.title, artist: id });
 		if (section.moreParams) q.set('params', section.moreParams);
 		goto(`/list?${q.toString()}`);
 	}
 </script>
+
+{#snippet shelves(list: ArtistPage['sections'])}
+	{#each list as section, i (i + ':' + section.title)}
+		<Shelf
+			title={section.title}
+			items={section.items}
+			onMore={section.moreBrowseId ? () => showMore(section) : undefined}
+		/>
+	{/each}
+{/snippet}
 
 {#if loading}
 	<div class="flex h-full items-center justify-center"><AuraLoader /></div>
@@ -201,17 +274,13 @@
 					{#if artist.monthlyListeners}{artist.monthlyListeners}{/if}
 				</p>
 			{/if}
-			{#if artist.description}
-				<p class="mt-3 max-w-2xl text-sm text-foreground/80 {expanded ? '' : 'line-clamp-2'}">
-					{artist.description}
-				</p>
-				<button
-					class="mt-1 text-xs font-semibold uppercase text-muted-foreground hover:text-foreground"
-					onclick={() => (expanded = !expanded)}
-				>
-					{expanded ? t('common.less') : t('common.more')}
-				</button>
-			{/if}
+			<ArtistBio
+				name={artist.name}
+				own={artist.description}
+				bio={found?.bio}
+				settled={foundAll && (found?.bioSettled ?? false)}
+				songs={topSongs}
+			/>
 			<div class="mt-5 flex items-center gap-3">
 				<button
 					class="flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
@@ -279,14 +348,14 @@
 					{#if artist.topSongsId}
 						<button
 							class="min-w-0 cursor-pointer text-left hover:underline"
-							onclick={() => goto(`/playlist/${artist!.topSongsId}`)}
+							onclick={() => goto(songsHref)}
 							title={t('common.see_all')}
 						>
 							<h2 class="truncate font-heading text-xl font-bold">{t('artist.top_songs')}</h2>
 						</button>
 						<button
 							class="flex shrink-0 cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-							onclick={() => goto(`/playlist/${artist!.topSongsId}`)}
+							onclick={() => goto(songsHref)}
 						>
 							{t('common.see_all')}
 							<HugeiconsIcon icon={ArrowRight01Icon} class="h-3.5 w-3.5" />
@@ -295,29 +364,49 @@
 						<h2 class="truncate font-heading text-xl font-bold">{t('artist.top_songs')}</h2>
 					{/if}
 				</div>
-				{#each artist.topSongs as song, i (song.video_id + i)}
+				{#each topSongs as song, i (song.video_id + i)}
 					<TrackRow
 						{song}
 						showPlayCount
 						active={song.video_id === nowId}
-						onplay={() => playFrom(asItem(), artist!.topSongs, i)}
+						onplay={() => playFrom(asItem(), topSongs, i)}
 						onAdd={() => openAddToPlaylist(song)}
 					/>
 				{/each}
 			</section>
 		{/if}
 
-		{#each artist.sections as section, i (i + ':' + section.title)}
-			<Shelf
-				title={section.title}
-				items={section.items}
-				onMore={section.moreBrowseId ? () => showMore(section) : undefined}
-			/>
-		{/each}
-
-		{#if appearsOn.length}
-			<Shelf title={t('artist.appears_on')} items={appearsOn} />
+		{#if found?.latest}
+			<section>
+				<SectionHeading title={t('artist.latest_release')} />
+				<div class="max-w-xl">
+					<ArtistPinned item={found.latest} above={found.latest.subtitle} />
+				</div>
+			</section>
 		{/if}
+
+		{#if found?.essentials.length}
+			<section>
+				<SectionHeading title={t('artist.essential_albums')} />
+				<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+					{#each found.essentials as { item, note } (item.id)}
+						<ArtistPinned {item} below={note} />
+					{/each}
+				</div>
+			</section>
+		{/if}
+
+		{@render shelves(sections.slice(0, tail))}
+
+		{#if guests.length}
+			<Shelf
+				title={t('artist.appears_on')}
+				items={guests}
+				onMore={foundAll && found?.moreGuests ? moreGuests : undefined}
+			/>
+		{/if}
+
+		{@render shelves(sections.slice(tail))}
 	</div>
 {/if}
 

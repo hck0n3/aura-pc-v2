@@ -603,7 +603,22 @@
 		"subscribe_to": "Subscribe to {name}",
 		"unsubscribe_from": "Unsubscribe from {name}",
 		"top_songs": "Top songs",
-		"appears_on": "Appears on"
+		"appears_on": "Appears on",
+		"shelf_albums": "Albums",
+		"shelf_singles": "Singles & EPs",
+		"shelf_live": "Live albums",
+		"shelf_compilations": "Compilations",
+		"shelf_playlists": "Playlists",
+		"shelf_videos": "Music videos",
+		"shelf_similar": "Fans might also like",
+		"latest_release": "Latest release",
+		"essential_albums": "Essential albums",
+		"bio_source": "Source: {source}",
+		"translated_from": "Translated from {language}",
+		"show_original": "Show original",
+		"show_translation": "Show translation",
+		"about": "{name} is a music artist.",
+		"about_songs": "{name} is a music artist. Popular songs: {songs}."
 	},
 	"library": {
 		"title": "Library",

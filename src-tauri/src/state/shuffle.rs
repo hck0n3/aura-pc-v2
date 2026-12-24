@@ -210,7 +210,7 @@ impl AppState {
     /// Before a list plays shuffled from no song in particular: choose where it opens. Reads on
     /// while every song loaded so far was already heard, so a long list opens on a new one.
     pub(super) async fn open_shuffled(
-        &self,
+        self: &std::sync::Arc<Self>,
         items: &mut Vec<SongItem>,
         source_id: Option<&str>,
         continuation: &mut Option<String>,
@@ -232,7 +232,7 @@ impl AppState {
             else {
                 break;
             };
-            match self.it.playlist_continuation(client, token).await {
+            match crate::discography::continuation(self, client, token).await {
                 Ok(page) if !page.items.is_empty() => {
                     items.extend(page.items);
                     *continuation = page.continuation;

@@ -258,6 +258,8 @@
 	const isLiked = $derived(id === api.LIKED_MUSIC_ID);
 	// On Repeat is built locally from play counts: no artwork, and no radio to seed autoplay from.
 	const isOnRepeat = $derived(id === ON_REPEAT_ID);
+	// Apple Music's or Spotify's: no YouTube playlist to share, save or seed a radio from.
+	const isStoreList = $derived(api.isStoreList(id));
 	// Kept on this machine (#251): no YouTube item behind it, so no radio and nothing to share, and
 	// every row is already here (no pages to walk).
 	const isLocalList = $derived(api.isLocalPlaylist(id));
@@ -326,7 +328,7 @@
 	const inAccount = $derived(
 		!!auth.account?.signedIn && (isSynced(id) || library.items.some((i) => i.id === id))
 	);
-	const savable = $derived(!isOnRepeat && !isLiked && !editable && !inAccount);
+	const savable = $derived(!isOnRepeat && !isStoreList && !isLiked && !editable && !inAccount);
 	const savedHere = $derived(isSaved(id));
 	// YouTube's header count includes rows that never make it into the list (unavailable or
 	// region-blocked tracks), so it reads high. Once every page is in, we know the real number, so
@@ -629,6 +631,26 @@
 	$effect(() => {
 		const pid = id;
 		if (pid) untrack(() => load(pid));
+	});
+
+	// Opened from an artist's page as the whole list of their songs: once every page is in, add the
+	// ones YouTube Music leaves out of it. `asked` is the last page read, so each list is asked once.
+	const artist = $derived(page.url.searchParams.get('artist'));
+	let asked: PlaylistPage | null = null;
+	$effect(() => {
+		const [who, list, pid] = [artist, pl, id];
+		if (!who || !list?.items.length || list.continuation || loading || inflight) return;
+		if (untrack(() => asked) === list) return;
+		asked = list;
+		api
+			.missingSongs(who, list.items)
+			.then((extra) => {
+				// Another order or another list by now: that one asks for itself.
+				if (pid !== id || pl !== list || !extra.length) return;
+				asked = pl = { ...list, items: [...list.items, ...extra] };
+				cacheCurrent();
+			})
+			.catch(() => {}); // the list stays as YouTube Music has it
 	});
 
 	// Songs added to THIS playlist via the picker (e.g. from the queue) appear immediately.
@@ -995,7 +1017,7 @@
 			asItem(),
 			items,
 			at >= 0 ? at : null,
-			isOnRepeat ? undefined : id,
+			isOnRepeat || isStoreList ? undefined : id,
 			undefined,
 			sorting ? undefined : pl.continuation
 		);
@@ -1066,7 +1088,7 @@
 		// restore the true playlist order and every re-shuffle is fresh. It also mixes each page
 		// it walks into the unplayed tail, so this stays a shuffle of the whole playlist rather
 		// than of the pages that happen to be loaded.
-		playFrom(asItem(), pl.items, null, isOnRepeat ? undefined : id, true, pl.continuation);
+		playFrom(asItem(), pl.items, null, isOnRepeat || isStoreList ? undefined : id, true, pl.continuation);
 	}
 
 	let mixing = $state(false);
@@ -1658,7 +1680,7 @@
 		</button>
 		<!-- On Repeat is built from local play counts, and a playlist on this machine is no YouTube
 		     playlist either: neither has a radio to seed. -->
-		{#if !isOnRepeat && !isLocalList}
+		{#if !isOnRepeat && !isLocalList && !isStoreList}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={() => run(() => startRadio('playlist', id, pl?.title))}
@@ -1683,7 +1705,7 @@
 		>
 			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" /> {t('player.add_to_shortcuts')}
 		</button>
-		{#if !isOnRepeat && !isLocalList}
+		{#if !isOnRepeat && !isLocalList && !isStoreList}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={() => run(() => openShare(asItem()))}

@@ -4,7 +4,7 @@
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import * as api from '$lib/api';
-	import type { BrowseItem } from '$lib/api';
+	import type { BrowseItem, Completion } from '$lib/api';
 	import { getCached, putCached } from '$lib/pagecache';
 	import { reveal } from '$lib/reveal.svelte';
 	import { t } from '$lib/i18n.svelte';
@@ -18,6 +18,8 @@
 
 	const id = $derived(page.url.searchParams.get('id') ?? '');
 	const params = $derived(page.url.searchParams.get('params') ?? undefined);
+	/** Set when an artist's shelf opened this list, which is then completed. */
+	const artist = $derived(page.url.searchParams.get('artist'));
 	const title = $derived(page.url.searchParams.get('title') ?? 'More');
 
 	async function load(browseId: string, p?: string) {
@@ -36,9 +38,21 @@
 		try {
 			const fresh = await api.getBrowseGrid(browseId, p);
 			if (browseId !== id || p !== params) return; // superseded by navigation
-			items = fresh;
-			rv.reset();
-			putCached(key, fresh);
+			// A completed list stays up until the next completion has its say, not cut back meanwhile.
+			if (!hit || !artist) {
+				items = fresh;
+				rv.reset();
+				putCached(key, fresh);
+			}
+			if (artist && !left) {
+				run?.stop();
+				run = api.completeList(artist, title, fresh, (all) => {
+					items = all;
+					putCached(key, all);
+				});
+				// A failure leaves the list as YouTube Music has it.
+				run.done.catch(() => {});
+			}
 		} catch (e) {
 			if (browseId !== id || p !== params) return;
 			if (!hit) error = String(e);
@@ -47,8 +61,15 @@
 		}
 	}
 
+	// The page can be gone by the time its first request answers.
+	let left = false;
+	let run: Completion | undefined;
 	$effect(() => {
 		if (id) load(id, params);
+		return () => run?.stop();
+	});
+	$effect(() => () => {
+		left = true;
 	});
 </script>
 

@@ -96,7 +96,7 @@ export async function playItem(item: BrowseItem, shuffle = false): Promise<void>
 				item,
 				pl.items,
 				null,
-				item.id === api.ON_REPEAT_ID ? undefined : item.id,
+				item.id === api.ON_REPEAT_ID || api.isStoreList(item.id) ? undefined : item.id,
 				shuffle,
 				pl.continuation
 			);

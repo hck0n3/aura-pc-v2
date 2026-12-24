@@ -1079,7 +1079,7 @@ pub async fn show_main(state: St<'_>, window: tauri::WebviewWindow) -> Result<bo
 
 // --- browse / library (context/08) ---------------------------------------------------------
 
-fn metadata_client(state: &Arc<AppState>) -> Result<&innertube::YouTubeClient, String> {
+pub(crate) fn metadata_client(state: &Arc<AppState>) -> Result<&innertube::YouTubeClient, String> {
     state.clients.get(innertube::METADATA_CLIENT).ok_or_else(|| "metadata client missing".into())
 }
 
@@ -1558,6 +1558,7 @@ pub async fn get_library_subscriptions(state: St<'_>) -> Result<Vec<BrowseItem>,
 /// already has the list in, which is what a fresh visit wants (it matches YouTube Music).
 #[tauri::command]
 pub async fn get_playlist(
+    app: tauri::AppHandle,
     state: St<'_>,
     id: String,
     sort: Option<PlaylistSort>,
@@ -1583,6 +1584,10 @@ pub async fn get_playlist(
     }
     if is_local_playlist(&id) {
         return local_playlist_page(&state, &id);
+    }
+    // Apple Music's or Spotify's list of an artist (discography.rs).
+    if id.starts_with(::discography::lists::PREFIX) {
+        return crate::discography::playlist_page(&app, &state, &id).await;
     }
     let client = metadata_client(&state)?;
     let sort = sort.map(|s| (s, desc.unwrap_or(false)));
@@ -1756,11 +1761,12 @@ pub async fn get_playlist_more(
     total: Option<usize>,
 ) -> Result<PlaylistContinuation, String> {
     let client = metadata_client(&state)?;
-    match total {
-        Some(total) => state.it.playlist_pages(client, &token, total).await,
-        None => state.it.playlist_continuation(client, &token).await,
+    match total.filter(|_| !token.starts_with(::discography::lists::PREFIX)) {
+        Some(total) => {
+            state.it.playlist_pages(client, &token, total).await.map_err(|e| e.to_string())
+        }
+        None => crate::discography::continuation(&state, client, &token).await,
     }
-    .map_err(|e| e.to_string())
 }
 
 /// Every song of a playlist, all its pages.
@@ -1806,7 +1812,11 @@ pub async fn get_playlist_suggestions(
 
 /// An album page. `id` is the album browseId (`MPRE…`).
 #[tauri::command]
-pub async fn get_album(state: St<'_>, id: String) -> Result<AlbumPage, String> {
+pub async fn get_album(
+    app: tauri::AppHandle,
+    state: St<'_>,
+    id: String,
+) -> Result<AlbumPage, String> {
     // A local album is built from SQLite, so it opens the same page while offline (local.rs).
     if let Some(key) = id.strip_prefix(crate::local::ALBUM_PREFIX) {
         return Ok(crate::local::album_page(&state.db, key));
@@ -1815,6 +1825,10 @@ pub async fn get_album(state: St<'_>, id: String) -> Result<AlbumPage, String> {
     // YouTube furniture applies to files on disk (see `local::artist_page`).
     if let Some(name) = id.strip_prefix(crate::local::ARTIST_PREFIX) {
         return Ok(crate::local::artist_page(&state.db, name));
+    }
+    // A release YouTube Music has no album for, played from its songs (discography.rs).
+    if id.starts_with(::discography::build::PREFIX) {
+        return crate::discography::album_page(&app, &state, &id).await;
     }
     let client = metadata_client(&state)?;
     let mut page = state.it.album(client, &id).await.map_err(|e| e.to_string())?;
@@ -1920,7 +1934,9 @@ fn pair_tracks(heard: &[SongItem], tracks: &[SongItem]) -> Vec<(String, String, 
 #[tauri::command]
 pub async fn get_artist(state: St<'_>, id: String) -> Result<ArtistPage, String> {
     let client = metadata_client(&state)?;
-    state.it.artist(client, &id).await.map_err(|e| e.to_string())
+    let page = state.it.artist(client, &id).await.map_err(|e| e.to_string())?;
+    crate::discography::remember(&id, &page);
+    Ok(page)
 }
 
 /// The artist page's "Appears on" shelf (#456). `songs_id` is the page's `topSongsId`. Its own
