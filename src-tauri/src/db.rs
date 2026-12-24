@@ -1277,6 +1277,16 @@ impl Db {
         out
     }
 
+    /// The `song_json` of every song the user keeps: liked, or in a playlist of theirs.
+    pub fn kept_songs(&self) -> Vec<String> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT song_json FROM liked_songs UNION SELECT song_json FROM local_playlist_tracks",
+            [],
+            |r| r.get(0),
+        )
+    }
+
     /// Append `(video_id, song_json)` rows, answering per row whether it went in: `false` is a
     /// track the playlist already holds, which is refused the way YouTube refuses one. One
     /// transaction, so a bulk add of a whole album is one fsync and lands all or nothing.

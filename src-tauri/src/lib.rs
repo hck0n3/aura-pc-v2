@@ -32,6 +32,7 @@ mod nativevideo;
 mod notify;
 mod orchestrator;
 mod potoken;
+mod request;
 mod romanize;
 mod session;
 mod spotify;

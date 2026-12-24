@@ -35,6 +35,14 @@ pub const FILTER_ARTIST: &str = "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D";
 /// search understands it.
 pub const FILTER_LIVE_NOW: &str = "EgJAAQ%3D%3D";
 pub const FILTER_COMMUNITY_PLAYLIST: &str = "EgeKAQQoAEABagoQAxAEEAoQCRAF";
+/// Playlists YouTube Music's own editors made.
+pub const FILTER_FEATURED_PLAYLIST: &str = "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D";
+
+/// All [`InnerTube::made_with_ai`] reads of a watch page.
+const HOW_THIS_WAS_MADE_FIELDS: &str = "engagementPanels.engagementPanelSectionListRenderer.content.structuredDescriptionContentRenderer.items.howThisWasMadeSectionViewModel";
+/// The help article YouTube links from "altered or synthetic content". The note's own words come in
+/// the user's language.
+const SYNTHETIC_CONTENT_ARTICLE: &str = "answer/15447836";
 
 /// A comment's like/unlike/dislike/undislike and delete: `{context, actions: [<token>]}`.
 pub const COMMENT_ACTION_PATH: &str = "comment/perform_comment_action";
@@ -213,7 +221,8 @@ impl InnerTube {
         Ok(r)
     }
 
-    /// Filtered card search for a "Show more" page. `category` ∈ albums / artists / playlists.
+    /// Filtered card search for a "Show more" page. `category` ∈ albums / artists / playlists /
+    /// featured_playlists.
     pub async fn search_cards(
         &self,
         client: &YouTubeClient,
@@ -224,6 +233,7 @@ impl InnerTube {
             "albums" => FILTER_ALBUM,
             "artists" => FILTER_ARTIST,
             "playlists" => FILTER_COMMUNITY_PLAYLIST,
+            "featured_playlists" => FILTER_FEATURED_PLAYLIST,
             other => return Err(Error::Other(format!("unknown search category: {other}"))),
         };
         // No history: "Show more" repeats the query the search page already recorded.
@@ -723,6 +733,38 @@ impl InnerTube {
     pub async fn moods(&self, client: &YouTubeClient) -> Result<Vec<MoodSection>, Error> {
         let value = self.browse(client, Some("FEmusic_moods_and_genres"), None).await?;
         Ok(browse::parse_moods(&value))
+    }
+
+    /// The songs of the charts page (`FEmusic_charts`), most popular first.
+    pub async fn chart_songs(&self, client: &YouTubeClient) -> Result<Vec<SongItem>, Error> {
+        let value = self.browse(client, Some("FEmusic_charts"), Some("ggMGCgQIgAQ%3D")).await?;
+        let mut items = metadata::parse_search(&value).items;
+        self.drop_video_songs(&mut items);
+        self.drop_blocked_songs(&mut items, None);
+        Ok(items)
+    }
+
+    /// Whether YouTube says the song was made with AI, declared by who published it or detected.
+    /// `client` is the WEB client: only the watch page carries the note. Anonymous, and masked to the
+    /// note alone, since a request for music asks this about dozens of songs.
+    pub async fn made_with_ai(
+        &self,
+        client: &YouTubeClient,
+        video_id: &str,
+    ) -> Result<bool, Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Body {
+            context: Context,
+            video_id: String,
+        }
+        let body = Body { context: self.context_anonymous(client), video_id: video_id.to_owned() };
+        let json = self.post_masked("next", client, &body, HOW_THIS_WAS_MADE_FIELDS).await?;
+        if !json.contains("structuredDescriptionContentRenderer") {
+            return Err(Error::Other("no description".into()));
+        }
+        Ok(json.contains("howThisWasMadeSectionViewModel")
+            && json.contains(SYNTHETIC_CONTENT_ARTICLE))
     }
 
     /// Play history (`FEmusic_history`), in YouTube's own date buckets (Today, Yesterday, …).

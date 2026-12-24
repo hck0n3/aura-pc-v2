@@ -8,6 +8,7 @@ pub mod tables;
 pub mod text;
 
 // Classification and "Pedir música".
+pub mod ai_music;
 pub mod artist_language_memory;
 pub mod artist_popularity;
 pub mod artist_style_memory;
