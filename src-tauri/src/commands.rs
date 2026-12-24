@@ -182,15 +182,6 @@ pub async fn toggle_shuffle(state: St<'_>) -> Result<(), String> {
     Ok(())
 }
 
-/// Set shuffle on the playing queue without cycling: `mode` ∈ "off" | "on" | "dynamic". The page
-/// shuffle menu's pick when the queue already plays that page.
-#[tauri::command]
-pub async fn set_shuffle(state: St<'_>, mode: String) -> Result<(), String> {
-    let mode = crate::state::Shuffle::parse(&mode).ok_or("unknown shuffle mode")?;
-    state.inner().clone().set_shuffle_mode(mode).await;
-    Ok(())
-}
-
 /// `mode` ∈ "off" | "all" | "one".
 #[tauri::command]
 pub async fn set_repeat(state: St<'_>, mode: String) -> Result<(), String> {
@@ -1593,7 +1584,7 @@ fn on_repeat_songs(state: &Arc<AppState>) -> Vec<SongItem> {
 
 /// A play record is the whole `SongItem` as it sat in the queue, so it carries that slot's queue
 /// metadata: `queued` when the track was "added to queue", `autoplay` when radio appended it,
-/// `suggested` when dynamic shuffle lined it up, `set_video_id` from whatever playlist it was
+/// `set_video_id` from whatever playlist it was
 /// played from. None of that describes the song, so On Repeat sheds it: otherwise playing On
 /// Repeat drops it into "Next in queue" instead of the playlist. Strips on read so rows already
 /// stored this way are fixed too.
@@ -1603,7 +1594,6 @@ fn shed_queue_context(s: SongItem) -> SongItem {
         queued_end: false,
         queued_from: None,
         autoplay: false,
-        suggested: false,
         set_video_id: None,
         added_by: None,
         added_by_avatars: Vec::new(),
@@ -1833,10 +1823,7 @@ pub async fn get_browse_grid(
 /// panel's "Next from" header; `shuffle: true` (page Shuffle buttons) turns shuffle on for
 /// this queue — pass the items in their real order, the backend shuffles. `continuation` is the
 /// page's next-page token when it has one: pass the tracks that are loaded and the backend walks
-/// the rest into the queue in the background, so playback starts on page 1. `dynamic` is the page
-/// shuffle menu's pick: `true` starts dynamic shuffle (shuffle implied), `false` plain shuffle even
-/// when a sticky dynamic shuffle would carry over; omitted leaves it to the sticky rule.
-#[allow(clippy::too_many_arguments)]
+/// the rest into the queue in the background, so playback starts on page 1.
 #[tauri::command]
 pub async fn play_playlist(
     state: St<'_>,
@@ -1846,19 +1833,10 @@ pub async fn play_playlist(
     source_name: Option<String>,
     shuffle: Option<bool>,
     continuation: Option<String>,
-    dynamic: Option<bool>,
 ) -> Result<(), String> {
     let state = state.inner().clone();
     state
-        .play_tracks(
-            items,
-            start,
-            source_id,
-            source_name,
-            shuffle.unwrap_or(false),
-            continuation,
-            dynamic,
-        )
+        .play_tracks(items, start, source_id, source_name, shuffle.unwrap_or(false), continuation)
         .await;
     Ok(())
 }

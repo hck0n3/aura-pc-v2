@@ -13,7 +13,6 @@
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
-	import { SuggestedIcon } from '$lib/shuffleIcons';
 	import { goto } from '$app/navigation';
 	import { anySaved, isLiked, openAddManyToPlaylist, playback, ratingOf, savedPlaylists, toast, toggleRating } from '$lib/player.svelte';
 	import { addedLabel, addedTitle, CELL, END, TITLE, type TrackColumn } from '$lib/trackcolumns';
@@ -106,10 +105,6 @@
 		trailing?: Snippet;
 	} = $props();
 	const selectionDescriptionId = $props.id();
-	// Queue rows only: a play record keeps the flag, and History has no use for it. Described on
-	// the row, which is a button with its own label, so the mark's title alone is never read.
-	const suggestedMark = $derived(!!song.suggested && queueIndex !== undefined);
-	const suggestedId = `${selectionDescriptionId}-suggested`;
 
 	// A row for the track that is already playing is a pause button: playing it again would restart
 	// it, and with crossfade on that is the song fading into itself (#920).
@@ -253,9 +248,7 @@
 	onkeydown={onKey}
 	data-selection-key={selectionKey}
 	data-selected={selectable ? selected : undefined}
-	aria-describedby={[selectable && selectionDescriptionId, suggestedMark && suggestedId]
-		.filter(Boolean)
-		.join(' ') || undefined}
+	aria-describedby={selectable ? selectionDescriptionId : undefined}
 	aria-label={selectable ? t('selection.track', { title: song.title }) : togglesPause ? `${playback.paused ? 'Play' : 'Pause'} ${song.title}` : `Play ${song.title}`}
 	class="group flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 hover:bg-accent/10 {selected
 		? 'bg-primary/15'
@@ -348,14 +341,6 @@
 			<div class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
 				{#if columns && song.explicit}
 					<ExplicitIcon class="mr-0.5 h-3.5 w-3.5 shrink-0" />
-				{/if}
-				<!-- In front of the artist, where the explicit mark goes: it says where the track came
-				     from, and the title keeps its whole width to truncate in. -->
-				{#if suggestedMark}
-					<span class="mr-0.5 shrink-0 text-primary" title={t('player.suggested')}>
-						<HugeiconsIcon icon={SuggestedIcon} class="h-3 w-3" />
-						<span id={suggestedId} class="sr-only">{t('player.suggested')}</span>
-					</span>
 				{/if}
 				<ArtistLine runs={song.artist_runs} text={song.artists} />
 				{#if compact && duration}
