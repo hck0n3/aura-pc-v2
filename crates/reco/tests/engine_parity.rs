@@ -13,12 +13,17 @@ use aura_reco::browse_burst::{self, Kind};
 use aura_reco::context_lane::{self as lane, Candidate, Lane, LangEvidence};
 use aura_reco::context_pattern;
 use aura_reco::context_profile;
+use aura_reco::day_mix;
+use aura_reco::discovery_plan;
 use aura_reco::dislikes::Disliked;
+use aura_reco::exact_style::Facts;
 use aura_reco::hour_taste;
 use aura_reco::music_style::{self, Styles};
 use aura_reco::queue_model::{Features, Model, SIZE};
 use aura_reco::quick_skip_log;
 use aura_reco::route_taste::{self, Bias, Route};
+use aura_reco::search_memory;
+use aura_reco::seasonal_shelf;
 use aura_reco::seed_artist_first;
 use aura_reco::seed_song_faith::{Album, Chosen, Known, SeedSongFaith};
 use aura_reco::session_moment::{self, Lead, Moment, Pace};
@@ -27,7 +32,9 @@ use aura_reco::soft_like_log;
 use aura_reco::song_chain;
 use aura_reco::song_map;
 use aura_reco::style_continuity::{self, Override, Steer, Target, Verdict};
+use aura_reco::suggestion_fit::{self, Profile};
 use aura_reco::tail_rerank::{self, Slot};
+use aura_reco::time_capsule;
 use aura_reco::types::{Artist, Clock, Play, Prefs, Song};
 
 const NOW: i64 = 1_790_000_000_000;
@@ -665,6 +672,143 @@ fn taste(a: &Args) -> String {
     join(scores.chain(by_name).chain(weights).chain(soft))
 }
 
+/// `title, artists, album`.
+fn entries(a: &Args) -> Vec<Song> {
+    let entry = |r: Vec<&str>| Song {
+        title: r[0].into(),
+        artists: r[1].split(';').flat_map(by).collect(),
+        album_title: some(r[2]),
+        ..Song::default()
+    };
+    a.rows().into_iter().map(entry).collect()
+}
+
+fn fit(a: &Args) -> String {
+    let counted = |m: HashMap<String, String>| -> HashMap<_, _> {
+        m.into_iter().map(|(k, v)| (k, [(v, 3)].into_iter().collect())).collect()
+    };
+    let flags = |m: HashMap<String, String>| -> HashMap<String, bool> {
+        m.into_iter().map(|(k, v)| (k, v == "1")).collect()
+    };
+    let genres = a.pairs();
+    let facts = Facts {
+        styles: counted(a.pairs()),
+        languages: counted(a.pairs()),
+        tagged: a.pairs(),
+        faith: artist_faith::Sources {
+            itunes_albums: genres.clone(),
+            study: flags(a.pairs()),
+            music_brainz: flags(a.pairs()),
+            ..Default::default()
+        },
+        genres,
+        ..Facts::default()
+    };
+    let list = entries(a);
+    let (kind, name, seed): (u8, _, _) = (a.num(), a.maybe(), entries(a));
+    let taste = suggestion_fit::of_taste(&facts, &list);
+    let p = match kind {
+        0 => taste,
+        1 => suggestion_fit::of_list(&facts, &list, name.as_deref()),
+        _ => suggestion_fit::of_seed(&facts, &seed[0]).or_taste(&taste),
+    };
+    let p: Profile = match a.num::<u8>() {
+        1 => p.without_language(),
+        2 => p.faith_only(),
+        _ => p,
+    };
+    let list = |x: Vec<String>| sorted(x).replace('|', ";");
+    let mut out = vec![
+        list(p.target.styles.iter().cloned().collect()),
+        opt(p.target.language.clone()),
+        flag(p.target.christian),
+        flag(p.secular),
+        list(p.languages.iter().flatten().cloned().collect()),
+    ];
+    out.extend(entries(a).iter().map(|s| {
+        let verdict = match suggestion_fit::verdict(&p, &facts, s) {
+            Verdict::Match => "MATCH",
+            Verdict::Off => "OFF",
+            Verdict::Unknown => "UNKNOWN",
+        };
+        format!("{verdict},{}", flag(suggestion_fit::surely_fits(&p, &facts, s)))
+    }));
+    join(out)
+}
+
+/// `id, title, artist`.
+fn listed(a: &Args) -> Vec<Song> {
+    let song = |r: Vec<&str>| Song {
+        id: r[0].into(),
+        title: r[1].into(),
+        artists: by(r[2]),
+        ..Song::default()
+    };
+    a.rows().into_iter().map(song).collect()
+}
+
+fn home(name: &str, a: &Args) -> Option<String> {
+    let noon = |day: i64| Clock { now_ms: day * 86_400_000 + 43_200_000, offset_ms: 0 };
+    Some(match name {
+        "season" => {
+            let season = seasonal_shelf::season_of(a.num(), a.yes());
+            let taste = seasonal_shelf::share(a.num(), a.num());
+            let searches = seasonal_shelf::queries(season, taste, a.yes());
+            join(std::iter::once(season.key()).chain(searches))
+        }
+        "capsule" => {
+            let clock = noon(a.num());
+            let (then, last) =
+                (time_capsule::one_year_ago(clock), time_capsule::last_year(clock).1);
+            join([then.start, then.end, last.start, last.end])
+        }
+        "fit" => fit(a),
+        "day_mix" => {
+            let play = |r: Vec<&str>| Play {
+                song: Song { id: r[0].into(), ..Song::default() },
+                at_ms: num(r[1]),
+                play_ms: 1,
+            };
+            let plays: Vec<Play> = a.rows().into_iter().map(play).collect();
+            let clock = Clock { now_ms: NOW, offset_ms: 0 };
+            let (day, hour) =
+                (day_mix::of_this_day(&plays, clock), day_mix::of_this_hour(&plays, clock));
+            format!("{},{}", day.join(";"), hour.join(";"))
+        }
+        "slow" => flag(day_mix::is_slow(Some(a.num()), Some(a.num()))),
+        "weekly" => {
+            let songs = listed(a);
+            let keys = songs.iter().take(3).map(discovery_plan::song_key).collect();
+            let (ids, artists): (HashSet<String>, HashSet<String>) = (a.strings(), a.strings());
+            let kept = discovery_plan::weekly(&songs, &ids, &keys, |n| artists.contains(n));
+            join(kept.into_iter().map(|i| &songs[i].id))
+        }
+        "fill" => {
+            let songs = listed(a);
+            let chosen = songs[..a.num()].to_vec();
+            let filled = discovery_plan::fill(chosen, &songs, a.num(), Song::clone);
+            join(filled.into_iter().map(|s| s.id))
+        }
+        "search" => {
+            let mut prefs = Prefs::new();
+            for r in a.rows() {
+                let at = num(r[3]);
+                if r[0] == "1" {
+                    search_memory::opened(&mut prefs, r[1], some(r[2]).as_deref(), None, at);
+                } else {
+                    search_memory::searched(&mut prefs, r[1], at);
+                }
+            }
+            let nobody = HashSet::new();
+            let learned = search_memory::Learned::read(&prefs, &Disliked::default(), &nobody, NOW);
+            let query = a.text();
+            let suggested = learned.suggestions(query, a.strings());
+            join(std::iter::once(search_memory::key(query)).chain(suggested))
+        }
+        _ => return None,
+    })
+}
+
 /// Same words, and numbers within a millionth.
 fn same(android: &str, here: &str) -> bool {
     let split = |t: &str| t.split(['|', ',']).map(String::from).collect::<Vec<_>>();
@@ -687,7 +831,7 @@ fn the_smart_queue_answers_what_android_answers() {
         let parts: Vec<&str> = line.split('\u{1f}').collect();
         let [name, input, expected] = parts[..] else { panic!("a whole line: {line}") };
         let args = || Args(RefCell::new(input.split('\u{1e}').collect::<Vec<_>>().into_iter()));
-        let got = [lanes, patterns, faith, session, moments, steering, memories]
+        let got = [lanes, patterns, faith, session, moments, steering, memories, home]
             .iter()
             .find_map(|ask| ask(name, &args()))
             .unwrap_or_else(|| panic!("unknown question {name}"));

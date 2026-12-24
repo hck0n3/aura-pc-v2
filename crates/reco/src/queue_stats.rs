@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::calendar;
 use crate::types::{Clock, Prefs, DAY_MS};
 
 const WEEKS_KEPT: usize = 26;
@@ -45,21 +46,9 @@ pub fn week_key(clock: Clock) -> String {
     // The Thursday of the week decides its year.
     let day = clock.day_of(clock.now_ms);
     let thursday = day - (day + 3).rem_euclid(7) + 3;
-    let (year, day_of_year) = year_of(thursday);
+    let year = calendar::civil(thursday).0;
+    let day_of_year = thursday - calendar::day_of(year, 1, 1);
     format!("{year:04}-W{:02}", day_of_year / 7 + 1)
-}
-
-/// Year and zero-based day of the year of a day since the epoch.
-fn year_of(day: i64) -> (i64, i64) {
-    let start = |y: i64| {
-        let p = y - 1;
-        p * 365 + p.div_euclid(4) - p.div_euclid(100) + p.div_euclid(400) - 719_162
-    };
-    let mut year = 1970 + day.div_euclid(366);
-    while start(year + 1) <= day {
-        year += 1;
-    }
-    (year, day - start(year))
 }
 
 fn tally(value: Option<&String>) -> BTreeMap<String, (u32, u32)> {
