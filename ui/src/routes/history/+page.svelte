@@ -19,6 +19,7 @@
 	import { getCached, putCached } from '$lib/pagecache';
 	import { thumb } from '$lib/thumb';
 	import { auth, openAddToPlaylist, openPlayer, playback } from '$lib/player.svelte';
+	import { isGuest } from '$lib/guest';
 	import { t } from '$lib/i18n.svelte';
 
 	const KEY = 'history';
@@ -225,7 +226,9 @@
 					? t('common.no_matches')
 					: auth.account?.signedIn
 						? t('history.empty')
-						: t('history.signed_out')}
+						: isGuest
+							? t('guest.not_available')
+							: t('history.signed_out')}
 			</p>
 		{/if}
 	{/if}

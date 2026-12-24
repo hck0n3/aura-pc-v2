@@ -444,6 +444,12 @@ pub async fn podcast_episodes(show: crate::podcast::Show) -> Result<crate::podca
     crate::podcast::episodes(show).await
 }
 
+/// A cover the webview failed to load (coverrescue.ts), as raw bytes.
+#[tauri::command]
+pub async fn fetch_cover(url: String) -> Result<tauri::ipc::Response, String> {
+    crate::podcast::cover(&url).await.map(tauri::ipc::Response::new)
+}
+
 /// Save a show, or take it out. Answers with the saved shows.
 #[tauri::command]
 pub async fn podcast_toggle_pin(
@@ -928,7 +934,7 @@ fn tally_data_dir(dir: &std::path::Path) -> StorageUsage {
             // Also a quarantined `aura.corrupt-<stamp>.sqlite`.
             n if n.starts_with("aura.") && n.contains("sqlite") => &mut u.library,
             n if n.starts_with("aura.") => &mut u.other,
-            "cipher_cache" | "covers" | "app-icon.png" | "lyric-drafts" => &mut u.other,
+            "cipher_cache" | "covers" | "app-icon.png" | "lyric-drafts" | "guest" => &mut u.other,
             _ => &mut u.web,
         };
         *slot += disk_size(&entry.path());
@@ -1017,6 +1023,7 @@ pub async fn remove_google_account(state: St<'_>, id: String) -> Result<(), Stri
 /// already holds a Google session.
 #[tauri::command]
 pub async fn login_webview(state: St<'_>, add_account: Option<bool>) -> Result<(), String> {
+    crate::guest::refuse()?;
     let state = state.inner().clone();
     let app = state.app.clone();
     crate::session::open_login(app, state, add_account.unwrap_or(false));
@@ -3367,6 +3374,7 @@ pub async fn backup_restore(
     web: crate::backup::Web,
 ) -> Result<RestoredWeb, String> {
     use tauri::Manager;
+    crate::guest::refuse()?;
     let dir = state.app.path().app_data_dir().map_err(|e| e.to_string())?;
     let safety = dir.join("backups").join("before-restore.backup");
     let state = state.inner().clone();
@@ -3388,6 +3396,8 @@ pub async fn backup_set_auto(
     weekly: bool,
     folder: Option<String>,
 ) -> Result<crate::backup::Status, String> {
+    // A guest's copies would land among the owner's and push them out of the folder.
+    crate::guest::refuse()?;
     Ok(crate::backup::set_auto(&state.db, enabled, weekly, folder.as_deref()))
 }
 
@@ -3717,6 +3727,7 @@ pub fn log_ui(level: String, message: String) {
 /// stored, or an error) arrives via the `lastfm-state` event.
 #[tauri::command]
 pub async fn lastfm_connect(state: St<'_>) -> Result<(), String> {
+    crate::guest::refuse()?;
     crate::lastfm::connect(state.inner().clone()).await
 }
 
@@ -3762,6 +3773,7 @@ pub async fn listenbrainz_connect(
     token: String,
     url: Option<String>,
 ) -> Result<(), String> {
+    crate::guest::refuse()?;
     crate::listenbrainz::connect(state.inner().clone(), token, url.unwrap_or_default()).await
 }
 
