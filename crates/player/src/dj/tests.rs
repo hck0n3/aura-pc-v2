@@ -224,11 +224,14 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     let af = |mpv: &Mpv| mpv.get_property::<String>("af").unwrap();
     assert!(af(&incoming).contains("@dj") && af(&outgoing).contains("@dj"));
     assert!((incoming.get_property::<f64>("speed").unwrap() - 120.0 / 123.0).abs() < 1e-6);
-    std::thread::sleep(Duration::from_millis(1400));
-    let (a, b) = (position(&outgoing).unwrap(), position(&incoming).unwrap());
     let beats = plan::natural(5.0, 14.0, 3.0, &side(track(out)), &side(track(next)), true).beats;
-    let error = beats.unwrap().error(a, b);
-    assert!(error.abs() < 0.06, "the beats are {error} s apart at {a} {b}");
+    let beats = beats.unwrap();
+    // However late a busy computer started the new song.
+    std::thread::sleep(Duration::from_millis(500));
+    wait_for("the beats together", 2.0, || {
+        let (a, b) = (position(&outgoing).unwrap(), position(&incoming).unwrap());
+        beats.error(a, b).abs() < 0.015
+    });
 
     wait_for("the end of the mix", 5.0, || !p.is_crossfading());
     // A tempo of its own again, and no filter left.
