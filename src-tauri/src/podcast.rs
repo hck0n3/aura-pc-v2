@@ -130,6 +130,44 @@ async fn fetch(url: &str) -> Result<String, String> {
     tokio::time::timeout(Duration::from_secs(45), get).await.map_err(|_| "timed out".to_owned())?
 }
 
+/// The largest picture worth holding. Feeds carry 3000 px covers of a few megabytes.
+const MAX_COVER: usize = 15 << 20;
+
+/// A picture the webview could not load by itself, fetched on the app's own connection. The two
+/// differ: another DNS and certificate path, and on Windows whatever filters the browser engine.
+pub async fn cover(url: &str) -> Result<Vec<u8>, String> {
+    if !is_http(url) {
+        return Err("not a web address".into());
+    }
+    let get = async {
+        let mut resp = crate::http::client()
+            .get(url)
+            .header("User-Agent", USER_AGENT)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| e.without_url().to_string())?;
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| e.without_url().to_string())? {
+            body.extend_from_slice(&chunk);
+            if body.len() > MAX_COVER {
+                return Err("the picture is too large".to_owned());
+            }
+        }
+        Ok(body)
+    };
+    let got = tokio::time::timeout(Duration::from_secs(30), get)
+        .await
+        .unwrap_or_else(|_| Err("timed out".into()));
+    // The host alone: enough to tell a blocked picture server from a dead link.
+    let host = tauri::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned));
+    match &got {
+        Ok(_) => tracing::info!(?host, "cover the webview could not load, fetched by the app"),
+        Err(error) => tracing::warn!(?host, %error, "cover unavailable to the webview and the app"),
+    }
+    got
+}
+
 /// UTF-8, or Latin-1 when the XML declaration names it. Old feeds still do.
 fn decode(body: &[u8]) -> String {
     let head = String::from_utf8_lossy(&body[..body.len().min(200)]).to_ascii_lowercase();

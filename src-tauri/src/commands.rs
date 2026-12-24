@@ -444,6 +444,12 @@ pub async fn podcast_episodes(show: crate::podcast::Show) -> Result<crate::podca
     crate::podcast::episodes(show).await
 }
 
+/// A cover the webview failed to load (coverrescue.ts), as raw bytes.
+#[tauri::command]
+pub async fn fetch_cover(url: String) -> Result<tauri::ipc::Response, String> {
+    crate::podcast::cover(&url).await.map(tauri::ipc::Response::new)
+}
+
 /// Save a show, or take it out. Answers with the saved shows.
 #[tauri::command]
 pub async fn podcast_toggle_pin(

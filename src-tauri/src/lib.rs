@@ -1643,6 +1643,7 @@ pub fn run() {
             commands::search_cards,
             commands::get_live_now,
             commands::search_videos,
+            commands::fetch_cover,
             commands::podcast_state,
             commands::podcast_search,
             commands::podcast_top,
