@@ -42,6 +42,7 @@ use crate::music_facts::{self, now_ms};
 use crate::taste::{self, song_of};
 
 pub use learn::{Ended, How};
+use rank::Baseline;
 
 pub const FOCUS_SETTING: &str = "queue_focus";
 /// Songs Aura added left ahead when it looks for more.
@@ -190,7 +191,7 @@ struct QueueState {
 /// Everything remembered about one queue, from its first song until another replaces it.
 pub struct QueueMemory {
     context: Mutex<Context>,
-    pool_items: Vec<SongItem>,
+    pool_items: Mutex<Arc<Vec<SongItem>>>,
     context_id: Option<String>,
     wanted: Wanted,
     profile: Mutex<Option<Arc<Profile>>>,
@@ -210,8 +211,27 @@ impl QueueMemory {
         lock(&self.context).clone()
     }
 
+    fn pool(&self) -> Arc<Vec<SongItem>> {
+        lock(&self.pool_items).clone()
+    }
+
     fn collection(&self) -> bool {
-        !self.pool_items.is_empty()
+        !lock(&self.pool_items).is_empty()
+    }
+
+    /// The rest of a long list arrived: the queue is about all of it.
+    pub fn grow(&self, mut pool: Vec<SongItem>) {
+        pool.truncate(MAX_POOL);
+        let mut known = lock(&self.pool_items);
+        if !known.is_empty() && pool.len() > known.len() && self.state().added.is_empty() {
+            lock(&self.context).pool = pool.iter().map(song_of).collect();
+            *known = Arc::new(pool);
+        }
+    }
+
+    /// These were Aura's in a queue that is being picked up again.
+    pub fn were_smart(&self, ids: impl IntoIterator<Item = String>) {
+        self.state().added.extend(ids);
     }
 
     pub fn is_replaced(&self) -> bool {
@@ -332,6 +352,8 @@ pub struct SmartQueue {
     listening: Mutex<learn::Listening>,
     years: Mutex<HashMap<String, i32>>,
     unavailable: Mutex<HashSet<String>>,
+    /// The taste the queue was last put in order with.
+    ordered_with: Mutex<Option<Arc<Baseline>>>,
 }
 
 impl SmartQueue {
@@ -364,6 +386,7 @@ impl SmartQueue {
             listening: Mutex::default(),
             years: Mutex::default(),
             unavailable: Mutex::default(),
+            ordered_with: Mutex::default(),
         })
     }
 
@@ -383,7 +406,7 @@ impl SmartQueue {
         };
         let memory = Arc::new(QueueMemory {
             context: Mutex::new(context),
-            pool_items,
+            pool_items: Mutex::new(Arc::new(pool_items)),
             context_id: origin.context_id,
             wanted: origin.wanted,
             profile: Mutex::default(),
@@ -416,6 +439,7 @@ impl SmartQueue {
     pub fn taste_changed(&self) {
         lock(&self.taste).0 = None;
         lock(&self.past).0 = None;
+        let _ = self.events.send(Event::Reorder);
     }
 
     async fn taste(&self) -> Arc<TasteProfile> {

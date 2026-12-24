@@ -228,21 +228,22 @@ impl SmartQueue {
         let fresh = live_version::keep(Some(mode), fresh, |i| live(&song_of(i)));
         let primary = |i: &SongItem| song_of(i).primary().map(str::to_owned);
         let capped = artist_spacing::cap_per_artist(fresh, primary, &HashSet::new());
-        let songs: Vec<Song> = capped.iter().map(song_of).collect();
-        let ai = ai_music::made_with_ai(
-            &self.db,
-            &self.it,
-            &self.clients,
-            std::slice::from_ref(&seed),
-            &songs,
-            ai_music::START_WAIT,
-        )
-        .await;
-        let kept: Vec<SongItem> =
-            capped.iter().filter(|i| !ai.contains(&i.video_id)).cloned().collect();
-        let kept = if kept.is_empty() { capped } else { kept };
+        let kept = self.without_ai(&seed, capped).await;
         self.serve(mem, &kept.iter().map(song_of).collect::<Vec<_>>());
         kept
+    }
+
+    /// Songs made with AI go, unless nothing else is left.
+    pub async fn without_ai(&self, chosen: &Song, items: Vec<SongItem>) -> Vec<SongItem> {
+        let songs: Vec<Song> = items.iter().map(song_of).collect();
+        let chosen = std::slice::from_ref(chosen);
+        let wait = ai_music::START_WAIT;
+        let ai = ai_music::made_with_ai(&self.db, &self.it, &self.clients, chosen, &songs, wait);
+        let ai = ai.await;
+        if ai.len() >= items.len() {
+            return items;
+        }
+        items.into_iter().filter(|i| !ai.contains(&i.video_id)).collect()
     }
 
     /// Choosing one song also asks for its singer: more of theirs, to go right after it.
@@ -414,10 +415,7 @@ impl SmartQueue {
 impl Hunt {
     fn in_collection(&self) -> bool {
         self.mem.collection()
-            && collection::is_collection(
-                self.mem.context().anchor.is_some(),
-                self.mem.pool_items.len(),
-            )
+            && collection::is_collection(self.mem.context().anchor.is_some(), self.mem.pool().len())
     }
 
     fn stale(&self) -> bool {
@@ -450,10 +448,11 @@ impl Hunt {
 
     /// Some of the listener's own files, one per singer first, looked for on YouTube.
     async fn find_twins(&mut self, pool: &[Song]) {
+        let items = self.mem.pool();
         let (known, open): (Vec<&SongItem>, Vec<&SongItem>) = {
             let st = self.mem.state();
-            let items = self.mem.pool_items.iter();
             items
+                .iter()
                 .filter(|i| crate::local::is_local_song(&i.video_id))
                 .partition(|i| st.twins.contains_key(&i.video_id))
         };

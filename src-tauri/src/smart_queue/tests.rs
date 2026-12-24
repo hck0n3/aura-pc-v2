@@ -26,6 +26,10 @@ fn queue_as(visitor_data: Option<String>) -> (Arc<SmartQueue>, UnboundedReceiver
     (SmartQueue::new(db, it, Clients::bundled(), events), told)
 }
 
+fn view(items: Vec<SongItem>) -> View {
+    View { items, at: 0, parked: false, reserve: false, shuffled: false }
+}
+
 fn radio_of(q: &SmartQueue, song: &SongItem) -> Arc<QueueMemory> {
     q.begin(Origin { anchor: Some(song.clone()), ..Origin::default() })
 }
@@ -101,11 +105,10 @@ async fn a_disliked_song_leaves_the_queue_and_the_rest_keeps_its_order() {
         item("ddddddddddd", "Last", "Four"),
     ];
     mem.state().added.extend(items[1..].iter().map(|s| s.video_id.clone()));
-    let before = q.baseline().await;
+    q.reorder(&mem, &view(items.clone())).await;
     taste::edit_dislikes(&q.db, |d| d.songs.insert("ccccccccccc".into()));
     q.taste_changed();
-    let view = View { items, at: 0, parked: false, reserve: false, shuffled: false };
-    let plan = q.reorder(&mem, &view, &before).await.expect("something to do");
+    let plan = q.reorder(&mem, &view(items)).await.expect("something to do");
     assert_eq!(plan.target, vec![0, 1, 3]);
 }
 

@@ -37,7 +37,7 @@ pub(super) struct Shape {
 }
 
 /// The taste as it was when the queue was last put in order.
-pub struct Baseline {
+pub(super) struct Baseline {
     taste: Arc<TasteProfile>,
     past: Arc<Past>,
     disliked: Disliked,
@@ -111,6 +111,8 @@ impl SmartQueue {
         let songs: Vec<Song> = items.iter().map(|i| rows.add(i)).collect();
         let playing = taste::song_of(view.current());
         let past = heard.past.clone();
+        let baseline = self.baseline().await;
+        lock(&self.ordered_with).get_or_insert(baseline);
         let songs = self.allowed(mem, &playing, songs, &past, ai_music::WAIT).await;
         let profile = self.taste().await;
         let facts = self.facts();
@@ -272,24 +274,20 @@ impl SmartQueue {
     }
 
     /// What the listener likes right now, to compare with once they change it.
-    pub async fn baseline(self: &Arc<Self>) -> Baseline {
-        Baseline {
+    pub(super) async fn baseline(self: &Arc<Self>) -> Arc<Baseline> {
+        Arc::new(Baseline {
             taste: self.taste().await,
             past: self.past().await,
             disliked: taste::dislikes(&self.db),
             focus: self.focus(),
-        }
+        })
     }
 
     /// The new order of the queue after a change of taste or some skips, as old indices. The next
     /// song stays, unless it is one the listener no longer wants.
-    pub async fn reorder(
-        self: &Arc<Self>,
-        mem: &QueueMemory,
-        view: &View,
-        before: &Baseline,
-    ) -> Option<Plan> {
+    pub async fn reorder(self: &Arc<Self>, mem: &QueueMemory, view: &View) -> Option<Plan> {
         let now = self.baseline().await;
+        let before = lock(&self.ordered_with).replace(now.clone()).unwrap_or_else(|| now.clone());
         let hidden = self.hidden_artist_names(&now.disliked);
         let mut st = mem.state();
         let next = view.at + 1;

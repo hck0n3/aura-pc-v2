@@ -1126,6 +1126,8 @@ pub fn run() {
                 lastfm::ScrobbleConfig::load(&db),
             );
 
+            let (engine, engine_events) = tokio::sync::mpsc::unbounded_channel();
+            let smart = smart_queue::SmartQueue::new(db.clone(), it.clone(), clients.clone(), engine);
             let app_state = Arc::new(AppState::new(
                 it,
                 clients,
@@ -1136,8 +1138,10 @@ pub fn run() {
                 cache_dir.clone(),
                 media,
                 lastfm,
+                smart,
             ));
             app.manage(app_state.clone());
+            tauri::async_runtime::spawn(app_state.clone().follow_engine(engine_events));
 
             app_state.set_auto_pause_enabled(
                 app_state.db.get_setting("auto_pause_other_audio").as_deref() == Some("true"),
