@@ -62,7 +62,7 @@ fn only_confirmed(o: &Outcome) -> Outcome {
 
 /// [`judge`], relaxed a step at a time until there is enough.
 pub fn judge_with_fallback(check: &Check, songs: &[Song], target: usize) -> Outcome {
-    let enough = target.min(MIN_RESULT).max(1);
+    let enough = target.clamp(1, MIN_RESULT);
     let steps = [
         (Popularity::Strict, target),
         (Popularity::KnownLowOnly, target),
