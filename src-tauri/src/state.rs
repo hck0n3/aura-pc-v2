@@ -68,8 +68,11 @@ pub struct AppState {
     pub orchestrator: Arc<Orchestrator>,
     // Serialize effect commands with the live tempo reset, including requests already pending.
     playback_effects: Mutex<()>,
+    /// One [`Self::apply_crossfade`] at a time. Each reads its input (the setting) inside its
+    /// turn, so the last one to write is also the last one to read.
+    crossfade_apply: Mutex<()>,
     /// mpv's on-disk audio cache dir (context/14) — wiped by the settings "Clear caches" action.
-    cache_dir: std::path::PathBuf,
+    pub(crate) cache_dir: std::path::PathBuf,
     /// OS media integration (MPRIS/SMTC/NowPlaying). `None` if it failed to init. context/16.
     media: Option<MediaHandle>,
     /// Last.fm + ListenBrainz scrobbler. Same feed again; each half parks until its own
@@ -153,6 +156,15 @@ pub struct AppState {
     auth: tokio::sync::Mutex<()>,
     /// Serializes concurrent source reloads and lookahead priming.
     reload_mutex: tokio::sync::Mutex<()>,
+    /// One turn per video id being resolved ([`resolve_turn`]). Several things prime the next
+    /// track at the same moment (a track start, the autoplay extension, a playlist fill, the
+    /// shuffle top-up), and each used to send its own `/player` for it, two or three per skip.
+    resolving: std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The generation of the `start_current` still resolving or loading its track, 0 when none
+    /// ([`LoadInFlight`]). While it equals `generation`, the queue points at a track mpv has not
+    /// loaded yet and mpv's file is the one the queue left: its end, its failure and anything
+    /// appended behind it are not the queue's.
+    loading: AtomicU64,
 }
 
 /// Repeat mode for the queue. Serialized lowercase for the UI + `queue_json`.
@@ -293,6 +305,35 @@ fn selected_identity_from_db(db: &Db) -> Option<SelectedIdentity> {
         })
 }
 
+/// The channel choice a sign-in with `cookie` may keep: this Google account's own. The active
+/// account's when the cookie is its session (a re-login, a heal), a saved row's when it is an
+/// account signed in here before, none for a new one. The active projection alone handed account
+/// A's channel to account B on Add account, and when B's channel list came back empty that id was
+/// forced through `account_menu` and YouTube answered 400.
+fn persisted_choice(db: &Db, cookie: &str) -> (Option<SelectedIdentity>, Option<String>) {
+    let key = crate::db::account_key(cookie);
+    if key.is_some() && key == db.get_setting("active_account") {
+        let identity = selected_identity_from_db(db);
+        let id = identity
+            .as_ref()
+            .and_then(|identity| identity.data_sync_id.clone())
+            .or_else(|| db.get_setting("data_sync_id").filter(|id| !id.is_empty()));
+        return (identity, id);
+    }
+    let Some(saved) = key.and_then(|key| db.get_account(&key)) else { return (None, None) };
+    let identity = saved
+        .selected_identity_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<SelectedIdentity>(json).ok())
+        .filter(|identity| identity.name.is_some() || identity.data_sync_id.is_some());
+    let id = identity
+        .as_ref()
+        .and_then(|identity| identity.data_sync_id.clone())
+        .or(saved.data_sync_id)
+        .filter(|id| !id.is_empty());
+    (identity, id)
+}
+
 fn auth_selection_pending(db: &Db) -> bool {
     db.get_setting("account_selection_pending").as_deref() == Some("true")
 }
@@ -335,6 +376,14 @@ struct QueueState {
     current: usize,
     /// Pre-shuffle order snapshot. `Some(..)` ⇔ shuffle is ON; restored on shuffle-off.
     shuffle_orig: Option<Vec<SongItem>>,
+    /// Dynamic shuffle: shuffle, plus suggestions off the playlist's radio lined up between its
+    /// tracks ([`interleave_suggestions`]). Only ever true while `shuffle_orig` is `Some`.
+    dynamic: bool,
+    /// The queue (`epoch`) a suggestion fetch is out for, so a track start doesn't send a second.
+    suggest_inflight: Option<u64>,
+    /// The anchor whose radio page had nothing new for this queue (`epoch`, video id). Asking again
+    /// from the same anchor returns the same page, so the next fetch waits for a new one.
+    suggest_dry: Option<(u64, String)>,
     repeat: RepeatMode,
     /// Radio playlist id for autoplay continuation: `RDAMPL<plId>` when the queue came from a
     /// playlist/album, `None` otherwise (autoplay then seeds `RDAMVM<last video>`, so long
@@ -392,6 +441,9 @@ struct QueueState {
     /// Last videoId we re-resolved after a playback failure — guards the one-shot retry in
     /// `on_track_failed` against a retry loop when the retried stream dies too.
     retried: Option<String>,
+    /// The track `on_starving` reloaded from a fresh URL, and how many times this play. Cleared
+    /// with `retried`, so the budget is per play of a track.
+    starved: Option<(String, u8)>,
     /// The queue this one replaced, for Previous at the head of a fresh queue.
     prev_context: Option<PrevContext>,
     /// Which queue this is. Bumped only when a different one replaces it (a playlist, a song, a
@@ -418,6 +470,7 @@ struct PrevContext {
     items: Vec<SongItem>,
     current: usize,
     shuffle_orig: Option<Vec<SongItem>>,
+    dynamic: bool,
     radio_seed: Option<String>,
     source_name: Option<String>,
     source_id: Option<String>,
@@ -427,6 +480,29 @@ struct PrevContext {
 }
 
 impl QueueState {
+    /// Forget the primed next track and its karaoke marks, so an EOF loads it explicitly instead
+    /// of trusting a preload that is gone. True if one was primed (the caller clears the player).
+    fn forget_lookahead(&mut self) -> bool {
+        let primed = self.lookahead_loaded.take().is_some();
+        self.lookahead_is_karaoke = false;
+        self.lookahead_karaoke_model = None;
+        primed
+    }
+
+    /// A `load` just replaced mpv's playlist with the current track: nothing is primed behind it,
+    /// and the karaoke slots name only it.
+    fn loaded(&mut self, cur: crate::karaoke::PrepareRequest) {
+        self.forget_lookahead();
+        self.karaoke_cur = Some(cur);
+        self.karaoke_next = None;
+        self.karaoke_next2 = None;
+    }
+
+    /// What the shuffle button shows.
+    fn shows_shuffle(&self) -> bool {
+        self.shuffle_orig.is_some()
+    }
+
     /// Take one row out of the queue, and its copy out of the pre-shuffle snapshot, or turning
     /// shuffle off rebuilds the queue with it back in. Matched whole, so of two copies of a song
     /// (two playlist rows, different `set_video_id`) the right one goes. Never by video id alone:
@@ -442,6 +518,19 @@ impl QueueState {
         item
     }
 
+    /// `on_starving` wants another fresh link for `vid`: which one this is (from 1), or `None` once
+    /// this play has had [`MAX_STARVE_RELOADS`].
+    fn starve_reload(&mut self, vid: &str) -> Option<u8> {
+        let n = match &self.starved {
+            Some((id, n)) if id == vid => *n,
+            _ => 0,
+        };
+        (n < MAX_STARVE_RELOADS).then(|| {
+            self.starved = Some((vid.to_owned(), n + 1));
+            n + 1
+        })
+    }
+
     /// Move the play pointer within the same queue.
     fn seek_to(&mut self, index: usize) {
         self.current = index;
@@ -449,6 +538,7 @@ impl QueueState {
         // one-retry marker can go stale. Without this it is "retried once, ever": a track that
         // was retried in the morning gets no retry tonight.
         self.retried = None;
+        self.starved = None;
         // Past the head, Previous has a track of its own, and coming back to the head later (a
         // repeat-all wrap, a click on the first row) must not swap this queue for a stale one.
         if index > 0 {
@@ -458,11 +548,14 @@ impl QueueState {
 
     /// Set this queue aside so Previous can come back to it. `position` is mpv's.
     ///
-    /// Takes `items` and `shuffle_orig` rather than cloning them, so this may only be called from
-    /// a caller that replaces both immediately afterwards — which is exactly what a queue
-    /// replacement is. Anything that reads either field (`shuffle_orig.is_some()` for sticky
-    /// shuffle, `upcoming_queued` for the carried manual adds) has to read it before this.
+    /// Takes `items`, `shuffle_orig` and `dynamic` rather than cloning them, so this may only be
+    /// called from a caller that replaces them immediately afterwards, which is exactly what a
+    /// queue replacement is. Anything that reads them (`shuffle_orig.is_some()` and `dynamic` for
+    /// sticky shuffle, `upcoming_queued` for the carried manual adds) has to read them before this.
     fn keep_context(&mut self, position: f64) {
+        // A new queue is a new play even of the same song (play it again from a card), so it gets
+        // fresh links again. Not cleared by a load: a reload must not refill its own budget.
+        self.starved = None;
         if self.items.is_empty() {
             return;
         }
@@ -473,6 +566,7 @@ impl QueueState {
             items: std::mem::take(&mut self.items),
             current,
             shuffle_orig: self.shuffle_orig.take(),
+            dynamic: std::mem::take(&mut self.dynamic),
             radio_seed: self.radio_seed.take(),
             source_name: self.source_name.take(),
             source_id: self.source_id.take(),
@@ -488,6 +582,7 @@ impl QueueState {
         self.epoch += 1;
         self.current = prev.current;
         self.shuffle_orig = prev.shuffle_orig;
+        self.dynamic = prev.dynamic;
         self.radio_seed = prev.radio_seed;
         self.source_name = prev.source_name;
         self.source_id = prev.source_id;
@@ -495,7 +590,108 @@ impl QueueState {
         self.lookahead_loaded = None; // mpv's primed next belongs to the queue we just dropped
         self.hydrating = None; // as does any radio still being fetched for it
         self.retried = None;
+        self.starved = None;
         (video_id, prev.position)
+    }
+
+    /// The last row a suggestion can't go in front of: the track after the playing one, whether or
+    /// not it's primed yet. A prime still resolving would land on a row that's no longer next and
+    /// be thrown away, leaving nothing primed. Further on when the lookahead sits further on.
+    fn suggestion_pivot(&self) -> usize {
+        let primed = self.lookahead_loaded.filter(|&i| i > self.current).unwrap_or(self.current);
+        primed.max(self.current + 1)
+    }
+
+    fn shuffle_mode(&self) -> Shuffle {
+        match (self.shuffle_orig.is_some(), self.dynamic) {
+            (false, _) => Shuffle::Off,
+            (true, false) => Shuffle::On,
+            (true, true) => Shuffle::Dynamic,
+        }
+    }
+
+    /// Dynamic shuffle draws on the radio of the playlist or album that's playing. A radio, a mix
+    /// or a queue started from one song is all suggestions already, and a playlist on this machine
+    /// or a local album has no radio to draw on, so those keep the two-state button.
+    fn dynamic_allowed(&self) -> bool {
+        !self.radio
+            && self.radio_seed.is_some()
+            && self.source_id.is_some()
+            && !is_mix(self.source_id.as_deref())
+    }
+
+    /// Move shuffle to `next`. Turning it on snapshots the order and shuffles what's still to
+    /// play; on to dynamic only marks the queue, the suggestions arrive with their fetch
+    /// ([`AppState::top_up_suggestions`]). Turning it off restores the snapshot, which never holds
+    /// a suggestion, so they all go with it. Returns whether anything changed.
+    fn set_shuffle(&mut self, next: Shuffle, whole: bool) -> bool {
+        let cur = self.shuffle_mode();
+        if cur == next || self.items.is_empty() {
+            return false;
+        }
+        match (cur, next) {
+            (Shuffle::Off, _) => {
+                self.shuffle_orig = Some(self.items.clone());
+                let current = self.current;
+                shuffle_upcoming(&mut self.items, current, whole);
+            }
+            (_, Shuffle::Off) => {
+                let mut orig = self.shuffle_orig.take().unwrap_or_default();
+                let playing = self.items[self.current].clone();
+                // What's playing stays playing. A suggestion isn't in the snapshot, and without
+                // this `unshuffled` would point the queue at whichever row sits at its index
+                // there while mpv carries on with the suggestion. It goes in behind the last of
+                // the playlist's own tracks to play, so the playlist carries on from there.
+                if !orig.iter().any(|i| i.video_id == playing.video_id) {
+                    let at = self.items[..self.current]
+                        .iter()
+                        .rev()
+                        .find(|i| !i.suggested)
+                        .and_then(|prev| orig.iter().position(|o| o.video_id == prev.video_id))
+                        .map_or(0, |p| p + 1);
+                    orig.insert(at, playing.clone());
+                }
+                // The shuffled prefix (through the playing track) is what's already been played:
+                // the restored order must not offer any of it again.
+                let heard: HashSet<String> =
+                    self.items[..=self.current].iter().map(|i| i.video_id.clone()).collect();
+                let (items, idx) = unshuffled(orig, &heard, &playing.video_id, self.current);
+                self.items = items;
+                self.current = idx;
+            }
+            (Shuffle::Dynamic, Shuffle::On) => {
+                retain_upcoming(self, |i| !i.suggested);
+            }
+            // On to dynamic: nothing to move until the suggestions arrive.
+            _ => {}
+        }
+        self.dynamic = next == Shuffle::Dynamic;
+        if self.dynamic {
+            // Turned on afresh: the queue may have changed since an anchor's page came back with
+            // nothing new for it (a manual add that held its one song, since removed).
+            self.suggest_dry = None;
+        }
+        true
+    }
+}
+
+/// The shuffle button's three states, in the order it cycles through them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shuffle {
+    Off,
+    On,
+    /// Shuffle, plus suggestions off the playlist's radio between its tracks.
+    Dynamic,
+}
+
+impl Shuffle {
+    pub(crate) fn parse(mode: &str) -> Option<Self> {
+        match mode {
+            "off" => Some(Self::Off),
+            "on" => Some(Self::On),
+            "dynamic" => Some(Self::Dynamic),
+            _ => None,
+        }
     }
 }
 
@@ -509,6 +705,11 @@ const VIDEO_URL_CAP: usize = 8;
 
 /// How far into a track Previous stops meaning "go back" and starts meaning "start this one over".
 const PREV_REWIND_SECS: f64 = 3.0;
+
+/// Fresh links `on_starving` asks for per play of a track: one in the usual client order, then one
+/// past WEB_REMIX if that is what starved again. Each costs a `/player` call from the user's IP, so
+/// a network too slow for every link stutters on instead of asking again.
+const MAX_STARVE_RELOADS: u8 = 2;
 
 type VideoUrls = std::collections::HashMap<String, (String, i64)>;
 
@@ -549,8 +750,11 @@ impl AppState {
             lastfm,
             queue: Mutex::new(QueueState::default()),
             playback_effects: Mutex::new(()),
+            crossfade_apply: Mutex::new(()),
             auth: tokio::sync::Mutex::default(),
             reload_mutex: tokio::sync::Mutex::default(),
+            resolving: Default::default(),
+            loading: AtomicU64::new(0),
             history_pinged: AtomicBool::new(false),
             listen: std::sync::Mutex::default(),
             watch: std::sync::Mutex::new(Watch::new(String::new(), std::time::Instant::now())),
@@ -719,11 +923,7 @@ impl AppState {
         }
         let previous_cookie = self.it.cookie();
         let previous_data_sync_id = self.it.data_sync_id();
-        let persisted_identity = selected_identity_from_db(&self.db);
-        let persisted_id = persisted_identity
-            .as_ref()
-            .and_then(|identity| identity.data_sync_id.clone())
-            .or_else(|| self.db.get_setting("data_sync_id").filter(|id| !id.is_empty()));
+        let (persisted_identity, persisted_id) = persisted_choice(&self.db, &cookie);
 
         self.it.set_cookie(Some(cookie.clone()));
         // Discovery must not inherit a stale/default identity. The persisted id is restored only
@@ -1262,7 +1462,7 @@ impl AppState {
 
     /// `is_upload` comes off the queue row, never off `/player`: the response that has to be
     /// handled here (LOGIN_REQUIRED) carries no `videoDetails` to read it from. Issue #71.
-    async fn resolve(
+    pub(crate) async fn resolve(
         &self,
         video_id: &str,
         is_upload: bool,
@@ -1279,6 +1479,10 @@ impl AppState {
                 ResolveError::LocalMissing(path.to_owned())
             });
         }
+        // Callers asking for the same id at once take turns, and every turn after the first finds
+        // the first one's URL in the cache just below instead of asking YouTube again.
+        let turn = resolve_turn(&self.resolving, video_id);
+        let _turn = turn.lock().await;
         // Latency cache first (context/11) — honor expiry, never a source of truth.
         //
         // The URL has to outlive the *track*, not just the load. googlevideo keeps serving a
@@ -1318,7 +1522,8 @@ impl AppState {
                     watchtime_url: c.watchtime_url,
                 }),
                 title: None,
-                artists: None,
+                // Cached too: it repairs a queue row that came without an artist (#779).
+                artists: c.artists,
                 duration: None,
                 thumbnail: None,
                 // Cached alongside the URL: a hit skips `/player`, so without it a replay inside
@@ -1359,6 +1564,7 @@ impl AppState {
                         .as_ref()
                         .and_then(|p| p.watchtime_url.clone()),
                     client: Some(data.stream_client.clone()),
+                    artists: data.artists.clone(),
                 },
                 now,
             );
@@ -1452,6 +1658,7 @@ impl AppState {
                         // "Save to library" toggle: a search row comes from an anonymous request
                         // and has no account to carry one for (#680).
                         adopt_twin(have, &item);
+                        adopt_year(have, &item);
                         have.album = have.album.take().or(item.album);
                         have.library = have.library.take().or(item.library);
                     }
@@ -1500,6 +1707,9 @@ impl AppState {
     /// from the tracks the page had loaded and the rest is walked in the background
     /// ([`Self::fill_playlist`]) so a long playlist starts playing now instead of after ~50
     /// chained round trips.
+    ///
+    /// `dynamic` is an explicit pick from the page shuffle menu, which implies shuffle either way:
+    /// `Some(true)` dynamic, `Some(false)` plain. `None` leaves it to sticky shuffle.
     #[allow(clippy::too_many_arguments)]
     pub async fn play_tracks(
         self: &std::sync::Arc<Self>,
@@ -1509,7 +1719,9 @@ impl AppState {
         source_name: Option<String>,
         shuffle: bool,
         continuation: Option<String>,
+        dynamic: Option<bool>,
     ) {
+        let shuffle = shuffle || dynamic.is_some();
         if items.is_empty() {
             return;
         }
@@ -1524,6 +1736,9 @@ impl AppState {
             // across queues (issue #117: off by default, so an album opened while shuffle is on
             // plays in order).
             let keep_shuffled = shuffle || (sticky && q.shuffle_orig.is_some());
+            // Asked for, or sticking under the same rule as shuffle. Checked against the new
+            // queue below: it needs a radio to draw on.
+            let keep_dynamic = dynamic.unwrap_or(sticky && q.dynamic);
             let start = match start {
                 Some(i) => i.min(items.len() - 1),
                 None if keep_shuffled => {
@@ -1556,6 +1771,8 @@ impl AppState {
             } else {
                 q.shuffle_orig = None; // non-sticky shuffle ends with the queue it was turned on for
             }
+            // The suggestions themselves come from `start_current`'s top-up below.
+            q.dynamic = keep_shuffled && keep_dynamic && q.dynamic_allowed();
             // Carried adds keep their meaning in the new queue: Play next right after the clicked
             // track, Add to queue behind the new playlist (#369).
             let (next, added): (Vec<_>, Vec<_>) = carried.into_iter().partition(|i| i.queued);
@@ -1663,7 +1880,8 @@ impl AppState {
         if let (Some(pos), Some(vid), Some(_)) = (start, video_id.as_ref(), seed_at) {
             *self.pending_seek.lock().unwrap() = Some((vid.clone(), pos));
         }
-        self.play_tracks(items, Some(seed_at.unwrap_or(0)), Some(seed), title, false, None).await;
+        self.play_tracks(items, Some(seed_at.unwrap_or(0)), Some(seed), title, false, None, None)
+            .await;
         self.queue.lock().await.radio = true;
         Ok(())
     }
@@ -1986,6 +2204,13 @@ impl AppState {
     pub async fn on_track_ended(self: &std::sync::Arc<Self>) {
         let (has_next, primed) = {
             let mut q = self.queue.lock().await;
+            // The file that ended is the one the queue left: advancing would skip the track being
+            // loaded, which `start_current` starts when it is ready. mpv has nothing after the old
+            // file (`start_current` cleared it), so it sits idle until then.
+            if self.current_loading() {
+                tracing::info!("track ended while the next one loads, waiting for it");
+                return;
+            }
             match next_index(q.items.len(), q.current, q.repeat) {
                 Some(next) => {
                     let primed = q.lookahead_loaded == Some(next);
@@ -2098,6 +2323,7 @@ impl AppState {
         tauri::async_runtime::spawn(async move {
             me.prime_lookahead(gen).await;
             me.extend_queue_radio(gen).await; // autoplay early trigger (no-op unless tail is near)
+            me.top_up_suggestions().await; // dynamic shuffle (no-op unless running low)
         });
     }
 
@@ -2114,6 +2340,13 @@ impl AppState {
     /// PoToken-enforced/niche videos playable — before giving up and advancing the queue.
     /// Returns true when the track was retried (so the caller can skip the error toast).
     pub async fn on_track_failed(self: &std::sync::Arc<Self>) -> bool {
+        let seen = self.generation.load(Ordering::SeqCst);
+        // The file that failed is the one the user moved off, not the track the queue points at
+        // and `start_current` is still loading: nothing to evict, mark or retry, and no toast.
+        if self.current_loading() {
+            tracing::info!("track failed while the next one loads, ignored");
+            return true;
+        }
         let (video_id, client, already_retried) = {
             let q = self.queue.lock().await;
             let vid = q.items.get(q.current).map(|i| i.video_id.clone());
@@ -2135,30 +2368,80 @@ impl AppState {
             // The `retried` marker is cleared on every queue pointer move, so this is once per
             // play of a track, not once ever.
             if !already_retried {
-                {
-                    let mut q = self.queue.lock().await;
-                    q.retried = Some(vid.clone());
-                    // start_current's loadfile replaces mpv's playlist
-                    q.lookahead_loaded = None;
-                    // Come back where the user was, not at 0. `q.duration` is mpv's own, reset to
-                    // 0 on every load, so it is also the proof that mpv really was playing *this*
-                    // file: on a gapless advance `latest_position` still holds the previous
-                    // track's until the next tick. `start_current` consumes this.
-                    let pos = self.current_position();
-                    if q.duration > 0.0 && pos > 1.0 && pos < q.duration {
-                        *self.pending_seek.lock().unwrap() = Some((vid.clone(), pos));
-                    }
-                }
+                self.queue.lock().await.retried = Some(vid.clone());
                 tracing::info!(video_id = %vid, "retrying failed track via fallback clients");
-                let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-                if self.start_current(gen).await {
-                    self.prime_lookahead(gen).await;
-                }
+                self.reload_current(&vid, seen).await;
                 return true;
             }
         }
         self.on_track_ended().await;
         false
+    }
+
+    /// Load the playing track again, where it is. The caller evicted its cached URL first, so the
+    /// resolve asks YouTube for a fresh one. `seen` is the generation the caller looked at: a skip since then
+    /// owns playback, and its load and offset are not this reload's to replace.
+    async fn reload_current(self: &std::sync::Arc<Self>, vid: &str, seen: u64) {
+        let gen = seen + 1;
+        if self.generation.compare_exchange(seen, gen, Ordering::SeqCst, Ordering::SeqCst).is_err()
+        {
+            return;
+        }
+        {
+            let mut q = self.queue.lock().await;
+            // start_current's loadfile replaces mpv's playlist
+            q.lookahead_loaded = None;
+            // Come back where the user was, not at 0. `q.duration` is mpv's own, reset to 0 on
+            // every load, so it is also the proof that mpv really was playing *this* file: on a
+            // gapless advance `latest_position` still holds the previous track's until the next
+            // tick. `start_current` consumes this.
+            let pos = self.current_position();
+            if q.duration > 0.0 && pos > 1.0 && pos < q.duration {
+                *self.pending_seek.lock().unwrap() = Some((vid.to_owned(), pos));
+            }
+        }
+        if self.start_current(gen).await {
+            self.prime_lookahead(gen).await;
+        }
+    }
+
+    /// The playing stream keeps running dry mid-song: it downloads slower than it plays (#956).
+    /// Nothing fails, so `on_track_failed` never runs, and the cached URL brings the same slow link
+    /// back after a restart. Drop it and play on from a fresh one. If that one starves too, the
+    /// second reload skips WEB_REMIX for this song (context/06 §2). Then stop: a link that slow on
+    /// every client is the network, and asking YouTube again would only spend the user's IP.
+    pub async fn on_starving(self: &std::sync::Arc<Self>, path: &str) {
+        let seen = self.generation.load(Ordering::SeqCst);
+        // Only a YouTube stream has another link to try: not a local file, a karaoke instrumental
+        // still being written, or an RSS podcast's own host. And only the file playing now: a
+        // report that arrives after a skip is about the track before. Not once the user paused
+        // either, since the reload ends in `play()`.
+        if self.current_loading()
+            || !(crate::audioproxy::is_stream(path) || crate::orchestrator::is_youtube_stream(path))
+            || self.player.path().as_deref() != Some(path)
+            || self.player.is_paused()
+        {
+            return;
+        }
+        let (vid, client, reloads) = {
+            let mut q = self.queue.lock().await;
+            let Some(vid) = q.items.get(q.current).map(|i| i.video_id.clone()) else { return };
+            // A broadcast's next segment is not late because of its link.
+            if q.live {
+                return;
+            }
+            let Some(reloads) = q.starve_reload(&vid) else {
+                tracing::info!(video_id = %vid, "stream still running dry, out of fresh links for this play");
+                return;
+            };
+            (vid, q.current_client.clone(), reloads)
+        };
+        tracing::warn!(video_id = %vid, client = ?client, reloads, "stream keeps running dry, reloading from a fresh link");
+        self.db.evict_stream(&vid);
+        if reloads > 1 && client.as_deref() == Some(MAIN_CLIENT) {
+            self.orchestrator.mark_web_remix_failed(&vid).await;
+        }
+        self.reload_current(&vid, seen).await;
     }
 
     /// The audio device went away under a loaded file (a PC waking from sleep re-enumerates its
@@ -2205,9 +2488,25 @@ impl AppState {
         self.db.evict_stream(&video_id);
     }
 
+    /// Whether a `start_current` for the current generation is still resolving or loading
+    /// ([`Self::loading`]).
+    fn current_loading(&self) -> bool {
+        loading_current(self.loading.load(Ordering::SeqCst), self.generation.load(Ordering::SeqCst))
+    }
+
     /// Resolve + load the current track into mpv (replace). Returns false if resolve failed or the
     /// request was superseded.
     async fn start_current(self: &std::sync::Arc<Self>, gen: u64) -> bool {
+        if self.generation.load(Ordering::SeqCst) != gen {
+            return false; // user moved on
+        }
+        let pending = LoadInFlight::new(&self.loading, gen);
+        // The old track's next is not the new one's. Dropped now rather than at the load, so that
+        // if the old track ends during the resolve mpv goes idle instead of starting it, and with
+        // crossfade on no fade into it begins (`playlist-clear` keeps the playing file and
+        // `drop_preload(false)` leaves a fade already running alone). The load replaces the
+        // playlist anyway.
+        let _ = self.player.clear_playlist();
         // Resolve the current track, auto-skipping any that no client can play (dead / region-locked
         // videos — context/06 "no client could resolve") instead of stalling the queue on them.
         // Bounded: each failure advances current by one, so the loop terminates at the queue tail.
@@ -2287,6 +2586,8 @@ impl AppState {
                 }
             }
         };
+        // Held across the load, as `enqueue_lookahead` holds it for its enqueue and record.
+        let load_guard = self.reload_mutex.lock().await;
         if self.generation.load(Ordering::SeqCst) != gen {
             return false; // user moved on
         }
@@ -2313,25 +2614,42 @@ impl AppState {
         );
         let play_u = self.play_url(PinSlot::Current, &item.video_id, &stream_url);
         let is_karaoke = play_u != stream_url;
-        // `load` replaces mpv's playlist: nothing is queued next any more.
+        // `load` replaces mpv's playlist: nothing is queued next any more. A marker left behind
+        // the old track must not outlive the playlist this load wipes, hence the guard (the one
+        // `enqueue_lookahead` records under) and `loaded` right after it.
         self.unpin_karaoke(PinSlot::Next);
         if let Some(engine) = self.karaoke_engine() {
             engine.set_playing_stream(None);
         }
-        if let Err(e) = self.player.load(
-            &play_u,
-            &data.headers,
-            self.track_gain(data.loudness_db),
-            seek,
-            data.live,
-        ) {
-            self.emit_error(&item.video_id, &e.to_string());
-            return false;
-        }
+        // Every change of track lands here, so this is where one fades in over the track playing
+        // (#488). Not a starving track reloaded where it is (`on_starving`): faded in over itself,
+        // the song plays twice, a second apart. Matched in place: a `player::Error` held in a
+        // binding makes this future !Send.
+        let gain = self.track_gain(data.loudness_db);
+        let in_place = seek.is_some()
+            && self.queue.lock().await.starved.as_ref().is_some_and(|(id, _)| *id == item.video_id);
+        // The reload is the same play: a pause pressed while its link resolved stays a pause.
+        let resume = !(in_place && self.player.is_paused());
+        let faded = match if in_place {
+            self.player.load(&play_u, &data.headers, gain, seek, data.live).map(|()| false)
+        } else {
+            self.player.load_fading(&play_u, &data.headers, gain, seek, data.live)
+        } {
+            Ok(faded) => faded,
+            Err(e) => {
+                self.emit_error(&item.video_id, &e.to_string());
+                return false;
+            }
+        };
+        self.queue.lock().await.loaded(req);
+        drop(pending);
+        drop(load_guard);
         // Where mpv starts, from now on: its first tick comes after the unpause, and until then
         // anything reading the position would otherwise see the last track's.
         self.latest_position.store(seek.unwrap_or(0.0).to_bits(), Ordering::SeqCst);
-        let _ = self.player.play();
+        if resume {
+            let _ = self.player.play();
+        }
         // Items played from cards/radio can arrive without a duration; the player response knows
         // the exact length of the cut we stream. Backfill before emitting — lyrics matching keys
         // on it (a wrong-cut LRCLIB match plays lyrics seconds off the audio).
@@ -2348,9 +2666,6 @@ impl AppState {
             let mut q = self.queue.lock().await;
             q.current_client = Some(data.stream_client.clone());
             q.current_loudness_db = data.loudness_db;
-            q.karaoke_cur = Some(req);
-            q.karaoke_next = None;
-            q.karaoke_next2 = None;
             let engine_model = self.karaoke_engine().map(|e| e.model());
             q.current_is_karaoke = is_karaoke;
             q.current_karaoke_model = if is_karaoke { engine_model } else { None };
@@ -2360,10 +2675,17 @@ impl AppState {
                 let me = self.clone();
                 tauri::async_runtime::spawn(async move { me.karaoke_check_current_stream().await });
             }
-            // Fresh play → fresh history state (context/01 §registerPlayback).
+            // Fresh play → fresh history state (context/01 §registerPlayback). A starving track's
+            // reload is the same play: no second listen, history ping or watch-time session.
             q.playback_ping = data.playback_ping.clone();
-            self.new_play(&mut q);
-            q.duration = 0.0;
+            if !in_place {
+                self.new_play(&mut q);
+            }
+            // A fade sends the new track's length when it starts, which can be before this, and
+            // mpv reports a duration only when it changes: zeroed here, it would stay 0 all song.
+            if !faded {
+                q.duration = 0.0;
+            }
             // Across a restart too: the restored track is announced before anything resolves it,
             // and a broadcast restored as an ordinary track came back with a seek bar (#424).
             if q.live || data.live {
@@ -2399,14 +2721,18 @@ impl AppState {
         // will announce it (see `Player::is_playing`). Say so ourselves — otherwise MPRIS never
         // learns the track started. After `emit_now_playing`, so the new track is the
         // current one before anything renders it as playing.
-        self.media_set_playing(true);
+        self.media_set_playing(resume);
         self.emit_queue().await;
         self.persist_queue().await;
         // Autoplay early trigger: extend the queue while the tail still plays, so the gapless
         // lookahead can prime into the continuation. The near-tail guard inside makes this a
-        // no-op for almost every track start. Detached — never on the caller's path.
+        // no-op for almost every track start. Detached, never on the caller's path. Dynamic
+        // shuffle's top-up rides along, under the same near-zero cost.
         let me = self.clone();
-        tauri::async_runtime::spawn(async move { me.extend_queue_radio(gen).await });
+        tauri::async_runtime::spawn(async move {
+            me.extend_queue_radio(gen).await;
+            me.top_up_suggestions().await;
+        });
         true
     }
 
@@ -2562,6 +2888,12 @@ impl AppState {
         if self.generation.load(Ordering::SeqCst) != gen {
             return;
         }
+        // The track this would go behind is still loading. mpv holds the old one, and an entry
+        // appended or preloaded behind it would start or fade in if the old one ends first. Every
+        // `start_current` caller primes again once it returns true.
+        if self.current_loading() {
+            return;
+        }
         let mut q = self.queue.lock().await;
         // The queue can change under a resolve (a "Play next" inserts at current+1) — enqueueing
         // then would gaplessly play the wrong song. Verify the slot still holds the same track.
@@ -2592,6 +2924,13 @@ impl AppState {
             return;
         }
         let url = self.play_url(PinSlot::Next, next_video, &stream_url);
+        // A recording's HLS audio (#802) neither, unless crossfade preloads it
+        // (`Player::can_enqueue`). Asked of what will play: a ready instrumental is a file.
+        if !self.player.can_enqueue(&url) {
+            tracing::debug!(index = next_idx, "next track is a playlist, not primed");
+            self.unpin_karaoke(PinSlot::Next);
+            return;
+        }
         let is_karaoke = url != stream_url;
         if self.player.current_path().as_deref() == Some(&url) {
             return;
@@ -2626,15 +2965,32 @@ impl AppState {
         tracing::debug!(index = next_idx, "gapless lookahead primed");
     }
 
-    async fn current_item(&self) -> Option<SongItem> {
+    pub(crate) async fn current_item(&self) -> Option<SongItem> {
         let q = self.queue.lock().await;
         q.items.get(q.current).cloned()
+    }
+
+    /// Write a rating onto every copy of the track in the queue, the pre-shuffle order included:
+    /// `remove_row` finds a row's copy there by equality, so a copy left stale would come back when
+    /// shuffle turns off. Answers whether a live row changed.
+    pub(crate) async fn set_queue_rating(&self, video_id: &str, rating: innertube::Rating) -> bool {
+        let mut q = self.queue.lock().await;
+        let q = &mut *q;
+        let mut changed = false;
+        for item in q.items.iter_mut().filter(|i| i.video_id == video_id) {
+            changed |= item.rating != Some(rating);
+            item.rating = Some(rating);
+        }
+        for item in q.shuffle_orig.iter_mut().flatten().filter(|i| i.video_id == video_id) {
+            item.rating = Some(rating);
+        }
+        changed
     }
 
     /// [`loudness_gain`] for one track, honouring the `normalize_volume` setting. Off means mpv
     /// gets no `af` at all, so the master plays exactly as mastered: no attenuation, no boost and
     /// no limiter (#298). Every load path routes through here, so the switch cannot half-apply.
-    fn track_gain(&self, loudness_db: Option<f64>) -> Option<f64> {
+    pub(crate) fn track_gain(&self, loudness_db: Option<f64>) -> Option<f64> {
         (self.db.get_setting("normalize_volume").as_deref() != Some("false"))
             .then(|| loudness_gain(loudness_db))
             .flatten()
@@ -3296,6 +3652,7 @@ impl AppState {
                     let rows = q.items.iter_mut().chain(q.shuffle_orig.iter_mut().flatten());
                     for item in rows.filter(|i| i.video_id == video_id) {
                         learned |= adopt_twin(item, seed);
+                        learned |= adopt_year(item, seed);
                     }
                     learned
                 };
@@ -3311,16 +3668,7 @@ impl AppState {
             }
             // Write it back to every copy in the queue as well: that is what the queue panel
             // renders, what `persist_queue` saves, and what the next `now-playing` emits.
-            let changed = {
-                let mut q = me.queue.lock().await;
-                let mut changed = false;
-                for item in q.items.iter_mut().filter(|i| i.video_id == video_id) {
-                    changed |= item.rating != Some(rating);
-                    item.rating = Some(rating);
-                }
-                changed
-            };
-            if !changed {
+            if !me.set_queue_rating(&video_id, rating).await {
                 return;
             }
             // Not persisted on purpose: `persist_fingerprint` excludes `rating`, and this runs on
@@ -3382,14 +3730,32 @@ impl AppState {
                     q.paired.1.extend(item.counterpart.clone());
                 }
                 let rows = q.items.iter_mut().chain(q.shuffle_orig.iter_mut().flatten());
-                adopt_playlist_twins(rows, &next.items)
+                let twins = adopt_playlist_twins(rows, &next.items);
+                // Playlist rows carry no year; this reply's rows do, for the window it covers (#664).
+                // A row holding the video twin takes its song's year; its own id still wins.
+                let mut by_id: std::collections::HashMap<&str, &SongItem> =
+                    next.items.iter().map(|i| (i.video_id.as_str(), i)).collect();
+                for i in &next.items {
+                    if let Some(twin) = &i.counterpart {
+                        by_id.entry(twin.as_str()).or_insert(i);
+                    }
+                }
+                let mut years = false;
+                for row in q.items.iter_mut().chain(q.shuffle_orig.iter_mut().flatten()) {
+                    if let Some(from) = by_id.get(row.video_id.as_str()) {
+                        years |= adopt_year(row, from);
+                    }
+                }
+                (twins, years)
             };
-            if !learned {
+            let (learned, years) = learned;
+            if !learned && !years {
                 return;
             }
             // Rows still to come take the version "Play the video first" picks, as album rows do.
             // Only with music videos on: off, a video the user put in a playlist stays what it was.
-            let moved = me.db.get_setting("music_videos").as_deref() == Some("true")
+            let moved = learned
+                && me.db.get_setting("music_videos").as_deref() == Some("true")
                 && me.apply_version_preference().await;
             if !moved {
                 me.emit_queue().await;
@@ -3511,7 +3877,7 @@ impl AppState {
         }
         #[cfg(target_os = "windows")]
         crate::taskbar::set_playing(&self.app, playing);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         crate::inhibit::set_playing(playing);
     }
 
@@ -3694,7 +4060,8 @@ impl AppState {
         let payload = if unchanged {
             serde_json::json!({
                 "currentIndex": q.current,
-                "shuffle": q.shuffle_orig.is_some(),
+                "shuffle": q.shows_shuffle(),
+                "dynamic": q.dynamic,
                 "repeat": q.repeat,
                 "sourceName": &q.source_name,
                 "sourceId": &q.source_id,
@@ -3708,7 +4075,8 @@ impl AppState {
             serde_json::json!({
                 "items": &q.items,
                 "currentIndex": q.current,
-                "shuffle": q.shuffle_orig.is_some(),
+                "shuffle": q.shows_shuffle(),
+                "dynamic": q.dynamic,
                 "repeat": q.repeat,
                 "sourceName": &q.source_name,
                 "sourceId": &q.source_id,
@@ -3770,7 +4138,8 @@ impl AppState {
         serde_json::json!({
             "items": &q.items,
             "currentIndex": q.current,
-            "shuffle": q.shuffle_orig.is_some(),
+            "shuffle": q.shows_shuffle(),
+            "dynamic": q.dynamic,
             "repeat": q.repeat,
             "sourceName": &q.source_name,
             "sourceId": &q.source_id,
@@ -3845,9 +4214,12 @@ impl AppState {
         // record when the play didn't start near zero.
         if let Some(item) = played {
             if let Ok(json) = serde_json::to_string(&item) {
-                let mut l = self.listen.lock().unwrap();
-                l.row = self.db.record_listen(&item.video_id, &json, now_secs(), l.heard as i64);
-                l.saved = l.heard;
+                {
+                    let mut l = self.listen.lock().unwrap();
+                    l.row =
+                        self.db.record_listen(&item.video_id, &json, now_secs(), l.heard as i64);
+                    l.saved = l.heard;
+                }
             }
         }
 
@@ -4047,6 +4419,85 @@ impl AppState {
         self.absorb_radio(fresh, gen, &seed, AUTOPLAY_BATCH).await
     }
 
+    /// Dynamic shuffle: line up more suggestions when the ones ahead are running low. One `/next`
+    /// on the playlist's radio, anchored on the playing track; [`suggestion_anchor`] makes this a
+    /// no-op for almost every track start, and a page with nothing new isn't asked for twice.
+    /// Keyed to the queue (`epoch`), not the load: a skip within the queue doesn't void the page.
+    async fn top_up_suggestions(self: &std::sync::Arc<Self>) {
+        let Some(client) = self.clients.get(innertube::METADATA_CLIENT) else { return };
+        let whole = self.shuffle_whole_queue();
+        let (epoch, seed, anchor) = {
+            let mut q = self.queue.lock().await;
+            let epoch = q.epoch;
+            let Some(anchor) = suggestion_anchor(&q, whole) else { return };
+            let dry = q.suggest_dry.as_ref().is_some_and(|(e, a)| *e == epoch && *a == anchor);
+            if dry || q.suggest_inflight == Some(epoch) {
+                return;
+            }
+            let Some(seed) = q.radio_seed.clone() else { return };
+            q.suggest_inflight = Some(epoch);
+            (epoch, seed, anchor)
+        };
+        let page = match self.it.next(client, Some(&anchor), Some(&seed)).await {
+            Ok(page) => Some(page),
+            Err(e) => {
+                // Not marked dry: the next track start asks again.
+                tracing::warn!(error = %e, "dynamic shuffle: suggestion fetch failed");
+                None
+            }
+        };
+        let failed = page.is_none();
+        let mut fresh = page.map(|p| p.items).unwrap_or_default();
+        // Before the cap `interleave_suggestions` applies: songs you haven't heard lately first.
+        self.freshen_radio(&mut fresh);
+        let added = {
+            let mut q = self.queue.lock().await;
+            if q.suggest_inflight == Some(epoch) {
+                q.suggest_inflight = None;
+            }
+            if q.epoch != epoch || !q.dynamic {
+                return; // another queue, or switched off while we fetched
+            }
+            // The playlist's radio is mostly the playlist: drop what it already holds, including
+            // the pages a background walk hasn't reached in `items` yet but has in the snapshot.
+            let mut have: HashSet<String> = q
+                .items
+                .iter()
+                .chain(q.shuffle_orig.iter().flatten())
+                .map(|i| i.video_id.clone())
+                .collect();
+            fresh.retain(|i| have.insert(i.video_id.clone()));
+            // Dry means the radio had nothing new, not that there was nowhere to put it: a page
+            // walked in later can make room for the same answer.
+            if fresh.is_empty() && !failed {
+                q.suggest_dry = Some((epoch, anchor));
+            }
+            let next_id = |q: &QueueState| {
+                let at = next_index(q.items.len(), q.current, q.repeat);
+                (at, at.and_then(|i| q.items.get(i)).map(|i| i.video_id.clone()))
+            };
+            let (_, before) = next_id(&q);
+            let pivot = q.suggestion_pivot();
+            let added = interleave_suggestions(&mut q.items, pivot, fresh, whole);
+            // The pivot keeps suggestions behind the next track, but at the end of a repeat-all
+            // queue the next track is the wrap to the top, and a suggestion at the tail comes
+            // first. mpv would otherwise play the primed wrap. Same check as `fill_playlist`.
+            let (expected, after) = next_id(&q);
+            if q.lookahead_loaded.is_some() && (q.lookahead_loaded != expected || before != after) {
+                q.lookahead_loaded = None;
+                let _ = self.player.clear_playlist();
+            }
+            added
+        };
+        if added > 0 {
+            tracing::info!(added, seed = %seed, "dynamic shuffle lined up suggestions");
+            self.emit_queue().await;
+            self.persist_queue().await;
+            // A no-op when the primed track is still next.
+            self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
+        }
+    }
+
     /// Append a fetched radio page to the tail of the queue and run the bookkeeping that follows.
     /// Returns how many tracks landed. The generation check lives here because every caller was on
     /// the network right before it.
@@ -4137,6 +4588,7 @@ impl AppState {
                     "current": q.current,
                     "repeat": q.repeat,
                     "shuffleOrig": &q.shuffle_orig,
+                    "dynamic": q.dynamic,
                     "radioSeed": &q.radio_seed,
                     "sourceName": &q.source_name,
                     "sourceId": &q.source_id,
@@ -4181,6 +4633,8 @@ impl AppState {
         let source_id: Option<String> =
             saved.get("sourceId").and_then(|v| v.as_str()).map(str::to_owned);
         let radio = saved.get("radio").and_then(|v| v.as_bool()).unwrap_or(false);
+        let dynamic = shuffle_orig.is_some()
+            && saved.get("dynamic").and_then(|v| v.as_bool()).unwrap_or(false);
         // `queue_index` is rewritten on every persist while `queue_json` is only rewritten when
         // the rows change, so on an advance it is the fresher of the two. But the two are separate
         // writes: a kill between them, or two `persist_queue` calls landing out of order (a
@@ -4221,6 +4675,7 @@ impl AppState {
             q.items = items;
             q.repeat = repeat;
             q.shuffle_orig = shuffle_orig;
+            q.dynamic = dynamic;
             q.radio_seed = radio_seed;
             q.source_name = source_name;
             q.source_id = source_id;
@@ -4400,8 +4855,39 @@ impl AppState {
 
     /// Put the user's crossfade setting on the player. Per `Player::set_crossfade`, this takes
     /// effect from the next transition.
-    pub async fn apply_crossfade(&self) {
-        self.player.set_crossfade(saved_crossfade(&self.db));
+    ///
+    /// One apply at a time ([`Self::crossfade_apply`]), with the setting read inside that turn, so
+    /// two changes landing together cannot leave a stale value last. The mode itself only changes
+    /// under the queue lock, together with forgetting the primed track: `on_track_ended` and
+    /// `enqueue_lookahead` read it under that lock, so neither ever sees the new mode with a
+    /// lookahead primed for the old one. Never call this with the queue lock held.
+    /// Lock order: `crossfade_apply`, then `queue`.
+    ///
+    /// Returns true when crossfading turned on or off, in which case a re-prime is already on its
+    /// way (spawned: callers don't wait on a resolve).
+    pub async fn apply_crossfade(self: &Arc<Self>) -> bool {
+        let _turn = self.crossfade_apply.lock().await;
+        let secs = saved_crossfade(&self.db);
+        // On a flip, the next track was primed (or refused) for the other mode. Turning it off
+        // drops the idle deck's preload while `lookahead_loaded` still names that track, so at
+        // EOF `on_track_ended` takes it as primed and trusts `is_idle()`, which can still read
+        // false right at EOF: nothing loads, and the new title sits over a silent player. Turning
+        // it on leaves an mpv append where a preload belongs (no fade), or nothing at all where
+        // `can_enqueue` refused the append (#802). Forget it and prime again in the new mode, the
+        // way the karaoke model switch does.
+        let gen = {
+            let mut q = self.queue.lock().await;
+            if !self.player.set_crossfade(secs) {
+                return false;
+            }
+            if q.forget_lookahead() {
+                let _ = self.player.clear_playlist();
+            }
+            self.generation.load(Ordering::SeqCst)
+        };
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move { me.prime_lookahead(gen).await });
+        true
     }
 
     /// User seek from the UI.
@@ -4419,37 +4905,59 @@ impl AppState {
         Ok(())
     }
 
-    /// Toggle shuffle on the current queue. ON: snapshot the order, then Fisher–Yates only the
-    /// *upcoming* items. OFF: restore the snapshot, keeping the playing track, minus anything the
-    /// shuffle already played (see [`unshuffled`]).
-    /// ponytail: OFF restores from the snapshot — tracks added while shuffled are dropped from the
-    /// restored order (still playing/played fine; snapshot semantics).
+    /// The shuffle button: off, shuffle, dynamic shuffle, off again. Dynamic is skipped where the
+    /// queue has no playlist radio to draw suggestions from ([`QueueState::dynamic_allowed`]).
     pub async fn toggle_shuffle(self: &std::sync::Arc<Self>) {
-        {
+        self.change_shuffle(|cur, dynamic_allowed| match cur {
+            Shuffle::Off => Shuffle::On,
+            Shuffle::On if dynamic_allowed => Shuffle::Dynamic,
+            Shuffle::On | Shuffle::Dynamic => Shuffle::Off,
+        })
+        .await;
+    }
+
+    /// Set a shuffle mode outright (the page shuffle menu). Dynamic where the queue has nothing to
+    /// draw on falls back to plain shuffle.
+    pub async fn set_shuffle_mode(self: &std::sync::Arc<Self>, mode: Shuffle) {
+        self.change_shuffle(|_, dynamic_allowed| match mode {
+            Shuffle::Dynamic if !dynamic_allowed => Shuffle::On,
+            mode => mode,
+        })
+        .await;
+    }
+
+    /// Set shuffle to what `next` picks from the current mode, read and written under one queue
+    /// lock (a held hotkey fires several of these at once, same as `update_repeat`). Off restores
+    /// the snapshot, keeping the playing track, minus anything the shuffle already played (see
+    /// [`unshuffled`]).
+    /// ponytail: OFF restores from the snapshot: tracks added while shuffled are dropped from the
+    /// restored order (still playing/played fine; snapshot semantics).
+    async fn change_shuffle(
+        self: &std::sync::Arc<Self>,
+        next: impl FnOnce(Shuffle, bool) -> Shuffle,
+    ) {
+        let whole = self.shuffle_whole_queue();
+        let dynamic = {
             let mut q = self.queue.lock().await;
-            if q.items.is_empty() {
+            let from = q.shuffle_mode();
+            let to = next(from, q.dynamic_allowed());
+            if !q.set_shuffle(to, whole) {
                 return;
             }
-            if let Some(orig) = q.shuffle_orig.take() {
-                let playing = q.items[q.current].video_id.clone();
-                let fallback = q.current;
-                // The shuffled prefix (through the playing track) is what's already been played —
-                // the restored order must not offer any of it again.
-                let heard: HashSet<String> =
-                    q.items[..=q.current].iter().map(|i| i.video_id.clone()).collect();
-                let (items, idx) = unshuffled(orig, &heard, &playing, fallback);
-                q.items = items;
-                q.current = idx;
-            } else {
-                q.shuffle_orig = Some(q.items.clone());
-                let current = q.current;
-                shuffle_upcoming(&mut q.items, current, self.shuffle_whole_queue());
-            }
-            // The primed lookahead almost certainly points at the wrong song now — drop it
-            // unconditionally (cheap; re-primed below).
-            if q.lookahead_loaded.take().is_some() {
+            // The primed lookahead almost certainly points at the wrong song now: drop it (cheap;
+            // re-primed below). Except on to dynamic, which moves nothing: the suggestions go in
+            // behind the primed track.
+            let moved = !(from == Shuffle::On && to == Shuffle::Dynamic);
+            if moved && q.lookahead_loaded.take().is_some() {
                 let _ = self.player.clear_playlist();
             }
+            q.dynamic
+        };
+        if dynamic {
+            // Off the caller's path: the button answers now and the suggestions land a round
+            // trip later.
+            let me = self.clone();
+            tauri::async_runtime::spawn(async move { me.top_up_suggestions().await });
         }
         self.emit_queue().await;
         self.persist_queue().await;
@@ -4941,6 +5449,9 @@ fn splice_radio_into(
     q.source_name = title;
     q.source_id = None; // a radio is nobody's playlist to edit
     q.radio = true;
+    // A radio is all suggestions already (`dynamic_allowed`).
+    q.dynamic = false;
+
     // Shuffle is sticky across queues: re-snapshot the new order as the "original", then shuffle
     // what's upcoming (same handling as a radio hydration in `play_song`).
     if q.shuffle_orig.is_some() {
@@ -5025,6 +5536,32 @@ fn skip_reason(e: &ResolveError) -> &'static str {
     }
 }
 
+/// Marks a `start_current` in [`AppState::loading`] from its first line until it loads or
+/// gives up. `fetch_max`: generations only grow, so a superseded call can't take the slot back.
+struct LoadInFlight<'a> {
+    slot: &'a AtomicU64,
+    gen: u64,
+}
+
+impl<'a> LoadInFlight<'a> {
+    fn new(slot: &'a AtomicU64, gen: u64) -> Self {
+        slot.fetch_max(gen, Ordering::SeqCst);
+        Self { slot, gen }
+    }
+}
+
+impl Drop for LoadInFlight<'_> {
+    fn drop(&mut self) {
+        // A newer load owns the slot now: leave it.
+        let _ = self.slot.compare_exchange(self.gen, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+}
+
+/// Whether a `start_current` for the queue as it is now is still in flight.
+fn loading_current(loading: u64, generation: u64) -> bool {
+    loading != 0 && loading == generation
+}
+
 /// The queue index that plays after `current`, honoring repeat-all wrap. `None` at the tail
 /// when repeat is off (exhausted) or one (mpv loops the file itself — the queue never advances).
 fn next_index(len: usize, current: usize, repeat: RepeatMode) -> Option<usize> {
@@ -5088,10 +5625,14 @@ fn upcoming_queued(items: &[SongItem], current: usize) -> Vec<SongItem> {
 /// stay put, and the leading run of manually-queued tracks keeps its spot: "Next in queue" plays
 /// next regardless of shuffle (Spotify semantics). Autoplay tracks stay *behind* the remaining
 /// queue tracks (each section shuffled within itself) — shuffle never promotes radio filler ahead
-/// of the playlist.
-fn shuffle_upcoming(items: &mut [SongItem], current: usize, whole: bool) {
+/// of the playlist. Dynamic shuffle's suggestions come out first and are lined up again behind
+/// the new order ([`interleave_suggestions`]), so they stay spread through it instead of clumping.
+fn shuffle_upcoming(items: &mut Vec<SongItem>, current: usize, whole: bool) {
     use rand::seq::SliceRandom;
     let first = (current + 1).min(items.len());
+    let (lifted, kept): (Vec<_>, Vec<_>) =
+        items.split_off(first).into_iter().partition(|i| i.suggested);
+    items.extend(kept);
     let mut start = first;
     while items.get(start).is_some_and(|i| i.queued || (!whole && i.queued_end)) {
         start += 1;
@@ -5114,6 +5655,81 @@ fn shuffle_upcoming(items: &mut [SongItem], current: usize, whole: bool) {
         shuffle_added_runs(&mut rest[playlist..added]);
         rest[added..].shuffle(&mut rand::thread_rng());
     }
+    interleave_suggestions(items, current, lifted, whole);
+}
+
+/// Dynamic shuffle's spacing: this many of the playlist's own tracks, then a suggestion.
+const DYNAMIC_EVERY: usize = 2;
+
+/// Dynamic shuffle asks for more suggestions once this few are left ahead.
+const DYNAMIC_AHEAD: usize = 3;
+
+/// A row a suggestion may follow: one of the playlist's own tracks. Not a Play next row, and not
+/// an Add to queue row either, unless the whole queue is shuffled as one mix.
+fn takes_suggestion(item: &SongItem, whole: bool) -> bool {
+    !item.suggested && !item.autoplay && !item.queued && (whole || !item.queued_end)
+}
+
+/// Where suggestions go, as indices into `items` before any goes in: one after every
+/// [`DYNAMIC_EVERY`] playlist tracks, carrying on after the last suggestion already there so
+/// nothing in place moves. Only past `pivot` (the playing track, or the primed one behind it), and
+/// not into autoplay. The count runs back from there to the last suggestion, so the tracks already
+/// heard count: the playing one is the first of every three, not a free one before the count.
+fn suggestion_slots(items: &[SongItem], pivot: usize, whole: bool) -> Vec<usize> {
+    let start = (pivot + 1).min(items.len());
+    let mut at = items[start..].iter().rposition(|i| i.suggested).map_or(start, |p| start + p + 1);
+    let mut run = items[..at]
+        .iter()
+        .rev()
+        .take_while(|i| !i.suggested)
+        .filter(|i| takes_suggestion(i, whole))
+        .count();
+    let mut slots = Vec::new();
+    loop {
+        // Only straight after one of the playlist's own tracks: a count that came due inside a
+        // Play next block waits for the block to end and the next playlist track to play.
+        if run >= DYNAMIC_EVERY && at > 0 && takes_suggestion(&items[at - 1], whole) {
+            slots.push(at);
+            run = 0;
+        }
+        if at >= items.len() || items[at].autoplay {
+            return slots;
+        }
+        run += usize::from(takes_suggestion(&items[at], whole));
+        at += 1;
+    }
+}
+
+/// Line `fresh` up in [`suggestion_slots`], marked. What doesn't fit is dropped. Returns how many
+/// went in.
+fn interleave_suggestions(
+    items: &mut Vec<SongItem>,
+    pivot: usize,
+    fresh: Vec<SongItem>,
+    whole: bool,
+) -> usize {
+    let slots = suggestion_slots(items, pivot, whole);
+    let placed: Vec<_> = slots.into_iter().zip(fresh).collect();
+    // Back to front, so each index is still the one it was computed against.
+    for (at, mut item) in placed.iter().rev().cloned() {
+        item.suggested = true;
+        items.insert(at, item);
+    }
+    placed.len()
+}
+
+/// The track dynamic shuffle's next radio page should be anchored on, when it wants one: the
+/// playing track. `None` while more than [`DYNAMIC_AHEAD`] suggestions are lined up, or when
+/// there's nowhere left to put another ([`suggestion_slots`]).
+fn suggestion_anchor(q: &QueueState, whole: bool) -> Option<String> {
+    let current = q.items.get(q.current).filter(|_| q.dynamic)?;
+    let ahead = &q.items[q.current + 1..];
+    let ahead = &ahead[..ahead.iter().position(|i| i.autoplay).unwrap_or(ahead.len())];
+    if ahead.iter().filter(|i| i.suggested).count() > DYNAMIC_AHEAD {
+        return None;
+    }
+    let room = !suggestion_slots(&q.items, q.suggestion_pivot(), whole).is_empty();
+    (room && !crate::local::is_local_song(&current.video_id)).then(|| current.video_id.clone())
 }
 
 /// Inside a run of manual adds: a whole album/playlist added is a set of tracks like any other, so
@@ -5155,10 +5771,35 @@ fn append_page(q: &mut QueueState, page: Vec<SongItem>, playing: bool, whole: bo
         orig.extend(page.iter().cloned());
     }
     if playing {
+        let pivot = q.lookahead_loaded.filter(|&i| i > q.current).unwrap_or(q.current);
+        // Dynamic shuffle can suggest a song from a page the walk hadn't reached yet. Now it's a
+        // playlist track, so the suggestion goes, unless it's playing or primed: mpv holds those.
+        let mut page = page;
+        {
+            let ids: HashSet<&str> = page.iter().map(|i| i.video_id.as_str()).collect();
+            let mut i = 0;
+            q.items.retain(|item| {
+                let keep = i <= pivot || !item.suggested || !ids.contains(item.video_id.as_str());
+                i += 1;
+                keep
+            });
+        }
+        // One that stays (heard, playing or primed) becomes the playlist's row in place, and the
+        // page's copy (one: a playlist can hold a song twice) doesn't go in again. In place, not
+        // dropped: left marked as a suggestion, plain shuffle would take a primed one back out and
+        // the playlist would lose the song. Same video id, so whatever mpv holds is still right.
+        let end = pivot.min(q.items.len().saturating_sub(1));
+        for i in 0..q.items.len().min(end + 1) {
+            if !q.items[i].suggested {
+                continue;
+            }
+            if let Some(at) = page.iter().position(|p| p.video_id == q.items[i].video_id) {
+                q.items[i] = page.remove(at);
+            }
+        }
         let at = context_end(q);
         q.items.splice(at..at, page);
         if q.shuffle_orig.is_some() {
-            let pivot = q.lookahead_loaded.filter(|&i| i > q.current).unwrap_or(q.current);
             shuffle_upcoming(&mut q.items, pivot, whole);
         }
     } else {
@@ -5193,9 +5834,10 @@ fn playlist_context(source_id: Option<&str>) -> Option<String> {
 /// Shuffle a *fresh* queue around the clicked track (shuffle was already on when it started,
 /// Spotify semantics): the clicked track plays first, everything else follows in random order.
 /// Returns the new current index (always 0). The swap is fine — everything past 0 is shuffled.
-fn shuffle_new_queue(items: &mut [SongItem], start: usize) -> usize {
+fn shuffle_new_queue(items: &mut Vec<SongItem>, start: usize) -> usize {
     if !items.is_empty() {
-        items.swap(0, start.min(items.len() - 1));
+        let last = items.len() - 1;
+        items.swap(0, start.min(last));
         shuffle_upcoming(items, 0, false); // a fresh queue holds no adds yet
     }
     0
@@ -5277,6 +5919,16 @@ fn adopt_playlist_twins<'a>(
         changed |= adopt_twin(row, twin);
     }
     changed
+}
+
+/// Take `from`'s release year when `into` has none: search, Home and playlist rows carry no year,
+/// a `/next` row for the same track does (#664). True when it changed.
+fn adopt_year(into: &mut SongItem, from: &SongItem) -> bool {
+    if into.year.is_some() || from.year.is_none() {
+        return false;
+    }
+    into.year = from.year.clone();
+    true
 }
 
 /// Take `from`'s twin, with its art and segments, when `into` has none, or fill in what `into`
@@ -5489,16 +6141,17 @@ pub fn native_video() -> bool {
 /// ffmpeg opens a stream with an open-ended `Range: bytes=X-`, which googlevideo throttles to ~2×
 /// realtime; the proxy re-issues it as bounded ranges, which are served at full speed, so both the
 /// first play and every seek start sooner. audioproxy.rs has the numbers and the kill-switch.
-fn mpv_stream_url(data: &PlaybackData) -> String {
+pub(crate) fn mpv_stream_url(data: &PlaybackData) -> String {
     // A user proxy reaches mpv as `http-proxy` (#241), and ffmpeg would send the loopback request
     // through it, and it cannot reach our 127.0.0.1, so audio would go silent. Hand mpv the
     // googlevideo URL instead and let the user's proxy carry it: no chunked proxy, but working
     // playback. Nothing else is lost, because the proxy's own upstream fetch already goes through
     // `http::client()`, which is proxied.
     //
-    // A live playlist (#424) goes direct too: the chunking proxy serves one byte-range file per
-    // registration, and a playlist is text that names other URLs, which mpv has to fetch itself.
-    if crate::http::has_proxy() || data.live {
+    // A playlist goes direct too, live (#424) or a recording's HLS audio (#802): the chunking proxy
+    // serves one byte-range file per registration, and a playlist is text that names other URLs,
+    // which mpv has to fetch itself.
+    if crate::http::has_proxy() || data.live || player::is_hls(&data.stream_url) {
         return data.stream_url.clone();
     }
     let http = data.stream_url.starts_with("http://") || data.stream_url.starts_with("https://");
@@ -5563,6 +6216,12 @@ fn queue_fingerprint(items: &[SongItem]) -> u64 {
         item.queued_end.hash(&mut hasher);
         item.queued_from.hash(&mut hasher);
         item.autoplay.hash(&mut hasher);
+        // Only when set: `queue_index` stores this hash on disk, and hashing a `false` into every
+        // row would turn each queue saved before the flag existed into a mismatch at the first
+        // launch after the update, restoring a stale pointer with the position on the wrong track.
+        if item.suggested {
+            item.suggested.hash(&mut hasher);
+        }
     }
     hasher.finish()
 }
@@ -5576,6 +6235,7 @@ fn persist_fingerprint(q: &QueueState) -> u64 {
     let mut hasher = DefaultHasher::new();
     queue_fingerprint(&q.items).hash(&mut hasher);
     q.shuffle_orig.is_some().hash(&mut hasher);
+    q.dynamic.hash(&mut hasher);
     q.radio_seed.hash(&mut hasher);
     q.source_name.hash(&mut hasher);
     q.source_id.hash(&mut hasher);
@@ -5583,17 +6243,60 @@ fn persist_fingerprint(q: &QueueState) -> u64 {
     hasher.finish()
 }
 
+/// The lock `video_id`'s resolves take turns on. Entries nobody holds any more are dropped here,
+/// so the map only ever holds the ids being resolved right now.
+fn resolve_turn(
+    busy: &std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    video_id: &str,
+) -> Arc<tokio::sync::Mutex<()>> {
+    let mut busy = busy.lock().unwrap();
+    busy.retain(|_, turn| Arc::strong_count(turn) > 1);
+    busy.entry(video_id.to_owned()).or_default().clone()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         adopt_playlist_twins, adopt_twin, append_page, backfill_metadata, cache_horizon,
-        drop_duplicates, enqueue_at, format_duration, freshen, get_url, history_threshold, is_mix,
-        loudness_gain, merge_radio, next_index, parse_duration_ms, persist_fingerprint,
-        play_next_index, playlist_context, prefer_version, prev_track_title, put_url,
-        queue_fingerprint, radio_seed_for, retain_upcoming, shuffle_new_queue, shuffle_upcoming,
-        splice_radio_into, swap_version, trim_played, twin_position, unshuffled, upcoming_queued,
-        QueueState, RepeatMode, VideoUrls, KEEP_PLAYED, LOCAL_PLAYLIST_PREFIX, MAX_BOOST_DB,
+        drop_duplicates, enqueue_at, format_duration, freshen, get_url, history_threshold,
+        interleave_suggestions, is_mix, karaoke_prepare_request, loading_current, loudness_gain,
+        merge_radio, next_index, parse_duration_ms, persist_fingerprint, play_next_index,
+        playlist_context, prefer_version, prev_track_title, put_url, queue_fingerprint,
+        radio_seed_for, retain_upcoming, shuffle_new_queue, shuffle_upcoming, splice_radio_into,
+        suggestion_anchor, swap_version, trim_played, twin_position, unshuffled, upcoming_queued,
+        LoadInFlight, QueueState, RepeatMode, Shuffle, VideoUrls, KEEP_PLAYED,
+        LOCAL_PLAYLIST_PREFIX, MAX_BOOST_DB, MAX_STARVE_RELOADS,
     };
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Add account must not carry the signed-in account's channel onto the new one: forced through
+    /// `account_menu` with the other account's cookie, YouTube answers 400. Its own choice, the
+    /// active one's or a saved row's, is what a sign-in keeps.
+    #[test]
+    fn a_sign_in_keeps_only_its_own_accounts_channel() {
+        use crate::db::{account_key, Db, StoredAccount};
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let (a, b, c) = ("SID=1; SAPISID=aaa", "SID=2; SAPISID=bbb", "SID=3; SAPISID=ccc");
+        db.set_setting("active_account", &account_key(a).unwrap());
+        db.set_setting("data_sync_id", "A-channel");
+        db.upsert_account(&StoredAccount {
+            id: account_key(b).unwrap(),
+            session_cookie: b.into(),
+            data_sync_id: None,
+            selected_identity_json: Some(r#"{"data_sync_id":"B-brand","name":"B"}"#.into()),
+            account_json: None,
+            visitor_data: None,
+            added_at: 1,
+        })
+        .unwrap();
+        // The active account signing in again keeps its channel.
+        assert_eq!(super::persisted_choice(&db, a).1.as_deref(), Some("A-channel"));
+        // An account saved before gets its own back.
+        assert_eq!(super::persisted_choice(&db, b).1.as_deref(), Some("B-brand"));
+        // A new one starts with nobody's.
+        let (identity, id) = super::persisted_choice(&db, c);
+        assert!(identity.is_none() && id.is_none());
+    }
 
     /// The whole point of the video-URL map is answering a reopen without a round trip, so a live
     /// entry has to hit and a stale one has to miss. Getting the second one wrong hands the proxy a
@@ -5863,6 +6566,36 @@ mod tests {
     // track is playing leaves `items` byte-identical: the rows-only `queue_fingerprint` can't see
     // it, and `persist_queue`'s dirty check has to cover the rest of what `queue_json` stores or
     // the toggle is lost across a restart.
+    // `queue_index.fp` on disk was written by the fingerprint before `suggested` existed. A queue
+    // with no suggestion in it has to hash exactly as it did then, or the first launch after the
+    // update restores a stale pointer.
+    #[test]
+    fn queue_fingerprint_is_unchanged_for_queues_saved_before_dynamic_shuffle() {
+        use std::hash::{Hash, Hasher};
+        let items = vec![
+            song("a", None),
+            innertube::SongItem {
+                autoplay: true,
+                queued_from: Some("x".into()),
+                ..song("b", None)
+            },
+        ];
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        items.len().hash(&mut h);
+        for i in &items {
+            i.video_id.hash(&mut h);
+            i.set_video_id.hash(&mut h);
+            i.queued.hash(&mut h);
+            i.queued_end.hash(&mut h);
+            i.queued_from.hash(&mut h);
+            i.autoplay.hash(&mut h);
+        }
+        assert_eq!(queue_fingerprint(&items), h.finish());
+        let flagged =
+            vec![items[0].clone(), innertube::SongItem { suggested: true, ..items[1].clone() }];
+        assert_ne!(queue_fingerprint(&items), queue_fingerprint(&flagged));
+    }
+
     #[test]
     fn persist_fingerprint_changes_when_shuffle_toggles_with_identical_items() {
         let mut q = QueueState {
@@ -5873,6 +6606,9 @@ mod tests {
         q.shuffle_orig = Some(q.items.clone());
         let on = persist_fingerprint(&q);
         assert_ne!(off, on);
+        // On to dynamic moves no row until the suggestions land, and must still be written.
+        q.dynamic = true;
+        assert_ne!(on, persist_fingerprint(&q));
     }
 
     #[test]
@@ -6230,10 +6966,29 @@ mod tests {
             items: vec![song("a", None), song("b", None)],
             current: 0,
             retried: Some("a".into()),
+            starved: Some(("a".into(), MAX_STARVE_RELOADS)),
             ..QueueState::default()
         };
         q.seek_to(1);
         assert_eq!(q.retried, None);
+        assert_eq!(q.starved, None, "the next play of a starved track gets fresh links again");
+        // As does playing it again as a new queue (`play_song`, `play_tracks`).
+        q.starved = Some(("b".into(), MAX_STARVE_RELOADS));
+        q.keep_context(0.0);
+        assert_eq!(q.starved, None);
+    }
+
+    // #956: a link slower than playback gets a fresh one, and one more, then playback is left to
+    // stutter rather than asking YouTube from the user's IP for every dry spell.
+    #[test]
+    fn a_starving_track_gets_two_fresh_links_per_play() {
+        let mut q = QueueState::default();
+        assert_eq!(q.starve_reload("a"), Some(1));
+        assert_eq!(q.starve_reload("a"), Some(2));
+        assert_eq!(q.starve_reload("a"), None);
+        assert_eq!(q.starve_reload("a"), None, "stays spent");
+        // Another track starving is its own budget.
+        assert_eq!(q.starve_reload("b"), Some(1));
     }
 
     // A cached URL has to outlive the track, not just the load. googlevideo keeps serving a
@@ -6577,6 +7332,341 @@ mod tests {
         assert!(items[2..22].iter().any(|i| i.queued_end), "adds are mixed into the playlist");
     }
 
+    fn sug(id: &str) -> innertube::SongItem {
+        innertube::SongItem { suggested: true, ..song(id, None) }
+    }
+
+    fn joined(items: &[innertube::SongItem]) -> String {
+        items.iter().map(|i| i.video_id.as_str()).collect::<Vec<_>>().join(",")
+    }
+
+    fn playlist(n: usize) -> Vec<innertube::SongItem> {
+        std::iter::once(song("now", None))
+            .chain((0..n).map(|i| song(&format!("p{i}"), None)))
+            .collect()
+    }
+
+    // Dynamic shuffle: two of the playlist's tracks, then a suggestion, and the playing track is the
+    // first of the two. What doesn't fit is dropped.
+    #[test]
+    fn suggestions_go_in_every_third_track() {
+        let mut items = playlist(9);
+        let fresh = (0..6).map(|i| song(&format!("s{i}"), None)).collect();
+        assert_eq!(interleave_suggestions(&mut items, 0, fresh, false), 5);
+        assert_eq!(joined(&items), "now,p0,s0,p1,p2,s1,p3,p4,s2,p5,p6,s3,p7,p8,s4");
+        assert_eq!(items.iter().filter(|i| i.suggested).count(), 5, "each one is marked");
+    }
+
+    // Turned on mid-song with the next track already primed (the owner's report): the playing
+    // track and the primed one are the two, the third song is a suggestion. It used to start
+    // counting after the primed track, so four playlist songs played before the first suggestion.
+    #[test]
+    fn the_playing_and_primed_tracks_count_toward_the_first_suggestion() {
+        let mut items = playlist(6);
+        let fresh = (0..3).map(|i| song(&format!("s{i}"), None)).collect();
+        interleave_suggestions(&mut items, 1, fresh, false);
+        assert_eq!(joined(&items), "now,p0,s0,p1,p2,s1,p3,p4,s2,p5");
+        // A played suggestion resets the count: the next one waits for two more of the playlist's.
+        let mut items = vec![song("p0", None), sug("s0"), song("now", None)];
+        items.extend((1..4).map(|i| song(&format!("p{i}"), None)));
+        interleave_suggestions(&mut items, 2, vec![song("s1", None)], false);
+        assert_eq!(joined(&items), "p0,s0,now,p1,s1,p2,p3");
+    }
+
+    // A top-up carries on where the last one left off: rows already in place never move, and
+    // nothing lands in front of the primed track.
+    #[test]
+    fn a_top_up_carries_on_after_the_last_suggestion() {
+        let mut items = playlist(7);
+        items.insert(3, sug("s0"));
+        let fresh = vec![song("s1", None), song("s2", None)];
+        assert_eq!(interleave_suggestions(&mut items, 0, fresh, false), 2);
+        assert_eq!(joined(&items), "now,p0,p1,s0,p2,p3,s1,p4,p5,s2,p6");
+
+        let mut items = playlist(3);
+        assert_eq!(interleave_suggestions(&mut items, 1, vec![song("s0", None)], false), 1);
+        assert_eq!(joined(&items), "now,p0,s0,p1,p2", "right behind the primed p0, not before it");
+    }
+
+    // A suggestion only follows a playlist track: never inside Play next, never among the adds
+    // behind the playlist (unless the whole queue is one mix), never into autoplay.
+    #[test]
+    fn suggestions_stay_among_the_playlists_own_tracks() {
+        let queue = || {
+            let mut items = playlist(3);
+            items.insert(1, innertube::SongItem { queued: true, ..song("q", None) });
+            for x in ["x0", "x1", "x2"] {
+                items.push(innertube::SongItem { queued_end: true, ..song(x, None) });
+            }
+            items.push(innertube::SongItem { autoplay: true, ..song("a", None) });
+            items
+        };
+        let fresh = || (0..3).map(|i| song(&format!("s{i}"), None)).collect();
+        let mut items = queue();
+        assert_eq!(interleave_suggestions(&mut items, 0, fresh(), false), 2);
+        assert_eq!(joined(&items), "now,q,p0,s0,p1,p2,s1,x0,x1,x2,a");
+        let mut items = queue();
+        assert_eq!(interleave_suggestions(&mut items, 0, fresh(), true), 3);
+        assert_eq!(joined(&items), "now,q,p0,s0,p1,p2,s1,x0,x1,s2,x2,a");
+    }
+
+    // A reshuffle (a playlist page arriving under shuffle) keeps them spread out, not clumped.
+    #[test]
+    fn a_reshuffle_keeps_suggestions_spread_out() {
+        for _ in 0..20 {
+            let mut items = playlist(20);
+            let fresh = (0..6).map(|i| song(&format!("s{i}"), None)).collect();
+            interleave_suggestions(&mut items, 0, fresh, false);
+            shuffle_upcoming(&mut items, 0, false);
+            assert_eq!(items.len(), 27);
+            let at: Vec<usize> = (0..items.len()).filter(|&i| items[i].suggested).collect();
+            assert_eq!(at, [2, 5, 8, 11, 14, 17]);
+        }
+    }
+
+    // A suggestion off a page the walk hadn't reached yet: when the page arrives the song is a
+    // playlist track, and it is queued once. A suggestion that's playing stays where it is.
+    #[test]
+    fn a_later_playlist_page_takes_over_its_own_suggestions() {
+        let mut items = playlist(4);
+        items.insert(3, sug("x"));
+        items.insert(0, sug("y"));
+        let mut q = QueueState {
+            shuffle_orig: Some(items.iter().filter(|i| !i.suggested).cloned().collect()),
+            items,
+            current: 0,
+            dynamic: true,
+            ..QueueState::default()
+        };
+        append_page(&mut q, vec![song("x", None), song("y", None), song("p9", None)], true, false);
+        let count = |id: &str| q.items.iter().filter(|i| i.video_id == id).count();
+        assert_eq!(count("x"), 1);
+        assert!(q.items.iter().all(|i| !i.suggested), "both are playlist rows now");
+        assert_eq!(q.items[0].video_id, "y", "the playing one stays where it is");
+        assert_eq!(count("y"), 1, "and isn't queued again as the page's copy");
+        assert_eq!(q.items.len(), 8);
+        let orig = q.shuffle_orig.as_ref().unwrap();
+        assert!(orig.iter().any(|i| i.video_id == "y"), "the snapshot keeps the playlist whole");
+
+        // Heard before its page came: it isn't queued a second time either.
+        let mut q = QueueState {
+            items: vec![sug("h"), song("now", None), song("p0", None)],
+            current: 1,
+            shuffle_orig: Some(vec![song("now", None), song("p0", None)]),
+            dynamic: true,
+            ..QueueState::default()
+        };
+        append_page(&mut q, vec![song("h", None), song("p1", None)], true, false);
+        assert_eq!(q.items.iter().filter(|i| i.video_id == "h").count(), 1);
+        assert!(!q.items[0].suggested);
+
+        // Primed, then plain shuffle before it plays: it's the playlist's song now, so it stays.
+        let mut q = QueueState {
+            items: vec![song("now", None), sug("s"), song("p0", None)],
+            lookahead_loaded: Some(1),
+            shuffle_orig: Some(vec![song("now", None), song("p0", None)]),
+            dynamic: true,
+            ..QueueState::default()
+        };
+        append_page(&mut q, vec![song("s", None)], true, false);
+        assert!(q.set_shuffle(Shuffle::On, false));
+        assert_eq!(q.items.iter().filter(|i| i.video_id == "s").count(), 1);
+    }
+
+    // A count that comes due inside a Play next block waits for it: the suggestion goes after the
+    // next playlist track, never between two rows the user lined up.
+    #[test]
+    fn suggestions_never_split_a_play_next_block() {
+        let next = |id: &str| innertube::SongItem { queued: true, ..song(id, None) };
+        let mut items = vec![song("a", None), song("now", None), next("n1"), next("n2")];
+        items.extend((0..3).map(|i| song(&format!("p{i}"), None)));
+        interleave_suggestions(&mut items, 2, vec![song("s0", None)], false);
+        assert_eq!(joined(&items), "a,now,n1,n2,p0,s0,p1,p2");
+    }
+
+    // The track after the playing one is held for the lookahead even before it's primed: a prime
+    // still resolving would otherwise land on a row a suggestion had pushed back.
+    #[test]
+    fn the_track_after_the_playing_one_is_never_displaced() {
+        let q = QueueState { items: playlist(4), current: 0, ..QueueState::default() };
+        assert_eq!(q.suggestion_pivot(), 1, "nothing primed yet: the next track is held anyway");
+        let q = QueueState { lookahead_loaded: Some(1), ..q };
+        assert_eq!(q.suggestion_pivot(), 1);
+    }
+
+    // A crossfade flip forgets the primed next track with its karaoke marks, so the EOF that
+    // follows no longer takes it as primed and loads it explicitly instead (#694).
+    #[test]
+    fn a_crossfade_flip_forgets_the_primed_track() {
+        let mut q = QueueState {
+            items: playlist(2),
+            current: 0,
+            lookahead_loaded: Some(1),
+            lookahead_is_karaoke: true,
+            lookahead_karaoke_model: Some(karaoke::models::ModelId::DEFAULT),
+            ..QueueState::default()
+        };
+        assert!(q.forget_lookahead(), "one was primed");
+        assert_eq!(q.lookahead_loaded, None);
+        assert!(!q.lookahead_is_karaoke);
+        assert_eq!(q.lookahead_karaoke_model, None);
+        assert_ne!(
+            q.lookahead_loaded,
+            next_index(q.items.len(), q.current, q.repeat),
+            "on_track_ended's primed check"
+        );
+
+        let mut q = QueueState { items: playlist(2), current: 0, ..QueueState::default() };
+        assert!(!q.forget_lookahead(), "nothing primed");
+    }
+
+    // `start_current`'s load wipes whatever a prime appended behind the old track while the new
+    // one resolved, so the marker and the karaoke next slots go with it and the follow-up prime
+    // queues the next track again behind the new one.
+    #[test]
+    fn a_load_forgets_what_was_primed_behind_the_old_track() {
+        let req = |id: &str| {
+            let url = format!("https://example.invalid/{id}");
+            karaoke_prepare_request(id, url.clone(), &url, &std::collections::HashMap::new(), 0)
+        };
+        let mut q = QueueState {
+            items: playlist(3),
+            current: 1,
+            lookahead_loaded: Some(2),
+            lookahead_is_karaoke: true,
+            lookahead_karaoke_model: Some(karaoke::models::ModelId::DEFAULT),
+            karaoke_cur: Some(req("now")),
+            karaoke_next: Some(req("p1")),
+            karaoke_next2: Some(req("p2")),
+            ..QueueState::default()
+        };
+        q.loaded(req("p0"));
+        assert_eq!(q.lookahead_loaded, None);
+        assert!(!q.lookahead_is_karaoke);
+        assert_eq!(q.lookahead_karaoke_model, None);
+        assert!(q.karaoke_next.is_none());
+        assert!(q.karaoke_next2.is_none());
+        assert_eq!(q.karaoke_cur.as_ref().map(|r| r.video_id.as_str()), Some("p0"));
+        assert_ne!(
+            q.lookahead_loaded,
+            next_index(q.items.len(), q.current, q.repeat),
+            "on_track_ended's primed check"
+        );
+    }
+
+    // `start_current` is marked in flight from its first line until it loads or gives up, and
+    // only the generation it runs for counts as loading.
+    #[test]
+    fn a_load_in_flight_is_marked_until_it_ends() {
+        let slot = AtomicU64::new(0);
+        let pending = LoadInFlight::new(&slot, 1);
+        assert_eq!(slot.load(Ordering::SeqCst), 1);
+        assert!(loading_current(slot.load(Ordering::SeqCst), 1));
+        assert!(!loading_current(slot.load(Ordering::SeqCst), 2), "superseded");
+        drop(pending);
+        assert_eq!(slot.load(Ordering::SeqCst), 0);
+        assert!(!loading_current(0, 0), "nothing in flight before the first load");
+    }
+
+    // A superseded load ending (or starting late) must not clear or take back a newer one's mark.
+    #[test]
+    fn a_superseded_load_leaves_the_newer_mark() {
+        let slot = AtomicU64::new(0);
+        let first = LoadInFlight::new(&slot, 1);
+        let second = LoadInFlight::new(&slot, 2);
+        drop(first);
+        assert_eq!(slot.load(Ordering::SeqCst), 2);
+        let late = LoadInFlight::new(&slot, 1);
+        assert_eq!(slot.load(Ordering::SeqCst), 2);
+        drop(late);
+        assert_eq!(slot.load(Ordering::SeqCst), 2);
+        drop(second);
+        assert_eq!(slot.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn dynamic_shuffle_asks_for_more_only_when_running_low() {
+        let mut q = QueueState { items: playlist(12), ..QueueState::default() };
+        assert_eq!(suggestion_anchor(&q, false), None, "not on");
+        q.dynamic = true;
+        assert_eq!(suggestion_anchor(&q, false).as_deref(), Some("now"), "none lined up yet");
+        let fresh = (0..4).map(|i| song(&format!("s{i}"), None)).collect();
+        interleave_suggestions(&mut q.items, 0, fresh, false);
+        assert_eq!(suggestion_anchor(&q, false), None, "four ahead is enough");
+        q.current = 3; // p1, past s0: three left, and room behind the last for more
+        assert_eq!(suggestion_anchor(&q, false).as_deref(), Some("p1"));
+        // Only one playlist track behind the last suggestion: nothing to put another after.
+        let mut q = QueueState { items: playlist(3), dynamic: true, ..QueueState::default() };
+        q.items.insert(3, sug("s0"));
+        assert_eq!(joined(&q.items), "now,p0,p1,s0,p2");
+        assert_eq!(suggestion_anchor(&q, false), None);
+    }
+
+    // The cycle: off, shuffle, dynamic, off. Off takes every suggestion with it but keeps the one
+    // playing, where it is.
+    #[test]
+    fn dynamic_off_drops_the_suggestions_but_not_the_playing_one() {
+        let orig: Vec<_> = (0..4).map(|i| song(&format!("p{i}"), None)).collect();
+        let mut q = QueueState {
+            items: vec![
+                song("p1", None),
+                sug("s0"),
+                song("p3", None),
+                sug("s1"),
+                song("p0", None),
+                song("p2", None),
+            ],
+            current: 1,
+            shuffle_orig: Some(orig),
+            dynamic: true,
+            ..QueueState::default()
+        };
+        assert_eq!(q.shuffle_mode(), Shuffle::Dynamic);
+        assert!(q.set_shuffle(Shuffle::Off, false));
+        assert_eq!(q.shuffle_mode(), Shuffle::Off);
+        // In behind p1, the playlist track that played before it, and the playlist carries on.
+        assert_eq!(joined(&q.items), "p0,p1,s0,p2,p3");
+        assert_eq!(q.items[q.current].video_id, "s0", "mpv's track is still the current row");
+    }
+
+    #[test]
+    fn dynamic_back_to_shuffle_drops_only_upcoming_suggestions() {
+        let mut q = QueueState {
+            items: vec![
+                sug("s0"),
+                song("now", None),
+                song("p0", None),
+                sug("s1"),
+                song("p1", None),
+            ],
+            current: 1,
+            shuffle_orig: Some(vec![]),
+            dynamic: true,
+            ..QueueState::default()
+        };
+        assert!(q.set_shuffle(Shuffle::On, false));
+        assert_eq!(joined(&q.items), "s0,now,p0,p1");
+        assert!(!q.dynamic);
+        assert!(!q.set_shuffle(Shuffle::On, false), "already there");
+    }
+
+    // Playlists and albums only: a radio, a mix, or a playlist with no YouTube radio behind it
+    // keeps the two-state button.
+    #[test]
+    fn dynamic_needs_a_playlist_radio() {
+        let q = |source: &str| QueueState {
+            source_id: Some(source.into()),
+            radio_seed: radio_seed_for(Some(source.into())),
+            ..QueueState::default()
+        };
+        assert!(q("VLPL123").dynamic_allowed());
+        assert!(q("OLAK5uy_x").dynamic_allowed());
+        assert!(!q("VLRDCLAK5uy_x").dynamic_allowed(), "a mix");
+        assert!(!q(&format!("{LOCAL_PLAYLIST_PREFIX}7")).dynamic_allowed(), "no radio");
+        assert!(!QueueState { radio: true, ..q("VLPL123") }.dynamic_allowed(), "a radio");
+        assert!(!QueueState::default().dynamic_allowed(), "one song");
+    }
+
     #[test]
     fn radio_seed_from_source() {
         // Playlist browseIds are VL-prefixed — stripped before building the radio id.
@@ -6706,5 +7796,23 @@ mod tests {
         let mut q = QueueState::default();
         q.keep_context(0.0);
         assert!(q.prev_context.is_none());
+    }
+
+    /// Two resolves of one id share a turn, so the second waits for the first and then reads its
+    /// cached URL. A different id never waits, and a finished id leaves the map.
+    #[test]
+    fn resolves_of_one_id_take_turns() {
+        let busy = Default::default();
+        let a = super::resolve_turn(&busy, "a");
+        let again = super::resolve_turn(&busy, "a");
+        assert!(std::sync::Arc::ptr_eq(&a, &again));
+        {
+            let _held = a.try_lock().unwrap();
+            assert!(again.try_lock().is_err(), "the second resolve of `a` must wait its turn");
+            assert!(super::resolve_turn(&busy, "b").try_lock().is_ok());
+        }
+        drop((a, again));
+        let _c = super::resolve_turn(&busy, "c");
+        assert_eq!(busy.lock().unwrap().len(), 1, "finished ids are pruned");
     }
 }

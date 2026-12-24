@@ -99,6 +99,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.themes.classic_player', 'settings.themes.classic_player_hint'],
 			['settings.themes.cover_lyric', 'settings.themes.cover_lyric_hint'],
 			['settings.themes.cover_lyric_romanized', 'settings.themes.cover_lyric_romanized_hint'],
+			['settings.themes.player_album', 'settings.themes.player_album_hint'],
 			['settings.themes.open_player', 'settings.themes.open_player_hint'],
 			['settings.themes.empty_click_player', 'settings.themes.empty_click_player_hint'],
 			['settings.themes.tabbed_player', 'settings.themes.tabbed_player_hint'],
@@ -154,7 +155,8 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			],
 			['settings.themes.lyrics_glow', 'settings.themes.lyrics_glow_hint', 'settings.themes.enhanced_lyrics'],
 			['settings.playback.lyrics_sources', 'settings.playback.lyrics_sources_hint'],
-			['settings.playback.lyrics_prefer_words', 'settings.playback.lyrics_prefer_words_hint']
+			['settings.playback.lyrics_prefer_words', 'settings.playback.lyrics_prefer_words_hint'],
+			['settings.playback.lyrics_whole_line', 'settings.playback.lyrics_whole_line_hint']
 		]
 	],
 	[
@@ -172,6 +174,22 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	['playback', 'settings.sections.advanced', [['settings.general.stream_clients']]],
 
 	['hotkeys', null, [['settings.hotkeys.enable', 'settings.hotkeys.description']]],
+	[
+		'hotkeys',
+		'settings.hotkeys.section_library',
+		[
+			[
+				'settings.hotkeys.target_playlist',
+				'settings.hotkeys.target_playlist_hint',
+				'settings.hotkeys.enable'
+			],
+			[
+				'settings.hotkeys.playlist_notify',
+				'settings.hotkeys.playlist_notify_hint',
+				'settings.hotkeys.enable'
+			]
+		]
+	],
 
 	[
 		'scrobbling',
@@ -225,7 +243,10 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.data.karaoke', 'karaoke.settings.cache_used_desc'],
 			['settings.data.models', 'settings.data.models_hint'],
 			['settings.data.web', 'settings.data.web_hint'],
-			['settings.data.other', 'settings.data.other_hint']
+			['settings.data.other', 'settings.data.other_hint'],
+			['settings.data.backup_export', 'settings.data.backup_export_hint'],
+			['settings.data.backup_restore', 'settings.data.backup_restore_hint'],
+			['settings.data.auto_backup', 'settings.data.auto_backup_hint']
 		]
 	],
 

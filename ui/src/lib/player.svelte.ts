@@ -1,6 +1,7 @@
 // Shared reactive app state (playback + auth), set up ONCE by the root layout. Components import
 // `playback`/`auth` and read them reactively; the Rust side drives them via Tauri events.
 // context/11 UI contract — this module only calls commands / subscribes to events.
+import { setWebPref } from './webprefs';
 import { browser } from '$app/environment';
 import * as api from './api';
 import type {
@@ -10,7 +11,8 @@ import type {
 	NowPlaying,
 	QueueState,
 	Rating,
-	SongItem
+	SongItem,
+	WebRecovery
 } from './api';
 import { clearCached, invalidateCached, LIBRARY_SONGS_KEY } from './pagecache';
 import * as pl from './personal';
@@ -54,7 +56,7 @@ export const np = $state({ open: false, tab: 'queue' as 'queue' | 'lyrics' | 'co
 
 /** Which views are fully over the routed page: set once a view's fly or fade in is done, cleared
  *  when its way out starts. While either holds, the layout takes the page out of rendering. */
-export const pageCover = $state({ player: false, theater: false });
+export const pageCover = $state({ player: false, theater: false, recap: false });
 
 export const karaokeStatus = $state({
 	state: 'off' as 'off' | 'needs-model' | 'preparing' | 'ready' | 'error' | 'too-long',
@@ -789,7 +791,7 @@ if (browser) {
 function savePersonal() {
 	if (!browser) return;
 	try {
-		localStorage.setItem(PERSONAL_KEY, JSON.stringify(personal));
+		setWebPref(PERSONAL_KEY, JSON.stringify(personal));
 	} catch {
 		// Quota or a locked store: personalization is best-effort, never fatal.
 	}
@@ -868,14 +870,15 @@ export function touchPick(id: string) {
 
 /** The search page's history: a query it ran, one the user took out, or all of them. */
 export function noteSearch(query: string) {
-	if (pl.noteSearch(personal, query)) savePersonal();
+	if (!pl.noteSearch(personal, query)) return;
+	savePersonal();
 }
 export function forgetSearch(query: string) {
 	pl.forgetSearch(personal, query);
 	savePersonal();
 }
 export function clearSearches() {
-	personal.searches = [];
+	pl.clearSearches(personal);
 	savePersonal();
 }
 
@@ -1506,7 +1509,8 @@ export function playFrom(
 	start: number | null,
 	sourceId?: string,
 	shuffle?: boolean,
-	continuation?: string
+	continuation?: string,
+	dynamic?: boolean
 ) {
 	// No source id (On Repeat) or the queue already playing from it: no queue change to wait for.
 	if (!sourceId || playback.queue.sourceId === sourceId) {
@@ -1516,7 +1520,39 @@ export function playFrom(
 	pl.touchPick(personal, source.id);
 	savePersonal();
 	openPlayer();
-	return api.playPlaylist(items, start, sourceId, source.title, shuffle, continuation);
+	return api.playPlaylist(items, start, sourceId, source.title, shuffle, continuation, dynamic);
+}
+
+/**
+ * A playlist or album page's shuffle menu pick. While the queue plays that page, the mode changes
+ * in place and the song carries on (picking the mode it's already in is a no-op, like any radio
+ * choice); otherwise the page starts, shuffled in that mode.
+ */
+export async function shuffleFrom(
+	mode: 'on' | 'dynamic',
+	source: BrowseItem,
+	items: SongItem[],
+	sourceId: string | undefined,
+	continuation?: string
+) {
+	const current = shuffleModeFor(sourceId);
+	if (current === mode) return;
+	if (current !== null) return api.setShuffle(mode);
+	return playFrom(source, items, null, sourceId, true, continuation, mode === 'dynamic');
+}
+
+/** The queue plays this page: started from it, and autoplay hasn't moved on past its end (#646). */
+export function playingFrom(sourceId: string | null | undefined): boolean {
+	const q = playback.queue;
+	const current = q.items[q.currentIndex];
+	return !!sourceId && !!current && !current.autoplay && q.sourceId === sourceId;
+}
+
+/** The shuffle mode the queue plays this page in, or null when it isn't the one playing. */
+export function shuffleModeFor(sourceId: string | null | undefined): 'off' | 'on' | 'dynamic' | null {
+	if (!playingFrom(sourceId)) return null;
+	const q = playback.queue;
+	return q.shuffle ? (q.dynamic ? 'dynamic' : 'on') : 'off';
 }
 
 /**
@@ -1571,7 +1607,7 @@ export async function startRadio(
 // Transient UI state for write actions.
 export const ui = $state({
 	addSongs: null as SongItem[] | null, // add-to-playlist picker target(s), full items for optimistic appends
-	newPlaylist: null as { songs: SongItem[] } | null, // the create-playlist dialog, and what to add to it
+	newPlaylist: null as { songs: SongItem[]; title?: string } | null, // the create-playlist dialog, what to add to it, a name to start from
 	addPending: false, // one playlist batch at a time, even after the picker closes
 	share: null as BrowseItem | null, // the share modal's target
 	toast: null as Toast | null,
@@ -1580,12 +1616,17 @@ export const ui = $state({
 	settingsFocus: null as 'lyrics' | 'scrobbling' | 'karaoke' | null, // a section to open settings on, once
 	scrobbleTrack: null as SongItem | null, // "Edit scrobble" from a track menu: the track to edit
 	linkOpen: false, // the "open a pasted link" modal
+	backupMode: null as 'export' | 'restore' | null, // the backup dialog, in the direction it was opened
 	paletteOpen: false, // the Ctrl+K search palette
 	theaterOpen: false, // fullscreen theater view (artwork + lyrics and/or queue)
+	recapOpen: false, // the year's Recap, a full-window story over the app (Recap.svelte)
 	shortcutsOpen: false, // the Ctrl+H (⌘/ on macOS) keyboard-shortcuts list
 	channelPickerOpen: false,
 	channelPickerRequired: false, // true while a multi-channel login is not finalized yet
 	channelIdentities: [] as AccountIdentity[],
+	// A window's web process crashed or hung and the page was reloaded (#807): the main window's
+	// notice, until the user closes it.
+	webRecovery: null as WebRecovery | null,
 	// Bumped by `refreshView`. The root layout keys the page on it alongside `auth.epoch`, so a
 	// refresh remounts the current route the same way a sign-in does.
 	epoch: 0,
@@ -1627,7 +1668,7 @@ export function openChannelPicker(required = false) {
 
 export function toggleSidebar() {
 	ui.sidebarCollapsed = !ui.sidebarCollapsed;
-	localStorage.setItem('sidebar_collapsed', ui.sidebarCollapsed ? '1' : '0');
+	setWebPref('sidebar_collapsed', ui.sidebarCollapsed ? '1' : '0');
 }
 
 export type Toast = { msg: string; kind: 'info' | 'success' | 'error'; action?: ToastAction };
@@ -1668,9 +1709,9 @@ export function openAddToPlaylist(song: SongItem) {
 }
 
 /** The create-playlist dialog. `songs` go into the new playlist once it exists: the picker's
- *  "New playlist" row hands over whatever it was opened for. */
-export function openNewPlaylist(songs: SongItem[] = []) {
-	ui.newPlaylist = { songs };
+ *  "New playlist" row hands over whatever it was opened for. `title` fills the name box. */
+export function openNewPlaylist(songs: SongItem[] = [], title?: string) {
+	ui.newPlaylist = { songs, title };
 }
 
 async function addToOne(
@@ -1890,6 +1931,7 @@ export function notePlaylistAdd(playlistId: string, songs: SongItem[]) {
 		added_by: undefined,
 		added_by_avatars: undefined,
 		autoplay: undefined,
+		suggested: undefined,
 		queued: undefined,
 		queued_end: undefined,
 		queued_from: undefined
@@ -1964,6 +2006,7 @@ export function initApp(mini = false): () => void {
 				items,
 				currentIndex: q.currentIndex,
 				shuffle: q.shuffle,
+				dynamic: q.dynamic,
 				repeat: q.repeat,
 				sourceName: q.sourceName,
 				sourceId: q.sourceId,
@@ -2113,6 +2156,24 @@ export function initApp(mini = false): () => void {
 		api.onPlaybackError((msg) => toast.error(msg)),
 		api.onPlaybackNotice((msg) => toast(msg)), // auto-skipped an unplayable track
 		api.onCoverError((msg) => toast.error(msg)), // playlist artwork YouTube wouldn't take
+		api.onPlaylistToggled((e) => {
+			if (e.added) {
+				noteSavedIn(e.playlistId, [e.song.video_id]);
+				if (!mini && e.playlistId !== api.LIKED_MUSIC_ID) {
+					bumpLibraryTrackCount(e.playlistId, 1);
+					notePlaylistAdd(e.playlistId, [e.song]);
+				}
+			} else {
+				noteUnsavedFrom(e.playlistId, e.song.video_id);
+				if (!mini && e.playlistId !== api.LIKED_MUSIC_ID) {
+					bumpLibraryTrackCount(e.playlistId, -1);
+					if (e.setVideoId) notePlaylistRemove(e.playlistId, e.setVideoId);
+				}
+			}
+			if (e.playlistId === api.LIKED_MUSIC_ID) {
+				invalidateCached(LIBRARY_SONGS_KEY);
+			}
+		}),
 		api.onLocalChanged(forgetLocal), // a local file turned out to be gone — drop it everywhere
 		api.onAuthChanged((a) => {
 			auth.account = a;
@@ -2165,6 +2226,18 @@ export function initApp(mini = false): () => void {
 		})
 		.catch(() => {});
 	if (mini) return teardown;
+	// A reload after a dead or hung web process leaves a notice in Rust (#807): this page may be
+	// that reload, and a later one of the mini player's arrives as an event. Main only, so the
+	// mini player's own reload does not take a notice it never shows.
+	const takeRecovery = () =>
+		api
+			.takeWebRecovery()
+			.then((r) => {
+				if (r) ui.webRecovery = r;
+			})
+			.catch(() => {});
+	subs.push(api.onWebRecovered(takeRecovery));
+	takeRecovery();
 	api.getSettings()
 		.then((s) => {
 			prefs.musicVideos = s.music_videos === 'true';
