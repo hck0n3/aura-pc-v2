@@ -20,7 +20,7 @@ use crate::youtube::Catalog;
 
 /// Raised when what is written changes meaning: an older file is then read as none.
 const VERSION: u32 = 1;
-const DAY: u64 = 24 * 60 * 60;
+pub(crate) const DAY: u64 = 24 * 60 * 60;
 /// A run cut short is not repeated on the connection that cut it.
 const RETRY: u64 = 10 * 60;
 /// Times a list that stays cut short is tried again within its day.
@@ -135,7 +135,7 @@ impl Shelf<'_> {
     }
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 

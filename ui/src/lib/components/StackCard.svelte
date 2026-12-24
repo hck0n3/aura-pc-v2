@@ -14,7 +14,7 @@
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
-	import { openItem, playItem } from '$lib/browse';
+	import { openItem, opens, playItem } from '$lib/browse';
 	import PlaylistMenu from './PlaylistMenu.svelte';
 	import { t } from '$lib/i18n.svelte';
 
@@ -53,6 +53,7 @@
 		tabindex="0"
 		draggable="true"
 		ondragstart={(e) => setDragItem(e, item)}
+		data-open={opens(item)}
 		onclick={() => openItem(item)}
 		onkeydown={(e) => {
 			if (e.target !== e.currentTarget) return;

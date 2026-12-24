@@ -19,6 +19,7 @@ use ::discography::list::Ask;
 use ::discography::lists::{Listed, PREFIX as LIST_PREFIX};
 use ::discography::memory::Memory;
 use ::discography::page::{facts, is_singles_shelf, Labels};
+use ::discography::prepared::{Lists, Wait};
 use ::discography::videos::is_official_title;
 use ::discography::youtube::YouTube;
 use innertube::models::metadata::ArtistRun;
@@ -372,15 +373,51 @@ pub async fn missing_songs(
     .await
 }
 
-/// A playlist of Apple Music's or Spotify's, its first songs looked for on YouTube Music. The rest
-/// come through [`continuation`].
+/// The folder of the stores' lists (`prepared`).
+fn lists_folder(app: &AppHandle) -> PathBuf {
+    folder(app).join("lists")
+}
+
+/// How many of an artist's lists are looked for to the end before one is opened.
+const WHOLE_LISTS: usize = 2;
+
+/// Look for the first songs of the lists an artist page shows, so they open at once. `ids` are the
+/// cards'.
+#[tauri::command]
+pub async fn prepare_lists(
+    app: AppHandle,
+    state: St<'_>,
+    run: String,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    until_stopped(run, move || async move {
+        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+        let engine = Engine {
+            yt: &yt,
+            web: crate::http::client(),
+            memory: &*MEMORY,
+            region: "us",
+            language: "en",
+        };
+        let ids: Vec<String> =
+            ids.iter().filter_map(|id| id.strip_prefix(LIST_PREFIX)).map(str::to_owned).collect();
+        engine.prepare(&Lists(&lists_folder(&app)), &ids, WHOLE_LISTS).await;
+        Ok(())
+    })
+    .await
+}
+
+/// A playlist of Apple Music's or Spotify's, with the first of its songs found on YouTube Music. The
+/// rest come through [`continuation`].
 pub async fn playlist_page(
     app: &AppHandle,
     state: &Arc<AppState>,
     id: &str,
 ) -> Result<PlaylistPage, String> {
     let card = card(app, id).await?;
-    let first = list_page(state, format!("{id}#0")).await?;
+    MEMORY.reopen(id.strip_prefix(LIST_PREFIX).unwrap_or(id));
+    let first = list_page(state, format!("{id}#0"), Wait::First).await?;
     Ok(PlaylistPage {
         title: Some(card.title),
         subtitle: card.subtitle,
@@ -398,42 +435,52 @@ pub async fn playlist_page(
     })
 }
 
-/// The next page of a playlist, whoever's it is: a list of ours has a token of ours.
+/// The next page of a playlist, whoever's it is: a list of ours has a token of ours. `wait` is how
+/// much of a page of ours to wait for.
 pub async fn continuation(
     state: &Arc<AppState>,
     client: &innertube::YouTubeClient,
     token: &str,
+    wait: Wait,
 ) -> Result<PlaylistContinuation, String> {
     if token.starts_with(LIST_PREFIX) {
-        return list_page(state, token.to_owned()).await;
+        return list_page(state, token.to_owned(), wait).await;
     }
     state.it.playlist_continuation(client, token).await.map_err(|e| e.to_string())
 }
 
 /// `token` is the list's id and the track the page starts at: `AURA-LIST:sp:…#20`.
-async fn list_page(state: &Arc<AppState>, token: String) -> Result<PlaylistContinuation, String> {
-    let state = state.clone();
-    aside(move || async move {
-        let bad = || "Could not load this playlist.".to_owned();
-        let (id, at) = token.rsplit_once('#').ok_or_else(bad)?;
-        let at: usize = at.parse().map_err(|_| bad())?;
-        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
-        let engine = Engine {
-            yt: &yt,
-            web: crate::http::client(),
-            memory: &*MEMORY,
-            region: "us",
-            language: "en",
-        };
-        let store_id = id.strip_prefix(LIST_PREFIX).ok_or_else(bad)?;
-        let (mut items, next) = engine.list_page(store_id, at).await.ok_or_else(bad)?;
-        let video = crate::state::wants_video(&state.db);
-        for item in &mut items {
-            crate::state::prefer_version(item, video);
-        }
-        Ok(PlaylistContinuation { items, continuation: next.map(|n| format!("{id}#{n}")) })
-    })
-    .await
+async fn list_page(
+    state: &Arc<AppState>,
+    token: String,
+    wait: Wait,
+) -> Result<PlaylistContinuation, String> {
+    let bad = || "Could not load this playlist.".to_owned();
+    let (id, at) = token.rsplit_once('#').ok_or_else(bad)?;
+    let at: usize = at.parse().map_err(|_| bad())?;
+    let store_id = id.strip_prefix(LIST_PREFIX).ok_or_else(bad)?;
+    if let Some(job) = MEMORY.searches.claim(store_id, at) {
+        // On its own: it goes on when the page is left, and the pages after this one find it done.
+        let (state, folder) = (state.clone(), lists_folder(&state.app));
+        tauri::async_runtime::spawn(aside(move || async move {
+            let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+            let engine = Engine {
+                yt: &yt,
+                web: crate::http::client(),
+                memory: &*MEMORY,
+                region: "us",
+                language: "en",
+            };
+            engine.search(&Lists(&folder), job).await;
+            Ok(())
+        }));
+    }
+    let (mut items, next) = MEMORY.list_page(store_id, at, wait).await.ok_or_else(bad)?;
+    let video = crate::state::wants_video(&state.db);
+    for item in &mut items {
+        crate::state::prefer_version(item, video);
+    }
+    Ok(PlaylistContinuation { items, continuation: next.map(|n| format!("{id}#{n}")) })
 }
 
 /// The page of a release YouTube Music has no album for: the store's track list, each track played

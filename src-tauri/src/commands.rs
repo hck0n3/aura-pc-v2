@@ -1814,7 +1814,15 @@ pub async fn get_playlist_more(
         Some(total) => {
             state.it.playlist_pages(client, &token, total).await.map_err(|e| e.to_string())
         }
-        None => crate::discography::continuation(&state, client, &token).await,
+        None => {
+            crate::discography::continuation(
+                &state,
+                client,
+                &token,
+                ::discography::prepared::Wait::First,
+            )
+            .await
+        }
     }
 }
 

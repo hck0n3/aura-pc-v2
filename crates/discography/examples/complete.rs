@@ -11,6 +11,7 @@ use discography::list::Ask;
 use discography::lists::Listed;
 use discography::memory::Memory;
 use discography::page::{is_singles_shelf, Labels};
+use discography::prepared::{Lists, Wait};
 use discography::youtube::{Catalog, YouTube};
 use innertube::{Clients, InnerTube, Session, METADATA_CLIENT};
 
@@ -82,7 +83,10 @@ async fn main() {
     let lists = view.sections.iter().flat_map(|s| &s.items);
     for list in lists.filter(|i| i.id.starts_with(discography::lists::PREFIX)).take(2) {
         let id = list.id.trim_start_matches(discography::lists::PREFIX);
-        let found = engine.list_page(id, 0).await;
+        if let Some(job) = memory.searches.claim(id, 0) {
+            engine.search(&Lists(&folder.join("lists")), job).await;
+        }
+        let found = memory.list_page(id, 0, Wait::Page).await;
         let (songs, next) = found.unwrap_or_default();
         println!("list {}: {} songs, next {next:?}: {}", list.title, songs.len(), titles(&songs));
     }

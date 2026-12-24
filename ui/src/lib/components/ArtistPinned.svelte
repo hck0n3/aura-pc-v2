@@ -2,7 +2,7 @@
 	// One release of the artist's singled out above their shelves: the latest one with its year, or
 	// one of Apple Music's essential albums with its line about it.
 	import type { BrowseItem } from '$lib/api';
-	import { openItem } from '$lib/browse';
+	import { openItem, opens } from '$lib/browse';
 	import { thumb } from '$lib/thumb';
 	import CoverFallback from './CoverFallback.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
@@ -18,6 +18,7 @@
 
 <button
 	class="flex w-full cursor-pointer items-center gap-4 rounded-xl bg-muted/40 p-3 text-left transition-colors hover:bg-accent/10"
+	data-open={opens(item)}
 	onclick={() => openItem(item)}
 	title={item.title}
 >

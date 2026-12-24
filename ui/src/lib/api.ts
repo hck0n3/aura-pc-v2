@@ -1193,6 +1193,9 @@ export const completeList = (
 	base: BrowseItem[],
 	onfound: (found: BrowseItem[]) => void
 ) => completing('complete_list', { id, title, base }, onfound);
+/** Find the first songs of the stores' lists `ids`, so they open at once. */
+export const prepareLists = (ids: string[]) =>
+	completing('prepare_lists', { ids }, () => {});
 /** The artist's songs that a search finds and `listed`, their own list, leaves out. */
 export const missingSongs = (id: string, listed: SongItem[]) =>
 	invoke<SongItem[]>('missing_songs', {

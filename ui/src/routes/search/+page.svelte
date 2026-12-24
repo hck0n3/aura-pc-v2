@@ -42,6 +42,7 @@
 	import * as api from '$lib/api';
 	import type { BrowseItem, Mood, MoodSection, PodcastShow, SearchResults, SongItem } from '$lib/api';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptPage } from '$lib/pagekeep';
 	import {
 		auth,
 		clearSearches,
@@ -249,13 +250,14 @@
 		if (res || searching || moods || moodsAsked) return;
 		moodsAsked = true;
 		const key = moodsKey();
+		keptPage<MoodSection[]>(key).then((kept) => (moods ??= kept?.data ?? null));
 		api
 			.getMoods()
 			.then((m) => {
 				moods = m;
 				putCached(key, m);
 			})
-			.catch(() => (moods = [])); // the tiles just don't show; recent searches still do
+			.catch(() => (moods ??= [])); // the tiles just don't show; recent searches still do
 	});
 
 	// Which section is which, by position: the titles are in the user's language, and "For you"

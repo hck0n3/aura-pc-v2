@@ -3,8 +3,9 @@
 // thing" can never drift apart between two components.
 import { goto } from '$app/navigation';
 import { openDownloadList } from './downloads.svelte';
+import { noteOpened, take } from './ahead';
 import * as api from './api';
-import type { ArtistPage, BrowseItem, SongItem } from './api';
+import type { ArtistPage, BrowseItem, PlaylistPage, SongItem } from './api';
 import { getCached, putCached } from './pagecache';
 import { t } from './i18n.svelte';
 import { enqueue, openAddManyToPlaylist, playFrom, playSong, toast, touchPick } from './player.svelte';
@@ -62,13 +63,34 @@ export async function artistPage(id: string): Promise<ArtistPage | null> {
 	}
 }
 
+/** What a card carries for `ahead.ts`: the page it opens, if it opens one. */
+export const opens = (i: BrowseItem): string | undefined =>
+	i.kind === 'song' ? undefined : hrefFor(i);
+
 /** Primary click: a song plays, everything else opens its page. */
 export function openItem(item: BrowseItem): void {
 	// A click counts as "used" for Shortcuts eviction wherever the item was rendered. No-op unless
 	// this item is actually on the grid.
 	touchPick(item.id);
 	if (item.kind === 'song') playSong(asSong(item));
-	else goto(hrefFor(item));
+	else {
+		noteOpened(item);
+		goto(hrefFor(item));
+	}
+}
+
+/**
+ * A store's list hands its songs over as they are found, a few at a time: read on until `rows` are
+ * here, or all of them. Any other playlist comes back as it is.
+ */
+async function atLeast(id: string, page: PlaylistPage, rows: number): Promise<PlaylistPage> {
+	let all = page;
+	while (api.isStoreList(id) && all.continuation && all.items.length < rows) {
+		const more = await api.getPlaylistMore(all.continuation).catch(() => null);
+		if (!more?.items.length) break;
+		all = { ...all, items: [...all.items, ...more.items], continuation: more.continuation };
+	}
+	return all;
 }
 
 /**
@@ -85,10 +107,12 @@ export async function playItem(item: BrowseItem, shuffle = false): Promise<void>
 	}
 	try {
 		if (item.kind === 'album') {
-			const album = await api.getAlbum(item.id);
+			const album = await take(`album:${item.id}`, () => api.getAlbum(item.id));
 			await playFrom(item, album.items, null, album.playlistId ?? undefined, shuffle);
 		} else {
-			const pl = await api.getPlaylist(item.id);
+			const first = await take(`playlist:${item.id}`, () => api.getPlaylist(item.id));
+			// Shuffled, a store's list has to open on more than the song found first.
+			const pl = shuffle ? await atLeast(item.id, first, 20) : first;
 			// `sourceId` seeds autoplay off that playlist's radio. On Repeat is local, so there is
 			// no radio for it. Pass none and let autoplay seed off the last video instead. The
 			// continuation hands the rest of the playlist (past this first page) to the backend.
@@ -149,7 +173,9 @@ export async function addItemToPlaylist(item: BrowseItem): Promise<void> {
 	}
 	try {
 		const src =
-			item.kind === 'album' ? await api.getAlbum(item.id) : await api.getPlaylist(item.id);
+			item.kind === 'album'
+				? await api.getAlbum(item.id)
+				: await atLeast(item.id, await api.getPlaylist(item.id), Infinity);
 		if (src.continuation) toast.error(t('toasts.partial_playlist_added'));
 		openAddManyToPlaylist(src.items);
 	} catch {

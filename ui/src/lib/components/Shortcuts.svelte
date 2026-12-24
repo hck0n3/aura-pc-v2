@@ -32,7 +32,7 @@
 	import { ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
-	import { openItem, playItem } from '$lib/browse';
+	import { openItem, opens, playItem } from '$lib/browse';
 	import { library, personal, placePick, removePick } from '$lib/player.svelte';
 	import { freshen, MAX_PICKS } from '$lib/personal';
 	import { getDragItem, isDragItem, setDragItem } from '$lib/dnd';
@@ -168,6 +168,7 @@
 							tabindex="0"
 							draggable="true"
 							ondragstart={(e) => setDragItem(e, item)}
+							data-open={opens(item)}
 							onclick={() => openItem(item)}
 							onkeydown={(e) => {
 								if (e.target !== e.currentTarget) return;
