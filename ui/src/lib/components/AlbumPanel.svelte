@@ -94,21 +94,8 @@
 	});
 </script>
 
-<!-- One pane over the cover's own colours. 96px: the blur throws away every detail anyway. -->
-<aside
-	class="relative isolate flex flex-col divide-y divide-border overflow-hidden rounded-3xl border bg-card/60"
->
-	{#if album.thumbnail}
-		<div class="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
-			<img
-				src={thumb(album.thumbnail, 96)}
-				alt=""
-				class="h-full w-full scale-125 object-cover opacity-55 blur-3xl"
-			/>
-			<div class="absolute inset-0 bg-background/45"></div>
-		</div>
-	{/if}
-	<section class="p-4">
+<aside class="flex flex-col gap-4">
+	<section class="rounded-2xl border bg-card/60 p-4">
 		<h2 class="font-heading text-sm font-bold">{t('album_info.about')}</h2>
 		<dl class="mt-3 flex flex-col gap-2.5 text-sm">
 			{#each facts as fact (fact.label)}
@@ -121,7 +108,7 @@
 	</section>
 
 	{#if album.artistId && artist}
-		<section class="overflow-hidden">
+		<section class="overflow-hidden rounded-2xl border bg-card/60">
 			<a href={artistHref(album.artistId)} class="group block">
 				{#if photo}
 					<div class="relative h-40 overflow-hidden">
@@ -156,7 +143,7 @@
 	{/if}
 
 	{#if others.length}
-		<section class="p-4">
+		<section class="rounded-2xl border bg-card/60 p-4">
 			<h2 class="font-heading text-sm font-bold">
 				{t('album_info.more', { artist: artist?.name ?? album.artist ?? '' })}
 			</h2>
