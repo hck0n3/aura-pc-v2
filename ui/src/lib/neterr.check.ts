@@ -4,7 +4,7 @@
 //     node --experimental-strip-types ui/src/lib/neterr.check.ts
 //
 // Prints "ok" and exits 0, or throws on the first broken invariant. Not imported by the app.
-import { isUnreachable, friendlyNetError } from './neterr.ts';
+import { isUnreachable, friendlyNetError, needsAccount } from './neterr.ts';
 
 function ok(cond: boolean, what: string): void {
 	if (!cond) throw new Error(`FAIL: ${what}`);
@@ -35,6 +35,12 @@ ok(
 		`Couldn’t sort this playlist: ${OFFLINE}`,
 	'context before the transport error survives'
 );
+
+ok(
+	needsAccount('YouTube would not serve abc-DEF_123 without an account. Sign in from the account menu.'),
+	'a refusal that signing in solves is told apart'
+);
+ok(!needsAccount(REQWEST), 'and an outage is not one');
 
 // --- everything else is left alone --------------------------------------------------------------
 for (const other of [

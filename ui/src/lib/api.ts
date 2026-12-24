@@ -2333,7 +2333,7 @@ export interface MusicFound {
 }
 
 export interface MusicRequest {
-	phase: { kind: 'idle' | 'empty' } | { kind: 'working'; done: number; total: number };
+	phase: { kind: 'idle' | 'empty' | 'unreachable' } | { kind: 'working'; done: number; total: number };
 	found: MusicFound | null;
 	history: string[];
 }

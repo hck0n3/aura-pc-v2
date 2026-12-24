@@ -101,6 +101,13 @@
 
 	{#if phase.kind === 'empty'}
 		<p class="mt-6 text-sm text-muted-foreground" role="status">{t('request.empty')}</p>
+	{:else if phase.kind === 'unreachable'}
+		<div class="mt-6 flex items-center gap-4">
+			<p class="text-sm text-muted-foreground" role="status">{t('request.unreachable')}</p>
+			<Button variant="secondary" size="sm" onclick={() => ask(request.last)}>
+				{t('common.retry')}
+			</Button>
+		</div>
 	{/if}
 
 	<div class="mt-8 flex flex-col gap-10">

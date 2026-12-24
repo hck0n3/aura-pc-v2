@@ -228,7 +228,8 @@
 		"unreachable": "Can't reach YouTube Music. Check your connection.",
 		"offline_title": "No connection",
 		"offline_body": "Aura can't reach YouTube Music. Check your internet connection, then try again.",
-		"generic_title": "Something went wrong"
+		"generic_title": "Something went wrong",
+		"needs_account": "YouTube is asking for an account to play on this connection. Sign in with Google from the account menu, at the top."
 	},
 	"nav": {
 		"home": "Home",
@@ -2378,6 +2379,7 @@
 		"label": "Ask for music",
 		"hint": "Something calm to study to…",
 		"empty": "Nothing came up for that. Try describing it another way.",
+		"unreachable": "YouTube Music did not answer. Try again in a moment.",
 		"card_subtitle": "Describe a moment and it starts playing",
 		"working": "Looking for music…",
 		"working_count": "{done} of {total} ready",
