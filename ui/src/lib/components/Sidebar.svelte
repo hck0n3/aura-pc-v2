@@ -23,7 +23,8 @@
 		Chart02Icon,
 		VolumeHighIcon,
 		PlayIcon,
-		PauseIcon
+		PauseIcon,
+		PodcastIcon
 	} from '@hugeicons/core-free-icons';
 	import LogoMark from './LogoMark.svelte';
 	import AuraLoader from './AuraLoader.svelte';
@@ -50,6 +51,7 @@
 		{ href: '/', label: t('nav.home'), icon: Home01Icon },
 		{ href: '/search', label: t('nav.search'), icon: Search01Icon },
 		{ href: '/library', label: t('nav.library'), icon: LibraryIcon },
+		{ href: '/podcasts', label: t('podcasts.title'), icon: PodcastIcon },
 		{ href: '/stats', label: t('nav.stats'), icon: Chart02Icon }
 	]);
 	const isActive = (href: string) =>

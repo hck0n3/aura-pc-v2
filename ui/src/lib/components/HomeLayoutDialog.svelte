@@ -12,6 +12,7 @@
 		ArrowTurnBackwardIcon,
 		Cancel01Icon,
 		Clock01Icon,
+		PodcastIcon,
 		DashboardSquare02Icon,
 		DashboardSquareEditIcon,
 		DragDropVerticalIcon,
@@ -51,6 +52,7 @@
 		'@shortcuts': DashboardSquare02Icon,
 		'@recent': ArrowTurnBackwardIcon,
 		'@familiar': UserStar01Icon,
+		'@podcasts': PodcastIcon,
 		'@forgotten': Clock01Icon
 	};
 

@@ -2,7 +2,7 @@
 	// Survive remounts (module scope), so coming back to /search, from a result you clicked or from
 	// the sidebar, shows the last search on the tab it was on instead of a blank page. The results
 	// themselves come back from the page cache, so the rerun paints instantly and just revalidates.
-	type Cat = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
+	type Cat = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists' | 'podcasts';
 	let lastQuery = '';
 	let lastCat: Cat = 'all';
 </script>
@@ -17,6 +17,7 @@
 		Clock01Icon,
 		GuitarIcon,
 		MusicNote01Icon,
+		PodcastIcon,
 		Search01Icon,
 		SmileIcon,
 		SparklesIcon,
@@ -27,6 +28,8 @@
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
+	import PodcastCard from '$lib/components/PodcastCard.svelte';
+	import PodcastRail from '$lib/components/PodcastRail.svelte';
 	import SearchSuggest from '$lib/components/SearchSuggest.svelte';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
@@ -37,7 +40,7 @@
 	import TrackSelectButton from '$lib/components/TrackSelectButton.svelte';
 	import { trackSelection, type TrackSelection } from '$lib/selection.svelte';
 	import * as api from '$lib/api';
-	import type { BrowseItem, Mood, MoodSection, SearchResults, SongItem } from '$lib/api';
+	import type { BrowseItem, Mood, MoodSection, PodcastShow, SearchResults, SongItem } from '$lib/api';
 	import { getCached, putCached } from '$lib/pagecache';
 	import {
 		auth,
@@ -54,7 +57,12 @@
 	import { thumb } from '$lib/thumb';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
-	type Cached = { res: SearchResults; songs: SongItem[]; videos: SongItem[] };
+	type Cached = {
+		res: SearchResults;
+		songs: SongItem[];
+		videos: SongItem[];
+		shows: PodcastShow[];
+	};
 	type CardCat = 'albums' | 'artists' | 'playlists';
 
 	let query = $state(lastQuery);
@@ -66,6 +74,8 @@
 	// Videos have no unfiltered fallback: the mixed response's video rows are the ones YouTube
 	// already folded into `res.songs`, so an empty list here just hides the section and its chip.
 	let videos = $state<SongItem[]>([]);
+	// Apple's podcast directory, asked alongside YouTube.
+	let shows = $state<PodcastShow[]>([]);
 	let searched = $state('');
 	let searching = $state(false);
 	let error = $state<string | null>(null);
@@ -86,6 +96,7 @@
 			res = hit.res;
 			songs = hit.songs;
 			videos = hit.videos;
+			shows = hit.shows;
 			searched = q;
 			searching = false;
 		} else {
@@ -95,21 +106,23 @@
 		try {
 			// In parallel, and the filtered one may fail on its own: the list falls back to the
 			// unfiltered rows rather than the whole search erroring out.
-			const [fresh, freshSongs, freshVideos] = await Promise.all([
+			const [fresh, freshSongs, freshVideos, freshShows] = await Promise.all([
 				// The one search the user actually asked for, so this is the one that goes to
 				// YouTube signed in and lands in their search history (#203).
 				api.searchAll(q, true),
 				// Not recorded: the unfiltered search above already wrote this query to the
 				// account's history, and recording it twice is two entries for one search.
 				api.search(q, false).catch(() => [] as SongItem[]),
-				api.searchVideos(q).catch(() => [] as SongItem[])
+				api.searchVideos(q).catch(() => [] as SongItem[]),
+				api.podcastSearch(q).catch(() => [] as PodcastShow[])
 			]);
 			if (latest !== q) return; // a newer search superseded this one
 			res = fresh;
 			songs = freshSongs;
 			videos = freshVideos;
+			shows = freshShows;
 			searched = q;
-			putCached(key, { res: fresh, songs: freshSongs, videos: freshVideos });
+			putCached(key, { res: fresh, songs: freshSongs, videos: freshVideos, shows: freshShows });
 		} catch (e) {
 			if (latest !== q) return;
 			if (!hit) error = String(e);
@@ -140,6 +153,7 @@
 		res = null;
 		songs = [];
 		videos = [];
+		shows = [];
 		error = null;
 		searching = false;
 		setCat('all');
@@ -331,19 +345,21 @@
 			!top &&
 			!songRows.length &&
 			!videos.length &&
+			!shows.length &&
 			!res.albums.length &&
 			!res.artists.length &&
 			!res.playlists.length
 	);
 
-	const CATS: Cat[] = ['all', 'songs', 'videos', 'albums', 'artists', 'playlists'];
+	const CATS: Cat[] = ['all', 'songs', 'videos', 'albums', 'artists', 'playlists', 'podcasts'];
 	const LABEL = $derived<Record<Cat, string>>({
 		all: t('common.all'),
 		songs: t('common.songs'),
 		videos: t('common.videos'),
 		albums: t('common.albums'),
 		artists: t('common.artists'),
-		playlists: t('common.playlists')
+		playlists: t('common.playlists'),
+		podcasts: t('podcasts.title')
 	});
 	const chipClass = (active: boolean) =>
 		`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
@@ -463,7 +479,7 @@
 				<div class="rail flex min-w-0 flex-1 gap-2 overflow-x-auto" role="group" aria-label={t('search.filters')}>
 					{#each CATS as c (c)}
 						<!-- Hidden with music videos off: there is no such thing as a video search then. -->
-						{#if c !== 'videos' || videos.length}
+						{#if (c !== 'videos' || videos.length) && (c !== 'podcasts' || shows.length)}
 							<button
 								class={chipClass(cat === c)}
 								aria-pressed={cat === c}
@@ -563,11 +579,27 @@
 						onMore={() => pickCat('playlists')}
 					/>
 				{/if}
+				{#if shows.length}
+					<PodcastRail
+						title={t('podcasts.title')}
+						icon={PodcastIcon}
+						{shows}
+						onMore={() => pickCat('podcasts')}
+					/>
+				{/if}
 			</div>
 		{:else if res && cat === 'songs'}
 			<div class="content-in">{@render rows(songList, selection)}</div>
 		{:else if res && cat === 'videos'}
 			<div class="content-in">{@render rows(videoList, videoSelection)}</div>
+		{:else if res && cat === 'podcasts'}
+			<div class="card-grid content-in">
+				{#each shows as show (show.feedUrl)}
+					<PodcastCard {show} />
+				{:else}
+					<p class="text-sm text-muted-foreground">{t('common.nothing_found')}</p>
+				{/each}
+			</div>
 		{:else if res}
 			{#if cardsLoading}
 				<div class="card-grid">

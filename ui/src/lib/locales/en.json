@@ -1505,5 +1505,43 @@
 			"not_found": "Couldn’t find that on YouTube Music.",
 			"cooldown": "YouTube Music asked Aura to slow down, so imports are paused until {time}. Everything found so far is saved."
 		}
+	},
+	"podcasts": {
+		"title": "Podcasts",
+		"yours": "Your podcasts",
+		"continue": "Continue listening",
+		"search_placeholder": "Search podcasts",
+		"clear_search": "Clear search",
+		"top_in": "Most played in: {region}",
+		"region": "Podcast region",
+		"region_desc": "The country whose most played podcasts you see.",
+		"region_search": "Search country",
+		"categories": "Categories",
+		"cat": {
+			"comedy": "Comedy",
+			"news": "News",
+			"society": "Society & culture",
+			"business": "Business",
+			"education": "Education",
+			"technology": "Technology",
+			"sports": "Sports",
+			"health": "Health",
+			"tv": "Film & TV",
+			"music": "Music"
+		},
+		"save": "Save",
+		"saved": "Saved",
+		"season": "Season {n}",
+		"episode": "Ep. {n}",
+		"minutes": "{n} min",
+		"finished": "Finished",
+		"resume_at": "Continue (min {n})",
+		"at_minute": "min {n}",
+		"play_all": "Play",
+		"episodes_failed": "Couldn’t load the episodes.",
+		"no_episodes": "This podcast has no episodes to play.",
+		"go_to_podcast": "Go to podcast",
+		"copy_link": "Copy episode link",
+		"link_copied": "Episode link copied"
 	}
 }

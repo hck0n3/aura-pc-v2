@@ -52,6 +52,16 @@ struct Listen {
     last_pos: Option<f64>,
 }
 
+/// The podcast episode being heard, and how far. Its own copy of the position: the queue's pointer
+/// moves to the next track while mpv still plays this one.
+struct PodcastPlaying {
+    item: SongItem,
+    pos: f64,
+    duration: f64,
+    /// When the position was last written, unix seconds.
+    saved_at: i64,
+}
+
 /// How long other media must play before the music pauses, and how long it must stay quiet before
 /// the music resumes. The gap absorbs the status blip when another player switches tracks: YouTube
 /// waits 8 s before autoplaying the next video and reads "not playing" for all of it, so the resume
@@ -121,6 +131,10 @@ pub struct AppState {
     last_pos_persist: AtomicU64,
     /// Wall-clock secs of the last position push to the OS media controls (throttled ~1s).
     last_media_push: AtomicU64,
+    /// The podcast episode mpv has loaded (podcast.rs), `None` while music plays.
+    podcast_playing: std::sync::Mutex<Option<PodcastPlaying>>,
+    /// The music's own speed, held while podcasts play at theirs (`podcast::decide_speed`).
+    podcast_music_speed: std::sync::Mutex<Option<f64>>,
     /// Last `(playing, position)` actually handed to the OS media controls, so the steady-state
     /// scrubber tick can be dropped. souvlaki emits a D-Bus `PropertiesChanged` broadcast on every
     /// `set_playback` even when nothing changed, waking every MPRIS client on the desktop; and
@@ -567,6 +581,8 @@ impl AppState {
             latest_position: AtomicU64::new(0),
             last_pos_persist: AtomicU64::new(0),
             last_media_push: AtomicU64::new(0),
+            podcast_playing: std::sync::Mutex::new(None),
+            podcast_music_speed: std::sync::Mutex::new(None),
             last_media_state: std::sync::Mutex::new(None),
             last_queue_fingerprint: AtomicU64::new(0),
             last_persisted_fingerprint: AtomicU64::new(0),
@@ -580,6 +596,10 @@ impl AppState {
     }
 
     pub fn video_url(&self, id: &str) -> Option<String> {
+        // A podcast episode's picture is in its feed: nothing to resolve, and it doesn't expire.
+        if crate::podcast::is_url_id(id) {
+            return crate::podcast::video_of(&self.db, id);
+        }
         let map = self.video_urls.lock().ok()?;
         get_url(&map, id, crate::db::now_secs())
     }
@@ -608,6 +628,8 @@ impl AppState {
         tauri::async_runtime::spawn(async move {
             let url = match st.video_url(&id) {
                 Some(u) => u,
+                // Not one YouTube can be asked about: it has the picture its feed named, or none.
+                None if crate::podcast::is_url_id(&id) => return,
                 None => {
                     // ponytail: 720p, the ceiling the <video> path settled on for the player view.
                     // mpv scales whatever it gets; raise it if theater mode ever shows the video.
@@ -1279,6 +1301,10 @@ impl AppState {
                 ResolveError::LocalMissing(path.to_owned())
             });
         }
+        // A podcast episode's id is its stream (podcast.rs): nothing to resolve or cache.
+        if crate::podcast::is_url_id(video_id) {
+            return Ok(crate::podcast::playback_data(&self.db, video_id));
+        }
         // Latency cache first (context/11) — honor expiry, never a source of truth.
         //
         // The URL has to outlive the *track*, not just the load. googlevideo keeps serving a
@@ -1366,6 +1392,12 @@ impl AppState {
         Ok(data)
     }
 
+    /// Where the next load of `video_id` starts, in seconds. `None` is the beginning, whatever an
+    /// earlier start left waiting.
+    pub fn set_start(&self, video_id: &str, at: Option<f64>) {
+        *self.pending_seek.lock().unwrap() = at.map(|at| (video_id.to_owned(), at));
+    }
+
     /// Start a fresh queue from one track (a search-result click), then hydrate the radio via
     /// `next` (skipped when autoplay is off) and prime the gapless lookahead.
     pub async fn play_song(self: &std::sync::Arc<Self>, seed: SongItem) {
@@ -1377,7 +1409,14 @@ impl AppState {
         // one offline (where local music earns its keep) is a guaranteed-failing request.
         // Autoplay off means the song plays and the queue ends there (#238): the radio hydrated
         // below is exactly the "recommended tracks" that setting turns off.
-        let no_radio = crate::local::is_local_song(&video_id) || !self.autoplay_enabled();
+        // Nor is a podcast episode's address. `extend_queue_radio` finds what follows one.
+        let podcast = crate::podcast::is_url_id(&video_id);
+        let no_radio =
+            podcast || crate::local::is_local_song(&video_id) || !self.autoplay_enabled();
+        // Picked by itself (a shortcut, a saved row), an episode goes on from where it was left.
+        if podcast {
+            self.set_start(&video_id, crate::podcast::resume_at(&self.db, &video_id));
+        }
         let position = self.current_position();
 
         {
@@ -1599,6 +1638,8 @@ impl AppState {
         // (files on disk, the locally-built On Repeat) would otherwise reach `/next` as an id
         // YouTube has never heard of.
         if crate::local::is_local_song(id)
+            || crate::podcast::is_url_id(id)
+            || id.starts_with(crate::podcast::SHOW_PREFIX)
             || id.starts_with(crate::local::ALBUM_PREFIX)
             || id.starts_with(crate::local::ARTIST_PREFIX)
             || id == ON_REPEAT_ID
@@ -2318,6 +2359,7 @@ impl AppState {
         if let Some(engine) = self.karaoke_engine() {
             engine.set_playing_stream(None);
         }
+        self.flush_podcast(true);
         if let Err(e) = self.player.load(
             &play_u,
             &data.headers,
@@ -2331,6 +2373,8 @@ impl AppState {
         // Where mpv starts, from now on: its first tick comes after the unpause, and until then
         // anything reading the position would otherwise see the last track's.
         self.latest_position.store(seek.unwrap_or(0.0).to_bits(), Ordering::SeqCst);
+        // On the new file, before it makes a sound: a podcast at its show's speed, music at its own.
+        self.podcast_started(&item, &data).await;
         let _ = self.player.play();
         // Items played from cards/radio can arrive without a duration; the player response knows
         // the exact length of the cut we stream. Backfill before emitting — lyrics matching keys
@@ -2429,6 +2473,15 @@ impl AppState {
                 // at the live set (no reconnect). When the broadcast ends the next track comes in
                 // through `start_current`, which sets its own.
                 if q.live {
+                    return;
+                }
+                // Nor across the edge of a podcast. An appended entry inherits the speed and the
+                // headers of the one before it, and an episode has a speed of its own
+                // (`podcast_started`); a gap between two episodes is not one anybody hears.
+                let podcast = |i: usize| {
+                    q.items.get(i).is_some_and(|it| crate::podcast::is_url_id(&it.video_id))
+                };
+                if podcast(next) || podcast(q.current) {
                     return;
                 }
                 next
@@ -3267,7 +3320,10 @@ impl AppState {
     fn refresh_from_next(self: &std::sync::Arc<Self>, video_id: &str, gen: u64) {
         // Signed out there is no rating to be wrong about and no twin to learn (signed-out `/next`
         // never wraps a row), and a local file is not a videoId YouTube has ever heard of.
-        if !self.it.is_logged_in() || crate::local::is_local_song(video_id) {
+        if !self.it.is_logged_in()
+            || crate::local::is_local_song(video_id)
+            || crate::podcast::is_url_id(video_id)
+        {
             return;
         }
         self.refresh_playlist_twins(video_id);
@@ -3494,6 +3550,77 @@ impl AppState {
             self.apply_playback_params(1.0, semitones, reverb).await?;
         }
         Ok(())
+    }
+
+    /// `item` was just loaded: give it its speed, and follow it if it is a podcast episode.
+    /// Every edge between podcasts and music comes through a load (`prime_lookahead` sees to it).
+    async fn podcast_started(&self, item: &SongItem, data: &PlaybackData) {
+        let episode = crate::podcast::is_url_id(&item.video_id)
+            && (item.is_episode || data.is_episode == Some(true));
+        if episode {
+            // Into the history now, with what a card shows, before it has a position to tell.
+            crate::podcast::save_progress(&self.db, item, None, now_secs() * 1000);
+            let _ = self.app.emit("podcasts-changed", ());
+            *self.podcast_playing.lock().unwrap() =
+                Some(PodcastPlaying { item: item.clone(), pos: 0.0, duration: 0.0, saved_at: 0 });
+        }
+        let show = episode.then(|| crate::podcast::speed_of(&self.db, &item.artists));
+        let _effects = self.playback_effects.lock().await;
+        let (now, semitones, reverb) = self.player.playback_params();
+        let speed = {
+            let mut music = self.podcast_music_speed.lock().unwrap();
+            let (speed, keep) = crate::podcast::decide_speed(show, now, *music);
+            *music = keep;
+            speed
+        };
+        if let Some(speed) = speed {
+            if let Err(error) = self.apply_playback_params(speed, semitones, reverb).await {
+                tracing::warn!(%error, "podcast: speed stays as it was");
+            }
+        }
+    }
+
+    /// The user set the tempo: the show that is playing keeps it.
+    pub async fn remember_podcast_speed(&self, speed: f64) {
+        let Some(item) = self.current_item().await else { return };
+        if crate::podcast::is_episode(&item) {
+            crate::podcast::remember_speed(&self.db, &item.artists, speed);
+        }
+    }
+
+    /// A position tick: note how far into the episode this is, every 5 s of playing.
+    fn follow_podcast(&self, pos: f64) {
+        let mut playing = self.podcast_playing.lock().unwrap();
+        // No length until mpv has opened the file. A tick before that belongs to the last one.
+        let Some(p) = playing.as_mut().filter(|p| p.duration > 0.0) else { return };
+        p.pos = pos;
+        let due = now_secs() - p.saved_at >= 5 && self.is_playing.load(Ordering::Relaxed);
+        if due {
+            self.save_podcast(p);
+        }
+    }
+
+    fn save_podcast(&self, p: &mut PodcastPlaying) {
+        // Opened but never heard: whatever place it had is still the right one.
+        if p.duration <= 0.0 || p.pos <= 0.0 {
+            return;
+        }
+        p.saved_at = now_secs();
+        let at = Some((p.pos, p.duration));
+        crate::podcast::save_progress(&self.db, &p.item, at, now_secs() * 1000);
+        let _ = self.app.emit("podcasts-changed", ());
+    }
+
+    /// Write the episode's exact place, and with `leave` stop following it: another file is about
+    /// to be loaded, and its ticks are not this one's.
+    fn flush_podcast(&self, leave: bool) {
+        let mut playing = self.podcast_playing.lock().unwrap();
+        if let Some(p) = playing.as_mut() {
+            self.save_podcast(p);
+        }
+        if leave {
+            *playing = None;
+        }
     }
 
     /// Tempo changes do not emit a new mpv duration; refresh the OS timeline immediately.
@@ -3800,6 +3927,7 @@ impl AppState {
     /// Every tick also feeds the play's watch time, reported once the ping is out (#764).
     pub async fn on_position(&self, pos: f64) {
         self.record_position(pos);
+        self.follow_podcast(pos);
         self.hear(pos);
         let playing = self.is_playing.load(Ordering::Relaxed);
         let due = self.watch.lock().unwrap().tick(
@@ -3868,7 +3996,11 @@ impl AppState {
         if !self.history_enabled() || !self.it.is_logged_in() {
             return;
         }
-        let Some(video_id) = video_id.filter(|v| !crate::local::is_local_song(v)) else { return };
+        let Some(video_id) =
+            video_id.filter(|v| !crate::local::is_local_song(v) && !crate::podcast::is_url_id(v))
+        else {
+            return;
+        };
         let Some(me) = self.app.try_state::<Arc<AppState>>().map(|s| s.inner().clone()) else {
             return;
         };
@@ -3944,6 +4076,9 @@ impl AppState {
     pub async fn on_duration(&self, secs: f64) {
         if secs.is_finite() && secs > 0.0 {
             self.queue.lock().await.duration = secs;
+            if let Some(p) = self.podcast_playing.lock().unwrap().as_mut() {
+                p.duration = secs;
+            }
             let speed = self.player.speed();
             if let Some(m) = &self.media {
                 m.set_duration(secs, speed);
@@ -4004,7 +4139,7 @@ impl AppState {
         if !self.autoplay_enabled() {
             return 0;
         }
-        let (last_video, seed) = {
+        let (last, seed) = {
             let q = self.queue.lock().await;
             if q.hydrating == Some(gen) {
                 // This queue's own `play_song` is already fetching its radio (#255). Keyed to the
@@ -4025,10 +4160,27 @@ impl AppState {
             if q.radio_seed.is_none() && crate::local::is_local_song(&last.video_id) {
                 return 0;
             }
-            let seed = q.radio_seed.clone().unwrap_or_else(|| format!("RDAMVM{}", last.video_id));
-            (last.video_id.clone(), seed)
+            (last.clone(), q.radio_seed.clone())
         };
         let Some(client) = self.clients.get(innertube::METADATA_CLIENT) else { return 0 };
+        // The queue ends on a podcast: its address seeds nothing, so the radio starts from the
+        // first song YouTube finds under its title and show, as on Android.
+        let last_video = if crate::podcast::is_episode(&last) {
+            let query = format!("{} {}", last.title, last.artists);
+            match self.it.search_songs(client, query.trim(), false).await {
+                Ok(found) if !found.items.is_empty() => found.items[0].video_id.clone(),
+                Ok(_) => return 0,
+                Err(e) => {
+                    tracing::warn!(error = %e, "no song to follow the podcast with");
+                    return 0;
+                }
+            }
+        } else if crate::podcast::is_url_id(&last.video_id) {
+            return 0;
+        } else {
+            last.video_id
+        };
+        let seed = seed.unwrap_or_else(|| format!("RDAMVM{last_video}"));
         // Snapshot → network → re-lock, same discipline as `prime_lookahead`; the generation check
         // between them is what makes it safe, and `absorb_radio` dedupes against the queue as it
         // is after the fetch, so whatever grew it meanwhile can't come back as a duplicate.
@@ -4348,6 +4500,7 @@ impl AppState {
     pub fn flush_position(&self) {
         let pos = f64::from_bits(self.latest_position.load(Ordering::SeqCst));
         self.db.set_setting("queue_position", &pos.to_string());
+        self.flush_podcast(false);
         self.save_listen(&mut self.listen.lock().unwrap());
         let due = self.watch.lock().unwrap().pause(std::time::Instant::now(), self.player.volume());
         self.send_watchtime(due);
@@ -4919,7 +5072,8 @@ fn play_next_index(items: &[SongItem], current: usize) -> usize {
 /// time instead. A playlist on this machine has no YouTube radio, so it gets no seed either, while
 /// keeping its `source_id` (that is what the player's "Remove from this playlist" writes to).
 fn radio_seed_for(source_id: Option<String>) -> Option<String> {
-    source_id.filter(|id| !is_local_playlist(id)).map(|id| {
+    let none = |id: &str| is_local_playlist(id) || id.starts_with(crate::podcast::SHOW_PREFIX);
+    source_id.filter(|id| !none(id)).map(|id| {
         let id = id.strip_prefix("VL").unwrap_or(&id);
         // A mix id already *is* a radio playlist; wrapping it in another `RDAMPL` asks for a
         // playlist YouTube has never heard of. This is the seed that continues a mix past the page
@@ -5241,7 +5395,7 @@ fn row_secs(item: &SongItem) -> f64 {
     parse_duration_ms(item.duration.as_deref()) as f64 / 1000.0
 }
 
-fn format_duration(ms: i64) -> String {
+pub(crate) fn format_duration(ms: i64) -> String {
     let total = ms / 1000;
     match total / 3600 {
         0 => format!("{}:{:02}", total / 60, total % 60),

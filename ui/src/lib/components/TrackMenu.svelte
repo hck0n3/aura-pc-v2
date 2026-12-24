@@ -25,7 +25,8 @@
 		DashboardSquare02Icon,
 		Share08Icon,
 		PreferenceVerticalIcon,
-		PencilEdit02Icon
+		PencilEdit02Icon,
+		PodcastIcon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
@@ -58,6 +59,8 @@
 	import { lastfm } from '$lib/lastfm.svelte';
 	import { listenbrainz } from '$lib/listenbrainz.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { artistHref, isEpisodeId, isPodcastId } from '$lib/podcasts';
+	import { copyText } from '$lib/clipboard';
 	import { invalidateCachedPrefix } from '$lib/pagecache';
 
 	let {
@@ -171,6 +174,15 @@
 			}
 		}
 		enqueue([song], true);
+	}
+
+	async function copyEpisodeLink() {
+		try {
+			await copyText(song.video_id);
+			toast.success(t('podcasts.link_copied'));
+		} catch (e) {
+			toast.error(String(e));
+		}
 	}
 
 	async function removeFromPlaylist() {
@@ -316,9 +328,16 @@
 		{#if song.artist_id}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, () => goto(`/artist/${encodeURIComponent(song.artist_id!)}`))}
+				onclick={(e) => run(e, () => goto(artistHref(song.artist_id!)))}
 			>
-				<HugeiconsIcon icon={UserListIcon} class="h-4 w-4" /> {t('player.go_to_artist')}
+				<!-- An episode's "artist" is its show. -->
+				<HugeiconsIcon
+					icon={UserListIcon}
+					altIcon={PodcastIcon}
+					showAlt={isPodcastId(song.artist_id)}
+					class="h-4 w-4"
+				/>
+				{isPodcastId(song.artist_id) ? t('podcasts.go_to_podcast') : t('player.go_to_artist')}
 			</button>
 		{/if}
 		<!-- Not gated on `artist_id`: a row whose byline links nothing is exactly the case this
@@ -382,6 +401,15 @@
 					)}
 			>
 				<HugeiconsIcon icon={Share08Icon} class="h-4 w-4" /> {t('player.share')}
+			</button>
+		{/if}
+		{#if isEpisodeId(song.video_id)}
+			<!-- An episode has no page on YouTube: what there is to share is its own address. -->
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, copyEpisodeLink)}
+			>
+				<HugeiconsIcon icon={Share08Icon} class="h-4 w-4" /> {t('podcasts.copy_link')}
 			</button>
 		{/if}
 		<!-- #404: fix how this track scrobbles, for good. Opens the Scrobbling tab on it, where the

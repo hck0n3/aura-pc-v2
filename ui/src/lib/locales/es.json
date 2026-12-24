@@ -1505,5 +1505,43 @@
 			"credit": "Crédito del modelo"
 		},
 		"lyrics_hint": "Letras. El karaoke está activo y su interruptor está en la parte inferior de las letras."
+	},
+	"podcasts": {
+		"title": "Podcasts",
+		"yours": "Tus podcasts",
+		"continue": "Continuar escuchando",
+		"search_placeholder": "Buscar podcasts",
+		"clear_search": "Borrar búsqueda",
+		"top_in": "Lo más escuchado en: {region}",
+		"region": "Región de los podcasts",
+		"region_desc": "El país cuyos podcasts más escuchados ves.",
+		"region_search": "Buscar país",
+		"categories": "Categorías",
+		"cat": {
+			"comedy": "Comedia",
+			"news": "Noticias",
+			"society": "Sociedad y cultura",
+			"business": "Negocios",
+			"education": "Educación",
+			"technology": "Tecnología",
+			"sports": "Deportes",
+			"health": "Salud",
+			"tv": "Cine y TV",
+			"music": "Música"
+		},
+		"save": "Guardar",
+		"saved": "Guardado",
+		"season": "Temporada {n}",
+		"episode": "Ep. {n}",
+		"minutes": "{n} min",
+		"finished": "Finalizado",
+		"resume_at": "Continuar (min {n})",
+		"at_minute": "min {n}",
+		"play_all": "Reproducir",
+		"episodes_failed": "No se pudieron cargar los episodios.",
+		"no_episodes": "Este podcast no tiene episodios para reproducir.",
+		"go_to_podcast": "Ir al podcast",
+		"copy_link": "Copiar enlace del episodio",
+		"link_copied": "Enlace del episodio copiado"
 	}
 }
