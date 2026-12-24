@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Asks Android's own Kotlin the questions of crates/reco/tests/parity.rs and writes down what it answers.
+
+    python3 scripts/reco-parity/run.py ../aura-hi-res-v2 /path/to/kotlinc crates/reco/tests/parity.txt
+
+Needs Java and a Kotlin compiler (https://github.com/JetBrains/kotlin/releases). The app itself is not built:
+only its pure files are, next to small stand-ins for the Android classes they name (stubs.txt). A last
+argument of 1.0 writes every answer instead of a sample; point AURA_PARITY at that file for a full check.
+"""
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).parent
+SRC = "app/src/main/kotlin/com/music/echo"
+REQUEST = (
+    "Artist Era Focus Instrumental Intent Karaoke Live Match Moods Personal Query Ranking Reason Recents "
+    "Refine Region Spelling StyleGate TypeAhead Words Understood"
+).split()
+FILES = [f"playlistimport/MusicRequest{n}.kt" for n in REQUEST] + [
+    "reco/MusicStyle.kt",
+    "reco/GenreLane.kt",
+    "reco/StyleContinuity.kt",
+    "reco/CollectionContinuation.kt",
+    "reco/LiveVersion.kt",
+    "reco/ArtistStyleMemory.kt",
+    "reco/ArtistLanguageMemory.kt",
+    "reco/ArtistPopularity.kt",
+    "playback/NoRepeatKey.kt",
+    "api/AiPlaylistConstraints.kt",
+]
+MEMORY = "Map<String, Map<String, Int>>"
+
+
+def body(path, first):
+    """The members of an object from the one named `first` on, without the object's own last brace."""
+    lines = path.read_text().split("\n")
+    start = next(i for i, l in enumerate(lines) if first in l)
+    end = max(i for i, l in enumerate(lines) if l == "}")
+    return "\n".join(lines[start:end])
+
+
+def literals(android):
+    """Every text the Android tests use: prompts, titles, artists and genres that once went wrong."""
+    found = set()
+    for path in (android / "app/src/test/kotlin").rglob("*.kt"):
+        name = str(path)
+        if "Guard" in name or "Wiring" in name:
+            continue
+        if not re.search(r"playlistimport|reco/|playback|Constraints", name):
+            continue
+        for m in re.finditer(r'"((?:[^"\\\n]|\\.)*)"', path.read_text()):
+            text = m.group(1).replace('\\"', '"').replace("\\'", "'")
+            code = re.search(r"\w\.\w+\(|[{}$\\]|==|\.kt|→|──|AURA_|%d|%s", text)
+            if text.strip() and len(text) <= 140 and not code:
+                found.add(text)
+    return sorted(found)
+
+
+def main():
+    android, kotlin, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]).absolute()
+    sample = sys.argv[4] if len(sys.argv) > 4 else "0.012"
+    main_kt = android / SRC
+    lib = kotlin / "lib"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        src = tmp / "src"
+        src.mkdir()
+        for name in FILES:
+            text = (main_kt / name).read_text()
+            # Nested type aliases need a newer compiler than the last one with a standalone download.
+            text = re.sub(r".*typealias Memory.*\n", "", text)
+            text = re.sub(r"\b(ArtistStyleMemory\.)?Memory\b(?=[,)? ])", MEMORY, text)
+            (src / Path(name).name).write_text(text)
+        for i, stub in enumerate((HERE / "stubs.txt").read_text().split("//--\n")):
+            (src / f"Stub{i}.kt").write_text(stub)
+        generator = body(main_kt / "playlistimport/AiPlaylistGenerator.kt", "internal fun soloIdMatch(")
+        resolver = body(main_kt / "playlistimport/SongResolver.kt", "internal fun pickSearchHit(")
+        (src / "Gen.kt").write_text(
+            "package iad1tya.echo.music.playlistimport\n"
+            "import java.text.Normalizer\nimport com.music.innertube.models.SongItem\n"
+            "object Gen { private const val MAX_PRIMARY_CREDITS = 2\n" + generator + "\n}\n"
+            "object SongResolver {\n" + resolver + "\n}\n"
+        )
+        (tmp / "literals.txt").write_text("\n".join(literals(android)))
+        libs = f"{lib}/kotlinx-coroutines-core-jvm.jar"
+        run = lambda *a: subprocess.run([str(x) for x in a], check=True)
+        kotlinc = kotlin / "bin/kotlinc"
+        run(kotlinc, "-nowarn", src, "-cp", libs, "-d", tmp / "base.jar")
+        run(
+            kotlinc, "-nowarn", HERE / "Main.kt", "-cp", f"{tmp}/base.jar:{libs}",
+            f"-Xfriend-paths={tmp}/base.jar", "-d", tmp / "main.jar",
+        )
+        run(
+            "java", "-cp", f"{tmp}/main.jar:{tmp}/base.jar:{lib}/kotlin-stdlib.jar:{libs}",
+            "iad1tya.echo.music.playlistimport.MainKt",
+            tmp / "literals.txt", HERE / "prompts.txt", out, "8000", sample,
+        )
+
+
+main()

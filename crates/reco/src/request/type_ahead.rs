@@ -15,6 +15,11 @@ pub struct Fragment {
 const MIN_CHARS: usize = 2;
 const MAX_WHOLE_WORDS: usize = 5;
 
+/// As Android counts it: an emoji is two.
+fn typed_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
 fn is_break(c: char) -> bool {
     c.is_whitespace() || ",;.!?".contains(c)
 }
@@ -33,7 +38,7 @@ pub fn candidates(text: &str, picked_end: usize) -> Vec<Fragment> {
     let all = typed_words(text, base);
     let joins = |w: &str| t::JOINS.contains(&w);
     let request = |w: &str| t::REQUEST_WORDS.contains(&w);
-    if all.last().is_none_or(|(_, w)| w.chars().count() < MIN_CHARS || joins(w)) {
+    if all.last().is_none_or(|(_, w)| typed_len(w) < MIN_CHARS || joins(w)) {
         return Vec::new();
     }
     let mut out: Vec<Fragment> = Vec::new();
@@ -48,7 +53,7 @@ pub fn candidates(text: &str, picked_end: usize) -> Vec<Fragment> {
         });
         let Some((start, _)) = named.first().filter(|_| names) else { return };
         let name = text[*start..].trim();
-        if name.chars().count() >= MIN_CHARS && !out.iter().any(|f| f.start == *start) {
+        if typed_len(name) >= MIN_CHARS && !out.iter().any(|f| f.start == *start) {
             out.push(Fragment { start: *start, text: name.to_string() });
         }
     };

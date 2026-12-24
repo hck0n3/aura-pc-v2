@@ -60,8 +60,8 @@ pub fn best_specific_match(residual: &str, candidates: &[Song]) -> Option<usize>
         let hits =
             wanted.iter().filter(|w| in_title(w) || has_word(&artists, w, Edge::Both)).count();
         let coverage = hits as f64 / wanted.len() as f64;
-        if !wanted.iter().any(|w| in_title(w))
-            || (hits < wanted.len() && !naming.iter().any(|w| in_title(w)))
+        if !wanted.iter().any(&in_title)
+            || (hits < wanted.len() && !naming.iter().any(in_title))
             || coverage < 0.6
         {
             continue;
