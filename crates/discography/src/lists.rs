@@ -6,6 +6,7 @@ use futures_util::StreamExt;
 use innertube::models::metadata::ArtistRun;
 use innertube::{ArtistCarousel, ArtistPage, SongItem};
 
+use crate::build::{is_track, song_query};
 use crate::engine::Engine;
 use crate::item::{Artist, Item, Kind};
 use crate::page::{is_guest_title, Extras};
@@ -18,6 +19,8 @@ use crate::youtube::Catalog;
 pub const PREFIX: &str = "AURA-LIST:";
 
 const PARALLEL: usize = 6;
+/// A search answers in half a second. One YouTube refuses can take many.
+const SEARCH_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 /// Popular songs that are ranked (`ArtistPopularOrder.MAX_RANKED`).
 const MAX_RANKED: usize = 10;
 /// Ranked songs YouTube Music's own list lacks that are searched for.
@@ -33,6 +36,15 @@ pub fn card(list: &Release) -> Item {
     item.subtitle.clone_from(&list.credit);
     item.thumbnail.clone_from(&list.artwork);
     item
+}
+
+/// "3:07", as YouTube Music writes it.
+fn length(ms: u64) -> String {
+    let s = (ms + 500) / 1000;
+    match s / 3600 {
+        0 => format!("{}:{:02}", s / 60, s % 60),
+        h => format!("{h}:{:02}:{:02}", s / 60 % 60, s % 60),
+    }
 }
 
 /// Edition words, accents and case aside; a live version stays apart.
@@ -157,9 +169,44 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     }
 
     /// The official song of a list's track. The outer `None`: YouTube Music did not answer.
+    ///
+    /// The search box's own offer first: it is quicker, and YouTube limits searches by address. A
+    /// search has the last word when the offer has no such song, or more than one.
     pub(crate) async fn play(&self, track: &Track) -> Option<Option<SongItem>> {
         let by = track.artists.first().map_or("", String::as_str);
-        self.song_for(track, &Artist::new("", by), false).await
+        let artist = Artist::new("", by);
+        let key = song_query(track, "", false);
+        if let Some(known) = self.memory.songs.get(&key) {
+            return Some(known);
+        }
+        let offered = self.yt.suggested(&format!("{by} {}", track.title)).await;
+        let answered = offered.is_some();
+        let fits = offered.into_iter().flatten().filter(|s| !s.is_video);
+        let fits = fits.filter(|s| is_track(track, s, &artist)).collect();
+        let mut fits: Vec<SongItem> = distinct(fits, |s: &SongItem| s.video_id.clone());
+        for song in &mut fits {
+            // It doesn't say how long it is. The store does.
+            song.duration = song.duration.take().or_else(|| track.ms.map(length));
+        }
+        let one = fits.len() == 1;
+        let first = fits.into_iter().next();
+        if !one && !self.memory.searches.refused() {
+            let search = self.song_for(track, &artist, false);
+            match tokio::time::timeout(SEARCH_WAIT, search).await.ok().flatten() {
+                Some(None) if first.is_some() => {}
+                Some(song) => return Some(song),
+                // The search box answers and the search doesn't: it is the searches YouTube refuses.
+                None if answered => self.memory.searches.refuse(),
+                None => return None,
+            }
+        }
+        if !answered {
+            return None;
+        }
+        // Not proved to be missing, only not found: looked for again another day (`unsure`).
+        self.memory.unsure.put(&key, first.is_none());
+        self.memory.songs.put(&key, first.clone());
+        Some(first)
     }
 
     /// The tracks the store lists.

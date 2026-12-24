@@ -35,7 +35,7 @@ pub fn card(r: &Release, artist: &Artist) -> Item {
 
 /// `song` is the store's `track`: the same title, version and liveness, by one of its artists, and
 /// as long.
-fn is_track(track: &Track, song: &SongItem, artist: &Artist) -> bool {
+pub(crate) fn is_track(track: &Track, song: &SongItem, artist: &Artist) -> bool {
     let key = album_key(&track.title);
     let versions = |t: &str| store_version(t);
     let names: std::collections::BTreeSet<String> = track

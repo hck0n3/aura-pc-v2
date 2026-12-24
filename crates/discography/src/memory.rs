@@ -88,6 +88,8 @@ pub struct Memory {
     /// Lists whose file on disk is newer than what is here.
     pub renewed: Memo<bool>,
     pub searches: Searches,
+    /// Tracks taken for missing while searches were refused, so not to be kept as such.
+    pub unsure: Memo<bool>,
     /// Texts translated for the user, by language and text.
     pub translations: Memo<Option<crate::about::Translation>>,
     pub token: Token,
@@ -113,6 +115,7 @@ impl Default for Memory {
             lists: Memo::new(100),
             renewed: Memo::new(200),
             searches: Searches::default(),
+            unsure: Memo::new(8_000),
             translations: Memo::new(100),
             token: Token::default(),
             itunes: tokio::sync::Mutex::new(None),
