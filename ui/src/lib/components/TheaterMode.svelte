@@ -84,6 +84,7 @@
 	import M3SeekWave from './M3SeekWave.svelte';
 	import QueueList from './QueueList.svelte';
 	import SpeedPicker from './SpeedPicker.svelte';
+	import CanvasCover from './CanvasCover.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 	import Ambient from './Ambient.svelte';
 	import TheaterClock from './TheaterClock.svelte';
@@ -627,6 +628,7 @@
 												<CoverFallback large />
 											</div>
 										{/if}
+										<CanvasCover />
 										<!-- A hairline round the edge, so a cover that is mostly the background's
 										     colour still has one. A ring, not a shadow. -->
 										<div

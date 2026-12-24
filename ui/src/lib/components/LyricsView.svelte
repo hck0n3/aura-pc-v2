@@ -70,7 +70,7 @@
 		TranslateIcon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
-	import { playback } from '$lib/player.svelte';
+	import { playback, toast } from '$lib/player.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import { appearance } from '$lib/theme.svelte';
 	import * as Popover from '$lib/components/ui/popover';
@@ -102,8 +102,80 @@
 
 	const canRomanize = $derived(!!lyrics?.lines.some((l) => l.romanized));
 	const showRomanized = $derived(canRomanize && prefs.romanized);
-	const canTranslate = $derived(!!lyrics?.lines.some((l) => l.translation));
-	const showTranslation = $derived(canTranslate && prefs.translated);
+
+	// Translation. A source may bring its own (Chinese, from the Chinese catalogues); for the rest
+	// the lyric is put into the app's language on this machine's request (translate.rs), which
+	// remembers it. That one wins when both are there: it is the one the listener can read.
+	const ownTranslation = $derived(!!lyrics?.lines.some((l) => l.translation));
+	/** One slot per line. Empty: the lyric is already in the app's language. Null: not asked yet,
+	 *  or nobody answered. */
+	let translated = $state<(string | null)[] | null>(null);
+	/** Being fetched, for long enough to say so. */
+	let translating = $state(false);
+	/** Asked for with the button, which counts for this song only. */
+	let asked = $state(0);
+	/** The answer is in, or late, or nothing was asked. Before that there is no button: a song that
+	 *  turns out to need no translation answers in a few ms, and the button would only flash by. */
+	let settled = $state(false);
+	const hasTranslation = $derived(!!translated?.length || ownTranslation);
+	const showTranslation = $derived(hasTranslation && prefs.translated);
+	/** Nothing to offer on a lyric with no words, or one already in the listener's language. */
+	const canTranslate = $derived(
+		hasTranslation ||
+			(translated === null && settled && !!lyrics?.lines.some((l) => l.text.trim()) && !preview)
+	);
+	const translationOf = (line: api.LyricLine, i: number) =>
+		translated?.length ? translated[i] : line.translation;
+
+	$effect(() => {
+		const l = lyrics;
+		const locale = currentLocale.id;
+		const byHand = asked > 0;
+		translated = null;
+		translating = false;
+		settled = false;
+		if (!l || l.instrumental || preview) return;
+		// The Chinese sources' own translation is already the right one. In English it waits for the
+		// button, the way it does on Android: most songs either are in English or are left alone.
+		const auto = locale !== 'en' && !(ownTranslation && locale.startsWith('zh'));
+		if (!prefs.translated || !(auto || byHand)) {
+			settled = true;
+			return;
+		}
+		const id = playback.now?.videoId;
+		if (!id) return;
+		let gone = false;
+		const slow = setTimeout(() => (translating = settled = true), 300);
+		api.translateLyrics(
+			id,
+			l.lines.map((line) => line.text),
+			locale
+		)
+			.then((lines) => {
+				if (!gone) translated = lines;
+			})
+			.catch(() => {
+				// On its own it stays quiet, and the button is there to try again.
+				if (!gone && byHand) toast.error(t('lyrics.translation_failed'));
+			})
+			.finally(() => {
+				clearTimeout(slow);
+				if (!gone) {
+					translating = false;
+					settled = true;
+				}
+			});
+		return () => {
+			gone = true;
+			clearTimeout(slow);
+		};
+	});
+
+	function onTranslate() {
+		if (showTranslation) return toggle('translated');
+		if (!prefs.translated) toggle('translated');
+		if (!hasTranslation) asked++;
+	}
 	/** Where each line sits and which of its words are background vocals. Null for a lyric with
 	 *  neither (most of them): its lines are drawn by the same markup as before, with nothing
 	 *  added. Worked out once per lyric, never per frame. */
@@ -177,6 +249,7 @@
 		const id = (requested = now.videoId);
 		loading = true;
 		lyrics = null;
+		asked = 0;
 		ask(now)
 			.then((l) => {
 				if (requested !== id) return;
@@ -234,7 +307,7 @@
 		const i = scrollIndex;
 		// Re-place after the layout width/font changes or the romanized lines come and go, and
 		// jump rather than glide across it. (Also fires on the first run.)
-		const layout = `${expanded} ${showRomanized} ${size.value}`;
+		const layout = `${expanded} ${showRomanized} ${showTranslation} ${!!translated?.length} ${size.value}`;
 		if (layout !== wasLayout) {
 			wasLayout = layout;
 			hasScrolled = false;
@@ -610,14 +683,14 @@
 						</span>
 					{/if}
 
-					{#if showTranslation && line.translation}
+					{#if showTranslation && translationOf(line, i)}
 						<!-- `rem` times the size, never `em`: inside the line an `em` follows the line's own
 						     size, so theater's translations came out twice their old 14px at 100%. -->
 						<p
 							class="mt-1 text-sm font-normal italic tracking-wide opacity-80 transition-opacity"
 							style="font-size:{0.875 * size.value}rem"
 						>
-							{line.translation}
+							{translationOf(line, i)}
 						</p>
 					{/if}
 				</button>
@@ -638,9 +711,9 @@
 						{#if showRomanized && line.romanized}
 							<p class="text-[0.85em] text-muted-foreground">{line.romanized}</p>
 						{/if}
-						{#if showTranslation && line.translation}
+						{#if showTranslation && translationOf(line, i)}
 							<p class="text-xs italic text-muted-foreground" style="font-size:{0.75 * size.value}rem">
-								{line.translation}
+								{translationOf(line, i)}
 							</p>
 						{/if}
 					</div>
@@ -675,16 +748,16 @@
 		     player has no footer and follows whatever was chosen here. -->
 		{#if canTranslate}
 			{@render prefToggle(
-				'translated',
+				onTranslate,
 				showTranslation,
 				TranslateIcon,
-				t('lyrics.translation'),
+				translating ? t('lyrics.translating') : t('lyrics.translation'),
 				t('lyrics.translation_hint')
 			)}
 		{/if}
 		{#if canRomanize}
 			{@render prefToggle(
-				'romanized',
+				() => toggle('romanized'),
 				showRomanized,
 				CharacterPhoneticIcon,
 				t('lyrics.romanize'),
@@ -750,9 +823,9 @@
 	</div>
 {/if}
 
-{#snippet prefToggle(pref: Pref, on: boolean, icon: typeof TranslateIcon, label: string, hint: string)}
+{#snippet prefToggle(onclick: () => void, on: boolean, icon: typeof TranslateIcon, label: string, hint: string)}
 	<button
-		onclick={() => toggle(pref)}
+		{onclick}
 		class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors hover:bg-foreground/10 {on
 			? 'text-primary'
 			: 'hover:text-foreground'}"

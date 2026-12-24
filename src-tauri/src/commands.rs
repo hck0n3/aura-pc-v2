@@ -329,7 +329,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 36] = [
+pub(crate) const UI_SETTINGS: [&str; 38] = [
     "volume",
     "proxy",
     "quality",
@@ -352,6 +352,8 @@ pub(crate) const UI_SETTINGS: [&str; 36] = [
     "lyrics_prefer_words",
     "music_videos",
     "videos_first",
+    "sponsorblock",
+    "animated_covers",
     "ambient_light",
     "sticky_shuffle",
     "shuffle_whole_queue",
@@ -627,6 +629,10 @@ pub async fn set_setting(
     // Takes effect at once: if other media is already playing, the music pauses without waiting.
     if key == "auto_pause_other_audio" {
         state.inner().set_auto_pause_enabled(value == "true");
+    }
+    // Acts on the video already playing.
+    if key == "sponsorblock" {
+        state.sponsorblock.set_enabled(value == "true");
     }
     // The Scrobbling tab's settings, read whole each time: the two switches from #231 keep rows of
     // their own, and the scrobbler wants all of it in one message.

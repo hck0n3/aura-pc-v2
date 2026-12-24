@@ -5,6 +5,7 @@ mod audioproxy;
 mod autopause;
 mod backup;
 mod blocked;
+mod canvas;
 mod cipher;
 mod cloud;
 mod commands;
@@ -46,13 +47,16 @@ mod potoken;
 mod preview;
 mod romanize;
 mod session;
+mod sleep;
 mod sources;
+mod sponsorblock;
 mod spotify;
 mod state;
 mod stats;
 #[cfg(target_os = "windows")]
 mod taskbar;
 mod taste;
+mod translate;
 mod tray;
 mod videoproxy;
 mod watchtime;
@@ -1623,6 +1627,10 @@ pub fn run() {
             commands::toggle_pause,
             commands::seek,
             commands::playback_clock,
+            sleep::sleep_timer,
+            sleep::set_sleep_timer,
+            translate::translate_lyrics,
+            canvas::animated_cover,
             commands::set_volume,
             commands::set_playback_params,
             commands::set_karaoke,

@@ -135,6 +135,8 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.music_videos', 'settings.playback.music_videos_hint'],
 			['settings.playback.videos_first', 'settings.playback.videos_first_hint', 'settings.playback.music_videos'],
 			['settings.playback.ambient_light', 'settings.playback.ambient_light_hint', 'settings.playback.music_videos'],
+			['settings.playback.sponsorblock', 'settings.playback.sponsorblock_hint'],
+			['settings.playback.animated_covers', 'settings.playback.animated_covers_hint'],
 			['settings.playback.hide_videos', 'settings.playback.hide_videos_hint']
 		]
 	],

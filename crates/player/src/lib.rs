@@ -204,6 +204,10 @@ struct Decks {
     /// The volume slider's percent, so a fade can scale the user's own level instead of
     /// overwriting it.
     volume: AtomicI64,
+    /// The sleep timer's fade as an amplitude factor, f64 bits. 1 outside of it. Every volume
+    /// written to a deck goes through [`Decks::level`], which applies it, so a crossfade or a drag
+    /// of the slider inside the fade keeps the ramp instead of jumping back to full.
+    sleep_gain: AtomicU64,
     /// A track is loaded and paused on the idle deck, waiting to be faded in. Published by the
     /// idle deck's own `FileLoaded`, never by `preload`: `loadfile` returns long before mpv has
     /// the stream open, and a fade into a deck that is still opening plays silence over the
@@ -270,6 +274,12 @@ impl Decks {
 
     fn crossfade_secs(&self) -> f64 {
         self.crossfade_ms.load(Ordering::Relaxed) as f64 / 1000.0
+    }
+
+    /// mpv `volume` for a deck playing at `amp` of the user's level (see [`fade_volume`]).
+    fn level(&self, amp: f64) -> f64 {
+        let sleep = f64::from_bits(self.sleep_gain.load(Ordering::Relaxed));
+        fade_volume(self.volume.load(Ordering::Relaxed), amp * sleep)
     }
 
     fn speed(&self) -> f64 {
@@ -478,6 +488,7 @@ impl Player {
             manual_fade_paused: AtomicBool::new(false),
             manual_fade_url: Mutex::new(None),
             volume: AtomicI64::new(100),
+            sleep_gain: AtomicU64::new(1.0_f64.to_bits()),
             preloaded: AtomicBool::new(false),
             preload_gen: AtomicU64::new(0),
             preload_armed: AtomicU64::new(0),
@@ -1000,10 +1011,22 @@ impl Player {
     /// onto a 60 dB loudness range instead (see [`perceptual_to_mpv`]), so steps stay roughly
     /// the same size and the bottom of the slider is actually quiet rather than just near-floor.
     pub fn set_volume(&self, volume: i64) -> Result<(), Error> {
-        self.mpv().set_property("volume", perceptual_to_mpv(volume))?;
+        let sleep = f64::from_bits(self.decks.sleep_gain.load(Ordering::Relaxed));
+        self.mpv().set_property("volume", fade_volume(volume, sleep))?;
         // Remembered because a crossfade scales it on both decks, and because the deck that
         // fades in is not the one this was last set on.
         self.decks.volume.store(volume, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Scale what is heard without touching the user's volume: the sleep timer's fade out, `amp`
+    /// from 1 (untouched) to 0 (silent). A crossfade in progress owns both decks' volumes and
+    /// picks this up on its next step.
+    pub fn set_sleep_gain(&self, amp: f64) -> Result<(), Error> {
+        self.decks.sleep_gain.store(amp.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        if !self.decks.fading.load(Ordering::Acquire) {
+            self.mpv().set_property("volume", self.decks.level(1.0))?;
+        }
         Ok(())
     }
 
@@ -1912,9 +1935,8 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
             // the outgoing track's own end: it fell silent while the incoming one was still low.
             let done = ramp_progress(started.elapsed(), fade);
             let turn = done * std::f64::consts::FRAC_PI_2;
-            let vol = decks.volume.load(Ordering::Relaxed);
-            let _ = out.set_property("volume", fade_volume(vol, turn.cos()));
-            let _ = incoming.set_property("volume", fade_volume(vol, turn.sin()));
+            let _ = out.set_property("volume", decks.level(turn.cos()));
+            let _ = incoming.set_property("volume", decks.level(turn.sin()));
             if done >= 1.0 {
                 break;
             }
@@ -1966,11 +1988,10 @@ fn finish_fade(
     incoming: &Arc<Mpv>,
     cancelled: bool,
 ) -> Option<String> {
-    let vol = decks.volume.load(Ordering::Relaxed);
     let _ = out.command("stop", &[]);
-    let _ = out.set_property("volume", perceptual_to_mpv(vol));
+    let _ = out.set_property("volume", decks.level(1.0));
     if cancelled {
-        let _ = incoming.set_property("volume", perceptual_to_mpv(vol));
+        let _ = incoming.set_property("volume", decks.level(1.0));
     }
     let mut pending = decks.pending.lock().unwrap();
     decks.fading.store(false, Ordering::Release);
@@ -2849,6 +2870,50 @@ mod tests {
         // It scales the user's own volume rather than jumping to full.
         assert_eq!(fade_volume(40, 1.0), perceptual_to_mpv(40));
         assert_eq!(fade_volume(40, 0.0), 0.0);
+    }
+
+    /// The sleep timer's fade: what is heard goes down, the user's own level does not, and a drag
+    /// of the slider meanwhile keeps the fade.
+    #[test]
+    fn the_sleep_fade_leaves_the_users_volume_alone() {
+        use super::{fade_volume, perceptual_to_mpv, Player};
+
+        let dir = tempfile::tempdir().unwrap();
+        let p = Player::new(dir.path().to_str().unwrap()).unwrap();
+        let heard = || p.mpv().get_property::<f64>("volume").unwrap();
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 0.01, "{a} is not {b}");
+        p.set_volume(80).unwrap();
+        p.set_sleep_gain(0.5).unwrap();
+        near(heard(), fade_volume(80, 0.5));
+        assert_eq!(p.volume(), 80);
+        p.set_volume(60).unwrap();
+        near(heard(), fade_volume(60, 0.5));
+        p.set_sleep_gain(0.0).unwrap();
+        near(heard(), 0.0);
+        p.set_sleep_gain(1.0).unwrap();
+        near(heard(), perceptual_to_mpv(60));
+    }
+
+    /// "End of this song" loads the next one paused, which is only silent if a load leaves the
+    /// pause alone.
+    #[test]
+    fn a_track_loaded_while_paused_stays_paused() {
+        use super::Player;
+
+        let dir = tempfile::tempdir().unwrap();
+        let p = Player::new(dir.path().to_str().unwrap()).unwrap();
+        p.mpv().set_property("ao", "null").unwrap();
+        p.pause().unwrap();
+        p.load("av://lavfi:sine=duration=30", &Default::default(), None, None, false).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert!(!p.is_idle(), "it did not load");
+        assert!(p.is_paused());
+        let at = p.mpv().get_property::<f64>("time-pos").unwrap_or(0.0);
+        assert!(at < 0.05, "{at} s were played");
+        p.play().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(p.mpv().get_property::<f64>("time-pos").unwrap() > 0.1, "play did not start it");
+        p.stop().unwrap();
     }
 
     #[test]

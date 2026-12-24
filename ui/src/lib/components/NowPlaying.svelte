@@ -55,6 +55,7 @@
 	import CommentsView from './CommentsView.svelte';
 	import Ambient from './Ambient.svelte';
 	import CoverLyric from './CoverLyric.svelte';
+	import CanvasCover from './CanvasCover.svelte';
 
 	// Off in settings, this view drops its tabs and the queue/lyrics panels stay in charge of both
 	// (see +layout): they paint above this (z-30 over z-20), so all this needs is to hand back the
@@ -382,6 +383,7 @@
 			<CoverFallback large />
 		</div>
 	{/if}
+	<CanvasCover visible={!ui.theaterOpen} />
 {/snippet}
 
 <!-- Both layouts: queue and lyrics as tabs. The new layout makes the column a full-height side of

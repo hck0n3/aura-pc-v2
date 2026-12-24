@@ -205,6 +205,19 @@ impl Db {
                 lyrics     TEXT,
                 fetched_at INTEGER NOT NULL
             );
+            -- Lyrics put into the app's language (translate.rs). The key holds the language and a
+            -- hash of the text, so another source's lyric for the same song has its own row.
+            CREATE TABLE IF NOT EXISTS lyrics_translations (
+                key        TEXT PRIMARY KEY,
+                lines      TEXT NOT NULL,
+                fetched_at INTEGER NOT NULL
+            );
+            -- Which albums have an animated cover (canvas.rs); a NULL url is a "none".
+            CREATE TABLE IF NOT EXISTS canvas_covers (
+                key        TEXT PRIMARY KEY,
+                url        TEXT,
+                expires_at INTEGER NOT NULL
+            );
             -- Listening history (#396): one row per play, kept for good. Like `local_playlists`
             -- this is the user's own data, not a cache. `secs` is how long the song was actually
             -- heard (pauses and seeks don't count), and it keeps growing while the song plays on
@@ -1071,6 +1084,47 @@ impl Db {
              ON CONFLICT(video_id) DO UPDATE SET lyrics = excluded.lyrics, fetched_at = excluded.fetched_at",
             rusqlite::params![video_id, lyrics, now],
         );
+    }
+
+    /// A translated lyric's JSON. A translation never goes stale: its key is the text itself.
+    pub fn get_translation(&self, key: &str) -> Option<String> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row("SELECT lines FROM lyrics_translations WHERE key = ?1", [key], |r| r.get(0))
+            .ok()
+    }
+
+    /// Keeps the last 2,000, a few MB at most.
+    pub fn put_translation(&self, key: &str, lines: &str, now: i64) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO lyrics_translations(key, lines, fetched_at) VALUES(?1, ?2, ?3)",
+            rusqlite::params![key, lines, now],
+        );
+        let _ = conn.execute(
+            "DELETE FROM lyrics_translations WHERE key NOT IN
+                (SELECT key FROM lyrics_translations ORDER BY fetched_at DESC, rowid DESC LIMIT 2000)",
+            [],
+        );
+    }
+
+    /// An album's animated cover. `Some(None)` = it is known to have none.
+    pub fn get_canvas(&self, key: &str, now: i64) -> Option<Option<String>> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row(
+            "SELECT url FROM canvas_covers WHERE key = ?1 AND expires_at > ?2",
+            rusqlite::params![key, now],
+            |r| r.get(0),
+        )
+        .ok()
+    }
+
+    pub fn put_canvas(&self, key: &str, url: Option<&str>, expires_at: i64) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO canvas_covers(key, url, expires_at) VALUES(?1, ?2, ?3)",
+            rusqlite::params![key, url, expires_at],
+        );
+        let _ = conn.execute("DELETE FROM canvas_covers WHERE expires_at < ?1", [now_secs()]);
     }
 
     // --- listening history (the stats page, #396, and the On Repeat playlist) -----------------

@@ -3,7 +3,7 @@
 	// The same section as Aura Android's (`AuraHomeHero.kt`). Without anybody to show it falls back a
 	// step at a time: the first quick pick's cover, then a plain greeting over an accent wash.
 	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
-	import { ChampionIcon, FavouriteIcon } from '@hugeicons/core-free-icons';
+	import { ChampionIcon, Download04Icon, FavouriteIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import { forYou, playToday } from '$lib/foryou.svelte';
 	import { scallop } from '$lib/homehero';
@@ -63,6 +63,13 @@
 					}
 				]
 			: []),
+		{
+			href: '/downloads',
+			title: t('home.tile_downloads'),
+			note: t('home.tile_downloads_note'),
+			icon: Download04Icon,
+			colors: '#1FC9B0, #0B6E6E'
+		},
 		...(forYou.taste.length
 			? [
 					{
