@@ -1,8 +1,11 @@
 //! Local SQLite state. context/11 §state. `rusqlite` (bundled) behind a Mutex — one file, low
 //! write volume, no async pool needed (plan decision).
 
+mod discover;
+
 use std::sync::Mutex;
 
+pub use discover::ShuffleLap;
 use md5::{Digest, Md5};
 use rusqlite::Connection;
 
@@ -272,6 +275,7 @@ impl Db {
             );
             "#,
         )?;
+        conn.execute_batch(discover::SCHEMA)?;
         // Migrate pre-Phase-4 DBs that predate the loudness_db column. Errors ("duplicate column")
         // on fresh DBs are expected and ignored — the cache is disposable anyway.
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN loudness_db REAL", []);
