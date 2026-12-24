@@ -2358,3 +2358,5 @@ export const finishDictation = (id: number) => invoke<void>('dictation_finish', 
 export const stopDictation = (id: number) => invoke<void>('dictation_stop', { id });
 export const onHeard = (cb: (h: Heard) => void): Promise<UnlistenFn> =>
 	listen<Heard>('dictation', (e) => cb(e.payload));
+/** A picture the webview could not load, fetched by the app instead. */
+export const fetchCover = (url: string) => invoke<ArrayBuffer>('fetch_cover', { url });
