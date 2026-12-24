@@ -66,12 +66,21 @@ pub enum PlayerEvent {
     /// with the stream: the device went away under it (sleep/resume, unplugged, a driver restart).
     /// Kept apart from [`PlayerEvent::TrackFailed`] because the two want opposite handling, see
     /// `AppState::on_audio_device_lost`.
-    AudioDeviceLost,
+    ///
+    /// `refused_format`: the device is there, and Windows refuses every format for it. Seen with a
+    /// Bluetooth soundbar that takes 44100 Hz while Windows had it set to 48000: no app can open
+    /// it until its format is changed in Windows, so waiting is no advice.
+    AudioDeviceLost {
+        refused_format: bool,
+    },
     /// The crossfade preload deck failed to open the *next* track (dead or 403 URL). Kept apart
     /// from [`PlayerEvent::TrackFailed`] because reporting it as that would skip the track the
     /// user is hearing; what is owed is evicting the next track's cached URL, see
     /// `AppState::on_lookahead_failed`.
     LookaheadFailed(String),
+    /// The preload deck could not open the audio device. The next track's URL is fine, it only is
+    /// not loaded.
+    LookaheadDropped,
     /// mpv could not open the music video for the audio file it names (exactly as mpv was handed
     /// it). The sound is unaffected; the app decides whether another stream for the picture is
     /// worth trying. The open is a network round trip, so a skip or a crossfade can land first,
@@ -120,6 +129,15 @@ fn is_ao_init_failed(e: &libmpv2::Error) -> bool {
         libmpv2::Error::Loadfile { error } => is_ao_init_failed(error),
         libmpv2::Error::Raw(code) => *code == mpv_error::AoInitFailed,
         _ => false,
+    }
+}
+
+/// What the app is told when the track being heard dies.
+fn failed_track(e: &libmpv2::Error, refused_format: bool) -> PlayerEvent {
+    if is_ao_init_failed(e) {
+        PlayerEvent::AudioDeviceLost { refused_format }
+    } else {
+        PlayerEvent::TrackFailed(friendly_error(e))
     }
 }
 
@@ -1487,6 +1505,8 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
     // The file playing, for a `Starving` report to name.
     let mut path = String::new();
     let mut starve = starve::Starve::default();
+    // Why Windows would not open the audio device, from the log: the end-file error has no reason.
+    let mut refused_format = false;
     // Playback state is derived from two properties, never polled: mpv answers `mpv_get_property`
     // synchronously on its core lock, so asking it from the app's async event pump can stall that
     // pump exactly when mpv is busiest (a gapless transition opening the next stream) — and a
@@ -1573,6 +1593,9 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                     // that says where a stall is.
                     Event::LogMessage { prefix, level, text, .. } => {
                         let text = text.trim_end();
+                        if prefix == "ao/wasapi" && level == "error" {
+                            refused_format = text.contains("AUDCLNT_E_UNSUPPORTED_FORMAT");
+                        }
                         // Everything below `warn` lands at `info`, not `debug`: the app's default
                         // filter is `info`, so a `debug!` here would be silently dropped and
                         // setting `AURA_MPV_LOG` would appear to do nothing. mpv only sends
@@ -1594,6 +1617,7 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                         // track's last seconds under repeat-one is not a wrap. Looping is a seek
                         // inside mpv and never loads the file again.
                         last_pos = f64::NAN;
+                        refused_format = false;
                         let preload_due = !live()
                             && decks.preload_armed.load(Ordering::SeqCst)
                                 == decks.preload_gen.load(Ordering::SeqCst);
@@ -1668,7 +1692,7 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                     if decks.manual_fade_ms.swap(0, Ordering::AcqRel) > 0 {
                         tracing::warn!(deck, error = %friendly_error(&e), "manual crossfade track failed");
                         decks.preloaded.store(false, Ordering::Release);
-                        let _ = tx.send(PlayerEvent::TrackFailed(friendly_error(&e)));
+                        let _ = tx.send(failed_track(&e, refused_format));
                         continue;
                     }
                     // The preload died before anyone heard it. Reporting it would skip the track
@@ -1679,15 +1703,14 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                     // not `break`: this loop is what the playing track depends on.
                     tracing::warn!(deck, error = %friendly_error(&e), "crossfade preload failed");
                     decks.preloaded.store(false, Ordering::Release);
-                    let _ = tx.send(PlayerEvent::LookaheadFailed(friendly_error(&e)));
+                    let _ = tx.send(if is_ao_init_failed(&e) {
+                        PlayerEvent::LookaheadDropped
+                    } else {
+                        PlayerEvent::LookaheadFailed(friendly_error(&e))
+                    });
                     continue;
                 }
-                let ev = if is_ao_init_failed(&e) {
-                    PlayerEvent::AudioDeviceLost
-                } else {
-                    PlayerEvent::TrackFailed(friendly_error(&e))
-                };
-                if tx.send(ev).is_err() {
+                if tx.send(failed_track(&e, refused_format)).is_err() {
                     break;
                 }
             }

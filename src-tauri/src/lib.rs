@@ -2165,15 +2165,29 @@ fn spawn_event_pump(
                         let _ = app.emit("playback-error", serde_json::json!({ "message": msg }));
                     }
                 }
-                PlayerEvent::AudioDeviceLost => {
-                    tracing::warn!("audio device unavailable, holding the queue where it is");
-                    state.on_audio_device_lost().await;
-                    let _ = app.emit(
-                        "playback-error",
-                        serde_json::json!({
-                            "message": "Your audio device is unavailable. Press play once it's back."
-                        }),
+                PlayerEvent::AudioDeviceLost { refused_format } => {
+                    tracing::warn!(
+                        refused_format,
+                        "audio device unavailable, holding the queue where it is"
                     );
+                    match state.on_audio_device_lost().await {
+                        state::DeviceLoss::Waiting { say: false } => {}
+                        state::DeviceLoss::Waiting { say: true } => {
+                            let _ = app.emit(
+                                "playback-notice",
+                                serde_json::json!({ "message": "Waiting for your audio device." }),
+                            );
+                        }
+                        state::DeviceLoss::Held => {
+                            let message = if refused_format {
+                                "Windows can't open this audio device in its current format."
+                            } else {
+                                "Your audio device is unavailable. Press play once it's back."
+                            };
+                            let _ = app
+                                .emit("playback-error", serde_json::json!({ "message": message }));
+                        }
+                    }
                 }
                 PlayerEvent::LookaheadFailed(msg) => {
                     // No toast: the user is still hearing the current track and nothing they can
@@ -2181,6 +2195,7 @@ fn spawn_event_pump(
                     tracing::warn!(error = %msg, "lookahead preload failed");
                     state.on_lookahead_failed().await;
                 }
+                PlayerEvent::LookaheadDropped => state.on_lookahead_dropped().await,
                 PlayerEvent::VideoFailed(audio) => state.on_video_failed(&audio).await,
                 PlayerEvent::Starving(path) => state.on_starving(&path).await,
                 PlayerEvent::DjMemory(m) => state.db.set_setting(state::DJ_MEMORY, &m),

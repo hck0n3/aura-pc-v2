@@ -134,6 +134,9 @@ pub struct AppState {
     /// next `start_current` — applied only when that track is the one being started, so jumping to
     /// a different track first doesn't inherit the old position (context/11).
     pending_seek: std::sync::Mutex<Option<(String, f64)>>,
+    /// The track the audio device took down, while it is being brought back by itself. See
+    /// [`Self::on_audio_device_lost`].
+    device_retry: std::sync::Mutex<Option<DeviceRetry>>,
     /// Whether the watch-history ping has already fired for the current play (latched, so the
     /// frequent position events fire it exactly once; cleared wherever a fresh play starts).
     /// An atomic rather than a `QueueState` field because `on_position` runs on every raw mpv
@@ -719,6 +722,7 @@ impl AppState {
             volume_counted: std::sync::Mutex::default(),
             comments: std::sync::Mutex::new(innertube::CommentsSession::default()),
             pending_seek: std::sync::Mutex::new(None),
+            device_retry: std::sync::Mutex::new(None),
             video_urls: std::sync::Mutex::new(std::collections::HashMap::new()),
             latest_position: AtomicU64::new(0),
             last_pos_persist: AtomicU64::new(0),
@@ -2738,7 +2742,16 @@ impl AppState {
     ///
     /// Nothing is wrong with the stream, so stay exactly where we are. mpv is idle now, so the
     /// remembered position is what `resume_or_toggle` reloads at when the user presses play.
-    pub async fn on_audio_device_lost(&self) {
+    ///
+    /// Music that was sounding also comes back by itself: a Bluetooth speaker that has just
+    /// connected is Windows' default device a moment before it can be opened. Only within
+    /// [`DEVICE_RETRY_DELAYS`], only this track, and never one that was paused, which is what keeps
+    /// #267 fixed. Says what became of it, for the caller to tell the listener.
+    pub async fn on_audio_device_lost(self: &std::sync::Arc<Self>) -> DeviceLoss {
+        let seen = self.generation.load(Ordering::SeqCst);
+        let sounding = !self.player.is_paused()
+            && !self.current_loading()
+            && !crate::devicesync::remote_in_charge();
         let pos = self.current_position();
         // Read the position first: this empties mpv's playlist, which resets `time-pos`.
         //
@@ -2750,10 +2763,57 @@ impl AppState {
         let _ = self.player.stop();
         let mut q = self.queue.lock().await;
         q.lookahead_loaded = None;
-        if let Some(item) = q.items.get(q.current) {
-            if q.duration > 0.0 && pos > 1.0 && pos < q.duration {
-                *self.pending_seek.lock().unwrap() = Some((item.video_id.clone(), pos));
+        let Some(item) = q.items.get(q.current) else { return DeviceLoss::Held };
+        let mut slot = self.device_retry.lock().unwrap();
+        let earlier = slot.take().filter(|r| r.gen == seen);
+        if earlier.as_ref().is_some_and(|r| r.waiting) {
+            // The gapless lookahead failing on the same device, right behind its track.
+            *slot = earlier;
+            return DeviceLoss::Waiting { say: false };
+        }
+        let (at, tries) = device_outage(earlier.as_ref(), pos, q.duration);
+        if at > 0.0 {
+            *self.pending_seek.lock().unwrap() = Some((item.video_id.clone(), at));
+        }
+        let Some(&delay) = DEVICE_RETRY_DELAYS.get(tries).filter(|_| sounding) else {
+            // Kept as spent: another failure of this same play must not start a new round.
+            *slot = earlier;
+            return DeviceLoss::Held;
+        };
+        *slot = Some(DeviceRetry { gen: seen, at, tries: tries + 1, waiting: true });
+        drop(slot);
+        drop(q);
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(delay).await;
+            me.retry_audio_device(seen).await;
+        });
+        DeviceLoss::Waiting { say: tries == 1 }
+    }
+
+    /// Load the track the audio device took down again, where it was, unless the listener has
+    /// touched the player since: a skip or a play moves the generation, a pause sets mpv's flag.
+    async fn retry_audio_device(self: &std::sync::Arc<Self>, seen: u64) {
+        let gen = seen + 1;
+        {
+            let mut slot = self.device_retry.lock().unwrap();
+            let Some(retry) = slot.as_mut().filter(|r| r.gen == seen && r.waiting) else { return };
+            if self.player.is_paused()
+                || !self.player.is_idle()
+                || self
+                    .generation
+                    .compare_exchange(seen, gen, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_err()
+            {
+                *slot = None;
+                return;
             }
+            retry.gen = gen;
+            retry.waiting = false;
+            tracing::info!(attempt = retry.tries, at = retry.at, "trying the audio device again");
+        }
+        if self.start_current(gen).await {
+            self.prime_lookahead(gen).await;
         }
     }
 
@@ -2770,6 +2830,11 @@ impl AppState {
         let Some(video_id) = video_id else { return };
         tracing::warn!(video_id = %video_id, "lookahead stream died, evicting its cached URL");
         self.db.evict_stream(&video_id);
+    }
+
+    /// The next track is not loaded after all, through no fault of its URL.
+    pub async fn on_lookahead_dropped(&self) {
+        self.queue.lock().await.lookahead_loaded = None;
     }
 
     /// Whether a `start_current` for the current generation is still resolving or loading
@@ -2928,11 +2993,19 @@ impl AppState {
         }
         // Every change of track lands here, so this is where one fades in over the track playing
         // (#488). Not a starving track reloaded where it is (`on_starving`): faded in over itself,
-        // the song plays twice, a second apart. Matched in place: a `player::Error` held in a
-        // binding makes this future !Send.
+        // the song plays twice, a second apart. Nor one the audio device took down
+        // (`on_audio_device_lost`), which is the same play too. Matched in place: a
+        // `player::Error` held in a binding makes this future !Send.
         let gain = self.track_gain(data.loudness_db);
         let in_place = seek.is_some()
-            && self.queue.lock().await.starved.as_ref().is_some_and(|(id, _)| *id == item.video_id);
+            && (self
+                .queue
+                .lock()
+                .await
+                .starved
+                .as_ref()
+                .is_some_and(|(id, _)| *id == item.video_id)
+                || self.device_retry.lock().unwrap().as_ref().is_some_and(|r| r.gen == gen));
         // The reload is the same play: a pause pressed while its link resolved stays a pause.
         let resume = !(in_place && self.player.is_paused());
         // Nor into or out of a podcast: both decks share one speed, and a show has its own.
@@ -5163,6 +5236,8 @@ impl AppState {
     /// that would bring the music back after the listener asked for it to stop.
     pub(crate) fn pause_for_sleep(&self) {
         self.auto_paused.store(false, Ordering::Relaxed);
+        // Nor may music waiting for its audio device come back after that.
+        self.device_retry.lock().unwrap().take();
         if self.is_playing.load(Ordering::Relaxed) {
             let _ = self.player.pause();
         }
@@ -5188,9 +5263,15 @@ impl AppState {
             if let Some(item) = self.current_item().await {
                 *self.pending_seek.lock().unwrap() = Some((item.video_id, position));
                 self.latest_position.store(position.to_bits(), Ordering::SeqCst);
+                // Waiting for its audio device: that is where it comes back too.
+                if let Some(retry) = self.device_retry.lock().unwrap().as_mut() {
+                    retry.at = position;
+                }
             }
             return Ok(());
         }
+        // It plays, so whatever outage it had is over.
+        self.device_retry.lock().unwrap().take();
         let from = self.current_position();
         self.player.seek(position).map_err(|e| e.to_string())?;
         self.note_replay(from, position).await;
@@ -5866,6 +5947,50 @@ fn skip_reason(e: &ResolveError) -> &'static str {
         | ResolveError::GuestSignIn => "sign-in needed",
         _ => "unavailable",
     }
+}
+
+/// How long after the audio device fails each try to bring the music back waits. A Bluetooth
+/// speaker takes a few seconds to be ready; past the last one it is up to the listener.
+const DEVICE_RETRY_DELAYS: [std::time::Duration; 5] = [
+    std::time::Duration::from_millis(500),
+    std::time::Duration::from_secs(1),
+    std::time::Duration::from_secs(2),
+    std::time::Duration::from_secs(4),
+    std::time::Duration::from_secs(8),
+];
+
+/// See [`AppState::on_audio_device_lost`].
+struct DeviceRetry {
+    /// The generation this belongs to: the failed play's while waiting, the reload's after.
+    gen: u64,
+    /// Where the track was, in seconds.
+    at: f64,
+    /// Tries spent, this one included.
+    tries: usize,
+    /// The timer has not fired yet.
+    waiting: bool,
+}
+
+/// Where a track that lost its audio device resumes (0 when that is not known), and how many tries
+/// this outage has already had. `earlier` is the try that loaded the file that just failed.
+fn device_outage(earlier: Option<&DeviceRetry>, pos: f64, duration: f64) -> (f64, usize) {
+    match earlier {
+        // It never sounded, so mpv's position and length say nothing: keep the ones it was given.
+        Some(r) if pos <= r.at + 1.0 => (r.at, r.tries),
+        // It did sound since, so this is a new outage.
+        _ if duration > 0.0 && pos > 1.0 && pos < duration => (pos, 0),
+        _ => (0.0, 0),
+    }
+}
+
+/// What became of a track whose audio device went away.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeviceLoss {
+    /// It stays where it is until the listener presses play.
+    Held,
+    /// It comes back by itself if the device does. `say` once the first try has failed: most
+    /// outages end with it, and then there is nothing to tell.
+    Waiting { say: bool },
 }
 
 /// Marks a `start_current` in [`AppState::loading`] from its first line until it loads or
@@ -7166,6 +7291,22 @@ mod tests {
         assert_eq!(ids, ["a", "b", "x1", "x2", "x3", "y1"]);
         // Still on the snapshot, so un-shuffle keeps them.
         assert_eq!(q.shuffle_orig.as_ref().unwrap().len(), 6);
+    }
+
+    /// A soundbar that connects mid-song: every try of one outage resumes at the same second and
+    /// counts, and a later outage of the same song starts over from where it had got to.
+    #[test]
+    fn a_lost_audio_device_keeps_the_place_and_counts_its_tries() {
+        use super::{device_outage, DeviceRetry, DEVICE_RETRY_DELAYS};
+        assert_eq!(device_outage(None, 79.7, 210.0), (79.7, 0));
+        assert_eq!(device_outage(None, 79.7, 0.0), (0.0, 0), "the last track's position");
+        let retry = DeviceRetry { gen: 2, at: 79.7, tries: 3, waiting: false };
+        // mpv never learned the length of a file whose output did not open.
+        assert_eq!(device_outage(Some(&retry), 79.7, 0.0), (79.7, 3));
+        assert_eq!(device_outage(Some(&retry), 0.0, 210.0), (79.7, 3));
+        assert_eq!(device_outage(Some(&retry), 120.0, 210.0), (120.0, 0));
+        let total: std::time::Duration = DEVICE_RETRY_DELAYS.iter().sum();
+        assert!(total.as_secs() < 20, "music must not start long after the listener gave up");
     }
 
     // `on_track_failed` retries a track once and marks it. Without a reset that reads as "once,

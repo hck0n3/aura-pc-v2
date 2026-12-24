@@ -218,7 +218,9 @@ fn consecutive_gapless_tracks_keep_their_boundary_notes() {
                     PlayerEvent::Error(error)
                     | PlayerEvent::TrackFailed(error)
                     | PlayerEvent::LookaheadFailed(error) => panic!("gapless playback: {error}"),
-                    PlayerEvent::AudioDeviceLost => panic!("gapless audio output lost"),
+                    PlayerEvent::LookaheadDropped | PlayerEvent::AudioDeviceLost { .. } => {
+                        panic!("gapless audio output lost")
+                    }
                     _ => {}
                 }
             }
@@ -352,7 +354,9 @@ fn automatic_crossfade_runs_both_effected_decks_in_real_time() {
                 PlayerEvent::Error(error)
                 | PlayerEvent::TrackFailed(error)
                 | PlayerEvent::LookaheadFailed(error) => panic!("crossfade playback: {error}"),
-                PlayerEvent::AudioDeviceLost => panic!("crossfade audio output lost"),
+                PlayerEvent::LookaheadDropped | PlayerEvent::AudioDeviceLost { .. } => {
+                    panic!("crossfade audio output lost")
+                }
                 _ => {}
             }
         }
@@ -687,7 +691,9 @@ fn ended(events: &mut UnboundedReceiver<PlayerEvent>, count: &mut usize) {
             PlayerEvent::Error(error)
             | PlayerEvent::TrackFailed(error)
             | PlayerEvent::LookaheadFailed(error) => panic!("playback: {error}"),
-            PlayerEvent::AudioDeviceLost => panic!("audio output lost"),
+            PlayerEvent::LookaheadDropped | PlayerEvent::AudioDeviceLost { .. } => {
+                panic!("audio output lost")
+            }
             _ => {}
         }
     }
@@ -963,4 +969,54 @@ fn buffering_after_seeks_is_not_starving() {
     // Otherwise this passes on a link that never ran dry at all.
     assert!(dry_outs >= 2 * super::starve::COUNT, "only {dry_outs} dry-outs");
     assert_eq!(starving(&seen), 0, "{seen:?}");
+}
+
+/// An output that is there and will not open, as a Bluetooth speaker is for its first seconds.
+fn break_output(m: &Mpv) {
+    m.set_property("ao", "alsa").unwrap();
+    m.set_property("audio-device", "alsa/hw:99").unwrap();
+}
+
+fn mend_output(m: &Mpv) {
+    m.set_property("audio-device", "auto").unwrap();
+    m.set_property("ao", "null").unwrap();
+}
+
+/// The event `wanted` picks out, or a panic after five seconds.
+fn wait_event(
+    events: &mut UnboundedReceiver<PlayerEvent>,
+    what: &str,
+    wanted: fn(&PlayerEvent) -> bool,
+) {
+    wait_for(what, 5.0, || std::iter::from_fn(|| events.try_recv().ok()).any(|e| wanted(&e)));
+}
+
+/// What the app builds its retry on: a device that will not open leaves mpv idle and *not* paused
+/// (which is how it tells music that was sounding from music that was not), and the same file
+/// loaded again once the device works plays from where it was.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_track_comes_back_once_its_audio_device_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.wav");
+    wav(&a, 30.0, |t| tone(220.0, t));
+    let mut p = Player::new(dir.path().to_str().unwrap()).unwrap();
+    let mut events = p.take_events().unwrap();
+    let load = |p: &Player| {
+        p.load(a.to_str().unwrap(), &HashMap::new(), None, Some(12.0), false).unwrap();
+        p.play().unwrap();
+    };
+    break_output(p.mpv());
+    load(&p);
+    wait_event(&mut events, "device lost", |e| matches!(e, PlayerEvent::AudioDeviceLost { .. }));
+    p.stop().unwrap();
+    wait_for("idle", 5.0, || p.is_idle());
+    assert!(!p.is_paused());
+
+    mend_output(p.mpv());
+    load(&p);
+    wait_for("playing again", 5.0, || {
+        p.mpv().get_property::<f64>("time-pos").unwrap_or(0.0) > 12.2
+    });
+    p.stop().unwrap();
 }
