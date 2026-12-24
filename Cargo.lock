@@ -457,6 +457,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-reco"
+version = "1.5.0-rc.2"
+dependencies = [
+ "fancy-regex",
+ "indexmap 2.14.0",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "auto-launch"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
