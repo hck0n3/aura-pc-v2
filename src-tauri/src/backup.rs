@@ -55,7 +55,8 @@ const TABLES: [(&str, &str); 13] = [
         "name IN ('dislikes', 'hidden_names', 'artist_taste_edits', 'followed_artists', \
          'soft_like_log', 'quick_skip_log', 'song_chain_memory', 'continuation_skip_memory', \
          'route_taste', 'queue_model', 'queue_tuning', 'queue_hit_stats', 'user_artist_faith', \
-         'search_memory', 'home_impressions', 'taste_mix_served', 'weekly_history')",
+         'search_memory', 'home_impressions', 'taste_mix_served', 'weekly_history', \
+         'suggestion_memory')",
     ),
     ("shuffle_laps", "1"),
     ("shuffle_heard", "1"),
@@ -98,6 +99,7 @@ const SETTINGS: &[&str] = &[
     "mini_compact",
     "music_videos",
     "normalize_volume",
+    "onboarding_genres",
     "pinnedPodcasts",
     "play_on_start",
     "podcastProgress",

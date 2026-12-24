@@ -22,6 +22,7 @@ use crate::state::{
     is_local_playlist, AppState, LOCAL_PLAYLIST_PREFIX, ON_REPEAT_ID, ON_REPEAT_LIMIT,
     ON_REPEAT_WINDOW_SECS,
 };
+use crate::suggestion_memory;
 use crate::taste::HiddenName;
 
 type St<'a> = State<'a, Arc<AppState>>;
@@ -1875,11 +1876,10 @@ pub async fn get_playlist_suggestions(
     token: Option<String>,
 ) -> Result<PlaylistSuggestions, String> {
     let client = metadata_client(&state)?;
-    state
-        .it
-        .playlist_suggestions(client, &playlist_id, token.as_deref())
-        .await
-        .map_err(|e| e.to_string())
+    let batch = state.it.playlist_suggestions(client, &playlist_id, token.as_deref()).await;
+    let mut batch = batch.map_err(|e| e.to_string())?;
+    batch.items = suggestion_memory::sorted(&state.db, &playlist_id, batch.items);
+    Ok(batch)
 }
 
 /// An album page. `id` is the album browseId (`MPRE…`).

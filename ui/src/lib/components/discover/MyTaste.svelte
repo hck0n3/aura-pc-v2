@@ -9,6 +9,7 @@
 		PinIcon,
 		UserLove01Icon
 	} from '@hugeicons/core-free-icons';
+	import LikedGenres from './LikedGenres.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
@@ -80,7 +81,8 @@
 {:else if !taste}
 	{#each Array(8) as _, i (i)}<TrackRowSkeleton />{/each}
 {:else if empty}
-	<p class="text-sm text-muted-foreground">{t('discover.taste.empty')}</p>
+	<p class="mb-8 text-sm text-muted-foreground">{t('discover.taste.empty')}</p>
+	<LikedGenres onchange={load} />
 {:else}
 	<p class="mb-6 max-w-2xl text-sm text-muted-foreground">{t('discover.taste.intro')}</p>
 	<div class="content-in grid gap-8 lg:grid-cols-[3fr_2fr]">
@@ -143,4 +145,5 @@
 			{/if}
 		</div>
 	</div>
+	<div class="mt-10"><LikedGenres onchange={load} /></div>
 {/if}

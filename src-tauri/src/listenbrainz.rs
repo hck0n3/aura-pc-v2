@@ -47,7 +47,7 @@ fn root_or_default(root: &str) -> String {
     if root.is_empty() { DEFAULT_ROOT } else { root }.to_owned()
 }
 
-const USER_AGENT: &str =
+pub(crate) const USER_AGENT: &str =
     concat!("Aura/", env!("CARGO_PKG_VERSION"), " (https://github.com/hck0n3/aura-pc-v2)");
 
 /// The `track_metadata` object for one listen. `video_id` feeds `origin_url` for YouTube tracks
@@ -207,15 +207,33 @@ pub async fn connect(state: Arc<AppState>, token: String, url: String) -> Result
     state.lastfm.set_token(Some((url, token)));
     tracing::info!(user = %username, "listenbrainz connected");
     emit_state(&state.app, true, Some(&username), None);
+    crate::listenbrainz_taste::account_changed(&state);
     Ok(())
 }
 
-pub fn disconnect(state: &AppState) {
+pub(crate) struct Account {
+    pub root: String,
+    pub user: String,
+    pub token: String,
+}
+
+/// Who is connected, and where.
+pub(crate) fn account(db: &crate::db::Db) -> Option<Account> {
+    let stored = |key| db.get_setting(key).filter(|s| !s.is_empty());
+    Some(Account {
+        root: root_or_default(&stored("listenbrainz_url").unwrap_or_default()),
+        user: stored("listenbrainz_username")?,
+        token: stored("listenbrainz_token")?,
+    })
+}
+
+pub fn disconnect(state: &Arc<AppState>) {
     state.db.set_setting("listenbrainz_token", "");
     state.db.set_setting("listenbrainz_username", "");
     state.db.set_setting("listenbrainz_url", "");
     state.lastfm.set_token(None);
     emit_state(&state.app, false, None, None);
+    crate::listenbrainz_taste::account_changed(state);
 }
 
 pub fn status(state: &AppState) -> serde_json::Value {

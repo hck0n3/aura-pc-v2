@@ -330,6 +330,8 @@
 		"about_songs": "{name} es un artista musical. Canciones populares: {songs}."
 	},
 	"library": {
+		"suggestion_reject": "No sugerir {title} para esta lista",
+		"suggestion_rejected": "Ya no se sugerirá para esta lista",
 		"title": "Biblioteca",
 		"songs_tab": "Canciones",
 		"playlists_tab": "Playlists",
@@ -814,6 +816,10 @@
 			"lb_open_profile": "Abre tu perfil de ListenBrainz",
 			"lb_disconnected": "Conecta tu cuenta de ListenBrainz para enviarle lo que escuchas.",
 			"lb_validating": "Verificando ese token con ListenBrainz.",
+			"lb_taste": "Mejorar recomendaciones con ListenBrainz",
+			"lb_taste_hint": "Usa tus artistas más escuchados y tus canciones favoritas de ListenBrainz para afinar tus recomendaciones. Lo que escuchas en Aura siempre cuenta más.",
+			"lb_taste_unread": "Aún no se ha leído. Se lee al activarlo y una vez al día.",
+			"lb_taste_read": "Última lectura: {date}. {count} artistas en uso.",
 			"lb_token_hint": "Pega tu token de usuario aquí. Puedes copiarlo desde la pagina de ajustes de ListenBrainz.",
 			"lb_open_settings": "Abrir los ajustes de ListenBrainz",
 			"lb_token_placeholder": "Token de usuario de ListenBrainz",
@@ -2036,6 +2042,44 @@
 		"copied": "Código copiado."
 	},
 	"discover": {
+		"genres": {
+			"pop": "Pop",
+			"rock": "Rock",
+			"hip_hop": "Hip-Hop / Rap",
+			"rnb": "R&B",
+			"electronic": "Electrónica",
+			"reggaeton": "Reggaetón",
+			"latin": "Latina",
+			"trap": "Trap",
+			"kpop": "K-Pop",
+			"indie": "Indie",
+			"jazz": "Jazz",
+			"classical": "Clásica",
+			"country": "Country",
+			"metal": "Metal",
+			"christian": "Cristiana / Gospel",
+			"salsa": "Salsa",
+			"bachata": "Bachata",
+			"banda": "Banda / Regional",
+			"blues": "Blues",
+			"folk": "Folk",
+			"punk": "Punk",
+			"soul": "Soul",
+			"funk": "Funk",
+			"lofi": "Lo-fi"
+		},
+		"liked": {
+			"title": "¿Qué música te gusta?",
+			"hint": "Opcional. Le da a Aura por dónde empezar, y lo que escuchas siempre cuenta más.",
+			"artists": "Artistas que te pueden gustar",
+			"follow": "Seguir a {count}",
+			"done": "Listo. Aura ya lo toma en cuenta.",
+			"failed": "No se pudieron buscar artistas. Prueba otra vez en un momento.",
+			"home_title": "Dile a Aura qué te gusta",
+			"home_note": "Elige unos géneros y artistas, y tus recomendaciones empiezan por ahí.",
+			"home_go": "Elegir",
+			"home_later": "Ahora no"
+		},
 		"title": "Descubrir",
 		"tabs": {
 			"releases": "Novedades",
@@ -2053,6 +2097,7 @@
 			"count_hint": "El aleatorio no repite una canción hasta que hayan sonado todas"
 		},
 		"mix": {
+			"remove_one": "Quitar sugerencia",
 			"name": "Mezcla inteligente",
 			"desc": "Aleatorio con canciones nuevas que encajan con esta lista",
 			"making": "Buscando canciones que encajen…",

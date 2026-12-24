@@ -897,6 +897,14 @@ export const getPlaylistMore = (token: string, total?: number) =>
 /** `token` is `PlaylistPage.suggestions`, the last batch's `refresh`, or nothing at all. */
 export const getPlaylistSuggestions = (playlistId: string, token?: string) =>
 	invoke<PlaylistSuggestions>('get_playlist_suggestions', { playlistId, token });
+/** Turned down for that list only, until it is undone. */
+export const suggestionRejected = (playlistId: string, videoId: string) =>
+	invoke<void>('suggestion_rejected', { playlistId, videoId });
+export const suggestionForgiven = (playlistId: string, videoId: string) =>
+	invoke<void>('suggestion_forgiven', { playlistId, videoId });
+/** On screen today: another day they come after the ones not seen yet. */
+export const suggestionsSeen = (playlistId: string, videoIds: string[]) =>
+	invoke<void>('suggestions_seen', { playlistId, videoIds });
 /**
  * videoId → the ids of the playlists you own that hold it. Read straight from local SQLite, so it
  * answers instantly and is empty until `syncPlaylistIndex` has filled it in at least once.
@@ -1940,6 +1948,12 @@ export interface ListenBrainzProfile {
 	url: string;
 	listens: number;
 }
+/** `readAt` in milliseconds; null when it was not read yet. */
+export type ListenBrainzTaste = { enabled: boolean; readAt: number | null; artists: number };
+export const listenbrainzTaste = () => invoke<ListenBrainzTaste>('listenbrainz_taste');
+/** Answers once it has been read. */
+export const setListenbrainzTaste = (enabled: boolean) =>
+	invoke<ListenBrainzTaste>('set_listenbrainz_taste', { enabled });
 /** `null` when not connected or ListenBrainz didn't answer. */
 export const listenbrainzProfile = () => invoke<ListenBrainzProfile | null>('listenbrainz_profile');
 
@@ -2225,6 +2239,13 @@ export interface MyTaste {
 	maxPins: number;
 }
 export type TasteCorrection = 'pin' | 'unpin' | 'less' | 'enough' | 'forget';
+/** The genres to choose from (`discover.genres.<id>`) and the ones chosen. */
+export const likedGenres = () => invoke<{ offered: string[]; picked: string[] }>('liked_genres');
+export const setLikedGenres = (genres: string[]) => invoke<void>('set_liked_genres', { genres });
+export const artistsOfGenres = (genres: string[]) =>
+	invoke<BrowseItem[]>('artists_of_genres', { genres });
+export const followForTaste = (artists: [string, string][]) =>
+	invoke<void>('follow_for_taste', { artists });
 export const myTaste = () => invoke<MyTaste>('my_taste');
 /** `null` when no more artists can be pinned. */
 export const correctTaste = (artist: LearnedArtist, correction: TasteCorrection) =>

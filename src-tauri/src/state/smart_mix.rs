@@ -216,7 +216,7 @@ impl AppState {
         }));
         let lanes = tokio::time::timeout(SEARCH_LIMIT, related).await.unwrap_or_default();
         let mut found = blend(lanes.into_iter().flatten().collect());
-        self.keep_new(&mut found, list);
+        self.keep_new(&mut found, list, source_id);
         let online = !source_id.is_empty() && !super::is_local_playlist(source_id);
         if found.len() < limit && online {
             let more = self.it.playlist_suggestions(client, source_id, None);
@@ -225,7 +225,7 @@ impl AppState {
                     item.suggested = Some(String::new());
                 }
                 found.extend(page.items);
-                self.keep_new(&mut found, list);
+                self.keep_new(&mut found, list, source_id);
             }
         }
 
@@ -243,9 +243,11 @@ impl AppState {
         found
     }
 
-    /// Drop what the user already has: in the list, in another playlist, heard, liked or disliked.
+    /// Drop what the user already has: in the list, in another playlist, heard, liked or disliked,
+    /// and what they turned down for this list.
     /// Blocked artists never get here, the YouTube client leaves them out.
-    fn keep_new(&self, songs: &mut Vec<SongItem>, list: &[SongItem]) {
+    fn keep_new(&self, songs: &mut Vec<SongItem>, list: &[SongItem], source_id: &str) {
+        let rejected = crate::suggestion_memory::rejected(&self.db, source_id);
         let mut keys: HashSet<String> = list.iter().map(key).collect();
         let ids: HashSet<&str> = list.iter().map(|i| i.video_id.as_str()).collect();
         let heard: HashSet<String> = self.db.play_counts(0).into_iter().map(|(id, _)| id).collect();
@@ -254,6 +256,7 @@ impl AppState {
         let disliked = crate::taste::dislikes(&self.db);
         songs.retain(|s| {
             let had = ids.contains(s.video_id.as_str())
+                || rejected.contains(&s.video_id)
                 || heard.contains(&s.video_id)
                 || saved.contains_key(&s.video_id)
                 || matches!(s.rating, Some(Rating::Like | Rating::Dislike))

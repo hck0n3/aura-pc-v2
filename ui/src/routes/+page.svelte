@@ -30,6 +30,7 @@
 	import ForgottenFavourites from '$lib/components/ForgottenFavourites.svelte';
 	import FamiliarArtists from '$lib/components/FamiliarArtists.svelte';
 	import PodcastRail from '$lib/components/PodcastRail.svelte';
+	import TasteInvite from '$lib/components/TasteInvite.svelte';
 	import DayMixes from '$lib/components/DayMixes.svelte';
 	import LiveNow from '$lib/components/LiveNow.svelte';
 	import HomeLayoutDialog from '$lib/components/HomeLayoutDialog.svelte';
@@ -570,6 +571,7 @@
 		     Space is the only thing between sections, no rules (#319), so it has to be generous:
 		     any closer than gap-12 and a heading reads as the caption of the row above it. -->
 		<div class="content-in flex flex-col gap-12">
+			{#if !selected}<TasteInvite />{/if}
 			{#each visible as block (block.id)}
 				{#if block.shelf}
 					<Shelf
