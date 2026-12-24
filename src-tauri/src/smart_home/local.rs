@@ -84,8 +84,7 @@ fn day_mix(me: &Listener, forgotten: &[BrowseItem]) -> Option<Shelf> {
 
     let of_day = cards(me, day_mix::of_this_day(me.plays(), clock));
     let own_day = of_day.len() >= MIN_SONGS;
-    let own =
-        if own_day { of_day } else { cards(me, day_mix::of_this_hour(me.plays(), clock)) };
+    let own = if own_day { of_day } else { cards(me, day_mix::of_this_hour(me.plays(), clock)) };
     let seed = (day * 10 + part as i64) as u64;
     let songs = day_mix::mix(&own, &pool, seed, |c| &c.id)?;
     if !own_day {
@@ -104,9 +103,7 @@ fn style_mix(db: &Db, me: &Listener) -> Option<Shelf> {
     let mut songs = most_played(me, month..i64::MAX, STYLE_PLAYED);
     songs.extend(taste::likes(db).into_iter().take(STYLE_LIBRARY).map(|l| l.song.into()));
     let mut seen = HashSet::new();
-    songs.retain(|c| {
-        !me.just_heard.contains(&c.id) && !me.hides(c) && seen.insert(c.id.clone())
-    });
+    songs.retain(|c| !me.just_heard.contains(&c.id) && !me.hides(c) && seen.insert(c.id.clone()));
     let songs = on_repeat::rest(songs, &me.tired, |c| &c.id);
     let mut by_style: HashMap<String, Vec<BrowseItem>> = HashMap::new();
     for card in songs {

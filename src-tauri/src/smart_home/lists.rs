@@ -90,8 +90,7 @@ fn seeds(db: &Db, me: &Listener) -> Vec<Song> {
         .iter()
         .map(|l| Song { saved_at_ms: Some(l.at_ms), ..taste::song_of(&l.song) })
         .collect();
-    let mut seeds =
-        taste_seeds::seeds(me.plays(), &liked, &me.disliked, &edits, me.clock.now_ms);
+    let mut seeds = taste_seeds::seeds(me.plays(), &liked, &me.disliked, &edits, me.clock.now_ms);
     seeds.retain(|s| is_youtube_song(&s.id));
     seeds
 }
@@ -116,8 +115,7 @@ async fn after(from: &Reach, seed: &str, related: bool) -> Option<Vec<BrowseItem
     let mut seen = HashSet::new();
     songs.retain(|s| is_youtube_song(&s.video_id) && seen.insert(s.video_id.clone()));
     let asked: Vec<Song> = songs.iter().map(taste::song_of).collect();
-    let ai =
-        ai_music::made_with_ai(&from.db, &from.it, &from.clients, &[], &asked, AI_WAIT).await;
+    let ai = ai_music::made_with_ai(&from.db, &from.it, &from.clients, &[], &asked, AI_WAIT).await;
     songs.retain(|s| !ai.contains(&s.video_id));
     Some(songs.into_iter().map(BrowseItem::from).collect())
 }

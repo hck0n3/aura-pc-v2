@@ -193,6 +193,11 @@ pub fn opened(prefs: &mut Prefs, name: &str, id: Option<&str>, thumbnail: Option
     save(prefs, entry, now);
 }
 
+/// One search the listener took out of their list.
+pub fn forget_search(prefs: &mut Prefs, text: &str) {
+    prefs.remove(&format!("q:{}", key(text)));
+}
+
 pub fn forget_artist(prefs: &mut Prefs, name: &str) {
     let k = key(name);
     if k.is_empty() {

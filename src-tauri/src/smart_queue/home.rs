@@ -113,10 +113,7 @@ impl Listener {
             let lean =
                 route.as_ref().map_or(0.0, |r| r.lean(by.primary(), Some(&card.title), None));
             let lift = here.as_ref().map_or(0.0, |h| h.home_lift(&card.id, by.primary()));
-            let score = self.score(&card)
-                + lean * ROUTE_WEIGHT
-                + lift
-                + rng.gen::<f64>() * CHANCE;
+            let score = self.score(&card) + lean * ROUTE_WEIGHT + lift + rng.gen::<f64>() * CHANCE;
             (score, by.artists.first().and_then(|a| a.id.clone()), card)
         });
         spread(scored.collect())
@@ -138,9 +135,10 @@ impl Listener {
             "artist" => self.disliked.artists.contains(&card.id),
             _ => {
                 self.disliked.albums.contains(&card.id)
-                    || song.artists.iter().any(|a| {
-                        a.id.as_ref().is_some_and(|id| self.disliked.artists.contains(id))
-                    })
+                    || song
+                        .artists
+                        .iter()
+                        .any(|a| a.id.as_ref().is_some_and(|id| self.disliked.artists.contains(id)))
             }
         }
     }

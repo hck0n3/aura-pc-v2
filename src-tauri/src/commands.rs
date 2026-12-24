@@ -16,6 +16,7 @@ use aura_reco::dislikes::Kind as HiddenKind;
 use aura_reco::soft_like_log::Source as SoftLikeSource;
 
 use crate::request::session;
+use crate::search_memory;
 use crate::state::likes::{HiddenItem, LessOf};
 use crate::state::{
     is_local_playlist, AppState, LOCAL_PLAYLIST_PREFIX, ON_REPEAT_ID, ON_REPEAT_LIMIT,
@@ -78,7 +79,7 @@ pub async fn search(
     let client = state.clients.get(innertube::METADATA_CLIENT).ok_or("metadata client missing")?;
     let result =
         state.it.search_songs(client, &query, record_history).await.map_err(|e| e.to_string())?;
-    Ok(result.items)
+    Ok(search_memory::songs(&state.db, &query, result.items))
 }
 
 /// Search video uploads only: the Videos shelf and its "Show more" page (#209, #266). Never
@@ -107,14 +108,16 @@ pub async fn search_all(
     record_history: bool,
 ) -> Result<SearchResults, String> {
     let client = metadata_client(&state)?;
-    state.it.search_all(client, &query, record_history).await.map_err(|e| e.to_string())
+    let found = state.it.search_all(client, &query, record_history).await;
+    Ok(search_memory::results(&state.db, &query, found.map_err(|e| e.to_string())?))
 }
 
 /// Typeahead completions + a few matching rows, signed in (see `InnerTube::search_suggestions`).
 #[tauri::command]
 pub async fn search_suggestions(state: St<'_>, query: String) -> Result<SearchSuggestions, String> {
     let client = metadata_client(&state)?;
-    state.it.search_suggestions(client, &query).await.map_err(|e| e.to_string())
+    let found = state.it.search_suggestions(client, &query).await;
+    Ok(search_memory::suggestions(&state.db, &query, found.map_err(|e| e.to_string())?))
 }
 
 /// Filtered "Show more" search for one category (albums / artists / playlists).

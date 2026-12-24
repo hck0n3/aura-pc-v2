@@ -109,8 +109,7 @@ async fn mix_of(
         songs.into_iter().map(BrowseItem::from).filter(|c| !me.hides(c)).collect();
     let related = on_repeat::rest(related, &me.tired, |c| &c.id);
     let fit = seed_fit(me, seed, taste);
-    let fitting: Vec<BrowseItem> =
-        related.iter().filter(|c| fits(me, &fit, c)).cloned().collect();
+    let fitting: Vec<BrowseItem> = related.iter().filter(|c| fits(me, &fit, c)).cloned().collect();
     let pick = |songs: &[BrowseItem], fresh: bool| {
         let mut seen = HashSet::from([seed.id.as_str()]);
         let mut rng = rand::thread_rng();
@@ -254,9 +253,8 @@ fn song_seeds(from: &Reach, me: &Listener, since: i64) -> Vec<Seed> {
     liked.shuffle(&mut rand::thread_rng());
     songs.extend(liked);
     let mut seen = HashSet::new();
-    let hidden = |s: &Song| {
-        me.disliked.hides(s, taste::same_song(&s.title, s.primary()).as_deref())
-    };
+    let hidden =
+        |s: &Song| me.disliked.hides(s, taste::same_song(&s.title, s.primary()).as_deref());
     songs.retain(|s| is_youtube_song(&s.id) && !hidden(s) && seen.insert(s.id.clone()));
     let seeds = songs
         .into_iter()
@@ -321,7 +319,8 @@ async fn cards_like(from: &Reach, me: &Listener, seed: &Seed) -> Vec<BrowseItem>
             let mut cards =
                 distinct(from.it.related_cards(client, &seed.id).await.unwrap_or_default());
             cards.shuffle(&mut rand::thread_rng());
-            let mut left = HashMap::from([("song", 10), ("album", 5), ("artist", 3), ("playlist", 3)]);
+            let mut left =
+                HashMap::from([("song", 10), ("album", 5), ("artist", 3), ("playlist", 3)]);
             cards.retain(|c| {
                 let left = left.entry(c.kind).or_insert(0);
                 *left -= 1;
@@ -350,13 +349,9 @@ async fn cards_like(from: &Reach, me: &Listener, seed: &Seed) -> Vec<BrowseItem>
 // --- this time of the year --------------------------------------------------------------------
 
 /// The lists of Christmas, of Holy Week, of the summer… for what this listener hears.
-pub async fn seasonal(
-    from: &Reach,
-    me: &Listener,
-    spanish: bool,
-    southern: bool,
-) -> Vec<Shelf> {
-    let whom = format!("{}{}", if spanish { "es" } else { "en" }, if southern { "-south" } else { "" });
+pub async fn seasonal(from: &Reach, me: &Listener, spanish: bool, southern: bool) -> Vec<Shelf> {
+    let whom =
+        format!("{}{}", if spanish { "es" } else { "en" }, if southern { "-south" } else { "" });
     once_a_day(from, me, "seasonal", &whom, || async {
         let Some(client) = from.client() else { return Vec::new() };
         let season = seasonal_shelf::season_of(me.clock.day_of(me.clock.now_ms), southern);
@@ -366,8 +361,7 @@ pub async fn seasonal(
         let taste = seasonal_shelf::taste_of(&me.facts, &recent);
         let queries = seasonal_shelf::queries(season, taste, spanish);
         let search = |category: &'static str| {
-            let asked =
-                queries.iter().map(move |q| from.it.search_cards(client, q, category));
+            let asked = queries.iter().map(move |q| from.it.search_cards(client, q, category));
             async move {
                 let lists = join_all(asked).await.into_iter().map(Result::unwrap_or_default);
                 seasonal_shelf::interleave(lists.collect(), |c: &BrowseItem| &c.id)

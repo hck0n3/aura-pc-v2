@@ -51,6 +51,7 @@ mod potoken;
 mod preview;
 mod request;
 mod romanize;
+mod search_memory;
 mod session;
 mod sleep;
 mod smart_home;
@@ -1758,6 +1759,10 @@ pub fn run() {
             home_taste::get_mood_shelves,
             home_taste::artist_radio,
             home_taste::discovery_station,
+            search_memory::search_made,
+            search_memory::search_opened,
+            search_memory::search_forgotten,
+            search_memory::search_seed,
             smart_home::home_shelves,
             smart_home::home_ranked,
             smart_home::home_shown,
