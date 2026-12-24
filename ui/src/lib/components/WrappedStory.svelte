@@ -125,6 +125,7 @@
 						{#each card.lines as line, i (i)}
 							<p class="text-base text-muted-foreground">{line}</p>
 						{/each}
+						{#if card.hint}<p class="text-base text-muted-foreground">{card.hint}</p>{/if}
 						{#if card.bars}
 							<div class="flex h-28 items-end gap-1" aria-hidden="true">
 								{#each card.bars as b, i (i)}

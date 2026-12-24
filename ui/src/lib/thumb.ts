@@ -24,7 +24,6 @@ export function thumb(url: string | undefined | null, px: number): string | unde
 
 // i.ytimg answers a size it doesn't have with a 404 *and* a 120x90 grey picture, which a webview
 // may load without firing `error`. Read that picture as the miss it is.
-export function isMissingThumb(e: Event): boolean {
-	const img = e.currentTarget as HTMLImageElement;
-	return img.naturalWidth === 120 && img.naturalHeight === 90;
-}
+export const isMissingThumb = (e: Event) => missingThumb(e.currentTarget as HTMLImageElement);
+export const missingThumb = (img: HTMLImageElement) =>
+	img.naturalWidth === 120 && img.naturalHeight === 90;

@@ -10,6 +10,8 @@ export interface CardView {
 	/** The one thing the card says. */
 	big?: string;
 	lines: string[];
+	/** Said in the story only: a picture has nothing to click. */
+	hint?: string;
 	stats?: { value: string; label: string }[];
 	list?: { title: string; detail: string; cover?: string | null }[];
 	cover?: string | null;
@@ -53,7 +55,8 @@ export function viewOf(
 			return {
 				kicker: periodTitle(p),
 				big: periodName(p, tag),
-				lines: [t('wrapped.intro')],
+				lines: [],
+				hint: t('wrapped.intro'),
 				cover: r.topSongs[0]?.song.thumbnail
 			};
 		case 'first_song':

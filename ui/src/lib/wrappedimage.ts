@@ -1,23 +1,26 @@
 // A recap card as a picture to share: 1080x1920, the shape of a story, drawn on a canvas on this
 // computer. Pictures that can't be read (offline, no CORS) leave their space empty.
 import type { CardView } from './wrappedview';
-import { thumb } from './thumb';
+import { missingThumb, thumb } from './thumb';
 
 const [W, H, M] = [1080, 1920, 90];
 
-async function picture(url: string | null | undefined, px: number) {
-	const src = thumb(url, px);
+async function load(src: string | undefined) {
 	if (!src) return null;
 	try {
 		const img = new Image();
 		img.crossOrigin = 'anonymous';
 		img.src = src;
 		await img.decode();
-		return img;
+		return missingThumb(img) ? null : img;
 	} catch {
 		return null;
 	}
 }
+
+/** The size asked for, or the picture as it came: not every video has a big one. */
+const picture = async (url: string | null | undefined, px: number) =>
+	(await load(thumb(url, px))) ?? load(thumb(url, 226));
 
 /** `text` in as many lines as it takes, `max` at most, the last one cut with an ellipsis. */
 function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, max: number): string[] {
