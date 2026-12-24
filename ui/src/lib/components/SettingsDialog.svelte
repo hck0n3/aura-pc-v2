@@ -34,6 +34,7 @@
 	import { blocked, karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, ui, toast, unblockArtist, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
+	import BackupSettings from '$lib/components/BackupSettings.svelte';
 	import AudioSettings from '$lib/components/AudioSettings.svelte';
 	import Changelog from '$lib/components/Changelog.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
@@ -1184,6 +1185,7 @@
 								})}
 							</div>
 						</section>
+						<BackupSettings {row} />
 						<section class={GROUP}>
 							<h3 class={LABEL}>{t('settings.sections.storage')}</h3>
 							<div data-settings-card class={CARD}>

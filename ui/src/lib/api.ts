@@ -1056,13 +1056,109 @@ export const setSongSaved = (token: string) => invoke<void>('set_song_saved', { 
 export const setAlbumSaved = (playlistId: string, saved: boolean) =>
 	invoke<void>('set_album_saved', { playlistId, saved });
 
+// --- cloud music (Rust cloud/) -------------------------------------------------------------------
+// A song in OneDrive or Dropbox is a local song (`LOCAL:aura-cloud://…`) and rides everything below
+// `isLocalId`. Rejections are short codes worded by `cloudError` in cloud.svelte.ts.
+
+export type CloudProvider = 'onedrive' | 'dropbox';
+export interface CloudAccount {
+	provider: CloudProvider;
+	connected: boolean;
+	/** The provider stopped taking the sign-in. */
+	reconnect: boolean;
+	/** The ones with music in them. `''` is the whole cloud. */
+	folders: string[];
+}
+export interface CloudStatus {
+	accounts: CloudAccount[];
+	login: {
+		provider: CloudProvider;
+		/** `component`: fetching what talks to the clouds, once. */
+		step: 'component' | 'starting' | 'browser';
+		percent: number;
+	} | null;
+	/** `toRead` is 0 while the folders are still being listed. */
+	indexing: { folders: number; songs: number; read: number; toRead: number } | null;
+	songs: number;
+	/** Songs still known by their file name alone. */
+	pending: number;
+	indexedAt: number | null;
+}
+export const cloudStatus = () => invoke<CloudStatus>('cloud_status');
+export const cloudLibrary = () => invoke<LocalLibrary>('cloud_library');
+/** Resolves once the user has signed in on the provider's page. `page` words the page they end on. */
+export const cloudConnect = (
+	provider: CloudProvider,
+	page: { doneTitle: string; doneBody: string; failedTitle: string; failedBody: string }
+) => invoke<CloudStatus>('cloud_connect', { provider, page });
+export const cloudCancel = () => invoke<void>('cloud_cancel');
+export const cloudDisconnect = (provider: CloudProvider) =>
+	invoke<CloudStatus>('cloud_disconnect', { provider });
+export const cloudBrowse = (provider: CloudProvider, path: string) =>
+	invoke<{ name: string; path: string }[]>('cloud_browse', { provider, path });
+export const cloudSetFolders = (provider: CloudProvider, folders: string[]) =>
+	invoke<CloudStatus>('cloud_set_folders', { provider, folders });
+export const cloudSync = () => invoke<void>('cloud_sync');
+export const onCloudStatus = (cb: (s: CloudStatus) => void): Promise<UnlistenFn> =>
+	listen<CloudStatus>('cloud-status', (e) => cb(e.payload));
+/** A run over the clouds ended: `ok`, or the code of what stopped it. */
+export const onCloudLibrary = (cb: (outcome: string) => void): Promise<UnlistenFn> =>
+	listen<{ outcome: string }>('cloud-library', (e) => cb(e.payload.outcome));
+
+/** Rust words its messages in English (it never learns the UI language); these come out in it. */
+function cloudText(msg: string): string {
+	switch (msg) {
+		case 'Connect your cloud again in Library, Cloud.':
+			return t('cloud.play_reconnect');
+		case "Your cloud can't be reached. Check your connection.":
+			return t('cloud.errors.offline');
+		case 'This song from your cloud could not be opened.':
+			return t('cloud.play_failed');
+	}
+	const gone = /^(.*) is no longer in your cloud$/.exec(msg);
+	return gone ? t('cloud.song_gone', { title: gone[1] }) : msg;
+}
+
+// --- backup (Rust backup.rs) ---------------------------------------------------------------------
+// `web` is this window's localStorage; Rust keeps only the keys it knows.
+
+type Web = Record<string, string>;
+export interface BackupSummary {
+	createdAt: number;
+	appVersion: string;
+	playlists: number;
+	songs: number;
+	listens: number;
+	likes: number;
+}
+export interface BackupStatus {
+	enabled: boolean;
+	weekly: boolean;
+	folder: string | null;
+	lastAt: number | null;
+	/** How the last automatic copy went. */
+	outcome: 'ok' | 'shrunk' | 'empty' | 'write_failed' | 'database' | null;
+}
+export const backupSave = (path: string, web: Web) =>
+	invoke<BackupSummary>('backup_save', { path, web });
+export const backupInspect = (path: string) => invoke<BackupSummary>('backup_inspect', { path });
+/** `keys`: every entry a restore owns; the ones missing from `entries` go back to their default. */
+export const backupRestore = (path: string, web: Web) =>
+	invoke<{ entries: Web; keys: string[] }>('backup_restore', { path, web });
+export const backupStatus = () => invoke<BackupStatus>('backup_status');
+export const backupSetAuto = (enabled: boolean, weekly: boolean, folder: string | null) =>
+	invoke<BackupStatus>('backup_set_auto', { enabled, weekly, folder });
+/** The automatic copy, when one is due (or now, with `force`). */
+export const backupAuto = (web: Web, force: boolean) =>
+	invoke<BackupStatus>('backup_auto', { web, force });
+
 // --- Spotify import (spotify.rs, import.rs, #375) ----------------------------------------------
 // Rejections are short codes (`private`, `busy`, ...) worded by `importError` in import.svelte.ts.
 
 export type ImportTier = 'pending' | 'matched' | 'check' | 'missing';
 export type ImportPhase = 'matching' | 'review' | 'creating' | 'done' | 'failed' | 'cancelled';
-/** `liked` is Liked Songs, named in the user's language on this side. */
-export type ImportListKind = 'playlist' | 'album' | 'liked';
+/** `liked` (Liked Songs) and `albums` (every saved album) are named in the user's language here. */
+export type ImportListKind = 'playlist' | 'album' | 'liked' | 'albums';
 
 export interface ImportListPreview {
 	kind: ImportListKind;
@@ -1137,6 +1233,12 @@ export type ImportResolved =
 	| { kind: 'playlist' };
 
 export const importReadLink = (link: string) => invoke<ImportPreview>('import_read', { link });
+/** Services that only show their lists to whoever is signed in to them. */
+export type ImportAccount = 'tidal' | 'amazon';
+/** Opens the service's own sign-in page in a private window and reads the library behind it.
+ *  `store` is Amazon's country (`music.amazon.es`). Nothing of the session is kept. */
+export const importSignIn = (service: ImportAccount, title: string, store?: string) =>
+	invoke<ImportPreview>('import_sign_in', { service, title, store });
 export const importReadPath = (path: string) => invoke<ImportPreview>('import_read', { path });
 /** A dropped file: the bytes go over as the raw request body (a webview drop has no path). */
 export const importReadFile = async (file: File) =>
@@ -1247,15 +1349,20 @@ export const onKaraokeModel = (cb: (m: KaraokeModelEvent) => void): Promise<Unli
 export const onPlaybackState = (cb: (s: 'playing' | 'paused') => void): Promise<UnlistenFn> =>
 	listen<'playing' | 'paused'>('playback-state', (e) => cb(e.payload));
 export const onPlaybackError = (cb: (msg: string) => void): Promise<UnlistenFn> =>
-	listen<{ message: string }>('playback-error', (e) => cb(e.payload.message));
+	listen<{ message: string }>('playback-error', (e) => cb(cloudText(e.payload.message)));
 export const onPlaybackNotice = (cb: (msg: string) => void): Promise<UnlistenFn> =>
-	listen<{ message: string }>('playback-notice', (e) => cb(e.payload.message));
+	listen<{ message: string }>('playback-notice', (e) => cb(cloudText(e.payload.message)));
 /** Custom playlist artwork applied here but refused by YouTube Music (it syncs in the background,
  *  so the failure lands long after the picker closed). */
 export const onCoverError = (cb: (msg: string) => void): Promise<UnlistenFn> =>
 	listen<{ message: string }>('cover-error', (e) => cb(e.payload.message));
 export const onImportProgress = (cb: (s: ImportSnapshot) => void): Promise<UnlistenFn> =>
 	listen<ImportSnapshot>('import-progress', (e) => cb(e.payload));
+/** How far a long read has got, in lists. */
+export const onImportReading = (
+	cb: (p: { done: number; total: number }) => void
+): Promise<UnlistenFn> =>
+	listen<{ done: number; total: number }>('import-reading', (e) => cb(e.payload));
 export const onAuthChanged = (cb: (a: Account) => void): Promise<UnlistenFn> =>
 	listen<Account>('auth-changed', (e) => cb(e.payload));
 export const onAccountSelectionRequired = (cb: () => void): Promise<UnlistenFn> =>

@@ -45,6 +45,8 @@
 	import ImportDialog from '$lib/components/ImportDialog.svelte';
 	import KaraokeSetupDialog from '$lib/components/KaraokeSetupDialog.svelte';
 	import { handleImportDrop, initImport } from '$lib/import.svelte';
+	import { initCloud } from '$lib/cloud.svelte';
+	import { initBackup } from '$lib/backup.svelte';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import NowPlaying from '$lib/components/NowPlaying.svelte';
 	import TheaterMode from '$lib/components/TheaterMode.svelte';
@@ -211,8 +213,12 @@
 		const teardownZoom = initZoom();
 		const teardownShortcuts = initShortcuts();
 		initImport();
+		const teardownCloud = initCloud();
+		const teardownBackup = initBackup();
 		return () => {
 			clearInterval(updateTimer);
+			teardownCloud();
+			teardownBackup();
 			teardownApp();
 			teardownWin();
 			teardownZoom();
