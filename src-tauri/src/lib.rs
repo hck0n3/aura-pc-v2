@@ -59,6 +59,7 @@ mod session;
 mod sleep;
 mod smart_home;
 mod smart_queue;
+mod song_facts;
 mod sources;
 mod sponsorblock;
 mod spotify;
@@ -1801,6 +1802,9 @@ pub fn run() {
             smart_home::lists::taste_mix,
             commands::clear_listening_history,
             commands::get_album,
+            song_facts::artist_genres,
+            song_facts::album_years,
+            song_facts::album_facts,
             commands::hidden_items,
             commands::hide_item,
             commands::unhide_item,

@@ -4,9 +4,15 @@
     "targets": ["nsis", "msi"],
     "resources": {
       "libmpv-2.dll": "libmpv-2.dll",
-      "vcruntime": "vcruntime"
+      "vcruntime": "vcruntime",
+      "icons/icon.ico": "aura-rings.ico"
     },
     "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "installer-hooks.nsh"
+      },
       "webviewInstallMode": {
         "type": "offlineInstaller",
         "silent": true

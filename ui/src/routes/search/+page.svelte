@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+	import { pinned } from '$lib/topglass.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { afterNavigate, goto } from '$app/navigation';
@@ -35,6 +36,7 @@
 	import Shelf from '$lib/components/Shelf.svelte';
 	import TopResult from '$lib/components/TopResult.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import TrackColumns, { ListColumns } from '$lib/components/TrackColumns.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import TrackSelectionBar from '$lib/components/TrackSelectionBar.svelte';
 	import TrackSelectButton from '$lib/components/TrackSelectButton.svelte';
@@ -373,37 +375,33 @@
 				: 'bg-foreground/5 text-foreground/75 hover:bg-foreground/10 hover:text-foreground'
 		}`;
 
-	// The field sits on the header's wash until it pins to the top, and only then needs a
-	// background of its own (home's chip bar does the same).
-	let stuck = $state(false);
-	function stickWatch(node: HTMLElement) {
-		const io = new IntersectionObserver(
-			([e]) => (stuck = !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0)),
-			{ root: node.closest('main') }
-		);
-		io.observe(node);
-		return () => io.disconnect();
-	}
+	const songCols = new ListColumns(() => songList);
+	const videoCols = new ListColumns(() => videoList);
 </script>
 
-{#snippet rows(list: SongItem[], sel: TrackSelection)}
+{#snippet rows(list: SongItem[], sel: TrackSelection, cols: ListColumns)}
 	<TrackSelectionBar selection={sel} />
-	{#each list as song, i (JSON.stringify([song.video_id, i]))}
-		<TrackRow
-			{song}
-			selection={sel}
-			selectionKey={sel.visibleKeys[i]}
-			showPlayCount
-			active={playback.now?.videoId === song.video_id}
-			onplay={() => {
-				learnFromSearch(songCard(song));
-				playSong(song);
-			}}
-			onAdd={() => openAddToPlaylist(song)}
-		/>
-	{:else}
-		<p class="text-sm text-muted-foreground">{t('common.nothing_found')}</p>
-	{/each}
+	<div bind:clientWidth={cols.px}>
+		{#if list.length}
+			<TrackColumns available={cols.available} columns={cols.shown} selecting={sel.active} numbered={false} sticky={false} />
+		{/if}
+		{#each list as song, i (JSON.stringify([song.video_id, i]))}
+			<TrackRow
+				{song}
+				selection={sel}
+				selectionKey={sel.visibleKeys[i]}
+				columns={cols.shown}
+				active={playback.now?.videoId === song.video_id}
+				onplay={() => {
+					learnFromSearch(songCard(song));
+					playSong(song);
+				}}
+				onAdd={() => openAddToPlaylist(song)}
+			/>
+		{:else}
+			<p class="text-sm text-muted-foreground">{t('common.nothing_found')}</p>
+		{/each}
+	</div>
 {/snippet}
 
 {#snippet cover(params: string)}
@@ -440,11 +438,9 @@
 
 	<h1 class="px-6 pt-10 font-heading text-4xl font-bold tracking-tight">{t('common.search')}</h1>
 
-	<div class="h-px" {@attach stickWatch}></div>
 	<div
-		class="sticky top-0 z-20 px-6 pb-3 pt-4 transition-colors duration-200 {stuck
-			? 'bg-background'
-			: ''}"
+		{@attach pinned}
+		class="top-glass sticky top-0 z-20 px-6 pb-3 pt-4"
 	>
 		<form
 			id="search-form"
@@ -505,11 +501,6 @@
 				{/if}
 			</div>
 		{/if}
-		{#if stuck}
-			<div
-				class="pointer-events-none absolute inset-x-0 top-full h-5 bg-gradient-to-b from-background to-transparent"
-			></div>
-		{/if}
 	</div>
 
 	<div class="px-6 pb-10 pt-4">
@@ -557,7 +548,7 @@
 								>
 									<TrackSelectButton {selection} />
 								</SectionHeading>
-								{@render rows(songList, selection)}
+								{@render rows(songList, selection, songCols)}
 							</section>
 						{/if}
 					</div>
@@ -577,7 +568,7 @@
 						>
 							<TrackSelectButton selection={videoSelection} />
 						</SectionHeading>
-						{@render rows(videoList, videoSelection)}
+						{@render rows(videoList, videoSelection, videoCols)}
 					</section>
 				{/if}
 				{#if res.playlists.length}
@@ -597,9 +588,9 @@
 				{/if}
 			</div>
 		{:else if res && cat === 'songs'}
-			<div class="content-in">{@render rows(songList, selection)}</div>
+			<div class="content-in">{@render rows(songList, selection, songCols)}</div>
 		{:else if res && cat === 'videos'}
-			<div class="content-in">{@render rows(videoList, videoSelection)}</div>
+			<div class="content-in">{@render rows(videoList, videoSelection, videoCols)}</div>
 		{:else if res && cat === 'podcasts'}
 			<div class="card-grid content-in">
 				{#each shows as show (show.feedUrl)}

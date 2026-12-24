@@ -407,6 +407,15 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "the installer exited with $($p.ExitCode)" }
           $exe = Join-Path $dir "aura-app.exe"
           if (-not (Test-Path $exe)) { Get-ChildItem $dir; throw "nothing installed at $exe" }
+          # The shortcuts must draw the icon file, not the exe (see src-tauri/installer-hooks.nsh).
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($folder in "Desktop", "Programs") {
+            $lnk = Join-Path $shell.SpecialFolders.Item($folder) "aura.lnk"
+            if (-not (Test-Path $lnk)) { throw "no shortcut at $lnk" }
+            $icon = $shell.CreateShortcut($lnk).IconLocation
+            if ($icon -ne "$dir\aura-rings.ico,0" -or -not (Test-Path "$dir\aura-rings.ico")) { throw "$lnk draws $icon" }
+            Write-Host "$lnk draws $icon"
+          }
           $app = Start-Process $exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP\smoke.log"
           Start-Sleep -Seconds 30
           Get-Content "$env:RUNNER_TEMP\smoke.log" -Tail 60

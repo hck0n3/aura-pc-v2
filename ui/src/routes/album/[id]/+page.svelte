@@ -20,8 +20,9 @@
     import { downloadItem } from "$lib/browse";
     import TrackRow from "$lib/components/TrackRow.svelte";
     import CoverFallback from "$lib/components/CoverFallback.svelte";
-    import TrackColumns, { chosen } from "$lib/components/TrackColumns.svelte";
-    import { availableColumns, fitColumns } from "$lib/trackcolumns";
+    import TrackColumns, { ListColumns } from "$lib/components/TrackColumns.svelte";
+    import AlbumPanel from "$lib/components/AlbumPanel.svelte";
+    import { genreLabel, genreOf } from "$lib/songfacts.svelte";
     import TrackSelectionBar from "$lib/components/TrackSelectionBar.svelte";
     import TrackSelectButton from "$lib/components/TrackSelectButton.svelte";
     import { trackSelection } from "$lib/selection.svelte";
@@ -77,9 +78,25 @@
     const shown = $derived(filterTracks(album?.items ?? [], query));
     const selection = trackSelection(() => album?.items ?? [], () => shown, () => `${auth.epoch}:${id}`);
     // The optional columns (`TrackColumns`). Album is never one here: every row would repeat the title.
-    const availCols = $derived(availableColumns(album?.items ?? [], true));
-    let listPx = $state(0);
-    const cols = $derived(fitColumns(availCols.filter((c) => chosen.list.includes(c)), listPx));
+    const list = new ListColumns(() => album?.items ?? [], true, () => facts?.genre ?? "");
+    // What iTunes says of this very album. Its genre stands for every row; with none, each row falls
+    // back to its own artist's.
+    let facts = $state.raw<{ genre: string | null; released: string | null } | null>(null);
+    const lead = $derived(album?.artistRuns?.find((r) => r.id)?.text ?? album?.artist);
+    const year = $derived(album?.items.find((i) => i.year)?.year);
+    $effect(() => {
+        facts = null;
+        const title = album?.title;
+        if (!title || !lead || api.isLocalId(id)) return;
+        let gone = false;
+        api.albumFacts(lead, title, year)
+            .then((f) => gone || (facts = f))
+            .catch(() => {});
+        return () => (gone = true);
+    });
+    const genre = $derived(
+        genreLabel(facts?.genre) || album?.items.map(genreOf).find((g) => g) || "",
+    );
     // A local album has no YouTube playlist behind it: nothing to save or add to a playlist.
     // Playing, shuffling and Shortcuts all work exactly the same.
     const isLocal = $derived(api.isLocalId(id));
@@ -266,7 +283,7 @@
             ></div>
         </div>
 
-        <div class="absolute right-6 top-6 z-10">
+        <div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))] z-10">
             <TrackFilter bind:value={query} placeholder={t("common.search_this_album")} />
         </div>
 
@@ -279,270 +296,274 @@
                         src={thumb(album.thumbnail, 400)}
                         alt=""
                         onerror={coverMissed}
-                        style="width:7rem;height:7rem"
+                        style="width:11rem;height:11rem"
                         class="shrink-0 rounded-xl object-cover shadow-2xl"
                     />
                 {:else}
                     <div
-                        style="width:7rem;height:7rem"
+                        style="width:11rem;height:11rem"
                         class="shrink-0 rounded-xl shadow-2xl"
                     >
                         <CoverFallback />
                     </div>
                 {/if}
                 <div class="min-w-0">
-                    <div
-                        class="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                    >
-                        {album.subtitle ?? "Album"}
-                    </div>
-                    <h1
-                        class="mt-1 font-heading text-4xl font-bold tracking-tight drop-shadow"
-                    >
-                        {album.title ?? "Album"}
-                    </h1>
-                    <div
-                        class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
-                    >
-                        {#if album.explicit}
-                            <ExplicitIcon class="h-4 w-4 shrink-0" />
-                        {/if}
-                        {#if album.artist}
-                            <span
-                                class="flex items-center gap-1.5 font-medium text-foreground"
-                            >
-                                {#if album.artistThumbnail}
-                                    <img
-                                        src={album.artistThumbnail}
-                                        alt=""
-                                        class="h-5 w-5 rounded-full object-cover"
+                        <div
+                            class="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                        >
+                            {album.subtitle ?? "Album"}
+                        </div>
+                        <h1
+                            class="mt-1 font-heading text-4xl font-bold tracking-tight drop-shadow"
+                        >
+                            {album.title ?? "Album"}
+                        </h1>
+                        <div
+                            class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
+                        >
+                            {#if album.explicit}
+                                <ExplicitIcon class="h-4 w-4 shrink-0" />
+                            {/if}
+                            {#if album.artist}
+                                <span
+                                    class="flex items-center gap-1.5 font-medium text-foreground"
+                                >
+                                    {#if album.artistThumbnail}
+                                        <img
+                                            src={album.artistThumbnail}
+                                            alt=""
+                                            class="h-5 w-5 rounded-full object-cover"
+                                        />
+                                    {/if}
+                                    <ArtistLine
+                                        runs={album.artistRuns}
+                                        text={album.artist}
                                     />
-                                {/if}
-                                <ArtistLine
-                                    runs={album.artistRuns}
-                                    text={album.artist}
-                                />
-                            </span>
-                        {/if}
-                        {#if album.secondSubtitle}
-                            <span class="text-muted-foreground/60">•</span>
-                            <span>{album.secondSubtitle}</span>
-                        {/if}
+                                </span>
+                            {/if}
+                            {#if album.secondSubtitle}
+                                <span class="text-muted-foreground/60">•</span>
+                                <span>{album.secondSubtitle}</span>
+                            {/if}
+                        </div>
                     </div>
                 </div>
-            </div>
 
-            {#if album.description}
-                <div class="max-w-2xl">
-                    <p
-                        class="text-sm text-foreground/80 {expanded
-                            ? ''
-                            : 'line-clamp-2'}"
-                    >
-                        {album.description}
-                    </p>
-                    <button
-                        class="mt-1 cursor-pointer text-xs font-semibold uppercase text-muted-foreground hover:text-foreground"
-                        onclick={() => (expanded = !expanded)}
-                    >
-                        {expanded ? t("common.less") : t("common.more")}
-                    </button>
-                </div>
-            {/if}
-
-            <!-- Controls -->
-            <div class="relative flex items-center gap-3">
-                <button
-                    class="flex cursor-pointer items-center gap-2 rounded-full text-foreground bg-primary px-6 py-2.5 text-sm font-semibold transition hover:opacity-90 disabled:opacity-50"
-                    onclick={() => playAll(null)}
-                    disabled={!album.items.length}
-                >
-                    <HugeiconsIcon icon={PlayIcon} class="h-4 w-4" /> {t("player.play")}
-                </button>
-                <button
-                    class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:opacity-50"
-                    onclick={shuffle}
-                    disabled={!album.items.length}
-                >
-                    <HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t("common.shuffle")}
-                </button>
-                {#if !isLocal}
-                    <button
-                        class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
-                        onclick={smartMix}
-                        disabled={!album.items.length || !album.playlistId || mixing}
-                        aria-label={t("discover.mix.name")}
-                        title="{t('discover.mix.name')}: {t('discover.mix.desc')}"
-                    >
-                        <HugeiconsIcon
-                            icon={SparklesIcon}
-                            class="h-4 w-4 {mixing ? 'animate-pulse' : ''}"
-                        />
-                    </button>
+                {#if album.description}
+                    <div class="max-w-2xl">
+                        <p
+                            class="text-sm text-foreground/80 {expanded
+                                ? ''
+                                : 'line-clamp-2'}"
+                        >
+                            {album.description}
+                        </p>
+                        <button
+                            class="mt-1 cursor-pointer text-xs font-semibold uppercase text-muted-foreground hover:text-foreground"
+                            onclick={() => (expanded = !expanded)}
+                        >
+                            {expanded ? t("common.less") : t("common.more")}
+                        </button>
+                    </div>
                 {/if}
-                <!-- Local albums are already in the Local tab; everything else is savable, signed
-                     in or not. -->
-                {#if !isLocal}
+
+                <!-- Controls -->
+                <div class="relative flex items-center gap-3">
+                    <button
+                        class="flex cursor-pointer items-center gap-2 rounded-full text-foreground bg-primary px-6 py-2.5 text-sm font-semibold transition hover:opacity-90 disabled:opacity-50"
+                        onclick={() => playAll(null)}
+                        disabled={!album.items.length}
+                    >
+                        <HugeiconsIcon icon={PlayIcon} class="h-4 w-4" /> {t("player.play")}
+                    </button>
                     <button
                         class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:opacity-50"
-                        class:border-primary={inLibrary}
-                        class:text-primary={inLibrary}
-                        onclick={toggleLibrary}
-                        disabled={savingLibrary}
+                        onclick={shuffle}
+                        disabled={!album.items.length}
                     >
-                        <!-- altIcon/showAlt, not a ternary: `icon` is read once at mount. -->
-                        <HugeiconsIcon
-                            icon={BookmarkAdd02Icon}
-                            altIcon={BookmarkCheck02Icon}
-                            showAlt={inLibrary}
-                            class="h-4 w-4"
-                        />
-                        {inLibrary ? t("library.in_library") : t("library.save_to_library")}
+                        <HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t("common.shuffle")}
                     </button>
-                {/if}
-                {#if !isLocal}
+                    {#if !isLocal}
+                        <button
+                            class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
+                            onclick={smartMix}
+                            disabled={!album.items.length || !album.playlistId || mixing}
+                            aria-label={t("discover.mix.name")}
+                            title="{t('discover.mix.name')}: {t('discover.mix.desc')}"
+                        >
+                            <HugeiconsIcon
+                                icon={SparklesIcon}
+                                class="h-4 w-4 {mixing ? 'animate-pulse' : ''}"
+                            />
+                        </button>
+                    {/if}
+                    <!-- Local albums are already in the Local tab; everything else is savable, signed
+                         in or not. -->
+                    {#if !isLocal}
+                        <button
+                            class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:opacity-50"
+                            class:border-primary={inLibrary}
+                            class:text-primary={inLibrary}
+                            onclick={toggleLibrary}
+                            disabled={savingLibrary}
+                        >
+                            <!-- altIcon/showAlt, not a ternary: `icon` is read once at mount. -->
+                            <HugeiconsIcon
+                                icon={BookmarkAdd02Icon}
+                                altIcon={BookmarkCheck02Icon}
+                                showAlt={inLibrary}
+                                class="h-4 w-4"
+                            />
+                            {inLibrary ? t("library.in_library") : t("library.save_to_library")}
+                        </button>
+                    {/if}
+                    {#if !isLocal}
+                        <button
+                            class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
+                            onclick={() => downloadItem(asItem())}
+                            title={t("downloads.action")}
+                            aria-label={t("downloads.action")}
+                        >
+                            <HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
+                        </button>
+                    {/if}
+                    <TrackSelectButton
+                        {selection}
+                        class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition hover:bg-accent/10 hover:text-foreground"
+                    />
                     <button
                         class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
-                        onclick={() => downloadItem(asItem())}
-                        title={t("downloads.action")}
-                        aria-label={t("downloads.action")}
+                        onclick={openMenu}
+                        aria-label={t("a11y.more_options")}
                     >
-                        <HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
+                        <HugeiconsIcon icon={MoreVerticalIcon} class="h-5 w-5" />
                     </button>
-                {/if}
-                <TrackSelectButton
-                    {selection}
-                    class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition hover:bg-accent/10 hover:text-foreground"
-                />
-                <button
-                    class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
-                    onclick={openMenu}
-                    aria-label={t("a11y.more_options")}
-                >
-                    <HugeiconsIcon icon={MoreVerticalIcon} class="h-5 w-5" />
-                </button>
-                <ShuffleCount sourceId={album.playlistId} items={album.items} />
+                    <ShuffleCount sourceId={album.playlistId} items={album.items} />
 
-                {#if menuOpen}
-                    <!-- Moved to <body>: the header clips its overflow, and a menu opened from the
-                         bottom of it would be cut off. -->
-                    <button
-                        class="fixed inset-0 z-40 cursor-default"
-                        onclick={() => (menuOpen = false)}
-                        oncontextmenu={(e) => {
-                            e.preventDefault();
-                            menuOpen = false;
-                        }}
-                        aria-label={t("a11y.close_menu")}
-                        {@attach toBody}
-                    ></button>
-                    <div
-                        class="fixed z-50 min-w-48 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
-                        style={anchor.style}
-                        {@attach toBody}
-                        {@attach fitMenu(anchor)}
-                    >
+                    {#if menuOpen}
+                        <!-- Moved to <body>: the header clips its overflow, and a menu opened from the
+                             bottom of it would be cut off. -->
                         <button
-                            class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-                            onclick={() => queue(true)}
+                            class="fixed inset-0 z-40 cursor-default"
+                            onclick={() => (menuOpen = false)}
+                            oncontextmenu={(e) => {
+                                e.preventDefault();
+                                menuOpen = false;
+                            }}
+                            aria-label={t("a11y.close_menu")}
+                            {@attach toBody}
+                        ></button>
+                        <div
+                            class="fixed z-50 min-w-48 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
+                            style={anchor.style}
+                            {@attach toBody}
+                            {@attach fitMenu(anchor)}
                         >
-                            <HugeiconsIcon
-                                icon={ArrowUpNarrowWideIcon}
-                                class="h-4 w-4"
-                            /> {t("player.play_next")}
-                        </button>
-                        <button
-                            class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-                            onclick={() => queue(false)}
-                        >
-                            <HugeiconsIcon
-                                icon={ArrowDownWideNarrowIcon}
-                                class="h-4 w-4"
-                            /> {t("player.add_to_queue")}
-                        </button>
-                        <!-- The album's audio playlist is what a radio seeds from; an album page
-                             without one (rare) has nothing to ask YouTube for. -->
-                        {#if !isLocal && album.playlistId}
                             <button
                                 class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-                                onclick={radio}
+                                onclick={() => queue(true)}
                             >
                                 <HugeiconsIcon
-                                    icon={Radio02Icon}
+                                    icon={ArrowUpNarrowWideIcon}
                                     class="h-4 w-4"
-                                /> {t("player.start_radio")}
+                                /> {t("player.play_next")}
                             </button>
-                        {/if}
-                        <!-- A local album too: files can go in a playlist on this machine. -->
-                        <button
-                            class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-                            onclick={saveToPlaylist}
-                        >
-                            <HugeiconsIcon
-                                icon={PlayListAddIcon}
-                                class="h-4 w-4"
-                            /> {t("player.save_to_playlist")}
-                        </button>
-                        <button
-                            class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-                            onclick={() => {
-                                menuOpen = false;
-                                addPick(asItem());
-                            }}
-                        >
-                            <HugeiconsIcon
-                                icon={DashboardSquare02Icon}
-                                class="h-4 w-4"
-                            /> {t("home.add_shortcut")}
-                        </button>
-                        {#if !isLocal}
+                            <button
+                                class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+                                onclick={() => queue(false)}
+                            >
+                                <HugeiconsIcon
+                                    icon={ArrowDownWideNarrowIcon}
+                                    class="h-4 w-4"
+                                /> {t("player.add_to_queue")}
+                            </button>
+                            <!-- The album's audio playlist is what a radio seeds from; an album page
+                                 without one (rare) has nothing to ask YouTube for. -->
+                            {#if !isLocal && album.playlistId}
+                                <button
+                                    class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+                                    onclick={radio}
+                                >
+                                    <HugeiconsIcon
+                                        icon={Radio02Icon}
+                                        class="h-4 w-4"
+                                    /> {t("player.start_radio")}
+                                </button>
+                            {/if}
+                            <!-- A local album too: files can go in a playlist on this machine. -->
+                            <button
+                                class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+                                onclick={saveToPlaylist}
+                            >
+                                <HugeiconsIcon
+                                    icon={PlayListAddIcon}
+                                    class="h-4 w-4"
+                                /> {t("player.save_to_playlist")}
+                            </button>
                             <button
                                 class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
                                 onclick={() => {
                                     menuOpen = false;
-                                    openShare(asItem());
+                                    addPick(asItem());
                                 }}
                             >
                                 <HugeiconsIcon
-                                    icon={Share08Icon}
+                                    icon={DashboardSquare02Icon}
                                     class="h-4 w-4"
-                                /> {t("player.share")}
+                                /> {t("home.add_shortcut")}
                             </button>
-                        {/if}
-                    </div>
-                {/if}
+                            {#if !isLocal}
+                                <button
+                                    class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+                                    onclick={() => {
+                                        menuOpen = false;
+                                        openShare(asItem());
+                                    }}
+                                >
+                                    <HugeiconsIcon
+                                        icon={Share08Icon}
+                                        class="h-4 w-4"
+                                    /> {t("player.share")}
+                                </button>
+                            {/if}
+                        </div>
+                    {/if}
+                </div>
             </div>
         </div>
-    </div>
 
-    <!-- Numbered track list -->
-    <div class="content-in p-6 pt-2">
-        <TrackSelectionBar {selection} from={album.title} />
-        {#if shown.length}
-            <!-- Its width decides which columns fit (`fitColumns`). -->
-            <div bind:clientWidth={listPx}>
-                <TrackColumns available={availCols} columns={cols} selecting={selection.active} />
-                {#each shown as item, i (JSON.stringify([item.video_id, i]))}
-                    <TrackRow
-                        song={item}
-                        {selection}
-                        selectionKey={selection.visibleKeys[i]}
-                        index={i}
-                        hideThumb
-                        columns={cols}
-                        active={item.video_id === nowId}
-                        onplay={() => playAll(i)}
-                        onAdd={() => openAddManyToPlaylist([item])}
-                    />
-                {/each}
-            </div>
-        {:else}
-            <p class="p-4 text-sm text-muted-foreground">
-                {query.trim()
-                    ? t("library.no_matching_tracks", { query: query.trim() })
-                    : t("library.empty_album")}
-            </p>
-        {/if}
+        <!-- Numbered track list -->
+        <div class="content-in grid items-start gap-6 p-6 pt-2 xl:grid-cols-[minmax(0,1fr)_20rem]">
+            <div class="min-w-0">
+            <TrackSelectionBar {selection} from={album.title} />
+            {#if shown.length}
+                <!-- Its width decides which columns fit (`fitColumns`). -->
+                <div bind:clientWidth={list.px}>
+                    <TrackColumns available={list.available} columns={list.shown} selecting={selection.active} />
+                    {#each shown as item, i (JSON.stringify([item.video_id, i]))}
+                        <TrackRow
+                            song={item}
+                            {selection}
+                            selectionKey={selection.visibleKeys[i]}
+                            index={i}
+                            hideThumb
+                            columns={list.shown}
+                            genre={facts?.genre}
+                            active={item.video_id === nowId}
+                            onplay={() => playAll(i)}
+                            onAdd={() => openAddManyToPlaylist([item])}
+                        />
+                    {/each}
+                </div>
+            {:else}
+                <p class="p-4 text-sm text-muted-foreground">
+                    {query.trim()
+                        ? t("library.no_matching_tracks", { query: query.trim() })
+                        : t("library.empty_album")}
+                </p>
+            {/if}
+        </div>
+        <AlbumPanel {id} {album} {genre} released={facts?.released} />
     </div>
 
     <!-- Other versions of this release, and what sits near it. Ruled off from the tracks so the

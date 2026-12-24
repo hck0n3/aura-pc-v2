@@ -674,9 +674,14 @@ impl Player {
     /// Whether this change should overlap at all: crossfade is on, and there is a track playing
     /// to fade out of.
     fn wants_manual_fade(&self) -> bool {
-        self.decks.crossfade_ms.load(Ordering::Relaxed) > 0
-            && !self.is_idle()
-            && !self.mpv().get_property::<bool>("pause").unwrap_or(true)
+        if self.decks.crossfade_ms.load(Ordering::Relaxed) == 0 {
+            return false;
+        }
+        // The deck a fade has just swapped in is the live one a moment before it is unpaused. Asked
+        // then, it looked paused, and a second skip cut. `manual_fade_len` asks again once the fade
+        // has settled, when a deck that is paused really is.
+        self.decks.fading.load(Ordering::Acquire)
+            || (!self.is_idle() && !self.mpv().get_property::<bool>("pause").unwrap_or(true))
     }
 
     /// Finish an overlap that is still running, so the deck fading out is free to load the track
