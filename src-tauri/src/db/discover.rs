@@ -1,9 +1,12 @@
 //! What the "discover music" features keep on this machine: the shuffle's no-repeat memory, the
 //! followed artists and their releases, the live stations and the recognized songs.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, OptionalExtension};
 
-use super::Db;
+use super::{all, Db};
+use crate::discover::radar::Release;
 
 pub(super) const SCHEMA: &str = r#"
     -- The lap of the shuffle on each list: `epoch` goes up every time it starts over, which is what
@@ -19,19 +22,17 @@ pub(super) const SCHEMA: &str = r#"
         video_id TEXT NOT NULL,
         UNIQUE (ctx, video_id)
     );
-    CREATE TABLE IF NOT EXISTS followed_artists (
-        artist_id   TEXT PRIMARY KEY,
-        name        TEXT NOT NULL,
-        thumbnail   TEXT,
-        followed_at INTEGER NOT NULL
+    -- The iTunes artist each followed one is; NULL when there is none that can be proven.
+    CREATE TABLE IF NOT EXISTS radar_artists (
+        artist_id  TEXT PRIMARY KEY,
+        itunes_id  INTEGER,
+        checked_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS radar_releases (
-        id         TEXT PRIMARY KEY,
-        artist_id  TEXT NOT NULL,
-        json       TEXT NOT NULL,
-        found_at   INTEGER NOT NULL,
-        announced  INTEGER NOT NULL DEFAULT 0,
-        dismissed  INTEGER NOT NULL DEFAULT 0
+        id        TEXT PRIMARY KEY,
+        json      TEXT NOT NULL,
+        found_at  INTEGER NOT NULL,
+        announced INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS live_stations (
         id          TEXT PRIMARY KEY,
@@ -163,6 +164,78 @@ impl Db {
         }
         tx.commit()?;
         Ok(changed)
+    }
+}
+
+// --- release radar -------------------------------------------------------------------------------
+
+impl Db {
+    /// Today and the hour on the user's clock.
+    pub fn local_now(&self) -> (String, i64) {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT date('now', 'localtime'),
+            CAST(strftime('%H', 'now', 'localtime') AS INTEGER)";
+        conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap_or_else(|_| ("1970-01-01".into(), 0))
+    }
+
+    /// The albums a song was heard from since `since`.
+    pub fn played_albums(&self, since: i64) -> HashSet<String> {
+        let sql = "SELECT DISTINCT json_extract(s.song_json, '$.album_id') AS album
+            FROM listens l JOIN listen_songs s ON s.video_id = l.video_id
+            WHERE l.played_at >= ?1 AND album IS NOT NULL";
+        all(&self.0.lock().unwrap(), sql, [since], |r| r.get(0)).into_iter().collect()
+    }
+
+    /// The iTunes id found for an artist, if any, and when it was looked for.
+    pub fn radar_identity(&self, artist_id: &str) -> Option<(Option<i64>, i64)> {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT itunes_id, checked_at FROM radar_artists WHERE artist_id = ?1";
+        conn.query_row(sql, [artist_id], |r| Ok((r.get(0)?, r.get(1)?))).ok()
+    }
+
+    pub fn set_radar_identity(&self, artist_id: &str, itunes_id: Option<i64>, now: i64) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO radar_artists(artist_id, itunes_id, checked_at)
+                VALUES(?1, ?2, ?3)",
+            params![artist_id, itunes_id, now],
+        );
+    }
+
+    pub fn radar_releases(&self) -> Vec<Release> {
+        let rows: Vec<String> =
+            all(&self.0.lock().unwrap(), "SELECT json FROM radar_releases", [], |r| r.get(0));
+        rows.iter().filter_map(|json| serde_json::from_str(json).ok()).collect()
+    }
+
+    /// Add what a pass found and drop what no pass has found since `stale`. A row keeps whether it
+    /// was announced.
+    pub fn save_radar(&self, found: &[Release], now: i64, stale: i64) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for release in found {
+            let Ok(json) = serde_json::to_string(release) else { continue };
+            let _ = tx.execute(
+                "INSERT INTO radar_releases(id, json, found_at) VALUES(?1, ?2, ?3)
+                    ON CONFLICT(id) DO UPDATE SET json = excluded.json, found_at = excluded.found_at",
+                params![release.id, json, now],
+            );
+        }
+        let _ = tx.execute("DELETE FROM radar_releases WHERE found_at < ?1", [stale]);
+        let _ = tx.commit();
+    }
+
+    pub fn radar_announced(&self) -> HashSet<String> {
+        let sql = "SELECT id FROM radar_releases WHERE announced = 1";
+        all(&self.0.lock().unwrap(), sql, [], |r| r.get(0)).into_iter().collect()
+    }
+
+    pub fn mark_radar_announced(&self, ids: &[&str]) {
+        let conn = self.0.lock().unwrap();
+        for id in ids {
+            let _ = conn.execute("UPDATE radar_releases SET announced = 1 WHERE id = ?1", [id]);
+        }
     }
 }
 

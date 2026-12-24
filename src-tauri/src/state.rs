@@ -1,6 +1,7 @@
 //! App state: transport, player, db, and the queue/playback manager. context/11.
 
 mod shuffle;
+mod smart_mix;
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
@@ -18,6 +19,8 @@ use karaoke::cache::PinSlot;
 use player::Player;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
+
+pub use smart_mix::SmartMix;
 
 use crate::db::{now_secs, Db, StoredAccount};
 use crate::media::MediaHandle;
@@ -4482,6 +4485,8 @@ impl AppState {
                 q.items = items;
                 q.current = idx;
             } else {
+                // A smart mix gives way to a plain shuffle of the list.
+                smart_mix::drop_suggestions(&mut q);
                 q.shuffle_orig = Some(q.items.clone());
                 let current = q.current;
                 shuffle_upcoming(&mut q.items, current, self.shuffle_whole_queue());
@@ -5627,6 +5632,7 @@ fn queue_fingerprint(items: &[SongItem]) -> u64 {
         item.queued_end.hash(&mut hasher);
         item.queued_from.hash(&mut hasher);
         item.autoplay.hash(&mut hasher);
+        item.suggested.is_some().hash(&mut hasher);
     }
     hasher.finish()
 }

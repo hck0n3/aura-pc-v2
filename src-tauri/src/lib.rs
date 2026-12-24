@@ -8,6 +8,7 @@ mod cipher;
 mod commands;
 mod db;
 mod diagnostics;
+mod discover;
 mod hotkeys;
 mod http;
 mod import;
@@ -1214,6 +1215,8 @@ pub fn run() {
                 });
             }
 
+            tauri::async_runtime::spawn(discover::radar::watch(app_state.clone()));
+
             // First-run visitorData bootstrap, off the startup path. `set_visitor_data` writes
             // through the shared session (Arc<RwLock>), so the orchestrator's InnerTube clone sees
             // it; resolves degrade gracefully (no PoToken) until it lands. context/04 §A.
@@ -1547,6 +1550,14 @@ pub fn run() {
             commands::diagnostics_summary,
             commands::save_diagnostics,
             commands::log_ui,
+            discover::shuffle_heard,
+            discover::restart_shuffle,
+            discover::play_smart_mix,
+            discover::remove_suggestions,
+            discover::keep_suggestion,
+            discover::get_radar,
+            discover::refresh_radar,
+            discover::follow_in_radar,
         ]))
         .on_window_event(|window, event| {
             // Close-to-tray: ✕ hides the main window and playback keeps running; real quit is
