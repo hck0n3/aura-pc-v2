@@ -1593,3 +1593,33 @@ export const forgetMusicRequest = (text?: string) =>
 	invoke<void>('forget_music_request', { text });
 export const suggestForMusicRequest = (text: string, picked: string) =>
 	invoke<MusicSuggestion[]>('suggest_for_music_request', { text, picked });
+
+// --- Dictating a request (Rust `dictation.rs`) ---
+
+/** The speech recognizer, which is downloaded once. */
+export type SpeechModel =
+	| { kind: 'unsupported' | 'ready' }
+	| { kind: 'missing'; size: number; error: 'network' | 'verify' | 'disk' | 'failed' | null }
+	| { kind: 'downloading'; done: number; size: number };
+
+export type Heard = { id: number } & (
+	| { kind: 'text' | 'done'; text: string }
+	| { kind: 'nothing' | 'failed' }
+);
+
+export const getSpeechModel = () => invoke<SpeechModel>('dictation_model');
+export const downloadSpeechModel = () => invoke<void>('dictation_download');
+export const cancelSpeechModel = () => invoke<void>('dictation_cancel_download');
+export const onSpeechModel = (cb: (m: SpeechModel) => void): Promise<UnlistenFn> =>
+	listen<SpeechModel>('dictation-model', (e) => cb(e.payload));
+/** Pauses the music. `rate`: of the samples that `feedDictation` will take. */
+export const startDictation = (rate: number, hint: string) =>
+	invoke<number>('dictation_start', { rate, hint });
+/** `false` once that dictation is over. */
+export const feedDictation = (id: number, audio: string) =>
+	invoke<boolean>('dictation_feed', { id, audio });
+/** Without waiting for the silence. */
+export const finishDictation = (id: number) => invoke<void>('dictation_finish', { id });
+export const stopDictation = (id: number) => invoke<void>('dictation_stop', { id });
+export const onHeard = (cb: (h: Heard) => void): Promise<UnlistenFn> =>
+	listen<Heard>('dictation', (e) => cb(e.payload));

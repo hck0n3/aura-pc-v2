@@ -406,6 +406,7 @@ dependencies = [
  "aura-reco",
  "base64 0.22.1",
  "csv",
+ "dictation",
  "futures-util",
  "gethostname",
  "gtk",
@@ -1585,6 +1586,19 @@ dependencies = [
  "quote",
  "rustc_version 0.4.1",
  "syn 2.0.118",
+]
+
+[[package]]
+name = "dictation"
+version = "1.5.0-rc.2"
+dependencies = [
+ "anyhow",
+ "hound",
+ "karaoke",
+ "ort",
+ "realfft",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
