@@ -7,7 +7,7 @@ import * as api from './api';
 import type { ArtistPage, BrowseItem, SongItem } from './api';
 import { getCached, putCached } from './pagecache';
 import { t } from './i18n.svelte';
-import { enqueue, openAddManyToPlaylist, playFrom, playSong, toast, touchPick } from './player.svelte';
+import { enqueue, openAddManyToPlaylist, playFrom, playSong, playback, toast, touchPick } from './player.svelte';
 import { artistHref } from './podcasts';
 
 /**
@@ -62,11 +62,25 @@ export async function artistPage(id: string): Promise<ArtistPage | null> {
 	}
 }
 
+/** What is opened from a search teaches it whose music this listener looks for. */
+export function learnFromSearch(item: BrowseItem): void {
+	if (item.id !== playback.now?.videoId) api.searchOpened(item).catch(() => {});
+}
+export const songCard = (s: SongItem): BrowseItem => ({
+	kind: 'song',
+	id: s.video_id,
+	title: s.title,
+	subtitle: s.artists,
+	artistRuns: s.artist_runs
+});
+const onSearchPage = () => location.pathname.startsWith('/search');
+
 /** Primary click: a song plays, everything else opens its page. */
 export function openItem(item: BrowseItem): void {
 	// A click counts as "used" for Shortcuts eviction wherever the item was rendered. No-op unless
 	// this item is actually on the grid.
 	touchPick(item.id);
+	if (onSearchPage()) learnFromSearch(item);
 	if (item.kind === 'song') playSong(asSong(item));
 	else goto(hrefFor(item));
 }
@@ -79,6 +93,7 @@ export function openItem(item: BrowseItem): void {
  */
 export async function playItem(item: BrowseItem, shuffle = false): Promise<void> {
 	touchPick(item.id);
+	if (onSearchPage()) learnFromSearch(item);
 	if (item.kind === 'song') {
 		playSong(asSong(item));
 		return;

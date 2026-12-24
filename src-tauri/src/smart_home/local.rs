@@ -7,7 +7,7 @@ use aura_reco::day_mix::{self, Label, Part};
 use aura_reco::hour_taste::MIN_SONGS;
 use aura_reco::time_capsule::{self, FETCH, ONE_YEAR_MIN, SIZE, YEAR_MIN};
 use aura_reco::types::DAY_MS;
-use aura_reco::{calendar, on_repeat};
+use aura_reco::{calendar, music_style, on_repeat};
 use innertube::BrowseItem;
 
 use super::Shelf;
@@ -90,7 +90,8 @@ fn day_mix(me: &Listener, forgotten: &[BrowseItem]) -> Option<Shelf> {
     if !own_day {
         return shelf("part_mix", Some(part.key().into()), songs);
     }
-    let (label, songs) = day_mix::named(&songs, &me.facts, about, |id| me.slow(id));
+    let (mut label, songs) = day_mix::named(&songs, &me.facts, about, |id| me.slow(id));
+    label.style = label.style.map(|id| music_style::display_name(&id));
     let name = format!("{}:{}", calendar::weekday(day), part.key());
     let label = Some(label).filter(|l| *l != Label::default());
     Some(Shelf { id: "day_mix".into(), name: Some(name), label, items: songs })

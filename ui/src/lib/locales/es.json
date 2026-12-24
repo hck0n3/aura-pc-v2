@@ -176,6 +176,51 @@
 		"shuffle_hint": "Estas canciones en orden aleatorio"
 	},
 	"home": {
+		"smart": {
+			"mixes": "Mixes diarios",
+			"daily_mix": "Mix diario {name}",
+			"seasonal": "Para esta época del año",
+			"day_mix": "Mix del día",
+			"weekly": "Descubrimiento semanal",
+			"daily": "Recomendado para ti",
+			"on_repeat": "En repetición",
+			"style_mix": "Mix de tu estilo",
+			"style_mix_of": "Tu mix de {name}",
+			"one_year_ago": "Hace un año escuchabas",
+			"last_year": "Tus favoritas del año pasado",
+			"last_year_of": "Tus favoritas de {name}",
+			"similar": "Similar a lo que escuchas",
+			"similar_to": "Similar a {name}",
+			"taste_mix": "Mezcla de tu gusto",
+			"taste_mix_note": "Tus canciones, en otro orden",
+			"taste_mix_short": "Escucha unas canciones más y esta mezcla tendrá con qué empezar.",
+			"praise": "alabanza",
+			"calm": "{name} en calma",
+			"named": "{day}: {music}"
+		},
+		"seasons": {
+			"new_year": "Para recibir el Año Nuevo",
+			"winter": "Música para el invierno",
+			"valentine": "Para San Valentín",
+			"holy_week": "Para Semana Santa",
+			"spring": "Música para la primavera",
+			"mothers_day": "Para el Día de las Madres",
+			"summer": "Música para el verano",
+			"autumn": "Música para el otoño",
+			"christmas": "Para esta Navidad"
+		},
+		"day_parts": {
+			"morning": "{day} por la mañana",
+			"afternoon": "{day} por la tarde",
+			"night": "{day} por la noche",
+			"late_night": "{day} de madrugada"
+		},
+		"part_mixes": {
+			"morning": "Mix de la mañana",
+			"afternoon": "Mix de la tarde",
+			"night": "Mix de la noche",
+			"late_night": "Mix de la noche"
+		},
 		"today_title": "Tu sonido de hoy",
 		"starts_with": "Empieza con",
 		"top_picks": "Destacados para ti",
