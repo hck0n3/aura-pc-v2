@@ -13,7 +13,7 @@
 		ListRestartIcon,
 		ArrowTurnBackwardIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import SectionHeading from './SectionHeading.svelte';
 	import { ON_REPEAT_ID } from '$lib/api';
@@ -96,7 +96,7 @@
 							{#if onRepeat}
 								<HugeiconsIcon icon={ListRestartIcon} class="h-4 w-4" />
 							{:else}
-								<LogoMark class="size-3/4" />
+								<CoverFallback />
 							{/if}
 						</div>
 					{/if}

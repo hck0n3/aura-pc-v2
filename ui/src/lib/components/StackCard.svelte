@@ -8,7 +8,7 @@
 	// their top strips are ever visible. Transform-only, so the fan composites.
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon, ListRestartIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import { ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
@@ -93,7 +93,7 @@
 						{#if onRepeat}
 							<HugeiconsIcon icon={ListRestartIcon} class="h-10 w-10" />
 						{:else}
-							<LogoMark class="size-3/4" />
+							<CoverFallback />
 						{/if}
 					</div>
 				{/if}

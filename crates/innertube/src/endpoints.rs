@@ -729,6 +729,24 @@ impl InnerTube {
         Ok(browse::parse_moods(&value))
     }
 
+    /// One mood's page (`params` is its [`Mood::params`]) as the shelves YouTube draws, titles kept.
+    ///
+    /// [`Mood::params`]: crate::Mood::params
+    pub async fn mood_shelves(
+        &self,
+        client: &YouTubeClient,
+        params: &str,
+    ) -> Result<Vec<browse::Section>, Error> {
+        let value =
+            self.browse(client, Some("FEmusic_moods_and_genres_category"), Some(params)).await?;
+        let mut shelves = browse::parse_mood_shelves(&value);
+        for s in &mut shelves {
+            self.drop_blocked_cards(&mut s.items);
+        }
+        shelves.retain(|s| !s.items.is_empty());
+        Ok(shelves)
+    }
+
     /// Play history (`FEmusic_history`), in YouTube's own date buckets (Today, Yesterday, …).
     /// context/08. Needs login: signed out, YouTube has nothing to return.
     pub async fn history(&self, client: &YouTubeClient) -> Result<Vec<HistoryGroup>, Error> {

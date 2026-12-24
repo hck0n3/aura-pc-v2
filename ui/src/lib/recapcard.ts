@@ -5,7 +5,7 @@
 // taint and `toBlob` can't throw.
 // Aura's own look, the same for everyone whatever their theme: lime field, ink and red. The
 // image leaves the app, and a card people recognise in a feed is the point of it.
-import { DISC } from './components/LogoMark.svelte';
+import { RINGS, RING_WIDTH } from './components/LogoMark.svelte';
 
 export interface Card {
 	/** "Recap 2026" */
@@ -69,8 +69,9 @@ function logo(ctx: CanvasRenderingContext2D, x: number, y: number, size: number,
 	ctx.save();
 	ctx.translate(x, y);
 	ctx.scale(size / 200, size / 200);
-	ctx.fillStyle = color;
-	ctx.fill(new Path2D(DISC), 'evenodd');
+	ctx.strokeStyle = color;
+	ctx.lineWidth = RING_WIDTH;
+	for (const ring of RINGS) ctx.stroke(new Path2D(ring));
 	ctx.restore();
 }
 

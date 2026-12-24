@@ -1714,11 +1714,10 @@ fn on_repeat_songs(state: &Arc<AppState>) -> Vec<SongItem> {
 
 /// A play record is the whole `SongItem` as it sat in the queue, so it carries that slot's queue
 /// metadata: `queued` when the track was "added to queue", `autoplay` when radio appended it,
-/// `set_video_id` from whatever playlist it was
-/// played from. None of that describes the song, so On Repeat sheds it: otherwise playing On
-/// Repeat drops it into "Next in queue" instead of the playlist. Strips on read so rows already
-/// stored this way are fixed too.
-fn shed_queue_context(s: SongItem) -> SongItem {
+/// `set_video_id` from whatever playlist it was played from. None of that describes the song, so
+/// On Repeat sheds it: otherwise playing On Repeat drops it into "Next in queue" instead of the
+/// playlist. Strips on read so rows already stored this way are fixed too.
+pub(crate) fn shed_queue_context(s: SongItem) -> SongItem {
     SongItem {
         queued: false,
         queued_end: false,

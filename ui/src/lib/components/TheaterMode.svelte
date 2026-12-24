@@ -44,7 +44,7 @@
 		VolumeHighIcon,
 		VolumeMute02Icon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import * as api from '$lib/api';
 	import {
 		commitVolume,
@@ -622,9 +622,9 @@
 											/>
 										{:else}
 											<div
-												class="flex aspect-square w-full items-center justify-center rounded-2xl bg-muted text-muted-foreground/20"
+												class="flex aspect-square w-full items-center justify-center rounded-2xl bg-muted"
 											>
-												<LogoMark class="size-3/4" />
+												<CoverFallback large />
 											</div>
 										{/if}
 										<!-- A hairline round the edge, so a cover that is mostly the background's

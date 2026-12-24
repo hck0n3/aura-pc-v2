@@ -20,7 +20,8 @@
 	import type { RemotePlayback, SyncOrder } from '$lib/api';
 	import { t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
+	import { coverMissed } from '$lib/cover';
 	import Marquee from './Marquee.svelte';
 
 	let { remote }: { remote: RemotePlayback } = $props();
@@ -70,13 +71,14 @@
 
 {#snippet art(url: string, size: string)}
 	{#if url}
-		<img src={thumb(url, 120)} alt="" class="{size} shrink-0 rounded-lg object-cover" />
+		<img
+			src={thumb(url, 120)}
+			alt=""
+			class="{size} shrink-0 rounded-lg object-cover"
+			onerror={coverMissed}
+		/>
 	{:else}
-		<div
-			class="flex {size} shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground/20"
-		>
-			<LogoMark class="size-3/4" />
-		</div>
+		<div class="{size} shrink-0 rounded-lg"><CoverFallback /></div>
 	{/if}
 {/snippet}
 

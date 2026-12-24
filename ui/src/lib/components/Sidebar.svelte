@@ -27,13 +27,15 @@
 		PauseIcon,
 		PodcastIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
+	import { appIcon } from '$lib/appicon.svelte';
 	import { playItem } from '$lib/browse';
 	import { toggleMode } from 'mode-watcher';
 	import { Button } from '$lib/components/ui/button';
 	import { ON_REPEAT_ID, isLocalPlaylist, openExternal, togglePause, type BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import PlaylistMenu from './PlaylistMenu.svelte';
 	import {
 		library,
@@ -149,11 +151,11 @@
 
 <aside
 	data-nav-rail
-	class="flex h-full w-16 shrink-0 flex-col border-r bg-sidebar p-3 text-sidebar-foreground {wide(
-		'lg:w-60'
-	)}"
+	class="flex h-full w-(--rail) shrink-0 flex-col border-r bg-sidebar p-3 text-sidebar-foreground"
 >
-	<div class="flex items-center justify-center px-2 py-2 {wide('lg:justify-between')}">
+	<!-- Drawn by the Aura theme only (layout.css); the others keep the wordmark below on its own. -->
+	<img data-nav-logo src={appIcon.src} alt="" class="hidden" />
+	<div data-nav-head class="flex items-center justify-center px-2 py-2 {wide('lg:justify-between')}">
 		<span class="hidden font-heading text-lg font-bold tracking-tight {wide('lg:block')}">Aura</span>
 		<!-- Column on the 64px rail (two buttons don't fit side by side), a row only when wide (#886). -->
 		<div class="flex flex-col items-center gap-1 {wide('lg:flex-row')}">
@@ -177,6 +179,7 @@
 				variant="ghost"
 				size="icon-sm"
 				class="hover:text-primary"
+				data-mode-toggle
 				onclick={toggleMode}
 				aria-label={t('a11y.toggle_theme')}
 			>
@@ -293,6 +296,7 @@
 									<img
 										src={thumb(pl.thumbnail, 96)}
 										alt=""
+										onerror={coverMissed}
 										class="h-full w-full object-cover"
 										loading="lazy"
 									/>
@@ -306,7 +310,7 @@
 										{#if pl.id === ON_REPEAT_ID}
 											<HugeiconsIcon icon={ListRestartIcon} class="h-5 w-5" />
 										{:else}
-											<LogoMark class="size-3/4" />
+											<CoverFallback />
 										{/if}
 									</div>
 								{/if}

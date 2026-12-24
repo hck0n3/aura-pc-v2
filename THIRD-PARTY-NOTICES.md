@@ -62,3 +62,7 @@ on Linux/macOS next to the library in `<app data dir>/runtime/onnxruntime-1.24.4
 - `src-tauri/src/sources/amazon.rs` is adapted from the read side of
   [ahnafnafee/songmirror](https://github.com/ahnafnafee/songmirror). Copyright (c) 2026 Ahnaf An Nafee,
   MIT License; the full text is at the top of that file.
+
+## Home: "Top Picks for You" (all platforms)
+
+- The choice of cards, the moods by hour of day, the emblems and the mood station follow Aura Hi-Res for Android, which adapted them from BitChord (kushagrasinghx/bitchord, commit 06b6585, GPL-3.0) and Levyra-deepsound (LUC4N3X/Levyra-deepsound, commit 704cef8, GPL-3.0-only). Rewritten here in TypeScript and Svelte under this repository's GPL-3.0 license (`ui/src/lib/toppicks.ts`, `ui/src/lib/components/MoodArt.svelte`, `ui/src/lib/components/TopPickCard.svelte`).

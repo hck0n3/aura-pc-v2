@@ -14,10 +14,12 @@
 	import { Switch } from '$lib/components/ui/switch';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { formatClock, parseClock } from '$lib/timecode';
 	import { playback, ui, toast } from '$lib/player.svelte';
 	import { windowCorners } from '$lib/win.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 
 	// Playlist browseIds carry a `VL` prefix that the watch/playlist URLs don't take.
 	function shareUrl(item: BrowseItem, start?: number | null): string {
@@ -176,12 +178,13 @@
 					<img
 						src={thumb(ui.share.thumbnail, 400)}
 						alt=""
+						onerror={coverMissed}
 						class="h-20 w-20 shrink-0 object-cover {ui.share.kind === 'artist'
 							? 'rounded-full'
 							: 'rounded-lg'}"
 					/>
 				{:else}
-					<div class="h-20 w-20 shrink-0 rounded-lg bg-muted"></div>
+					<div class="h-20 w-20 shrink-0 rounded-lg"><CoverFallback /></div>
 				{/if}
 				<div class="min-w-0">
 					<div class="truncate font-medium">{ui.share.title}</div>

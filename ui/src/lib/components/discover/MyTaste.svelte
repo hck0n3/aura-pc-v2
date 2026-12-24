@@ -13,7 +13,7 @@
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import * as api from '$lib/api';
-	import type { TasteArtist, TasteCorrection } from '$lib/api';
+	import type { LearnedArtist, TasteCorrection } from '$lib/api';
 	import { toast } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 
@@ -31,7 +31,7 @@
 	}
 	onMount(() => void load());
 
-	async function correct(artist: TasteArtist, correction: TasteCorrection) {
+	async function correct(artist: LearnedArtist, correction: TasteCorrection) {
 		if (busy) return;
 		busy = true;
 		try {

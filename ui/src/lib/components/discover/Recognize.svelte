@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { coverMissed } from '$lib/cover';
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
@@ -132,7 +133,7 @@
 
 {#snippet cover(song: RecognizedSong, size: string)}
 	{#if song.cover}
-		<img src={song.cover} alt="" loading="lazy" class="{size} shrink-0 rounded-xl object-cover" />
+		<img src={song.cover} alt="" loading="lazy" onerror={coverMissed} class="{size} shrink-0 rounded-xl object-cover" />
 	{:else}
 		<div class="{size} shrink-0 rounded-xl bg-muted"></div>
 	{/if}

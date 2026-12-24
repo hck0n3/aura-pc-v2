@@ -10,8 +10,9 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { UserLove02Icon, UserIcon, UserStar01Icon } from '@hugeicons/core-free-icons';
+	import { UserLove02Icon, UserStar01Icon } from '@hugeicons/core-free-icons';
 	import SectionHeading from './SectionHeading.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import PlaylistMenu from './PlaylistMenu.svelte';
 	import * as api from '$lib/api';
@@ -144,7 +145,7 @@
 	</button>
 {/snippet}
 
-{#snippet avatar(a: ArtistPage, iconClass: string)}
+{#snippet avatar(a: ArtistPage)}
 	{#if hasArt(a)}
 		<img
 			src={src(a)}
@@ -155,9 +156,7 @@
 			onerror={() => imgFailed(a)}
 		/>
 	{:else}
-		<div class="flex h-full w-full items-center justify-center text-muted-foreground/40">
-			<HugeiconsIcon icon={UserIcon} class={iconClass} />
-		</div>
+		<CoverFallback />
 	{/if}
 {/snippet}
 
@@ -189,7 +188,7 @@
 							<div
 								class="h-full w-full"
 							>
-								{@render avatar(a, 'h-10 w-10')}
+								{@render avatar(a)}
 							</div>
 							<div
 								class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent"

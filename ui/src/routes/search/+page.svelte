@@ -420,7 +420,7 @@
      you were when you return from a result. isolate: the wash below sits at -z-10 inside it. -->
 <div class="relative isolate" bind:this={root}>
 	<div
-		class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 overflow-hidden"
+		class="page-wash pointer-events-none absolute right-0 top-0 -z-10 h-72 overflow-hidden"
 		aria-hidden="true"
 	>
 		<div

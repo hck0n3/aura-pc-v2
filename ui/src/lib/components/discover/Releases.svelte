@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { coverMissed } from '$lib/cover';
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Calendar03Icon, PlayIcon, Refresh01Icon } from '@hugeicons/core-free-icons';
@@ -158,7 +159,7 @@
 				{#each radar.upcoming as r (r.id)}
 					<div class="flex items-center gap-3 rounded-xl border bg-card/40 p-2">
 						{#if r.thumbnail}
-							<img src={r.thumbnail} alt="" loading="lazy" class="h-12 w-12 rounded-lg object-cover" />
+							<img src={r.thumbnail} alt="" loading="lazy" onerror={coverMissed} class="h-12 w-12 rounded-lg object-cover" />
 						{:else}
 							<div class="h-12 w-12 rounded-lg bg-muted"></div>
 						{/if}
@@ -183,7 +184,7 @@
 						class="block rounded-xl p-2 transition hover:bg-accent/10"
 					>
 						{#if r.thumbnail}
-							<img src={r.thumbnail} alt="" loading="lazy" class="aspect-square w-full rounded-lg object-cover" />
+							<img src={r.thumbnail} alt="" loading="lazy" onerror={coverMissed} class="aspect-square w-full rounded-lg object-cover" />
 						{:else}
 							<div class="aspect-square w-full rounded-lg bg-muted"></div>
 						{/if}

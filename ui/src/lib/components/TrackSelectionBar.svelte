@@ -92,13 +92,13 @@
 
 <!-- Floating, like the update banner and the toast above it, rather than a strip wedged between the
      header and row 1: the actions belong to the selection, not to a slot in the page, and a list
-     that reflows the moment you tick a box is the thing you were aiming at moving. bottom-24 clears
+     that reflows the moment you tick a box is the thing you were aiming at moving. --above-bar clears
      the player bar. Only in select mode; the header button is what turns that on. Centred by a
      flex row, not -translate-x-1/2: a half-pixel offset blurs the text on WebKitGTK (#75). -->
 {#if selection.active}
 	<div
 		transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
-		class="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center"
+		class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-40 flex justify-center"
 	>
 		<div
 			class="pointer-events-auto flex max-w-[min(44rem,calc(100vw-2rem))] flex-col gap-1 rounded-2xl border bg-card px-2 py-2 shadow-lg"

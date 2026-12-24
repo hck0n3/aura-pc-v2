@@ -423,6 +423,31 @@ pub fn parse_moods(root: &Value) -> Vec<MoodSection> {
         .collect()
 }
 
+/// Parse one mood's page (`FEmusic_moods_and_genres_category`): its shelves in YouTube's order, each
+/// under its title. They come as carousels or as titled grids, and one page can mix the two.
+pub fn parse_mood_shelves(root: &Value) -> Vec<Section> {
+    let mut shelves = parse_home(root).sections;
+    shelves.extend(find_all(root, "gridRenderer").into_iter().filter_map(|grid| {
+        let title = grid
+            .get("header")
+            .and_then(|h| find_all(h, "gridHeaderRenderer").into_iter().next())
+            .and_then(|h| runs_text(h.get("title")))
+            .unwrap_or_default();
+        let items: Vec<BrowseItem> = find_all(grid.get("items")?, "musicTwoRowItemRenderer")
+            .into_iter()
+            .filter_map(parse_two_row_item)
+            .collect();
+        (!items.is_empty()).then_some(Section {
+            title,
+            kind: None,
+            items,
+            more_browse_id: None,
+            more_params: None,
+        })
+    }));
+    shelves
+}
+
 /// One date bucket of the play history ("Today", "Yesterday", "This week"). context/08.
 #[derive(Debug, Clone, Serialize)]
 pub struct HistoryGroup {

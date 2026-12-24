@@ -162,6 +162,8 @@ export function hydrate(raw: unknown): Personal {
 		}
 		// Shortcuts sat above the arrangement until it became a section of its own; it stays on top.
 		if (order.length && !order.includes('@shortcuts')) order.unshift('@shortcuts');
+		// "Destacados para ti" opens Home, as it does on Android.
+		if (order.length && !order.includes('@picks')) order.unshift('@picks');
 	}
 	return base;
 }

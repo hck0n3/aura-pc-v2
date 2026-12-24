@@ -12,6 +12,7 @@ mod db;
 mod devicesync;
 mod diagnostics;
 mod discover;
+mod home_taste;
 mod hotkeys;
 mod http;
 mod import;
@@ -1702,6 +1703,10 @@ pub fn run() {
             preview::preview_stop,
             preview::preview_volume,
             commands::top_artists,
+            home_taste::home_taste,
+            home_taste::get_mood_shelves,
+            home_taste::artist_radio,
+            home_taste::discovery_station,
             commands::clear_listening_history,
             commands::get_album,
             commands::get_blocked_artists,

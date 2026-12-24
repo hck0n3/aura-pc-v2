@@ -22,7 +22,6 @@
 		MusicNote01Icon,
 		PlayCircleIcon,
 		SparklesIcon,
-		UserIcon,
 		UserMultipleIcon,
 		UserStar01Icon,
 		Vynil03Icon
@@ -32,6 +31,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
+	import CoverFallback from '$lib/components/CoverFallback.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
@@ -194,7 +194,7 @@
 {/snippet}
 
 {#snippet avatar(a: TopArtist)}
-	<!-- Their photo, else the cover of their most-heard song, else a silhouette. -->
+	<!-- Their photo, else the cover of their most-heard song, else Aura's picture. -->
 	{@const src = [a.id ? photos[a.id] : undefined, a.thumbnail].find((s) => s && !failed[s])}
 	{#if src}
 		<img
@@ -206,9 +206,7 @@
 			onerror={() => (failed = { ...failed, [src]: true })}
 		/>
 	{:else}
-		<div class="flex h-full w-full items-center justify-center text-muted-foreground/50">
-			<HugeiconsIcon strokeWidth={STROKE} icon={UserIcon} class="h-1/3 w-1/3" />
-		</div>
+		<CoverFallback />
 	{/if}
 {/snippet}
 
@@ -216,7 +214,7 @@
 <div class="relative isolate">
 	<header class="relative">
 		<div
-			class="art-wash pointer-events-none absolute inset-x-0 top-0 -z-10 h-[28rem] overflow-hidden"
+			class="art-wash page-wash pointer-events-none absolute right-0 top-0 -z-10 h-[28rem] overflow-hidden"
 			aria-hidden="true"
 		>
 			<!-- Clipped short of the canvas edge, under the opaque end of the fade (see HomeHero). -->

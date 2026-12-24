@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import "tw-animate-css";
 @import "shadcn-svelte/tailwind.css";
+@import "@fontsource-variable/inter";
 @import "@fontsource-variable/oxanium";
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource-variable/montserrat";
@@ -22,6 +23,16 @@
    every hover: and group-hover: utility in the app. Redefine hover to fire on a real :hover
    regardless of the pointer heuristic. (This is a desktop app; hover always applies.) */
 @custom-variant hover (&:hover);
+
+/* A page header with a picture, and a wash behind one. --bleed is how much of the page's left edge
+   lies under floating chrome: 0 but in the Aura theme. --pad is the header's own left padding. */
+.page-hero {
+	margin-left: calc(-1 * var(--bleed, 0px));
+	padding-left: calc(var(--bleed, 0px) + var(--pad, 0px));
+}
+.page-wash {
+	left: calc(-1 * var(--bleed, 0px));
+}
 
 /* `.theme-default` as well as :root, so the default palette can be put on an element the way the
    presets are. The Appearance tab's miniatures (`ThemeMock.svelte`) carry `theme-<id>` and `dark`
@@ -75,6 +86,8 @@
 	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	/* Tailwind's stock shadow scale. Restated here because @theme inline maps the shadow
 	   utilities onto these vars, so a palette theme can replace them. */
+	/* Where something floating at the foot of the window sits to clear the player bar. */
+	--above-bar: 6rem;
 	--shadow-2xs: 0 1px rgb(0 0 0 / 0.05);
 	--shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
 	--shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
@@ -554,6 +567,314 @@
 	--sidebar-accent-foreground: oklch(0.985 0 0);
 	--sidebar-border: oklch(1 0 0 / 14%);
 	--sidebar-ring: oklch(0.556 0 0);
+}
+
+/* Aura: the look of Aura Hi-Res on Android, laid out for a desktop. A black room, one turquoise
+   accent, and chrome that floats over the content as panes of glass: the rail, the player bar, the
+   side panels and every menu and dialog. Black in light mode too, like AMOLED above.
+
+   The room is what the rest of this block builds. The shell gives the page the whole window and the
+   chrome is laid over it, so four lengths say how much of the page it covers:
+     --rail         the rail's column (set for every theme in +layout)
+     --bar          what the floating player bar takes off the bottom, 0 with nothing playing
+     --chrome-top   the titlebar's height where the page runs under it (home), else 0
+     --above-bar    where a floating control has to sit to clear the bar */
+.theme-aura {
+	--background: #000;
+	--foreground: #eaf2ff;
+	--card: #0c0f15;
+	--card-foreground: #eaf2ff;
+	--popover: #11151d;
+	--popover-foreground: #eaf2ff;
+	--primary: #3fe7ce;
+	--primary-foreground: #061018;
+	--secondary: #12161e;
+	--secondary-foreground: #eaf2ff;
+	--muted: #1a1f29;
+	--muted-foreground: #9ba6b8;
+	--accent: #3fe7ce;
+	--accent-foreground: #061018;
+	--destructive: #ff7a7a;
+	--border: rgb(234 242 255 / 0.12);
+	--input: rgb(234 242 255 / 0.16);
+	--ring: #3fe7ce;
+	--chart-1: #3fe7ce;
+	--chart-2: #2fa6f0;
+	--chart-3: #6a5bff;
+	--chart-4: #ff5c8a;
+	--chart-5: #ffb547;
+	--sidebar: #0c0f15;
+	--sidebar-foreground: #eaf2ff;
+	--sidebar-primary: #3fe7ce;
+	--sidebar-primary-foreground: #061018;
+	--sidebar-accent: #1a1f29;
+	--sidebar-accent-foreground: #eaf2ff;
+	--sidebar-border: rgb(234 242 255 / 0.12);
+	--sidebar-ring: #3fe7ce;
+	--radius: 0.875rem;
+	--font-sans: 'Inter Variable', sans-serif;
+	--font-heading: 'Inter Variable', sans-serif;
+	--shadow-lg: 0 12px 32px rgb(0 0 0 / 0.45);
+	--shadow-xl: 0 18px 50px rgb(0 0 0 / 0.5);
+	--shadow-2xl: 0 24px 64px rgb(0 0 0 / 0.6);
+	--above-bar: 7.5rem;
+	--glass-sheen: linear-gradient(
+		160deg,
+		rgb(255 255 255 / 0.13),
+		rgb(255 255 255 / 0.045) 45%,
+		rgb(255 255 255 / 0.08)
+	);
+	--glass-edge:
+		inset 0 0 0 1px rgb(255 255 255 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.3),
+		0 18px 50px rgb(0 0 0 / 0.42);
+	/* Behind the sheen where nothing blurs what is underneath: close to opaque, so a cover sliding
+	   past never shows through as a sharp picture under the words. */
+	--glass-tint: rgb(13 16 23 / 0.94);
+}
+/* The blur is the glass on Windows only. WebKitGTK re-runs a backdrop filter on every frame
+   anything moves under it, and the player bar has a moving thing under it whenever a page scrolls. */
+html.chromium.theme-aura {
+	--glass-tint: rgb(8 10 15 / 0.5);
+	--glass-blur: blur(28px) saturate(150%);
+}
+
+.theme-aura [data-nav-rail],
+.theme-aura [data-player-bar],
+.theme-aura [data-side-panel],
+.theme-aura [data-slot='popover-content'],
+.theme-aura [data-slot='select-content'],
+.theme-aura [data-slot='dialog-content'] {
+	background: var(--glass-sheen), var(--glass-tint);
+	border-color: transparent;
+	box-shadow: var(--glass-edge);
+	backdrop-filter: var(--glass-blur, none);
+}
+/* Read at length, or over another pane: more of the tint, so the text always wins. */
+html.chromium.theme-aura [data-side-panel],
+html.chromium.theme-aura [data-slot='dialog-content'],
+html.chromium.theme-aura [data-slot='select-content'],
+html.chromium.theme-aura [data-slot='popover-content'] {
+	--glass-tint: rgb(8 10 15 / 0.82);
+}
+
+.theme-aura [data-app-shell] {
+	--rail: 5.5rem;
+	--bar: 0px;
+	--chrome-top: 0px;
+}
+.theme-aura [data-app-shell][data-has-bar] {
+	--bar: 6.75rem;
+}
+.theme-aura [data-app-shell][data-bleed] {
+	--chrome-top: 2.25rem;
+}
+@media (min-width: 64rem) {
+	.theme-aura [data-app-shell][data-rail-wide] {
+		--rail: 17.5rem;
+	}
+}
+
+/* --- titlebar: only its buttons; home's photo runs behind it --- */
+.theme-aura header[data-tauri-drag-region] {
+	background: transparent;
+	border-bottom-color: transparent;
+}
+.theme-aura [data-bleed] > header[data-tauri-drag-region] {
+	position: absolute;
+	inset-inline: 0;
+	top: 0;
+}
+.theme-aura header[data-tauri-drag-region] > span:first-child {
+	display: none; /* the rail carries the name */
+}
+
+/* Every page reaches under the rail, so a header's picture runs behind the glass. The page gives that
+   width back to everything else, and `.page-hero` / `.page-wash` are what may use it. */
+.theme-aura [data-app-main] {
+	--bleed: calc(var(--rail) - 0.5rem);
+	margin-left: calc(-1 * var(--rail));
+	padding-left: var(--bleed);
+	padding-bottom: var(--bar);
+}
+/* Off home the titlebar is its own black strip, and a wash that starts at full strength right under it
+   draws a line across the window. */
+.theme-aura [data-app-shell]:not([data-bleed]) .page-wash::after {
+	content: '';
+	position: absolute;
+	inset: 0 0 auto;
+	height: 5rem;
+	background: linear-gradient(var(--background), transparent);
+}
+/* The playlist page is its own scroller (it shows a pill over its foot), so it does the same. */
+.theme-aura [data-page-scroller] {
+	margin-left: calc(-1 * var(--bleed));
+	padding-left: var(--bleed);
+}
+
+/* --- rail --- */
+.theme-aura [data-nav-rail] {
+	/* Over home, whose own chrome goes up to 20, and beside the now-playing view. */
+	position: relative;
+	z-index: 21;
+	width: calc(var(--rail) - 1.5rem);
+	height: auto;
+	max-height: calc(100% - var(--chrome-top) - var(--bar) - 1rem);
+	margin-inline: 1rem 0.5rem;
+	margin-top: calc(var(--chrome-top) + 0.5rem);
+	margin-bottom: calc(var(--bar) + 0.5rem);
+	align-self: center;
+	padding: 0.625rem 0.5rem;
+	border-width: 0;
+	border-radius: 2rem;
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+.theme-aura [data-nav-logo] {
+	display: block;
+	width: 1.875rem;
+	height: 1.875rem;
+	margin: 0.25rem auto 0.5rem;
+	flex-shrink: 0;
+}
+.theme-aura [data-nav-rail] nav {
+	margin-top: 0;
+}
+.theme-aura [data-nav-head] {
+	order: 9;
+	padding: 0.25rem 0 0;
+}
+.theme-aura [data-mode-toggle] {
+	display: none; /* one mode: see --background */
+}
+.theme-aura [data-nav-rail] nav a,
+.theme-aura [data-nav-rail] nav button {
+	height: 3rem;
+	border-radius: 1.5rem;
+	padding-block: 0;
+}
+.theme-aura [data-nav-rail] nav a[data-nav-active] {
+	background: var(--primary);
+	color: var(--primary-foreground);
+	font-weight: 650;
+}
+.theme-aura [data-nav-rail] nav [data-nav-indicator] {
+	display: none;
+}
+@media (min-width: 64rem) {
+	.theme-aura [data-rail-wide] [data-nav-rail] {
+		align-self: stretch;
+		padding: 0.75rem;
+	}
+	.theme-aura [data-rail-wide] [data-nav-logo] {
+		display: none;
+	}
+	.theme-aura [data-rail-wide] [data-nav-head] {
+		order: 0;
+		padding: 0.25rem 0.25rem 0.5rem 0.75rem;
+	}
+	.theme-aura [data-rail-wide] [data-nav-rail] nav a,
+	.theme-aura [data-rail-wide] [data-nav-rail] nav button {
+		height: 2.625rem;
+	}
+}
+
+/* --- player bar: a pill over the page --- */
+.theme-aura [data-player-dock] {
+	position: absolute;
+	inset-inline: 0;
+	bottom: 0;
+	padding: 1.5rem 1rem 1rem;
+	pointer-events: none;
+	background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
+}
+.theme-aura [data-player-bar] {
+	pointer-events: auto;
+	max-width: 74rem;
+	height: 4.875rem;
+	margin-inline: auto;
+	padding-block: 0;
+	padding-inline: 0.875rem 1.25rem;
+	border-top-width: 0;
+	border-radius: 9999px;
+}
+.theme-aura [data-player-art] {
+	width: 3.125rem;
+	height: 3.125rem;
+	border-radius: 9999px;
+}
+
+/* --- now playing and the panels, clear of the floating chrome --- */
+.theme-aura [data-np-view] {
+	left: 0;
+	padding-left: calc(var(--rail) + var(--np-pad, 0px));
+	padding-top: calc(var(--chrome-top) + var(--np-pad, 0px));
+	padding-bottom: calc(var(--bar) + var(--np-pad, 0px));
+}
+.theme-aura [data-side-panel] {
+	top: calc(var(--chrome-top) + 0.5rem);
+	bottom: calc(var(--bar) + 0.25rem);
+	height: auto;
+	margin-right: 0.75rem;
+	border-left-width: 0;
+	border-radius: 1.5rem;
+	overflow: hidden;
+}
+.theme-aura [data-side-panel].w-80 {
+	width: 19.25rem;
+}
+
+/* --- controls --- */
+.theme-aura h1,
+.theme-aura h2 {
+	letter-spacing: -0.025em;
+	font-weight: 800;
+}
+.theme-aura [data-slot='button'] {
+	border-radius: 9999px;
+}
+.theme-aura [data-slot='button'][data-variant='outline'] {
+	background: rgb(234 242 255 / 0.06);
+}
+.theme-aura [data-slot='button'][data-variant='outline']:hover {
+	background: rgb(234 242 255 / 0.12);
+}
+.theme-aura [data-slot='input'],
+.theme-aura [data-slot='select-trigger'] {
+	background: rgb(20 25 34 / 0.82);
+	border-color: rgb(234 242 255 / 0.16);
+	border-radius: 9999px;
+}
+.theme-aura [data-slot='popover-content'],
+.theme-aura [data-slot='select-content'] {
+	border-radius: 1.25rem;
+}
+
+/* --- dialogs and Settings --- */
+.theme-aura [data-slot='dialog-content'] {
+	border-radius: 1.75rem;
+}
+.theme-aura [data-settings-nav],
+.theme-aura [data-settings-aside] {
+	background: transparent;
+	border-color: rgb(234 242 255 / 0.09);
+}
+.theme-aura [data-settings-nav] button {
+	border-radius: 9999px;
+	padding-block: 0.55rem;
+}
+.theme-aura [data-settings-nav] button[aria-current='true'] {
+	background: var(--primary);
+	color: var(--primary-foreground);
+	box-shadow: none;
+	--tw-ring-shadow: 0 0 #0000;
+}
+.theme-aura [data-settings-nav] button[aria-current='true'] svg {
+	color: var(--primary-foreground);
+}
+.theme-aura [data-slot='dialog-content'] section > [data-settings-card] {
+	border-radius: 1.25rem;
+	border-color: rgb(234 242 255 / 0.08);
+	background: rgb(234 242 255 / 0.05);
 }
 
 .theme-material {
@@ -1048,7 +1369,7 @@ html:not(.chromium) .art-wash {
 
    Chroma is what makes it visible: the default palette's neutrals sit at 0.003-0.034, which reads
    as grey. Turn the numbers here down together if a saturated cover is too much. */
-html.art-tint:not(.dark):not(.theme-amoled) {
+html.art-tint:not(.dark):not(.theme-amoled):not(.theme-aura) {
 	--background: oklch(0.985 0.014 var(--art-h));
 	--card: oklch(0.995 0.01 var(--art-h));
 	--popover: oklch(0.995 0.01 var(--art-h));
@@ -1059,7 +1380,8 @@ html.art-tint:not(.dark):not(.theme-amoled) {
 }
 
 html.art-tint.dark,
-html.art-tint.theme-amoled {
+html.art-tint.theme-amoled,
+html.art-tint.theme-aura {
 	--background: oklch(0.165 0.028 var(--art-h));
 	--card: oklch(0.225 0.038 var(--art-h));
 	--popover: oklch(0.225 0.038 var(--art-h));

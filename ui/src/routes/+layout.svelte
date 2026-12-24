@@ -11,6 +11,7 @@
 	} from '@hugeicons/core-free-icons';
 	import { browser } from '$app/environment';
 	import { afterNavigate } from '$app/navigation';
+	import { page } from '$app/state';
 	import { cancelRestore, restoreTo } from '$lib/scrollrestore';
 	import { onMount, untrack } from 'svelte';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -300,7 +301,12 @@
 	<div
 		data-app-shell
 		data-video-hole={video.hole ? '' : undefined}
-		class="relative flex h-screen flex-col overflow-hidden text-foreground {video.hole
+		data-bleed={page.url.pathname === '/' ? '' : undefined}
+		data-has-bar={playback.now ? '' : undefined}
+		data-rail-wide={ui.sidebarCollapsed ? undefined : ''}
+		class="relative flex h-screen flex-col overflow-hidden text-foreground [--rail:4rem] {ui.sidebarCollapsed
+			? ''
+			: 'lg:[--rail:15rem]'} {video.hole
 			? ''
 			: 'bg-background'} {windowCorners()} {ui.theaterOpen && video.hole ? 'invisible' : ''}"
 	>
@@ -326,7 +332,7 @@
 			{/if}
 		{:else}
 		<!-- relative: the queue and lyrics panels are absolute overlays inside it (see QueuePanel). -->
-		<div class="relative flex min-h-0 flex-1">
+		<div data-app-body class="relative flex min-h-0 flex-1">
 			<Sidebar />
 			<!-- dragScroll: dragging a card up to home's Shortcuts grid has to be possible from anywhere in
 			     the feed, so aiming at the top edge scrolls this container while the drag is in flight. -->
@@ -372,7 +378,7 @@
 			     z-20 on the wrapper, not the bar: the intro's transform makes this a stacking context,
 			     so a z on the footer inside would be trapped under it. The now-playing view is z-20 and
 			     earlier in the DOM, which is what puts it behind the bar as it slides in and out. -->
-			<div class="relative z-20" in:fly={{ y: 64, duration: 250, easing: cubicOut }}>
+			<div data-player-dock class="relative z-20" in:fly={{ y: 64, duration: 250, easing: cubicOut }}>
 				<PlayerBar
 					onToggleQueue={() => (tabbed ? (np.tab = 'queue') : (queueOpen = !queueOpen))}
 					queueOpen={tabbed ? np.tab === 'queue' : queueOpen}
@@ -471,7 +477,7 @@
 	{#if updateState.available}
 		<div
 			transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
-			class="pointer-events-none fixed inset-x-0 bottom-24 z-[100] flex justify-center px-4"
+			class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-[100] flex justify-center px-4"
 		>
 			<div
 				class="pointer-events-auto flex max-w-xl items-center gap-3 rounded-lg border bg-card px-4 py-2 text-sm shadow-lg"

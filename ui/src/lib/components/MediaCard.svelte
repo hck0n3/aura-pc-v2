@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon, ListRestartIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import { ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
@@ -106,9 +106,9 @@
 						<HugeiconsIcon icon={ListRestartIcon} class={compact ? 'h-7 w-7' : 'h-10 w-10'} />
 					</div>
 				{:else}
-					<!-- The logo sits under the cover: it shows while the cover loads, and stays when
+					<!-- Aura's picture sits under the cover: it shows while the cover loads, and stays when
 					     there is none. ponytail: a cover with transparency shows it through. -->
-					<LogoMark class="absolute inset-0 m-auto size-3/4 text-muted-foreground/20" />
+					<CoverFallback late={!!item.thumbnail && attempt < 2} class="absolute inset-0" />
 					{#if item.thumbnail && attempt < 2}
 						<!-- No hover zoom (#341). On Chromium (WebView2) a transform transition is a
 						     composited animation, and each one starting or ending re-layerizes the whole

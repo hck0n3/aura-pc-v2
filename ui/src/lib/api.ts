@@ -2,6 +2,7 @@
 // touches YouTube; everything here is a Tauri command or event payload.
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { TasteArtist } from './homehero';
 import { t } from './i18n.svelte';
 
 /** How the signed-in user rated a track (innertube `Rating`). The three states are mutually
@@ -988,6 +989,17 @@ export interface Recap {
 }
 export const wrapped = (since: number, until: number, before: [number, number]) =>
 	invoke<Recap>('wrapped', { since, until, before });
+/** The artists played most in the last four weeks, for Home's two personal sections. */
+export const homeTaste = () => invoke<TasteArtist[]>('home_taste');
+/** A Moods & Genres category, shelf by shelf (`getBrowseGrid` flattens them). */
+export const getMoodShelves = (params: string) =>
+	invoke<HomeSection[]>('get_mood_shelves', { params });
+/** The songs of an artist's radio, not played. */
+export const artistRadio = (artistId: string) =>
+	invoke<SongItem[]>('artist_radio', { artistId });
+/** An artist's radio without them and without anything already heard, shuffled. */
+export const discoveryStation = (artistId: string) =>
+	invoke<SongItem[]>('discovery_station', { artistId });
 /** Forget every counted play. On Repeat empties with it. */
 export const clearListeningHistory = () => invoke<void>('clear_listening_history');
 /**
@@ -1898,14 +1910,14 @@ export interface PlaylistEditPlan {
 export const planPlaylistEdit = (songs: SongItem[], wish: string) =>
 	invoke<PlaylistEditPlan>('plan_playlist_edit', { songs, wish });
 
-export interface TasteArtist {
+export interface LearnedArtist {
 	id?: string | null;
 	name: string;
 	pinned: boolean;
 	less: boolean;
 }
 export interface MyTaste {
-	artists: TasteArtist[];
+	artists: LearnedArtist[];
 	styles: { name: string; percent: number }[];
 	day: { name: 'morning' | 'afternoon' | 'night' | 'late'; percent: number }[];
 	maxPins: number;
@@ -1913,7 +1925,7 @@ export interface MyTaste {
 export type TasteCorrection = 'pin' | 'unpin' | 'less' | 'enough' | 'forget';
 export const myTaste = () => invoke<MyTaste>('my_taste');
 /** `null` when no more artists can be pinned. */
-export const correctTaste = (artist: TasteArtist, correction: TasteCorrection) =>
+export const correctTaste = (artist: LearnedArtist, correction: TasteCorrection) =>
 	invoke<MyTaste | null>('correct_taste', { id: artist.id, name: artist.name, correction });
 
 // --- Podcasts (podcast.rs) ------------------------------------------------------------------
