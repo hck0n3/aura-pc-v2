@@ -30,7 +30,8 @@ const LIKED_MIN_WEIGHT: f64 = 1.0;
 const SUNK: f64 = 1000.0;
 
 /// What the listener asked the smart queue for.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum Focus {
     Familiar,
     #[default]
@@ -158,6 +159,8 @@ pub struct Signals<'a> {
     pub tail_tempo: Option<f64>,
     /// The usual tempo of each singer, by key.
     pub artist_tempos: &'a HashMap<String, f64>,
+    /// The singer whose radio the listener chose: as many of their songs as there are.
+    pub steered_to: Option<&'a str>,
 }
 
 #[derive(Debug, Clone)]
@@ -212,10 +215,11 @@ pub fn order(
     let mut keys = HashSet::new();
     scored
         .retain(|s| ids.insert(s.ranked.song.id.clone()) && keys.insert(same_song(&s.ranked.song)));
-    let nobody = HashSet::new();
-    let exempt = signals.context.as_ref().map_or(&nobody, |c| &c.profile.artist_set);
+    let mut exempt =
+        signals.context.as_ref().map(|c| c.profile.artist_set.clone()).unwrap_or_default();
+    exempt.extend(name_key(signals.steered_to));
     let artist = |s: &Scored| name_key(s.ranked.song.primary());
-    let mut scored = artist_spacing::cap_per_artist(scored, artist, exempt);
+    let mut scored = artist_spacing::cap_per_artist(scored, artist, &exempt);
     if !pattern && scored.iter().filter(|s| !s.sunk).count() >= 2 {
         scored.retain(|s| !s.sunk);
     }
@@ -445,6 +449,7 @@ mod tests {
             tail_artists: &[],
             tail_tempo: None,
             artist_tempos: &HashMap::new(),
+            steered_to: None,
         };
         change(&mut batch, &mut signals);
         let mut rng = StdRng::seed_from_u64(1);
@@ -455,6 +460,19 @@ mod tests {
     #[test]
     fn keeps_the_given_order_when_nothing_is_known() {
         assert_eq!(ids(|_, _| {}), (0..10).map(|i| i.to_string()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_radio_of_a_singer_keeps_all_their_songs() {
+        let of_one = |batch: &mut Vec<Candidate>| {
+            batch.iter_mut().enumerate().for_each(|(i, c)| c.song = song(&i.to_string(), "Same"));
+        };
+        assert_eq!(ids(|batch, _| of_one(batch)).len(), 2);
+        let all = ids(|batch, signals| {
+            of_one(batch);
+            signals.steered_to = Some("Same");
+        });
+        assert_eq!(all.len(), 10);
     }
 
     #[test]

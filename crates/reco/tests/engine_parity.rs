@@ -15,7 +15,7 @@ use aura_reco::context_pattern;
 use aura_reco::context_profile;
 use aura_reco::dislikes::Disliked;
 use aura_reco::hour_taste;
-use aura_reco::music_style::Styles;
+use aura_reco::music_style::{self, Styles};
 use aura_reco::queue_model::{Features, Model, SIZE};
 use aura_reco::quick_skip_log;
 use aura_reco::route_taste::{self, Bias, Route};
@@ -427,6 +427,10 @@ fn moments(name: &str, a: &Args) -> Option<String> {
 
 fn steering(name: &str, a: &Args) -> Option<String> {
     Some(match name {
+        "picker" => {
+            let learned: Vec<String> = a.strings();
+            join(music_style::picker_order(learned.iter().map(String::as_str)))
+        }
         "chosen_moment" => {
             let mut tracker = session_moment::Tracker::default();
             join(a.rows().into_iter().map(|r| {

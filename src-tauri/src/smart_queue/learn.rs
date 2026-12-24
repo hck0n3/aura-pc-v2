@@ -97,6 +97,7 @@ impl SmartQueue {
                     neutral: e.app_moved_on || e.how == How::Other,
                 })
             });
+            s.moment.touch(now_ms());
             let current = started.clone().map(|song| {
                 let memory = self.memory();
                 let smart = memory.as_ref().is_some_and(|m| m.is_smart(&song.id));
@@ -241,15 +242,20 @@ impl SmartQueue {
             }
             let style = self.facts().style_or_learned(song);
             let family = style.as_deref().and_then(music_style::family_of);
-            let pace = session_moment::pace_of(style.as_deref(), family);
-            let speaker = before.route == Some(Route::Speaker);
-            lock(&self.listening).moment.on_song(
-                pace,
-                natural,
-                clock.hour(),
-                speaker,
-                clock.now_ms,
+            let pace = session_moment::voted_pace(
+                session_moment::pace_of(style.as_deref(), family),
+                self.tempo_of(&song.id),
             );
+            let speaker = before.route == Some(Route::Speaker);
+            let changed = {
+                let moment = &mut lock(&self.listening).moment;
+                let before = moment.moment();
+                moment.on_song(pace, natural, clock.hour(), speaker, clock.now_ms);
+                moment.moment() != before
+            };
+            if changed {
+                let _ = self.events.send(Event::Steering);
+            }
         }
         if heard || early {
             self.judge(&before, heard, kind);

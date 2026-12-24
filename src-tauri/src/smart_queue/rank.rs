@@ -56,9 +56,10 @@ impl SmartQueue {
     ) -> Vec<Song> {
         let disliked = taste::dislikes(&self.db);
         let hidden = self.hidden_artist_names();
+        let only = mem.wanted.artist.as_ref().filter(|_| !self.steered(mem));
         songs.retain(|s| {
             let key = taste::same_song(&s.title, s.primary());
-            let admitted = mem.wanted.artist.as_ref().is_none_or(|artist| {
+            let admitted = only.is_none_or(|artist| {
                 let credits: Vec<_> = s
                     .artists
                     .iter()
@@ -85,7 +86,7 @@ impl SmartQueue {
             past.plays.iter().take(live_version::RECENT).map(|p| live(&p.song)).collect();
         recent.reverse();
         songs = live_version::keep(live_version::mode_of(&recent), songs, live);
-        if mem.wanted.artist.is_some() {
+        if only.is_some() {
             return songs;
         }
         let mut chosen: Vec<Song> = mem.context().anchor.into_iter().collect();
@@ -145,7 +146,9 @@ impl SmartQueue {
             let (db, seed) = (self.db.clone(), seed);
             tokio::spawn(async move { music_facts::enrich_related(&db, &seed).await });
         }
-        let steer = lock(&mem.profile).clone().filter(|p| p.active());
+        let steer = mem.profile();
+        let steered_to = mem.chip_artist();
+        let tempos = self.tempos();
         let tail: Vec<String> = view
             .items
             .iter()
@@ -172,6 +175,7 @@ impl SmartQueue {
                         sunk: shape.sunk.contains(&song.id),
                         off_faith: off_faith.contains(&song.id),
                         pace: pace_of(style.as_deref(), family),
+                        tempo: tempos.of(&song.id),
                         song,
                     }
                 })
@@ -202,6 +206,9 @@ impl SmartQueue {
                 && is_derivative(&[Some(&playing.title), playing.album_title.as_deref()]),
             night: is_night(clock.hour()),
             tail_artists: &tail,
+            tail_tempo: view.items.last().and_then(|i| tempos.of(&i.video_id)),
+            artist_tempos: &tempos.by_artist,
+            steered_to: steered_to.as_deref(),
         };
         let ranked =
             ranking::order(candidates, &signals, |s| heard.key(s), &mut rand::thread_rng());

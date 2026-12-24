@@ -72,6 +72,20 @@ impl SmartQueue {
         Err(Failed)
     }
 
+    /// The first page of a radio that is a playlist.
+    pub(super) async fn radio_of(
+        &self,
+        playlist: &str,
+    ) -> Result<(Vec<SongItem>, RadioCursor), Failed> {
+        let page = self.it.next(self.client(), None, Some(playlist)).await.map_err(|_| Failed)?;
+        let cursor = RadioCursor {
+            seed: String::new(),
+            playlist: playlist.to_owned(),
+            token: page.continuation,
+        };
+        Ok((auto_queue(page.items), cursor))
+    }
+
     async fn mix_of(&self, seed: &str) -> Result<(Vec<SongItem>, RadioCursor), Failed> {
         let bare = self.it.next(self.client(), Some(seed), None).await.map_err(|_| Failed)?;
         let mut cursor =

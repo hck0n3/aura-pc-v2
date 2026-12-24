@@ -242,6 +242,8 @@ class Asker(private val out: java.io.Writer, private val r: Random) {
     val styles = some(STYLES, 3)
     say("override", styles, when (said) { null -> null; is StyleContinuity.Override.Exact -> said.style; else -> if (said == StyleContinuity.Override.Similar) "SIMILAR" else "ANY" },
       answer = sorted(StyleContinuity.applyOverride(StyleContinuity.Target(styles.ifEmpty { null }, null, false), said).styles))
+    val extra = some(STYLES, 2) + some(setOf("new:zouk", "new:ñandú", "new:latin jazz").toList(), 2)
+    say("picker", extra, answer = MusicStyle.pickerOrder(extra))
     val f = (0 until 4).map { yes() }
     say("fence", f, answer = StyleContinuity.fenceOf(f[0], f[1], f[2], f[3]))
     val kind = of(listOf("MOOD", "ARTIST", "MIX"))

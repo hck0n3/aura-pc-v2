@@ -13,6 +13,8 @@ mod learn;
 mod own;
 mod rank;
 mod sources;
+mod steer;
+pub mod tempo;
 #[cfg(test)]
 mod tests;
 
@@ -43,6 +45,7 @@ use crate::taste::{self, song_of};
 
 pub use learn::{Ended, How};
 use rank::Baseline;
+pub use steer::{Chip, Mood, Steering};
 
 pub const FOCUS_SETTING: &str = "queue_focus";
 /// Songs Aura added left ahead when it looks for more.
@@ -116,6 +119,8 @@ pub struct Found {
     pub songs: Vec<SongItem>,
     /// The queue's own style ran out and other styles came in. Told once per queue.
     pub left_the_style: bool,
+    /// The mood the songs are of, which the queue takes its name from.
+    pub title: Option<String>,
 }
 
 pub enum Event {
@@ -123,6 +128,8 @@ pub enum Event {
     Refit(Arc<QueueMemory>),
     /// Skips or a change of taste: the queue should be put in order again.
     Reorder,
+    /// What the queue follows is told differently now.
+    Steering,
 }
 
 /// Why and how one song was chosen, kept until it ends.
@@ -186,6 +193,13 @@ struct QueueState {
     /// The singer's own songs, right after the one that was chosen: a change of taste does not move
     /// them.
     in_place: HashSet<String>,
+    /// The radio chosen under the queue. `None`: what is related to the song playing.
+    chip: Option<Chip>,
+    /// The batches now are not about what the queue started from, but about a mood or a radio.
+    off_context: bool,
+    /// Times the listener had it made again for another faith.
+    rebuilds: u32,
+    preview_studied: bool,
 }
 
 /// Everything remembered about one queue, from its first song until another replaces it.
@@ -213,6 +227,12 @@ impl QueueMemory {
 
     fn pool(&self) -> Arc<Vec<SongItem>> {
         lock(&self.pool_items).clone()
+    }
+
+    /// What the list is made of, while the queue is about it.
+    fn profile(&self) -> Option<Arc<Profile>> {
+        let profile = lock(&self.profile).clone();
+        profile.filter(|p| p.active() && !self.state().off_context)
     }
 
     fn collection(&self) -> bool {
@@ -354,6 +374,9 @@ pub struct SmartQueue {
     unavailable: Mutex<HashSet<String>>,
     /// The taste the queue was last put in order with.
     ordered_with: Mutex<Option<Arc<Baseline>>>,
+    /// The mood that is open on the Home page.
+    mood: Mutex<Option<Mood>>,
+    chips: tokio::sync::Mutex<Option<(String, Vec<Chip>)>>,
 }
 
 impl SmartQueue {
@@ -387,6 +410,8 @@ impl SmartQueue {
             years: Mutex::default(),
             unavailable: Mutex::default(),
             ordered_with: Mutex::default(),
+            mood: Mutex::default(),
+            chips: tokio::sync::Mutex::default(),
         })
     }
 
@@ -417,6 +442,9 @@ impl SmartQueue {
         });
         if let Some(old) = lock(&self.current).replace(memory.clone()) {
             old.replaced.store(true, Ordering::SeqCst);
+        }
+        if memory.collection() {
+            self.set_mood(None);
         }
         lock(&self.own).another_queue();
         memory

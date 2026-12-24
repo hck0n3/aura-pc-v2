@@ -111,7 +111,7 @@ impl SmartQueue {
         heard: &Heard,
         wait: bool,
     ) -> Vec<SongItem> {
-        if mem.wanted.artist.is_some() {
+        if mem.wanted.artist.is_some() || self.steered(mem) {
             return theirs;
         }
         let seeds = seed_artists(mem, playing);

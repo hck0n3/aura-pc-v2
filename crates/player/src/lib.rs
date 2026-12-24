@@ -18,7 +18,7 @@ pub use video::{GlDisplay, Thumbnail, VideoRenderer};
 
 mod decode;
 pub mod dsp;
-pub use decode::decode_to_wav;
+pub use decode::{decode_edge, decode_to_wav, EDGE_RATE};
 pub use dsp::{Amount, BandKind, DspSettings, Eq, EqBand, EqMode};
 
 #[derive(Debug, thiserror::Error)]

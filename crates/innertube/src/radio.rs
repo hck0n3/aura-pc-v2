@@ -1,7 +1,10 @@
 //! What the smart queue asks YouTube Music for beyond a radio's first page: its next pages, the
 //! songs of the Related tab, more pages of a song search, and the lists a search finds.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::clients::YouTubeClient;
 use crate::endpoints::{FILTER_COMMUNITY_PLAYLIST, FILTER_FEATURED_PLAYLIST, FILTER_SONG};
@@ -63,7 +66,70 @@ pub struct SongPage {
     pub continuation: Option<String>,
 }
 
+/// An artist or a playlist of the Related tab that has a radio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RadioCard {
+    /// As dislikes name it: the artist's channel, or the playlist without its `VL`.
+    pub id: String,
+    pub title: String,
+    pub radio: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RelatedRadios {
+    pub artists: Vec<RadioCard>,
+    pub playlists: Vec<RadioCard>,
+}
+
+/// The cards whose menu offers to start their radio.
+fn read_radios(page: &Value) -> RelatedRadios {
+    let mut out = RelatedRadios::default();
+    for card in find_all(page, "musicTwoRowItemRenderer") {
+        let Some(item) = browse::parse_two_row_item(card) else { continue };
+        let entries = card.get("menu").map(|m| find_all(m, "menuNavigationItemRenderer"));
+        let radio = entries.into_iter().flatten().find_map(|entry| {
+            let icon = find_first_str(entry.get("icon")?, "iconType")?;
+            (icon == "MIX").then(|| find_first_str(entry, "playlistId"))?
+        });
+        let Some(radio) = radio else { continue };
+        let list = match item.kind {
+            "artist" => &mut out.artists,
+            "playlist" => &mut out.playlists,
+            _ => continue,
+        };
+        let id = item.id.strip_prefix("VL").unwrap_or(&item.id).to_owned();
+        list.push(RadioCard { id, title: item.title, radio });
+    }
+    out
+}
+
+/// The songs on the shelves of a home page, each once.
+fn read_mood_songs(page: &Value) -> Vec<SongItem> {
+    let mut seen = HashSet::new();
+    find_all(page, "musicCarouselShelfRenderer")
+        .into_iter()
+        .filter_map(|shelf| shelf.get("contents")?.as_array())
+        .flatten()
+        .filter(|card| card.as_object().is_some_and(|c| c.values().any(metadata::is_music_row)))
+        .filter_map(browse::parse_carousel_item)
+        .filter(|card| card.kind == "song" && seen.insert(card.id.clone()))
+        .map(BrowseItem::into_song)
+        .collect()
+}
+
 impl InnerTube {
+    /// The songs home offers for a mood, by the `params` of its chip.
+    pub async fn mood_songs(
+        &self,
+        client: &YouTubeClient,
+        params: &str,
+    ) -> Result<Vec<SongItem>, Error> {
+        let page = self.browse(client, Some("FEmusic_home"), Some(params)).await?;
+        let mut songs = read_mood_songs(&page);
+        self.keep_wanted(&mut songs);
+        Ok(songs)
+    }
+
     /// More of a radio [`InnerTube::next`] opened, with the token it gave.
     pub async fn next_page(
         &self,
@@ -90,19 +156,39 @@ impl InnerTube {
         client: &YouTubeClient,
         video_id: &str,
     ) -> Result<Vec<SongItem>, Error> {
+        let Some(page) = self.related_page(client, video_id).await? else {
+            return Ok(Vec::new());
+        };
+        let mut items = metadata::parse_search(&page).items;
+        items.retain(|i| !i.is_video);
+        self.keep_wanted(&mut items);
+        Ok(items)
+    }
+
+    /// The radios of the artists and playlists of the Related tab.
+    pub async fn related_radios(
+        &self,
+        client: &YouTubeClient,
+        video_id: &str,
+    ) -> Result<RelatedRadios, Error> {
+        let page = self.related_page(client, video_id).await?;
+        Ok(page.as_ref().map(read_radios).unwrap_or_default())
+    }
+
+    async fn related_page(
+        &self,
+        client: &YouTubeClient,
+        video_id: &str,
+    ) -> Result<Option<Value>, Error> {
         let body = Body { video_id: Some(video_id), ..Body::new(self.context_for(client)) };
         let next = self.post("next", client, &body, true).await?;
         let tab = find_all(&next, "browseEndpoint").into_iter().find_map(|e| {
             let kind = find_first_str(e, "pageType")?;
             (kind == "MUSIC_PAGE_TYPE_TRACK_RELATED").then(|| find_first_str(e, "browseId"))?
         });
-        let Some(tab) = tab else { return Ok(Vec::new()) };
+        let Some(tab) = tab else { return Ok(None) };
         let body = Body { browse_id: Some(&tab), ..Body::new(self.context_for(client)) };
-        let page = self.post("browse", client, &body, true).await?;
-        let mut items = metadata::parse_search(&page).items;
-        items.retain(|i| !i.is_video);
-        self.keep_wanted(&mut items);
-        Ok(items)
+        self.post("browse", client, &body, true).await.map(Some)
     }
 
     /// A song search, one page at a time. Not written to the account's search history.
@@ -183,6 +269,61 @@ impl InnerTube {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_card_with_a_radio_in_its_menu_is_offered() {
+        let card = |id: &str, title: &str, menu: Value| {
+            serde_json::json!({ "musicTwoRowItemRenderer": {
+                "title": { "runs": [{ "text": title }] },
+                "navigationEndpoint": { "browseEndpoint": { "browseId": id } },
+                "menu": { "menuRenderer": { "items": menu } },
+            }})
+        };
+        let entry = |icon: &str, playlist: &str| {
+            serde_json::json!({ "menuNavigationItemRenderer": {
+                "icon": { "iconType": icon },
+                "navigationEndpoint": { "watchPlaylistEndpoint": { "playlistId": playlist } },
+            }})
+        };
+        let page = serde_json::json!({ "contents": [
+            card("UCone", "One", serde_json::json!([entry("MUSIC_SHUFFLE", "RDAOa"), entry("MIX", "RDEMa")])),
+            card("UCtwo", "Two", serde_json::json!([entry("MUSIC_SHUFFLE", "RDAOb")])),
+            card("VLRDCLAKx", "List", serde_json::json!([entry("MIX", "RDAMPLx")])),
+        ]});
+        let made = |id: &str, title: &str, radio: &str| RadioCard {
+            id: id.into(),
+            title: title.into(),
+            radio: radio.into(),
+        };
+        let radios = read_radios(&page);
+        assert_eq!(radios.artists, [made("UCone", "One", "RDEMa")]);
+        assert_eq!(radios.playlists, [made("RDCLAKx", "List", "RDAMPLx")]);
+    }
+
+    #[test]
+    fn a_mood_gives_music_and_never_episodes() {
+        let card = |id: &str, kind: Option<&str>| {
+            let config = kind.map(
+                |k| serde_json::json!({ "watchEndpointMusicConfig": { "musicVideoType": k } }),
+            );
+            serde_json::json!({ "musicTwoRowItemRenderer": {
+                "title": { "runs": [{ "text": id }] },
+                "navigationEndpoint": { "watchEndpoint": {
+                    "videoId": id,
+                    "watchEndpointMusicSupportedConfigs": config,
+                } },
+            }})
+        };
+        let page = serde_json::json!({ "musicCarouselShelfRenderer": { "contents": [
+            card("song", Some("MUSIC_VIDEO_TYPE_ATV")),
+            card("video", Some("MUSIC_VIDEO_TYPE_OMV")),
+            card("episode", Some("MUSIC_VIDEO_TYPE_PODCAST_EPISODE")),
+            card("tutorial", None),
+            card("song", Some("MUSIC_VIDEO_TYPE_ATV")),
+        ]}});
+        let ids: Vec<_> = read_mood_songs(&page).into_iter().map(|s| s.video_id).collect();
+        assert_eq!(ids, ["song", "video"]);
+    }
 
     #[test]
     fn the_ai_note_is_read_only_from_a_description() {

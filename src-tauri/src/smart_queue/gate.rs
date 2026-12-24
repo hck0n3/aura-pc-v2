@@ -14,7 +14,7 @@ use aura_reco::session_style::{
     style_lookups, STYLE_LOOKUPS_PER_BATCH as PER_BATCH, STYLE_LOOKUPS_PER_QUEUE as PER_QUEUE,
 };
 use aura_reco::skip_memory::rejected_artists;
-use aura_reco::types::{key, Song};
+use aura_reco::types::{key, name_key, Song};
 use aura_reco::{artist_style_memory, context_lane};
 use innertube::models::browse::ArtistPage;
 use innertube::models::metadata::SongItem;
@@ -44,6 +44,8 @@ pub(super) struct Pass<'a> {
     pub search: bool,
     pub language_only: bool,
     pub parked: bool,
+    /// The songs come from this mood of the Home page.
+    pub mood: Option<&'a str>,
     pub heard: &'a Heard,
     pub playing: &'a Song,
 }
@@ -105,6 +107,8 @@ impl SmartQueue {
         } else {
             (Vec::new(), songs)
         };
+        let one_artist = mem.wanted.artist.is_some() && !self.steered(mem);
+        let told = mem.state().session.follow.clone();
         let mut gate = {
             let mut st = mem.state();
             let ask = Ask {
@@ -116,6 +120,8 @@ impl SmartQueue {
                 related: &related,
                 heard: &heard,
                 added: st.added.len(),
+                mood: pass.mood,
+                one_artist,
             };
             match Gate::open(self.facts(), ask, &cx, &plain, &mut st.session) {
                 Opened::Gate(gate) => gate,
@@ -124,6 +130,9 @@ impl SmartQueue {
                 }
             }
         };
+        if mem.state().session.follow != told {
+            let _ = self.events.send(Event::Steering);
+        }
         if !era_kept && mem.state().session.locked_era.is_some() && pass.site != Site::Start {
             self.learn_years(albums(&plain)).await;
             gate.learn(self.facts());
@@ -136,7 +145,8 @@ impl SmartQueue {
             });
         }
 
-        let exempt = lock_profile(mem).map(|p| p.artist_set.clone()).unwrap_or_default();
+        let mut exempt = lock_profile(mem).map(|p| p.artist_set.clone()).unwrap_or_default();
+        exempt.extend(name_key(mem.chip_artist().as_deref()));
         let mut faith = FaithLookups { wait: ENRICH_WAIT, late: Vec::new() };
         if pass.parked {
             faith.wait = Duration::ZERO;
@@ -208,7 +218,7 @@ impl SmartQueue {
         }
 
         let mut near = HashSet::new();
-        if !pass.language_only && !requested && !seed_names.is_empty() {
+        if gate.follows_the_seed() && !pass.language_only && !requested && !seed_names.is_empty() {
             near = related.clone();
             if near.is_empty() {
                 let (db, names) = (self.db.clone(), seed_names.clone());
@@ -326,7 +336,8 @@ impl SmartQueue {
                 music_facts::enrich_tagged_styles(&me.db, &names, || !mem.is_replaced()),
                 me.study_singer(&mem, &name, &id),
             );
-            if let Some(anchor) = cx.anchor.filter(|_| cx.requested.is_none()) {
+            let follows = cx.requested.is_none() && me.mood().is_none();
+            if let Some(anchor) = cx.anchor.filter(|_| follows) {
                 let facts = me.facts();
                 mem.state().session.lock_anchor(&facts, &anchor);
             }

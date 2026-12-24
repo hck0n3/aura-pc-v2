@@ -215,6 +215,12 @@ pub(crate) fn is_episode_row(node: &Value) -> bool {
     row_video_type(node) == Some(PODCAST_EPISODE_TYPE)
 }
 
+/// True when YouTube Music says what kind of music a row links: a song or a music video, never an
+/// episode or an upload nobody labelled as music.
+pub(crate) fn is_music_row(node: &Value) -> bool {
+    row_video_type(node).is_some_and(|t| t != PODCAST_EPISODE_TYPE)
+}
+
 /// The `musicVideoType` a row claims, from the overlay play button when it carries one.
 fn row_video_type(node: &Value) -> Option<&str> {
     let overlay = node
