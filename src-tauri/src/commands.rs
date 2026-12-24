@@ -253,7 +253,9 @@ pub async fn set_playback_params(
     semitones: i32,
     reverb: player::Reverb,
 ) -> Result<(), String> {
-    state.set_playback_params(speed, semitones, reverb).await
+    state.set_playback_params(speed, semitones, reverb).await?;
+    state.remember_podcast_speed(speed).await;
+    Ok(())
 }
 
 /// Vocal reduction. Session-only on purpose, never persisted, resets on restart like tempo/pitch.
@@ -352,6 +354,10 @@ pub async fn video_stream(
     if state.video_url(&video_id).is_some() {
         return Ok(crate::videoproxy::url_for(&video_id));
     }
+    // An episode has the picture its feed named, or none.
+    if crate::podcast::is_url_id(&video_id) {
+        return Ok(None);
+    }
     // The webview picks the height from its own box, so clamp it here rather than trusting it.
     let max_height = max_height.clamp(144, 1080);
     match state.orchestrator.resolve_video(&video_id, max_height, &state.disabled_clients()).await {
@@ -361,6 +367,91 @@ pub async fn video_stream(
         }
         None => Ok(None),
     }
+}
+
+/// What the user keeps of podcasts: saved shows, how far each episode was heard, and the country
+/// picked for the charts (`null` until one is).
+#[derive(serde::Serialize)]
+pub struct PodcastState {
+    pinned: Vec<crate::podcast::Show>,
+    progress: Vec<crate::podcast::Progress>,
+    region: Option<String>,
+}
+
+#[tauri::command]
+pub async fn podcast_state(state: St<'_>) -> Result<PodcastState, String> {
+    Ok(PodcastState {
+        pinned: crate::podcast::pinned(&state.db),
+        progress: crate::podcast::progress(&state.db),
+        region: crate::podcast::region(&state.db),
+    })
+}
+
+#[tauri::command]
+pub async fn podcast_search(query: String) -> Result<Vec<crate::podcast::Show>, String> {
+    crate::podcast::search(&query).await
+}
+
+/// The most played shows of an Apple genre in a two-letter country.
+#[tauri::command]
+pub async fn podcast_top(genre: u32, country: String) -> Result<Vec<crate::podcast::Show>, String> {
+    crate::podcast::top(genre, &country).await
+}
+
+#[tauri::command]
+pub async fn podcast_episodes(show: crate::podcast::Show) -> Result<crate::podcast::Feed, String> {
+    crate::podcast::episodes(show).await
+}
+
+/// A cover the webview failed to load (coverrescue.ts), as raw bytes.
+#[tauri::command]
+pub async fn fetch_cover(url: String) -> Result<tauri::ipc::Response, String> {
+    crate::podcast::cover(&url).await.map(tauri::ipc::Response::new)
+}
+
+/// Save a show, or take it out. Answers with the saved shows.
+#[tauri::command]
+pub async fn podcast_toggle_pin(
+    state: St<'_>,
+    show: crate::podcast::Show,
+) -> Result<Vec<crate::podcast::Show>, String> {
+    let pinned = crate::podcast::toggle_pin(&state.db, show);
+    let _ = state.app.emit("podcasts-changed", ());
+    Ok(pinned)
+}
+
+#[tauri::command]
+pub async fn podcast_set_region(state: St<'_>, code: String) -> Result<(), String> {
+    crate::podcast::set_region(&state.db, &code);
+    Ok(())
+}
+
+/// Play a show from `episodes[index]`, where that one was left, and on through the rest.
+#[tauri::command]
+pub async fn podcast_play(
+    state: St<'_>,
+    show: crate::podcast::Show,
+    episodes: Vec<crate::podcast::Episode>,
+    index: usize,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    let picked = episodes.get(index).ok_or("no such episode")?.id.clone();
+    let songs = crate::podcast::to_songs(&state.db, &show, &episodes);
+    let index = songs.iter().position(|s| s.video_id == picked).ok_or("no such episode")?;
+    let source = format!("{}{}", crate::podcast::SHOW_PREFIX, show.feed_url);
+    let resume = crate::podcast::resume_at(&state.db, &picked);
+    state.set_start(&picked, resume);
+    state.play_tracks(songs, Some(index), Some(source), Some(show.title), false, None).await;
+    Ok(())
+}
+
+/// Pick up an episode from the history, without asking its feed again.
+#[tauri::command]
+pub async fn podcast_resume(state: St<'_>, url: String) -> Result<(), String> {
+    let state = state.inner().clone();
+    let song = crate::podcast::to_song(&state.db, &url).ok_or("no such episode")?;
+    state.play_song(song).await;
+    Ok(())
 }
 
 /// The glow around the music video, where mpv draws the picture (Linux): the newest small frame

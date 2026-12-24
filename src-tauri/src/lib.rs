@@ -30,6 +30,7 @@ mod nativevideo;
 mod nativevideo;
 mod notify;
 mod orchestrator;
+mod podcast;
 mod potoken;
 mod romanize;
 mod session;
@@ -1385,6 +1386,15 @@ pub fn run() {
             commands::search_cards,
             commands::get_live_now,
             commands::search_videos,
+            commands::fetch_cover,
+            commands::podcast_state,
+            commands::podcast_search,
+            commands::podcast_top,
+            commands::podcast_episodes,
+            commands::podcast_toggle_pin,
+            commands::podcast_set_region,
+            commands::podcast_play,
+            commands::podcast_resume,
             commands::song,
             commands::play,
             commands::play_index,

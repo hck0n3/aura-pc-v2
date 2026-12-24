@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import type { ArtistRun } from '$lib/api';
+	import { artistHref } from '$lib/podcasts';
 	import Marquee from './Marquee.svelte';
 
 	let {
@@ -29,7 +30,7 @@
 					class="cursor-pointer text-left hover:text-foreground hover:underline"
 					onclick={(e) => {
 						e.stopPropagation();
-						goto(`/artist/${encodeURIComponent(run.id!)}`);
+						goto(artistHref(run.id!));
 					}}
 				>
 					{run.text}

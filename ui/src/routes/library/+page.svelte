@@ -16,6 +16,7 @@
 		MusicNote01Icon,
 		MusicNoteSquare02Icon,
 		Playlist02Icon,
+		PodcastIcon,
 		SpotifyIcon,
 		SquareStackIcon,
 		UserCheck01Icon,
@@ -198,6 +199,9 @@
 					</Tooltip.Root>
 				</Tooltip.Provider>
 			{/if}
+			<Button variant="outline" size="sm" class="gap-2" href="/podcasts">
+				<HugeiconsIcon icon={PodcastIcon} class="h-4 w-4" /> {t('podcasts.title')}
+			</Button>
 			<Button
 				variant="outline"
 				size="sm"

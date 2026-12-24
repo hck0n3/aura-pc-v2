@@ -214,8 +214,11 @@ fn tally_artists(songs: &[TopSong]) -> Vec<TopArtist> {
 }
 
 /// Whether a play counts as a song. See [`LONGEST_VIDEO_SONG_SECS`]. A video of unknown length is
-/// given the benefit of the doubt.
+/// given the benefit of the doubt. A podcast episode is never one, however short.
 fn is_song(s: &SongItem) -> bool {
+    if crate::podcast::is_episode(s) {
+        return false;
+    }
     !s.is_video
         || crate::state::parse_duration_ms(s.duration.as_deref()) <= LONGEST_VIDEO_SONG_SECS * 1000
 }
