@@ -403,6 +403,7 @@ version = "1.5.0-rc.2"
 dependencies = [
  "any_ascii",
  "anyhow",
+ "aura-reco",
  "base64 0.22.1",
  "csv",
  "futures-util",
@@ -454,6 +455,18 @@ dependencies = [
  "windows 0.61.3",
  "zbus 5.18.0",
  "zip",
+]
+
+[[package]]
+name = "aura-reco"
+version = "1.5.0-rc.2"
+dependencies = [
+ "fancy-regex",
+ "indexmap 2.14.0",
+ "rand 0.8.6",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

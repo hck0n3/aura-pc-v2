@@ -23,6 +23,7 @@ mod lyrics;
 mod matugen;
 mod media;
 mod mini;
+mod music_facts;
 #[cfg(target_os = "linux")]
 mod nativevideo;
 #[cfg(windows)]

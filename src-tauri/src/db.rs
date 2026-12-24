@@ -5,15 +5,20 @@ mod discover;
 
 use std::sync::Mutex;
 
-pub use discover::ShuffleLap;
+use aura_reco::types::Prefs;
 use md5::{Digest, Md5};
 use rusqlite::Connection;
+
+pub use discover::ShuffleLap;
 
 /// Clearing the lyrics cache spares songs whose source was picked by hand in the lyrics footer (or
 /// their timing nudged): those are the user's choices, not a cache.
 // ponytail: the pin lives in the lyrics JSON rather than a column, it is read nowhere else.
 const CLEAR_LYRICS: &str =
     "DELETE FROM lyrics_cache WHERE lyrics IS NULL OR json_extract(lyrics, '$.pinned') IS NOT 1";
+
+/// Held while a recommendation memory is read, changed and written back.
+static RECO_EDIT: Mutex<()> = Mutex::new(());
 
 pub struct Db(Mutex<Connection>);
 
@@ -273,6 +278,20 @@ impl Db {
                 manual          INTEGER NOT NULL DEFAULT 0,
                 updated_at      INTEGER NOT NULL
             );
+            -- The recommendation engine's memories (crates/reco), one `name` each, in the text
+            -- format Aura for Android keeps them in.
+            CREATE TABLE IF NOT EXISTS reco_store (
+                name  TEXT NOT NULL,
+                key   TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY (name, key)
+            ) WITHOUT ROWID;
+            -- The songs liked in Aura, signed in or not. `song_json` is the queue's `SongItem`.
+            CREATE TABLE IF NOT EXISTS liked_songs (
+                video_id  TEXT PRIMARY KEY,
+                song_json TEXT NOT NULL,
+                liked_at  INTEGER NOT NULL
+            );
             "#,
         )?;
         conn.execute_batch(discover::SCHEMA)?;
@@ -490,6 +509,69 @@ impl Db {
     pub fn delete_setting(&self, key: &str) {
         let conn = self.0.lock().unwrap();
         let _ = conn.execute("DELETE FROM settings WHERE key = ?1", [key]);
+    }
+
+    // --- recommendation memories ------------------------------------------------------------
+
+    pub fn reco(&self, name: &str) -> Prefs {
+        let conn = self.0.lock().unwrap();
+        all(&conn, "SELECT key, value FROM reco_store WHERE name = ?1", [name], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .into_iter()
+        .collect()
+    }
+
+    pub fn reco_get(&self, name: &str, key: &str) -> Option<String> {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT value FROM reco_store WHERE name = ?1 AND key = ?2";
+        conn.query_row(sql, [name, key], |r| r.get(0)).ok()
+    }
+
+    pub fn reco_put(&self, name: &str, rows: &[(String, String)]) {
+        self.reco_write(name, rows, &[]);
+    }
+
+    pub fn reco_clear(&self, name: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM reco_store WHERE name = ?1", [name]);
+    }
+
+    /// Change a whole memory: `edit` gets it, and only what it changed is written.
+    pub fn reco_edit<T>(&self, name: &str, edit: impl FnOnce(&mut Prefs) -> T) -> T {
+        let _one_at_a_time = RECO_EDIT.lock().unwrap_or_else(|e| e.into_inner());
+        let before = self.reco(name);
+        let mut after = before.clone();
+        let out = edit(&mut after);
+        let gone: Vec<String> =
+            before.keys().filter(|k| !after.contains_key(*k)).cloned().collect();
+        let rows: Vec<_> = after.into_iter().filter(|(k, v)| before.get(k) != Some(v)).collect();
+        self.reco_write(name, &rows, &gone);
+        out
+    }
+
+    fn reco_write(&self, name: &str, rows: &[(String, String)], gone: &[String]) {
+        if rows.is_empty() && gone.is_empty() {
+            return;
+        }
+        let conn = self.0.lock().unwrap();
+        let write = || -> rusqlite::Result<()> {
+            let tx = conn.unchecked_transaction()?;
+            for (key, value) in rows {
+                tx.execute(
+                    "INSERT INTO reco_store(name, key, value) VALUES(?1, ?2, ?3)
+                     ON CONFLICT(name, key) DO UPDATE SET value = excluded.value",
+                    [name, key, value],
+                )?;
+            }
+            for key in gone {
+                tx.execute("DELETE FROM reco_store WHERE name = ?1 AND key = ?2", [name, key])?;
+            }
+            tx.commit()
+        };
+        if let Err(e) = write() {
+            tracing::warn!(error = %e, name, "saving a recommendation memory failed");
+        }
     }
 
     /// Persist the canonical selected identity and its two legacy projections atomically. Older
