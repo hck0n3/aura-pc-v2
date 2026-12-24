@@ -326,7 +326,7 @@
 					<ExplicitIcon class="mr-0.5 h-3.5 w-3.5 shrink-0" />
 				{/if}
 				<ArtistLine runs={song.artist_runs} text={song.artists} />
-				{#if note}<span class="min-w-0 shrink-[2] truncate" title={note}>· {note}</span>{/if}
+				{#if note}<span class="min-w-0 flex-1 truncate" title={note}>· {note}</span>{/if}
 				{#if compact && duration}
 					<!-- No leading dot with nothing before it: a search row can come back artist-less
 					     (YouTube drops the name when the query is the artist), leaving the length alone
