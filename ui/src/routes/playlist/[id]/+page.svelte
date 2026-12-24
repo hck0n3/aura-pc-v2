@@ -9,6 +9,7 @@
 		ShuffleIcon,
 		PencilEdit02Icon,
 		Delete02Icon,
+		Download04Icon,
 		MoreVerticalIcon,
 		Radio02Icon,
 		ArrowUpNarrowWideIcon,
@@ -27,6 +28,7 @@
 		SpotifyIcon,
 		Search01Icon
 	} from '@hugeicons/core-free-icons';
+	import { downloadItem } from '$lib/browse';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
@@ -1305,6 +1307,19 @@
 							>
 								<HugeiconsIcon icon={ShuffleIcon} class="h-5 w-5" />
 							</Button>
+							{#if !isOnRepeat}
+								<Button
+									variant="ghost"
+									size="icon"
+									class="-ml-2 text-muted-foreground"
+									aria-label={t('downloads.action')}
+									title={t('downloads.action')}
+									onclick={() => downloadItem(asItem())}
+									disabled={!pl.items.length}
+								>
+									<HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
+								</Button>
+							{/if}
 							<Button
 								variant="ghost"
 								size="icon"

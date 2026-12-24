@@ -709,7 +709,7 @@ export function forgetLocal(removed: string[]) {
 }
 
 /** Take a scan result: replace the library, then prune whatever it reports as gone. */
-function applyLocal(lib: api.LocalLibrary) {
+export function applyLocal(lib: api.LocalLibrary) {
 	local.folders = lib.folders;
 	local.albums = lib.albums;
 	local.artists = lib.artists;
@@ -1334,6 +1334,9 @@ export async function setRating(song: SongItem, next: Rating): Promise<void> {
 		if (isNow) playback.rating = prev;
 		throw e;
 	}
+	// The queue's copy when it has one: the player bar rates with a title and nothing else.
+	const full = playback.queue.items.find((i) => i.video_id === song.video_id) ?? song;
+	api.downloadLiked(full, next === 'like').catch(() => {});
 	// Keep the index in step: it outlives this override on a reload, and the crawl that would
 	// otherwise correct it runs at most every six hours.
 	if (next === 'like') noteSavedIn(api.LIKED_MUSIC_ID, [song.video_id]);

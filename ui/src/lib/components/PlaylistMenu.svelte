@@ -19,11 +19,12 @@
 		DashboardSquare02Icon,
 		PlayListAddIcon,
 		Share08Icon,
+		Download04Icon,
 		UserBlock01Icon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
-	import { addItemToPlaylist, enqueueItem, playItem } from '$lib/browse';
+	import { addItemToPlaylist, downloadItem, enqueueItem, playItem } from '$lib/browse';
 	import { anchorMenu, ctxHost, fitMenu, NO_ANCHOR, toBody } from '$lib/menu';
 	import { t } from '$lib/i18n.svelte';
 	import {
@@ -293,6 +294,14 @@
 				}}
 			>
 				<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" /> {t('player.save_to_playlist')}
+			</button>
+		{/if}
+		{#if (onYouTube || api.isLocalPlaylist(item.id)) && (item.kind === 'album' || item.kind === 'playlist')}
+			<button
+				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => downloadItem(item))}
+			>
+				<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" /> {t('downloads.action')}
 			</button>
 		{/if}
 		<button

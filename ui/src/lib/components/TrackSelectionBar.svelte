@@ -8,10 +8,12 @@
 		PlayListAddIcon,
 		PlayListRemoveIcon,
 		RepeatIcon,
+		Download04Icon,
 		Cancel01Icon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from './ui/button';
 	import { enqueue, openAddManyToPlaylist, openPlayer, toast, ui } from '$lib/player.svelte';
+	import { downloadable, openDownload } from '$lib/downloads.svelte';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { t } from '$lib/i18n.svelte';
@@ -133,6 +135,14 @@
 							title={t('player.add_to_playlist')} aria-label={t('player.add_to_playlist')}
 							onclick={() => openAddManyToPlaylist([...selection.songs])}>
 							<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" />
+						</Button>
+					{/if}
+					{#if selection.songs.some(downloadable)}
+						<Button variant="ghost" size="icon" disabled={blocked} onkeydown={onKey}
+							title={t('downloads.action')} aria-label={t('downloads.action')}
+							onclick={() => openDownload([...selection.songs],
+								from ?? t('selection.count', { count: selection.count }))}>
+							<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" />
 						</Button>
 					{/if}
 					{#if onRemove}

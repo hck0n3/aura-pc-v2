@@ -4,6 +4,7 @@
     import { HugeiconsIcon } from "@hugeicons/svelte";
     import {
         PlayIcon,
+        Download04Icon,
         MoreVerticalIcon,
         ShuffleIcon,
         PlayListAddIcon,
@@ -15,6 +16,7 @@
         BookmarkAdd02Icon,
         BookmarkCheck02Icon,
     } from "@hugeicons/core-free-icons";
+    import { downloadItem } from "$lib/browse";
     import TrackRow from "$lib/components/TrackRow.svelte";
     import TrackColumns, { chosen } from "$lib/components/TrackColumns.svelte";
     import { availableColumns, fitColumns } from "$lib/trackcolumns";
@@ -357,6 +359,16 @@
                             class="h-4 w-4"
                         />
                         {inLibrary ? t("library.in_library") : t("library.save_to_library")}
+                    </button>
+                {/if}
+                {#if !isLocal}
+                    <button
+                        class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
+                        onclick={() => downloadItem(asItem())}
+                        title={t("downloads.action")}
+                        aria-label={t("downloads.action")}
+                    >
+                        <HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
                     </button>
                 {/if}
                 <TrackSelectButton

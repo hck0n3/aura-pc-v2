@@ -606,6 +606,11 @@ impl AppState {
         }
         let (st, id, audio) = (self.clone(), video_id.to_owned(), audio_url.to_owned());
         tauri::async_runtime::spawn(async move {
+            if let Some(file) = crate::downloads::offline_video(&st.db, &id) {
+                st.player.set_video_for(&audio, &file);
+                let _ = st.app.emit("video-ready", &id);
+                return;
+            }
             let url = match st.video_url(&id) {
                 Some(u) => u,
                 None => {
@@ -1262,6 +1267,29 @@ impl AppState {
 
     /// `is_upload` comes off the queue row, never off `/player`: the response that has to be
     /// handled here (LOGIN_REQUIRED) carries no `videoDetails` to read it from. Issue #71.
+    /// The stream a download saves: like playback's, at the best quality when `best`.
+    pub(crate) async fn resolve_for_download(
+        &self,
+        song: &SongItem,
+        best: bool,
+    ) -> Result<PlaybackData, ResolveError> {
+        if let Some(data) = crate::downloads::offline_copy(&self.db, &song.video_id) {
+            return Ok(data);
+        }
+        let quality = if best { AudioQuality::High } else { self.quality() };
+        self.orchestrator
+            .resolve(&song.video_id, song.is_upload, quality, &self.disabled_clients())
+            .await
+    }
+
+    /// googlevideo turned a resolved URL down: don't hand it, or that client, out again.
+    pub(crate) async fn stream_refused(&self, video_id: &str, client: &str) {
+        self.db.evict_stream(video_id);
+        if client == MAIN_CLIENT {
+            self.orchestrator.mark_web_remix_failed(video_id).await;
+        }
+    }
+
     async fn resolve(
         &self,
         video_id: &str,
@@ -1278,6 +1306,10 @@ impl AppState {
                 let _ = self.app.emit("local-changed", serde_json::json!({ "removed": removed }));
                 ResolveError::LocalMissing(path.to_owned())
             });
+        }
+        // Then the copy the user keeps for playing with no connection (downloads.rs).
+        if let Some(data) = crate::downloads::offline_copy(&self.db, video_id) {
+            return Ok(data);
         }
         // Latency cache first (context/11) — honor expiry, never a source of truth.
         //
@@ -1330,10 +1362,15 @@ impl AppState {
                 stream_client: c.client.unwrap_or_else(|| "cache".to_owned()),
             });
         }
-        let data = self
+        let data = match self
             .orchestrator
             .resolve(video_id, is_upload, self.quality(), &self.disabled_clients())
-            .await?;
+            .await
+        {
+            Ok(data) => data,
+            // Unreachable, but the user exported this one: play their file.
+            Err(e) => return crate::downloads::exported_copy(&self.db, video_id).ok_or(e),
+        };
         // Never cache rustypipe URLs: googlevideo serves them only for bounded-Range requests,
         // which mpv doesn't send → LOADING_FAILED(-13). Caching one poisons the videoId for ~6h.
         //
@@ -2123,6 +2160,10 @@ impl AppState {
         if let (Some(vid), Some(c)) = (video_id, client) {
             // Whatever served it, the URL is dead — evict so the retry can't replay it from cache.
             self.db.evict_stream(&vid);
+            if c == crate::downloads::OFFLINE {
+                // A damaged file on disk: the retry below streams it instead.
+                self.db.distrust_offline_copy(&vid);
+            }
             if c == MAIN_CLIENT {
                 tracing::warn!(video_id = %vid, "WEB_REMIX stream failed on GET — marking + evicting");
                 self.orchestrator.mark_web_remix_failed(&vid).await;
@@ -4279,7 +4320,9 @@ impl AppState {
         // Login launches can run before Wi-Fi or DNS is ready (#483); a local file needs no
         // network. The other checks come after the wait: in that minute the user can start
         // something or turn this off.
-        if !crate::local::is_local_song(&item.video_id) && !crate::http::wait_for_network().await {
+        let on_disk = crate::local::is_local_song(&item.video_id)
+            || crate::downloads::offline_copy(&self.db, &item.video_id).is_some();
+        if !on_disk && !crate::http::wait_for_network().await {
             return;
         }
         if !enabled() || !self.player.is_idle() {

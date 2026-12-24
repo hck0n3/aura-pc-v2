@@ -49,6 +49,10 @@ http-body-util = "0.1"
 innertube = { path = "../crates/innertube" }
 player = { path = "../crates/player" }
 karaoke = { path = "../crates/karaoke" }
+# Downloads (downloads.rs): the MP3 and MP4 writers, and squaring a cover. `image` was in the
+# lockfile already, under tauri's icons.
+export = { path = "../crates/export" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 souvlaki = { version = "0.8.3", default-features = false, features = ["use_zbus"] }
 futures-util = { workspace = true }
 rand = { workspace = true }

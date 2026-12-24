@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick, untrack, onDestroy, type Snippet } from 'svelte';
-	import { save } from '@tauri-apps/plugin-dialog';
+	import { open as openPath, save } from '@tauri-apps/plugin-dialog';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		Settings02Icon,
@@ -604,6 +604,22 @@
 		await api.setSetting('prevent_duplicates', settings.prevent_duplicates);
 	}
 
+	let downloadFolder = $state('');
+	$effect(() => {
+		if (!ui.settingsOpen || tab !== 'data') return;
+		api.downloadFolder().then((f) => (downloadFolder = f)).catch(() => {});
+	});
+	async function pickDownloadFolder() {
+		const picked = await openPath({ directory: true, multiple: false, defaultPath: downloadFolder });
+		if (typeof picked !== 'string') return;
+		await api.setSetting('download_folder', picked);
+		downloadFolder = picked;
+	}
+	async function setDownloadOption(key: 'download_subfolders' | 'download_on_like', on: boolean) {
+		settings[key] = on ? 'true' : 'false';
+		await api.setSetting(key, settings[key]);
+	}
+
 	async function setAutoPause(on: boolean) {
 		settings.auto_pause_other_audio = on ? 'true' : 'false';
 		await api.setSetting('auto_pause_other_audio', settings.auto_pause_other_audio);
@@ -1185,6 +1201,26 @@
 							</div>
 						</section>
 						<section class={GROUP}>
+							<h3 class={LABEL}>{t('settings.sections.downloads')}</h3>
+							<div data-settings-card class={CARD}>
+								{@render row({
+									title: t('downloads.settings.folder'),
+									desc: downloadFolder || t('downloads.settings.folder_hint'),
+									control: downloadFolderButton
+								})}
+								{@render row({
+									title: t('downloads.settings.subfolders'),
+									desc: t('downloads.settings.subfolders_hint'),
+									control: downloadSubfoldersSwitch
+								})}
+								{@render row({
+									title: t('downloads.settings.on_like'),
+									desc: t('downloads.settings.on_like_hint'),
+									control: downloadOnLikeSwitch
+								})}
+							</div>
+						</section>
+						<section class={GROUP}>
 							<h3 class={LABEL}>{t('settings.sections.storage')}</h3>
 							<div data-settings-card class={CARD}>
 								{@render row({
@@ -1354,6 +1390,17 @@
 	/>
 {/snippet}
 
+{#snippet downloadFolderButton()}
+	<Button variant="outline" size="sm" onclick={pickDownloadFolder}>{t('downloads.settings.change')}</Button>
+{/snippet}
+{#snippet downloadSubfoldersSwitch()}<Switch
+		checked={settings.download_subfolders !== 'false'}
+		onCheckedChange={(on) => setDownloadOption('download_subfolders', on)}
+	/>{/snippet}
+{#snippet downloadOnLikeSwitch()}<Switch
+		checked={settings.download_on_like !== 'false'}
+		onCheckedChange={(on) => setDownloadOption('download_on_like', on)}
+	/>{/snippet}
 {#snippet historySwitch()}<Switch checked={historyOn} onCheckedChange={setHistory} />{/snippet}
 {#snippet traySwitch()}<Switch checked={trayOn} onCheckedChange={setTray} />{/snippet}
 {#snippet trackNotificationsSwitch()}<Switch

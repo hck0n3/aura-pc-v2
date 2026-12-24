@@ -1,4 +1,4 @@
-# Third-party notices: karaoke
+# Third-party notices: karaoke and downloads
 
 Limusic itself is GPL-3.0 ([LICENSE](LICENSE)). The karaoke feature (vocal removal) uses the
 components below. The models, ONNX Runtime and DirectML are not part of the app’s executable or installer:
@@ -50,3 +50,10 @@ on Linux/macOS next to the library in `<app data dir>/runtime/onnxruntime-1.24.4
 ## Microsoft Visual C++ Redistributable (Windows)
 
 - Limusic ships four Microsoft Visual C++ runtime DLLs in the Windows installer, in the `vcruntime` folder next to the app: vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll and msvcp140_1.dll (under 1 MB in total, version 14.44 or newer), unmodified, copied from the Visual Studio redistributable folder that Microsoft's licence terms allow applications to redistribute. `onnxruntime.dll` needs them. They are only loaded when karaoke is turned on; the loader refuses a copy older than 14.44, and if the folder is missing it uses the system's copy instead (the Microsoft Visual C++ Redistributable 14.44 or newer), showing a message with Microsoft's download link when that is missing or older.
+
+## LAME (saving songs as MP3)
+
+- [LAME](https://lame.sourceforge.io/) by the LAME developers, GNU Library General Public License
+  version 2 or later. Compiled from unmodified source into the app through the
+  [`mp3lame-sys`](https://crates.io/crates/mp3lame-sys) crate (LGPL-3.0), whose package holds that source and its
+  licence text (`COPYING`).

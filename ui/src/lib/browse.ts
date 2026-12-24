@@ -2,6 +2,7 @@
 // browse result — cards, the home recents rail, anything after them — so "open" and "play whole
 // thing" can never drift apart between two components.
 import { goto } from '$app/navigation';
+import { openDownloadList } from './downloads.svelte';
 import * as api from './api';
 import type { ArtistPage, BrowseItem, SongItem } from './api';
 import { getCached, putCached } from './pagecache';
@@ -153,6 +154,14 @@ export async function addItemToPlaylist(item: BrowseItem): Promise<void> {
 	} catch {
 		toast.error(t('toasts.could_not_add'));
 	}
+}
+
+/** The download window for a whole album or playlist, from a card or a sidebar row. */
+export function downloadItem(item: BrowseItem): Promise<void> {
+	const album = item.kind === 'album';
+	return openDownloadList(item.title, album ? undefined : item.id, () =>
+		album ? api.getAlbum(item.id) : api.getPlaylist(item.id)
+	);
 }
 
 /**

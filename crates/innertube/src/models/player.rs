@@ -347,6 +347,22 @@ pub fn find_video_format(data: &StreamingData, max_height: i32) -> Option<&Forma
         })
 }
 
+/// The picture and the sound for a video saved to a file: H.264 at or below `max_height` and AAC,
+/// the pair every phone, TV and editor opens. A player's own picks ([`find_video_format`],
+/// [`find_format`]) are VP9 and Opus, which an MP4 can hold and half of them can't play.
+pub fn find_mp4_formats(data: &StreamingData, max_height: i32) -> Option<(&Format, &Format)> {
+    let mp4 = |codec: &'static str| {
+        data.adaptive_formats.iter().filter(move |f| f.mime_type.contains(codec))
+    };
+    let video = mp4("avc1")
+        .filter(|f| !f.is_audio() && f.height.is_some_and(|h| h <= max_height))
+        .max_by_key(|f| (f.height, f.fps.unwrap_or(30), f.bitrate))?;
+    let audio = mp4("mp4a")
+        .filter(|f| f.is_audio() && f.audio_channels.unwrap_or(2) <= 2)
+        .max_by_key(|f| (f.is_original(), f.bitrate))?;
+    Some((video, audio))
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoDetails {
@@ -400,6 +416,27 @@ pub struct Thumbnail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_video_is_h264_and_aac_in_the_original_language() {
+        let json = r#"{ "expiresInSeconds": "1", "adaptiveFormats": [
+            { "itag": 401, "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"", "bitrate": 9, "width": 3840, "height": 2160 },
+            { "itag": 137, "mimeType": "video/mp4; codecs=\"avc1.640028\"", "bitrate": 4, "width": 1920, "height": 1080, "fps": 25 },
+            { "itag": 248, "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 8, "width": 1920, "height": 1080, "fps": 25 },
+            { "itag": 136, "mimeType": "video/mp4; codecs=\"avc1.4d401f\"", "bitrate": 5, "width": 1280, "height": 720, "fps": 25 },
+            { "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 160, "audioQuality": "AUDIO_QUALITY_MEDIUM" },
+            { "itag": 139, "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"", "bitrate": 48, "audioQuality": "AUDIO_QUALITY_LOW" },
+            { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 128, "audioQuality": "AUDIO_QUALITY_MEDIUM",
+              "audioTrack": { "displayName": "Spanish original", "id": "es.4", "audioIsDefault": true } },
+            { "itag": 141, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 256, "audioQuality": "AUDIO_QUALITY_HIGH",
+              "audioTrack": { "displayName": "English", "id": "en.3", "audioIsDefault": false } }
+        ] }"#;
+        let sd: StreamingData = serde_json::from_str(json).unwrap();
+        let itags = |max| find_mp4_formats(&sd, max).map(|(v, a)| (v.itag, a.itag));
+        assert_eq!(itags(1080), Some((137, 140)));
+        assert_eq!(itags(720), Some((136, 140)));
+        assert_eq!(itags(144), None);
+    }
 
     /// Regression: YouTube sends `expiresInSeconds` as a STRING ("21540") on every client.
     /// Parsing it as i64 rejected the whole response and exhausted all direct clients.

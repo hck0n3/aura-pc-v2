@@ -18,6 +18,31 @@ pub fn decode_to_wav(
     // fills the disk with a multi-GB WAV first. `None` decodes everything.
     max_secs: Option<f64>,
 ) -> anyhow::Result<()> {
+    let opts = DecodeOptions { filters: "", float: true, max_secs, progress: &mut |_| {} };
+    decode_file(input, out_wav, headers, cancel, opts)
+}
+
+/// What [`decode_file`] does besides decoding.
+pub struct DecodeOptions<'a> {
+    /// mpv's `af`; empty for the sound as it is.
+    pub filters: &'a str,
+    /// Float samples, or 16-bit ones at half the size.
+    pub float: bool,
+    pub max_secs: Option<f64>,
+    /// Hears how far along it is, 0.0 to 1.0.
+    pub progress: &'a mut dyn FnMut(f64),
+}
+
+/// [`decode_to_wav`] with a filter chain, a smaller sample format and a progress report. A filter
+/// this libmpv doesn't have is an error, never a file without it.
+pub fn decode_file(
+    input: &str,
+    out_wav: &Path,
+    headers: &std::collections::HashMap<String, String>,
+    cancel: &AtomicBool,
+    opts: DecodeOptions,
+) -> anyhow::Result<()> {
+    let DecodeOptions { filters, float, max_secs, progress } = opts;
     let mpv = Mpv::new().map_err(|e| anyhow::anyhow!("{}", e))?;
 
     if let Some(ua) = headers.get("User-Agent").or_else(|| headers.get("user-agent")) {
@@ -46,7 +71,9 @@ pub fn decode_to_wav(
     mpv.set_property("ao-pcm-waveheader", "yes").map_err(|e| anyhow::anyhow!("{}", e))?;
     mpv.set_property("audio-samplerate", 44100_i64).map_err(|e| anyhow::anyhow!("{}", e))?;
     mpv.set_property("audio-channels", "stereo").map_err(|e| anyhow::anyhow!("{}", e))?;
-    if mpv.set_property("audio-format", "floatp").is_err() {
+    if !float {
+        mpv.set_property("audio-format", "s16").map_err(|e| anyhow::anyhow!("{}", e))?;
+    } else if mpv.set_property("audio-format", "floatp").is_err() {
         mpv.set_property("audio-format", "float").map_err(|e| anyhow::anyhow!("{}", e))?;
     }
     mpv.set_property("untimed", "yes").map_err(|e| anyhow::anyhow!("{}", e))?;
@@ -62,7 +89,7 @@ pub fn decode_to_wav(
     mpv.set_property("load-scripts", "no").map_err(|e| anyhow::anyhow!("{}", e))?;
     mpv.set_property("ytdl", "no").map_err(|e| anyhow::anyhow!("{}", e))?;
     mpv.set_property("volume", 100.0).map_err(|e| anyhow::anyhow!("{}", e))?;
-    mpv.set_property("af", "").map_err(|e| anyhow::anyhow!("{}", e))?;
+    mpv.set_property("af", filters).map_err(|e| anyhow::anyhow!("{}", e))?;
 
     mpv.command("loadfile", &[&super::quoted(input), "replace"])
         .map_err(|e| anyhow::anyhow!("{}", super::friendly_error(&e)))?;
@@ -75,6 +102,9 @@ pub fn decode_to_wav(
         if cancel.load(Ordering::Relaxed) {
             result = Err(anyhow::anyhow!("cancelled"));
             break;
+        }
+        if let Ok(percent) = mpv.get_property::<f64>("percent-pos") {
+            progress(percent / 100.0);
         }
         match ev.wait_event(0.1) {
             Some(Ok(Event::EndFile(reason))) => {

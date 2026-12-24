@@ -272,6 +272,7 @@ impl Db {
             );
             "#,
         )?;
+        conn.execute_batch(crate::downloads::SCHEMA)?;
         // Migrate pre-Phase-4 DBs that predate the loudness_db column. Errors ("duplicate column")
         // on fresh DBs are expected and ignored — the cache is disposable anyway.
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN loudness_db REAL", []);
@@ -455,6 +456,11 @@ impl Db {
     }
 
     // --- settings ---------------------------------------------------------------------------
+
+    /// For the modules that keep their own table's queries beside the code that uses them.
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.0.lock().unwrap()
+    }
 
     pub fn get_setting(&self, key: &str) -> Option<String> {
         let conn = self.0.lock().unwrap();

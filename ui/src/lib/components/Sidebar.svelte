@@ -21,6 +21,7 @@
 		SquareArrowRight01Icon,
 		SpotifyIcon,
 		Chart02Icon,
+		Download04Icon,
 		VolumeHighIcon,
 		PlayIcon,
 		PauseIcon
@@ -45,11 +46,13 @@
 	import { mergeSaved, orderLibrary } from '$lib/personal';
 	import { t } from '$lib/i18n.svelte';
 	import { imp } from '$lib/import.svelte';
+	import { downloads } from '$lib/downloads.svelte';
 
 	const nav = $derived([
 		{ href: '/', label: t('nav.home'), icon: Home01Icon },
 		{ href: '/search', label: t('nav.search'), icon: Search01Icon },
 		{ href: '/library', label: t('nav.library'), icon: LibraryIcon },
+		{ href: '/downloads', label: t('downloads.title'), icon: Download04Icon },
 		{ href: '/stats', label: t('nav.stats'), icon: Chart02Icon }
 	]);
 	const isActive = (href: string) =>
@@ -133,6 +136,14 @@
 			default:
 				return { label: t('import.pill_failed'), progress: null };
 		}
+	});
+	// Downloads under way: how many are left, and how far along the one being made is.
+	const downloading = $derived.by(() => {
+		const left = downloads.active;
+		if (!left.length) return null;
+		const now = left.filter((d) => d.status === 'running');
+		const percent = now.reduce((n, d) => n + downloads.percent(d), 0) / (now.length || 1);
+		return { label: t('downloads.pill', { count: left.length }), percent };
 	});
 	// An update has no dialog to go back to, so its pill goes to the playlist instead.
 	function openImporting() {
@@ -252,6 +263,23 @@
 				</span>
 			{/if}
 		</button>
+	{/if}
+
+	{#if downloading}
+		<a
+			href="/downloads"
+			title={downloading.label}
+			class="mt-2 flex flex-col gap-1.5 rounded-lg bg-primary/10 px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-primary/15"
+		>
+			<span class="flex items-center justify-center gap-3 {wide('lg:justify-start')}">
+				<HugeiconsIcon icon={Download04Icon} class="h-5 w-5 shrink-0" />
+				<span class="hidden truncate {wide('lg:inline')}">{downloading.label}</span>
+			</span>
+			<span class="block h-1 w-full overflow-hidden rounded-full bg-primary/15">
+				<span class="block h-full rounded-full bg-primary" style="width: {downloading.percent}%"
+				></span>
+			</span>
+		</a>
 	{/if}
 
 	<!-- Playlists. Hidden on the icon rail (needs labels; matches YTM's collapsed rail). flex-1 lets

@@ -924,22 +924,33 @@ fn parse_profile(body: &serde_json::Value) -> Option<Profile> {
 /// three platforms.
 pub(crate) fn open_browser(url: &str) -> Result<(), String> {
     let url = web_url(url)?;
-    let url = url.as_str();
+    open_with_system(url.as_str()).map_err(|e| format!("Couldn't open the browser: {e}"))
+}
+
+/// Open a file or folder of the user's with whatever their system opens it with.
+pub(crate) fn open_path(path: &std::path::Path) -> Result<(), String> {
+    let path = path.to_str().ok_or("That path can't be opened")?;
+    open_with_system(path).map_err(|e| format!("Couldn't open it: {e}"))
+}
+
+fn open_with_system(url: &str) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
-    let cmd = {
+    {
         let mut cmd = std::process::Command::new("xdg-open");
         cmd.arg(url);
         unappimage(&mut cmd);
         cmd.spawn().map(|_| ())
-    };
+    }
     #[cfg(target_os = "macos")]
-    let cmd = std::process::Command::new("open").arg(url).spawn().map(|_| ());
+    {
+        std::process::Command::new("open").arg(url).spawn().map(|_| ())
+    }
     // ShellExecute, not `cmd /C start`: cmd.exe re-parses its command line, so a `"` in the URL
     // ended the quoting and the rest ran as a command, and `%VAR%` expanded. ShellExecute hands the
     // URL to the browser as one string, `&` included (the Last.fm token after it used to get
     // chopped off).
     #[cfg(target_os = "windows")]
-    let cmd = {
+    {
         use windows::core::{w, HSTRING, PCWSTR};
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -953,8 +964,7 @@ pub(crate) fn open_browser(url: &str) -> Result<(), String> {
         } else {
             Err(std::io::Error::last_os_error())
         }
-    };
-    cmd.map_err(|e| format!("Couldn't open the browser: {e}"))
+    }
 }
 
 /// Only http(s), and re-serialised: the parser percent-encodes quotes, spaces and angle brackets,

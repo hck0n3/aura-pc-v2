@@ -1,0 +1,1462 @@
+//! Downloads: a song kept inside Aura to play with no connection, or written to the user's own
+//! folder as an MP3 or an MP4. One row per song and kind in the `downloads` table is at once the
+//! queue, the history and what playback looks a song up in.
+//!
+//! Two lanes work through it so that a long export never holds up the songs being kept offline.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use innertube::SongItem;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use tauri::{Emitter, Manager};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::Notify;
+
+use crate::audioproxy::no_stall;
+use crate::db::{now_secs, Db};
+use crate::orchestrator::PlaybackData;
+use crate::state::AppState;
+
+/// Bounded ranges are what googlevideo serves at full speed (audioproxy.rs has the numbers).
+const CHUNK: u64 = 4 * 1024 * 1024;
+const CHUNK_TRIES: usize = 4;
+/// `stream_client` of a song served from its offline copy, and from an exported file.
+pub const OFFLINE: &str = "offline";
+const EXPORTED: &str = "exported";
+/// The loudness Aura for Android exports at.
+const LOUDNORM: &str = "lavfi=[loudnorm=I=-11:TP=-1.5:LRA=11]";
+/// PCM on its way to the MP3: a float WAV reaches 4 GB, the format's limit, at three hours.
+const FLOAT_MAX_SECS: i64 = 2 * 3600;
+const MAX_SECS: i64 = 6 * 3600;
+const PLAYLIST_CHECK: Duration = Duration::from_secs(30 * 60);
+
+pub const FOLDER_SETTING: &str = "download_folder";
+pub const SUBFOLDERS_SETTING: &str = "download_subfolders";
+pub const ON_LIKE_SETTING: &str = "download_on_like";
+
+pub const SCHEMA: &str = r#"
+    CREATE TABLE IF NOT EXISTS downloads (
+        seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+        video_id   TEXT NOT NULL,
+        kind       TEXT NOT NULL,
+        status     TEXT NOT NULL,
+        song_json  TEXT NOT NULL,
+        with_video INTEGER NOT NULL DEFAULT 0,
+        path       TEXT,
+        video_path TEXT,
+        loudness   REAL,
+        bytes      INTEGER NOT NULL DEFAULT 0,
+        error      TEXT,
+        added_at   INTEGER NOT NULL,
+        UNIQUE (video_id, kind)
+    );
+    CREATE TABLE IF NOT EXISTS auto_download_playlists (id TEXT PRIMARY KEY);
+"#;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Offline,
+    Mp3,
+    Video,
+}
+
+impl Kind {
+    fn key(self) -> &'static str {
+        match self {
+            Kind::Offline => "offline",
+            Kind::Mp3 => "mp3",
+            Kind::Video => "video",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "mp3" => Kind::Mp3,
+            "video" => Kind::Video,
+            _ => Kind::Offline,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lane {
+    Offline,
+    Export,
+}
+
+/// A download as the UI lists it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    #[serde(skip)]
+    seq: i64,
+    pub video_id: String,
+    pub kind: Kind,
+    /// `queued`, `running`, `done` or `failed`.
+    pub status: String,
+    pub song: SongItem,
+    pub path: Option<String>,
+    #[serde(skip)]
+    video_path: Option<String>,
+    #[serde(skip)]
+    with_video: bool,
+    pub bytes: i64,
+    /// A code the UI words: see [`Fail`].
+    pub error: Option<String>,
+    pub added_at: i64,
+    pub progress: u8,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Target {
+    pub video_id: String,
+    pub kind: Kind,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Added {
+    pub added: usize,
+    /// Already downloaded, or on its way.
+    pub already: usize,
+}
+
+#[derive(Debug)]
+enum Fail {
+    Cancelled,
+    /// YouTube has no playable stream for it.
+    Unavailable,
+    NoVideo,
+    Network,
+    Disk,
+    TooLong,
+    Other(String),
+}
+
+impl Fail {
+    fn code(&self) -> &'static str {
+        match self {
+            Fail::Cancelled => "cancelled",
+            Fail::Unavailable => "unavailable",
+            Fail::NoVideo => "no_video",
+            Fail::Network => "network",
+            Fail::Disk => "disk",
+            Fail::TooLong => "too_long",
+            Fail::Other(_) => "failed",
+        }
+    }
+}
+
+impl From<std::io::Error> for Fail {
+    fn from(e: std::io::Error) -> Self {
+        tracing::warn!(error = %e.kind(), "download: file error");
+        Fail::Disk
+    }
+}
+
+// --- the table ----------------------------------------------------------------------------------
+
+const COLUMNS: &str =
+    "seq, video_id, kind, status, song_json, path, video_path, with_video, bytes, error, added_at";
+
+fn row(r: &rusqlite::Row) -> rusqlite::Result<Option<Download>> {
+    // A row whose song no longer parses (a `SongItem` shape change) is skipped, not fatal.
+    let Ok(song) = serde_json::from_str(&r.get::<_, String>(4)?) else { return Ok(None) };
+    Ok(Some(Download {
+        seq: r.get(0)?,
+        video_id: r.get(1)?,
+        kind: Kind::parse(&r.get::<_, String>(2)?),
+        status: r.get(3)?,
+        song,
+        path: r.get(5)?,
+        video_path: r.get(6)?,
+        with_video: r.get(7)?,
+        bytes: r.get(8)?,
+        error: r.get(9)?,
+        added_at: r.get(10)?,
+        progress: 0,
+    }))
+}
+
+impl Db {
+    pub fn downloads(&self) -> Vec<Download> {
+        let conn = self.conn();
+        let sql = format!("SELECT {COLUMNS} FROM downloads ORDER BY seq DESC");
+        let Ok(mut stmt) = conn.prepare(&sql) else { return Vec::new() };
+        stmt.query_map([], row).map(|rows| rows.flatten().flatten().collect()).unwrap_or_default()
+    }
+
+    pub fn download(&self, video_id: &str, kind: Kind) -> Option<Download> {
+        let sql = format!("SELECT {COLUMNS} FROM downloads WHERE video_id = ?1 AND kind = ?2");
+        self.conn().query_row(&sql, params![video_id, kind.key()], row).ok().flatten()
+    }
+
+    /// The file of a finished download, if it is still where it was written.
+    fn downloaded_file(&self, video_id: &str, kind: Kind) -> Option<String> {
+        let d = self.download(video_id, kind).filter(|d| d.status == "done")?;
+        d.path.filter(|p| Path::new(p).is_file())
+    }
+
+    fn download_loudness(&self, video_id: &str) -> Option<f64> {
+        let sql = "SELECT loudness FROM downloads WHERE video_id = ?1 AND kind = 'offline'";
+        self.conn().query_row(sql, [video_id], |r| r.get(0)).ok().flatten()
+    }
+
+    fn queue_download(&self, song: &SongItem, kind: Kind, with_video: bool) -> bool {
+        let Ok(json) = serde_json::to_string(song) else { return false };
+        // REPLACE hands out a new `seq`, so a job still winding down can't finish this row.
+        self.conn()
+            .execute(
+                "INSERT OR REPLACE INTO downloads
+                    (video_id, kind, status, song_json, with_video, added_at)
+                 VALUES (?1, ?2, 'queued', ?3, ?4, ?5)",
+                params![song.video_id, kind.key(), json, with_video, now_secs()],
+            )
+            .is_ok()
+    }
+
+    fn claim_download(&self, lane: Lane) -> Option<Download> {
+        let offline = lane == Lane::Offline;
+        let sql = format!(
+            "UPDATE downloads SET status = 'running', error = NULL WHERE seq =
+                (SELECT seq FROM downloads
+                 WHERE status = 'queued' AND (kind = 'offline') = ?1 ORDER BY seq LIMIT 1)
+             RETURNING {COLUMNS}"
+        );
+        let conn = self.conn();
+        let found = conn.query_row(&sql, [offline], row).optional().ok().flatten();
+        match found {
+            Some(Some(d)) => Some(d),
+            _ => None,
+        }
+    }
+
+    fn has_queued_downloads(&self, lane: Lane) -> bool {
+        self.conn()
+            .query_row(
+                "SELECT 1 FROM downloads WHERE status = 'queued' AND (kind = 'offline') = ?1",
+                [lane == Lane::Offline],
+                |_| Ok(()),
+            )
+            .is_ok()
+    }
+
+    /// False when the row is gone: it was cancelled while the file was being written.
+    fn finish_download(&self, seq: i64, made: &Made) -> bool {
+        self.conn()
+            .execute(
+                "UPDATE downloads SET status = 'done', error = NULL, path = ?2, video_path = ?3,
+                    loudness = ?4, bytes = ?5 WHERE seq = ?1",
+                params![seq, made.path, made.video_path, made.loudness, made.bytes as i64],
+            )
+            .is_ok_and(|n| n > 0)
+    }
+
+    /// The offline copy would not play. Kept in the list as failed, where a retry replaces it.
+    pub fn distrust_offline_copy(&self, video_id: &str) {
+        if let Some(d) = self.download(video_id, Kind::Offline) {
+            self.fail_download(d.seq, "failed");
+        }
+    }
+
+    fn fail_download(&self, seq: i64, code: &str) {
+        let sql = "UPDATE downloads SET status = 'failed', error = ?2 WHERE seq = ?1";
+        let _ = self.conn().execute(sql, params![seq, code]);
+    }
+
+    /// Put downloads back in the queue: one, or the ones a previous run was in the middle of.
+    fn requeue_download(&self, seq: Option<i64>) {
+        let sql = "UPDATE downloads SET status = 'queued', error = NULL
+                   WHERE seq = ?1 OR (?1 IS NULL AND status = 'running')";
+        let _ = self.conn().execute(sql, [seq]);
+    }
+
+    fn forget_download(&self, seq: i64) {
+        let _ = self.conn().execute("DELETE FROM downloads WHERE seq = ?1", [seq]);
+    }
+
+    pub fn auto_download_playlists(&self) -> Vec<String> {
+        let conn = self.conn();
+        let Ok(mut stmt) = conn.prepare("SELECT id FROM auto_download_playlists") else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    fn set_auto_download_playlist(&self, id: &str, on: bool) {
+        let sql = if on {
+            "INSERT OR IGNORE INTO auto_download_playlists(id) VALUES (?1)"
+        } else {
+            "DELETE FROM auto_download_playlists WHERE id = ?1"
+        };
+        let _ = self.conn().execute(sql, [id]);
+    }
+}
+
+// --- playback -----------------------------------------------------------------------------------
+
+fn from_file(video_id: &str, path: &str, client: &str) -> Option<PlaybackData> {
+    let data = crate::local::playback_data(video_id, path).ok()?;
+    Some(PlaybackData { stream_client: client.to_owned(), ..data })
+}
+
+/// The copy kept for playing without a connection. Asked before anything touches the network.
+pub fn offline_copy(db: &Db, video_id: &str) -> Option<PlaybackData> {
+    let path = db.downloaded_file(video_id, Kind::Offline)?;
+    let data = from_file(video_id, &path, OFFLINE)?;
+    Some(PlaybackData { loudness_db: db.download_loudness(video_id), ..data })
+}
+
+/// The picture kept with [`offline_copy`].
+pub fn offline_video(db: &Db, video_id: &str) -> Option<String> {
+    let d = db.download(video_id, Kind::Offline).filter(|d| d.status == "done")?;
+    d.video_path.filter(|p| Path::new(p).is_file())
+}
+
+/// An exported file, for when YouTube can't be reached: better than silence.
+pub fn exported_copy(db: &Db, video_id: &str) -> Option<PlaybackData> {
+    let path = db
+        .downloaded_file(video_id, Kind::Mp3)
+        .or_else(|| db.downloaded_file(video_id, Kind::Video))?;
+    from_file(video_id, &path, EXPORTED)
+}
+
+// --- the queue ----------------------------------------------------------------------------------
+
+struct Job {
+    cancel: AtomicBool,
+    progress: AtomicU8,
+}
+
+pub struct Downloads {
+    /// `<app data>/offline`.
+    offline_dir: PathBuf,
+    tmp_dir: PathBuf,
+    jobs: Mutex<HashMap<i64, Arc<Job>>>,
+    wake: [Notify; 2],
+    /// Likes waiting out their grace period.
+    liked: Mutex<HashSet<String>>,
+}
+
+static DOWNLOADS: OnceLock<Downloads> = OnceLock::new();
+
+fn downloads() -> Option<&'static Downloads> {
+    DOWNLOADS.get()
+}
+
+/// Start the lanes. Call once, after the state exists.
+pub fn start(state: Arc<AppState>, data_dir: &Path) {
+    let tmp_dir = data_dir.join("downloads-tmp");
+    // Whatever a crash left half done; the rows are queued again below.
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let made = DOWNLOADS.set(Downloads {
+        offline_dir: data_dir.join("offline"),
+        tmp_dir,
+        jobs: Mutex::default(),
+        wake: [Notify::new(), Notify::new()],
+        liked: Mutex::default(),
+    });
+    if made.is_err() {
+        return;
+    }
+    state.db.requeue_download(None);
+    for lane in [Lane::Offline, Lane::Export] {
+        let state = state.clone();
+        tauri::async_runtime::spawn(async move {
+            // The first song the user plays matters more than anything queued here.
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            work(state, lane).await;
+        });
+    }
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        let mut tick = tokio::time::interval(PLAYLIST_CHECK);
+        loop {
+            tick.tick().await;
+            for id in state.db.auto_download_playlists() {
+                sync_playlist(&state, &id).await;
+            }
+        }
+    });
+}
+
+fn changed(state: &AppState) {
+    let _ = state.app.emit("downloads-changed", ());
+}
+
+async fn work(state: Arc<AppState>, lane: Lane) {
+    let Some(me) = downloads() else { return };
+    let wake = &me.wake[lane as usize];
+    let mut exported = false;
+    loop {
+        if !state.db.has_queued_downloads(lane) {
+            if std::mem::take(&mut exported) {
+                add_to_library(&state).await;
+            }
+            wake.notified().await;
+            continue;
+        }
+        // A laptop that lost its Wi-Fi keeps its queue instead of failing every song in it.
+        if !crate::http::wait_for_network().await {
+            continue;
+        }
+        let Some(d) = state.db.claim_download(lane) else { continue };
+        changed(&state);
+        let job = Arc::new(Job { cancel: AtomicBool::new(false), progress: AtomicU8::new(0) });
+        me.jobs.lock().unwrap().insert(d.seq, job.clone());
+        let task = Task { state: &state, me, d: &d, job: &job };
+        let result = task.run().await;
+        task.clean_up();
+        me.jobs.lock().unwrap().remove(&d.seq);
+        match result {
+            Ok(made) => {
+                if state.db.finish_download(d.seq, &made) {
+                    exported |= d.kind == Kind::Mp3;
+                    tracing::info!(video_id = %d.video_id, kind = d.kind.key(), "download: done");
+                } else {
+                    made.delete();
+                }
+            }
+            Err(Fail::Cancelled) => {}
+            Err(e) => {
+                let detail = if let Fail::Other(m) = &e { m.as_str() } else { "" };
+                tracing::warn!(video_id = %d.video_id, kind = d.kind.key(), code = e.code(), detail, "download: failed");
+                state.db.fail_download(d.seq, e.code());
+            }
+        }
+        changed(&state);
+    }
+}
+
+/// Watch the export folder as a music folder, so what lands there is in the library at once.
+async fn add_to_library(state: &Arc<AppState>) {
+    let folder = folder(state);
+    crate::local::add_folder(&state.db, folder.to_string_lossy().into_owned());
+    let (st, covers) = (state.clone(), crate::local::covers_dir(&state.app));
+    let scanned =
+        tauri::async_runtime::spawn_blocking(move || crate::local::scan(&st.db, &covers)).await;
+    if let Ok(lib) = scanned {
+        crate::local::allow_covers(&state.app, &lib.songs);
+        let _ = state.app.emit("local-library", &lib);
+    }
+}
+
+/// Where exports go: the user's pick, else `Music/Aura`.
+fn folder(state: &AppState) -> PathBuf {
+    if let Some(f) = state.db.get_setting(FOLDER_SETTING).filter(|f| !f.trim().is_empty()) {
+        return PathBuf::from(f);
+    }
+    let paths = state.app.path();
+    paths.audio_dir().or_else(|_| paths.home_dir()).unwrap_or_else(|_| ".".into()).join("Aura")
+}
+
+fn add(state: &AppState, songs: Vec<SongItem>, kind: Kind, with_video: bool) -> Added {
+    let mut out = Added { added: 0, already: 0 };
+    for song in songs {
+        if song.video_id.is_empty() || crate::local::is_local_song(&song.video_id) {
+            continue;
+        }
+        let settled = match state.db.download(&song.video_id, kind) {
+            Some(d) if d.status == "done" => d.path.is_some_and(|p| Path::new(&p).is_file()),
+            Some(d) => d.status != "failed",
+            None => false,
+        };
+        if settled {
+            out.already += 1;
+        } else if state.db.queue_download(&song, kind, with_video) {
+            out.added += 1;
+        }
+    }
+    if out.added > 0 {
+        if let Some(me) = downloads() {
+            me.wake[if kind == Kind::Offline { 0 } else { 1 }].notify_one();
+        }
+        changed(state);
+    }
+    out
+}
+
+/// Queue whatever of a playlist isn't downloaded yet. Safe to call at any time, as often as wanted.
+/// Turning the switch off, or taking a song out of the list, never deletes a file.
+async fn sync_playlist(state: &Arc<AppState>, id: &str) {
+    match crate::commands::playlist_songs(state, id).await {
+        Ok(songs) => {
+            let r = add(state, songs, Kind::Offline, false);
+            if r.added > 0 {
+                tracing::info!(playlist = id, added = r.added, "auto-download: queued");
+            }
+        }
+        Err(e) => tracing::warn!(playlist = id, error = %e, "auto-download: list not read"),
+    }
+}
+
+/// Songs were added to a playlist: download them now if it is one that downloads itself.
+pub fn playlist_changed(state: &Arc<AppState>, id: &str) {
+    if state.db.auto_download_playlists().iter().any(|p| same_playlist(p, id)) {
+        let (state, id) = (state.clone(), id.to_owned());
+        tauri::async_runtime::spawn(async move { sync_playlist(&state, &id).await });
+    }
+}
+
+/// A playlist page is `VL<id>`, the edit calls use the bare id.
+fn same_playlist(a: &str, b: &str) -> bool {
+    a.strip_prefix("VL").unwrap_or(a) == b.strip_prefix("VL").unwrap_or(b)
+}
+
+// --- one download -------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Made {
+    path: String,
+    video_path: Option<String>,
+    loudness: Option<f64>,
+    bytes: u64,
+}
+
+impl Made {
+    fn delete(&self) {
+        let _ = std::fs::remove_file(&self.path);
+        if let Some(v) = &self.video_path {
+            let _ = std::fs::remove_file(v);
+        }
+    }
+}
+
+struct Task<'a> {
+    state: &'a Arc<AppState>,
+    me: &'static Downloads,
+    d: &'a Download,
+    job: &'a Arc<Job>,
+}
+
+impl Task<'_> {
+    async fn run(&self) -> Result<Made, Fail> {
+        std::fs::create_dir_all(&self.me.tmp_dir)?;
+        match self.d.kind {
+            Kind::Offline => self.offline().await,
+            Kind::Mp3 => self.mp3().await,
+            Kind::Video => self.video().await,
+        }
+    }
+
+    fn tmp(&self, name: &str) -> PathBuf {
+        self.me.tmp_dir.join(format!("{}-{name}", self.d.seq))
+    }
+
+    fn clean_up(&self) {
+        for name in ["audio", "video", "pcm.wav"] {
+            let _ = std::fs::remove_file(self.tmp(name));
+        }
+    }
+
+    /// `part` (0 to 1) of the stretch from `from` to `to` percent.
+    fn progress(&self, from: f64, to: f64, part: f64) {
+        report(self.state, self.d, self.job, from + (to - from) * part.clamp(0.0, 1.0));
+    }
+
+    /// The sound, saved to `dest`. A refused URL is resolved again once: it was cached and died,
+    /// or its client is one googlevideo turned down.
+    async fn audio(&self, dest: &Path, best: bool, to: f64) -> Result<PlaybackData, Fail> {
+        let song = &self.d.song;
+        let mut last = Fail::Network;
+        for _ in 0..2 {
+            let data = match self.state.resolve_for_download(song, best).await {
+                Ok(d) if d.live => return Err(Fail::Unavailable),
+                Ok(d) => d,
+                Err(e) => {
+                    tracing::warn!(video_id = %song.video_id, error = %e, "download: no stream");
+                    return Err(Fail::Unavailable);
+                }
+            };
+            if data.stream_client == OFFLINE {
+                return Ok(data);
+            }
+            let hear = |p| self.progress(0.0, to, p);
+            match fetch(&data.stream_url, &data.headers, dest, &self.job.cancel, hear).await {
+                Ok(_) => return Ok(data),
+                Err(e @ (Fail::Cancelled | Fail::Disk)) => return Err(e),
+                Err(e) => {
+                    self.state.stream_refused(&song.video_id, &data.stream_client).await;
+                    last = e;
+                }
+            }
+        }
+        Err(last)
+    }
+
+    async fn offline(&self) -> Result<Made, Fail> {
+        let song = &self.d.song;
+        let part = self.tmp("audio");
+        let with_video = self.d.with_video && song.is_video && crate::state::native_video();
+        let data = self.audio(&part, false, if with_video { 40.0 } else { 99.0 }).await?;
+        std::fs::create_dir_all(&self.me.offline_dir)?;
+        // The video id is YouTube's, but it names a file here: nothing but its own alphabet.
+        let id: String = song.video_id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let dest = self.me.offline_dir.join(format!("{id}-{}.audio", self.d.seq));
+        move_file(&part, &dest)?;
+        let mut made = Made {
+            path: dest.to_string_lossy().into_owned(),
+            loudness: data.loudness_db,
+            bytes: std::fs::metadata(&dest)?.len(),
+            video_path: None,
+        };
+        if with_video {
+            match self.companion(&id).await {
+                Ok(v) => {
+                    made.bytes += std::fs::metadata(&v).map_or(0, |m| m.len());
+                    made.video_path = Some(v.to_string_lossy().into_owned());
+                }
+                Err(Fail::Cancelled) => {
+                    made.delete();
+                    return Err(Fail::Cancelled);
+                }
+                // The song is what was asked for; it plays with its cover.
+                Err(e) => tracing::warn!(code = e.code(), "download: kept without its video"),
+            }
+        }
+        Ok(made)
+    }
+
+    async fn companion(&self, id: &str) -> Result<PathBuf, Fail> {
+        let disabled = self.state.disabled_clients();
+        let url = self.state.orchestrator.resolve_video(&self.d.song.video_id, 720, &disabled);
+        let url = url.await.ok_or(Fail::NoVideo)?;
+        let part = self.tmp("video");
+        let hear = |p| self.progress(40.0, 99.0, p);
+        fetch(&url, &HashMap::new(), &part, &self.job.cancel, hear).await?;
+        let dest = self.me.offline_dir.join(format!("{id}-{}.video", self.d.seq));
+        move_file(&part, &dest)?;
+        Ok(dest)
+    }
+
+    async fn mp3(&self) -> Result<Made, Fail> {
+        let song = &self.d.song;
+        let secs = crate::state::parse_duration_ms(song.duration.as_deref()) / 1000;
+        if secs > MAX_SECS {
+            return Err(Fail::TooLong);
+        }
+        let part = self.tmp("audio");
+        let (data, tags) =
+            tokio::join!(self.audio(&part, true, 55.0), details(self.state, song, true));
+        let data = data?;
+        let source =
+            if data.stream_client == OFFLINE { PathBuf::from(&data.stream_url) } else { part };
+
+        let wav = self.tmp("pcm.wav");
+        let target = self.destination(&tags, "mp3");
+        let (state, d, job) = (self.state.clone(), self.d.clone(), self.job.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let hear = |from: f64, to: f64, p: f64| {
+                report(&state, &d, &job, from + (to - from) * p.clamp(0.0, 1.0));
+                !job.cancel.load(Ordering::Relaxed)
+            };
+            let input = source.to_string_lossy();
+            let float = secs > 0 && secs <= FLOAT_MAX_SECS;
+            let decode = |af: &str| {
+                let opts = player::DecodeOptions {
+                    filters: af,
+                    float,
+                    max_secs: Some(MAX_SECS as f64),
+                    progress: &mut |p| {
+                        hear(55.0, 75.0, p);
+                    },
+                };
+                player::decode_file(&input, &wav, &HashMap::new(), &job.cancel, opts)
+            };
+            if let Err(e) = decode(LOUDNORM) {
+                if job.cancel.load(Ordering::Relaxed) {
+                    return Err(Fail::Cancelled);
+                }
+                tracing::warn!(error = %e, "download: loudness pass failed, exporting as mastered");
+                decode("").map_err(|e| Fail::Other(e.to_string()))?;
+            }
+            write_new(
+                &target,
+                |out| {
+                    use std::io::Write;
+                    out.write_all(&export::id3::build(&tags))?;
+                    let wav = std::io::BufReader::new(std::fs::File::open(&wav)?);
+                    export::mp3::encode(wav, out, |p| hear(75.0, 99.0, p))
+                },
+                &job.cancel,
+            )
+        })
+        .await
+        .map_err(|e| Fail::Other(e.to_string()))?
+    }
+
+    async fn video(&self) -> Result<Made, Fail> {
+        let mut song = self.d.song.clone();
+        // A song YouTube pairs with its music video exports that video.
+        if !song.is_video {
+            crate::state::prefer_version(&mut song, true);
+        }
+        let disabled = self.state.disabled_clients();
+        let streams = self.state.orchestrator.resolve_video_file(&song.video_id, 1080, &disabled);
+        let (streams, tags) = tokio::join!(streams, details(self.state, &self.d.song, false));
+        let streams = streams.ok_or(Fail::NoVideo)?;
+        let (video, audio) = (self.tmp("video"), self.tmp("audio"));
+        let none = HashMap::new();
+        let hear = |p| self.progress(5.0, 70.0, p);
+        fetch(&streams.video, &none, &video, &self.job.cancel, hear).await?;
+        let hear = |p| self.progress(70.0, 90.0, p);
+        fetch(&streams.audio, &none, &audio, &self.job.cancel, hear).await?;
+
+        let target = self.destination(&tags, "mp4");
+        let meta = export::mp4::Meta {
+            title: tags.title,
+            artist: tags.artist,
+            album: tags.album,
+            cover: tags.cover,
+        };
+        let (state, d, job) = (self.state.clone(), self.d.clone(), self.job.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut video = std::fs::File::open(&video)?;
+            let mut audio = std::fs::File::open(&audio)?;
+            write_new(
+                &target,
+                |out| {
+                    export::mp4::mux(&mut video, &mut audio, out, &meta, |p| {
+                        report(&state, &d, &job, 90.0 + 9.0 * p);
+                        !job.cancel.load(Ordering::Relaxed)
+                    })
+                },
+                &job.cancel,
+            )
+        })
+        .await
+        .map_err(|e| Fail::Other(e.to_string()))?
+    }
+
+    fn destination(&self, tags: &export::id3::Tags, ext: &str) -> PathBuf {
+        let subfolders = self.state.db.get_setting(SUBFOLDERS_SETTING).as_deref() != Some("false");
+        destination(&folder(self.state), tags, ext, subfolders)
+    }
+}
+
+/// Emits only when the whole percentage moves.
+fn report(state: &AppState, d: &Download, job: &Job, percent: f64) {
+    let percent = percent as u8;
+    if job.progress.swap(percent, Ordering::Relaxed) != percent {
+        let _ = state.app.emit(
+            "download-progress",
+            serde_json::json!({ "videoId": d.video_id, "kind": d.kind, "progress": percent }),
+        );
+    }
+}
+
+/// Download `url` in bounded ranges, resuming from the last byte written when one fails.
+async fn fetch(
+    url: &str,
+    headers: &HashMap<String, String>,
+    dest: &Path,
+    cancel: &AtomicBool,
+    progress: impl Fn(f64),
+) -> Result<u64, Fail> {
+    let mut file = tokio::fs::File::create(dest).await?;
+    let (mut at, mut total, mut failures) = (0u64, None::<u64>, 0usize);
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Fail::Cancelled);
+        }
+        if total.is_some_and(|t| at >= t) {
+            break;
+        }
+        if failures >= CHUNK_TRIES {
+            return Err(Fail::Network);
+        }
+        if failures > 0 {
+            tokio::time::sleep(Duration::from_millis(500 << failures)).await;
+        }
+        let last = total.map_or(at + CHUNK, |t| (at + CHUNK).min(t)) - 1;
+        let mut req = crate::http::client()
+            .get(url)
+            .header("Range", format!("bytes={at}-{last}"))
+            .header("Accept-Encoding", "identity");
+        for (k, v) in headers {
+            req = req.header(k, v);
+        }
+        let Ok(Ok(resp)) = no_stall(req.send()).await else {
+            failures += 1;
+            continue;
+        };
+        let status = resp.status().as_u16();
+        match status {
+            206 => {
+                let range = resp.headers().get("Content-Range").and_then(|v| v.to_str().ok());
+                let len = range.and_then(|r| r.rsplit_once('/')).and_then(|r| r.1.parse().ok());
+                total = Some(len.ok_or_else(|| Fail::Other("range without a length".into()))?);
+            }
+            // A host that ignores ranges (a podcast's own server) sends the whole file.
+            200 => {
+                at = 0;
+                file.set_len(0).await?;
+                tokio::io::AsyncSeekExt::rewind(&mut file).await?;
+                total = resp.content_length();
+            }
+            500.. => {
+                failures += 1;
+                continue;
+            }
+            s => return Err(Fail::Other(format!("HTTP {s}"))),
+        }
+        let before = at;
+        let mut body = resp.bytes_stream();
+        let whole = loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Fail::Cancelled);
+            }
+            match no_stall(body.next()).await {
+                Ok(Some(Ok(b))) => {
+                    file.write_all(&b).await?;
+                    at += b.len() as u64;
+                    if let Some(t) = total.filter(|t| *t > 0) {
+                        progress(at as f64 / t as f64);
+                    }
+                }
+                Ok(None) => break true,
+                _ => break false,
+            }
+        };
+        if status == 200 && whole && total.is_none() {
+            total = Some(at);
+        }
+        failures = if at > before { usize::from(!whole) } else { failures + 1 };
+    }
+    file.flush().await?;
+    if at == 0 {
+        return Err(Fail::Network);
+    }
+    Ok(at)
+}
+
+/// Write a file under a temporary name beside `target`, then give it its own. A name already taken
+/// by something else gets a number, so nobody's file is ever overwritten.
+fn write_new(
+    target: &Path,
+    fill: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> anyhow::Result<()>,
+    cancel: &AtomicBool,
+) -> Result<Made, Fail> {
+    use std::io::Write;
+    if let Some(dir) = target.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = target.with_extension("aura-part");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&part)?);
+    let filled = fill(&mut out).and_then(|()| Ok(out.flush()?));
+    drop(out);
+    if let Err(e) = filled {
+        let _ = std::fs::remove_file(&part);
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Fail::Cancelled);
+        }
+        return Err(match e.downcast::<std::io::Error>() {
+            Ok(io) => io.into(),
+            Err(e) => Fail::Other(format!("{e:#}")),
+        });
+    }
+    let bytes = std::fs::metadata(&part)?.len();
+    let dest = free_name(target);
+    std::fs::rename(&part, &dest)?;
+    Ok(Made { path: dest.to_string_lossy().into_owned(), bytes, ..Default::default() })
+}
+
+fn free_name(target: &Path) -> PathBuf {
+    if !target.exists() {
+        return target.to_owned();
+    }
+    let stem = target.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = target.extension().unwrap_or_default().to_string_lossy();
+    (2..)
+        .map(|n| target.with_file_name(format!("{stem} ({n}).{ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| target.to_owned())
+}
+
+/// Across drives too: the user's data folder can be a junction to another disk.
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(from, to)?;
+    let _ = std::fs::remove_file(from);
+    Ok(())
+}
+
+/// `Artist/Album/Artist - Title.mp3`, and `Videos/Artist - Title.mp4`.
+fn destination(root: &Path, tags: &export::id3::Tags, ext: &str, subfolders: bool) -> PathBuf {
+    let artist = tags.artist.as_deref().unwrap_or_default();
+    let name = match safe_name(artist) {
+        Some(a) => format!("{a} - {}", tags.title),
+        None => tags.title.clone(),
+    };
+    let mut dir = root.to_owned();
+    if ext == "mp4" {
+        dir.push("Videos");
+    } else if subfolders {
+        let owner = tags.album_artist.as_deref().unwrap_or(crate::local::primary_artist(artist));
+        dir.extend(safe_name(owner));
+        dir.extend(tags.album.as_deref().and_then(safe_name));
+    }
+    // Not `set_extension`: it would eat the end of "Vol. 2".
+    dir.join(format!("{}.{ext}", safe_name(&name).unwrap_or_else(|| "Aura".into())))
+}
+
+/// A name every file system takes. `None` when nothing is left of it.
+fn safe_name(s: &str) -> Option<String> {
+    let swapped: String = s
+        .chars()
+        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c })
+        .collect();
+    let words = swapped.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Windows drops trailing dots and spaces by itself, and then can't find the file.
+    let mut name: String = words.chars().take(110).collect();
+    name.truncate(name.trim_end_matches(['.', ' ']).len());
+    let name = name.trim_start().to_owned();
+    if name.is_empty() {
+        return None;
+    }
+    let stem = name.split('.').next().unwrap_or_default().trim().to_ascii_uppercase();
+    let numbered = |p: &str| {
+        stem.strip_prefix(p).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+    };
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL");
+    Some(if reserved || numbered("COM") || numbered("LPT") { format!("_{name}") } else { name })
+}
+
+// --- tags ---------------------------------------------------------------------------------------
+
+/// Everything known for certain about the song. What can't be found stays out of the file, and none
+/// of it can fail a download.
+async fn details(state: &Arc<AppState>, song: &SongItem, lyrics: bool) -> export::id3::Tags {
+    let limit = Duration::from_secs(25);
+    let album = async {
+        let id = song.album_id.as_deref()?;
+        let client = state.clients.get(innertube::METADATA_CLIENT)?;
+        tokio::time::timeout(limit, state.it.album(client, id)).await.ok()?.ok()
+    };
+    let words = async {
+        if !lyrics || song.is_episode {
+            return None;
+        }
+        let secs = crate::state::parse_duration_ms(song.duration.as_deref()) as f64 / 1000.0;
+        let req = crate::lyrics::LyricsRequest {
+            video_id: song.video_id.clone(),
+            title: song.title.clone(),
+            artists: song.artists.clone(),
+            album: song.album.clone(),
+            duration: (secs > 0.0).then_some(secs),
+            searched: false,
+        };
+        tokio::time::timeout(limit, crate::lyrics::get_lyrics(state, req, None)).await.ok()?.ok()?
+    };
+    let (album, words) = tokio::join!(album, words);
+
+    let mut art: Vec<&str> = Vec::new();
+    // The album's cover is square; a video's thumbnail is a frame of it.
+    if !song.is_video {
+        art.extend(song.thumbnail.as_deref());
+    }
+    art.extend(album.as_ref().and_then(|a| a.thumbnail.as_deref()));
+    art.extend(song.thumbnail.as_deref());
+    let mut cover = None;
+    for url in art.into_iter().flat_map(cover_urls) {
+        cover = fetch_cover(&url).await;
+        if cover.is_some() {
+            break;
+        }
+    }
+
+    let some = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
+    let mut tags = export::id3::Tags {
+        title: song.title.clone(),
+        artist: some(&song.artists),
+        album: song.album.as_deref().and_then(some),
+        explicit: song.explicit,
+        cover,
+        source_url: Some(format!("https://music.youtube.com/watch?v={}", song.video_id)),
+        source_id: Some(song.video_id.clone()),
+        downloaded: Some(date(now_secs())),
+        ..Default::default()
+    };
+    let ms = crate::state::parse_duration_ms(song.duration.as_deref());
+    tags.duration_ms = u64::try_from(ms).ok().filter(|d| *d > 0);
+    if let Some(a) = album {
+        tags.album_artist = a.artist.as_deref().and_then(some);
+        tags.album = tags.album.or_else(|| a.title.as_deref().and_then(some));
+        tags.year = a.subtitle.as_deref().and_then(year_in);
+        let at = a.items.iter().position(|i| {
+            i.video_id == song.video_id || i.counterpart.as_deref() == Some(&song.video_id)
+        });
+        let of = a.continuation.is_none().then_some(a.items.len() as u32);
+        tags.track = at.map(|i| (i as u32 + 1, of));
+    }
+    if let Some(l) = words.filter(|l| !l.instrumental && !l.lines.is_empty()) {
+        let text: Vec<&str> = l.lines.iter().map(|l| l.text.as_str()).collect();
+        tags.lyrics = Some(text.join("\n"));
+        if l.synced {
+            let lines = l.lines.iter().filter_map(|w| {
+                let at = i64::try_from(w.time_ms?).ok()? + l.offset_ms;
+                Some((u32::try_from(at.max(0)).ok()?, w.text.clone()))
+            });
+            tags.synced_lyrics = lines.collect();
+        }
+    }
+    tags
+}
+
+/// The year in "Album • 2026".
+fn year_in(subtitle: &str) -> Option<u16> {
+    let years = subtitle.split(|c: char| !c.is_ascii_digit()).filter(|w| w.len() == 4);
+    years.filter_map(|w| w.parse().ok()).rfind(|y| (1900..=2100).contains(y))
+}
+
+/// `YYYY-MM-DD` in UTC (Howard Hinnant's civil-from-days).
+fn date(secs: i64) -> String {
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
+}
+
+/// The same picture at the largest size its host gives out, best first.
+fn cover_urls(url: &str) -> Vec<String> {
+    let host = tauri::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned));
+    let Some(host) = host else { return Vec::new() };
+    if host.ends_with("googleusercontent.com") || host.ends_with("ggpht.com") {
+        // Sizes hang off the last `=`; `-rj` asks for a JPEG.
+        let base = url.rsplit_once('=').map_or(url, |(b, _)| b);
+        return vec![format!("{base}=w1200-h1200-l90-rj"), url.to_owned()];
+    }
+    if let Some(id) = host
+        .ends_with("ytimg.com")
+        .then(|| url.split("/vi/").nth(1).or_else(|| url.split("/vi_webp/").nth(1)))
+        .flatten()
+        .and_then(|r| r.split('/').next())
+    {
+        let at = |name| format!("https://i.ytimg.com/vi/{id}/{name}.jpg");
+        return vec![at("maxresdefault"), at("hqdefault")];
+    }
+    vec![url.to_owned()]
+}
+
+async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
+    let get = async {
+        let r = crate::http::client().get(url).send().await.ok()?.error_for_status().ok()?;
+        r.bytes().await.ok()
+    };
+    let bytes = tokio::time::timeout(Duration::from_secs(15), get).await.ok()??;
+    tauri::async_runtime::spawn_blocking(move || square_jpeg(&bytes)).await.ok()?
+}
+
+/// A square JPEG. One that already is goes through untouched.
+fn square_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    let is_jpeg = bytes.starts_with(&[0xFF, 0xD8]);
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, mut h) = (img.width(), img.height());
+    if is_jpeg && w == h {
+        return Some(bytes.to_vec());
+    }
+    let mut top = 0;
+    if w * 3 == h * 4 {
+        // A 4:3 YouTube thumbnail is the 16:9 frame between two black bars.
+        let inner = w * 9 / 16;
+        top = (h - inner) / 2;
+        h = inner;
+    }
+    let side = w.min(h);
+    let img = img.crop_imm((w - side) / 2, top + (h - side) / 2, side, side).to_rgb8();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&img).ok()?;
+    Some(out)
+}
+
+// --- commands -----------------------------------------------------------------------------------
+
+type St<'a> = tauri::State<'a, Arc<AppState>>;
+
+#[tauri::command]
+pub async fn downloads_list(state: St<'_>) -> Result<Vec<Download>, String> {
+    let mut list = state.db.downloads();
+    if let Some(me) = downloads() {
+        let jobs = me.jobs.lock().unwrap();
+        for d in &mut list {
+            d.progress = jobs.get(&d.seq).map_or(0, |j| j.progress.load(Ordering::Relaxed));
+        }
+    }
+    // A file the user deleted or moved is no longer a download.
+    list.retain(|d| {
+        let gone = d.status == "done" && d.path.as_ref().is_none_or(|p| !Path::new(p).is_file());
+        if gone && d.path.as_ref().is_some_and(|p| drive_is_there(Path::new(p))) {
+            state.db.forget_download(d.seq);
+        }
+        !gone
+    });
+    Ok(list)
+}
+
+/// An unplugged USB drive takes its files with it, but only until it is back.
+fn drive_is_there(path: &Path) -> bool {
+    path.parent().is_some_and(Path::is_dir)
+}
+
+#[tauri::command]
+pub async fn downloads_add(
+    state: St<'_>,
+    songs: Vec<SongItem>,
+    kind: Kind,
+    with_video: Option<bool>,
+) -> Result<Added, String> {
+    Ok(add(&state, songs, kind, with_video.unwrap_or(false)))
+}
+
+/// Cancel what is on its way and delete what is done, the exported file included.
+#[tauri::command]
+pub async fn downloads_remove(state: St<'_>, targets: Vec<Target>) -> Result<(), String> {
+    for t in &targets {
+        let Some(d) = state.db.download(&t.video_id, t.kind) else { continue };
+        if let Some(job) = downloads().and_then(|m| m.jobs.lock().unwrap().get(&d.seq).cloned()) {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+        for path in [&d.path, &d.video_path].into_iter().flatten() {
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    changed(&state);
+                    return Err(e.to_string());
+                }
+                _ => {}
+            }
+        }
+        state.db.forget_download(d.seq);
+    }
+    changed(&state);
+    if targets.iter().any(|t| t.kind == Kind::Mp3) {
+        add_to_library(&state).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn downloads_retry(state: St<'_>, targets: Vec<Target>) -> Result<(), String> {
+    for t in &targets {
+        if let Some(d) = state.db.download(&t.video_id, t.kind).filter(|d| d.status == "failed") {
+            state.db.requeue_download(Some(d.seq));
+        }
+    }
+    if let Some(me) = downloads() {
+        me.wake.iter().for_each(Notify::notify_one);
+    }
+    changed(&state);
+    Ok(())
+}
+
+/// The folder exports go to.
+#[tauri::command]
+pub async fn download_folder(state: St<'_>) -> Result<String, String> {
+    Ok(folder(&state).to_string_lossy().into_owned())
+}
+
+/// Open the export folder.
+#[tauri::command]
+pub async fn open_download_folder(state: St<'_>) -> Result<(), String> {
+    let folder = folder(&state);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    crate::lastfm::open_path(&folder)
+}
+
+/// Open an exported file with the system's own player, or the folder it is in.
+#[tauri::command]
+pub async fn open_download(
+    state: St<'_>,
+    video_id: String,
+    kind: Kind,
+    in_folder: bool,
+) -> Result<(), String> {
+    let path = state.db.downloaded_file(&video_id, kind).ok_or("The file is gone")?;
+    let path = Path::new(&path);
+    if in_folder {
+        crate::lastfm::open_path(path.parent().unwrap_or(path))
+    } else {
+        crate::lastfm::open_path(path)
+    }
+}
+
+/// A song was liked, or its like taken back. A like downloads the song a few seconds later, which
+/// is time enough to undo a slip.
+#[tauri::command]
+pub async fn download_liked(state: St<'_>, song: SongItem, liked: bool) -> Result<(), String> {
+    let Some(me) = downloads() else { return Ok(()) };
+    let id = song.video_id.clone();
+    if !liked {
+        me.liked.lock().unwrap().remove(&id);
+        return Ok(());
+    }
+    if state.db.get_setting(ON_LIKE_SETTING).as_deref() == Some("false")
+        || !me.liked.lock().unwrap().insert(id.clone())
+    {
+        return Ok(());
+    }
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        if me.liked.lock().unwrap().remove(&id) {
+            add(&state, vec![song], Kind::Offline, false);
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn auto_download_playlists(state: St<'_>) -> Result<Vec<String>, String> {
+    Ok(state.db.auto_download_playlists())
+}
+
+/// Keep a playlist downloaded, songs added later included.
+#[tauri::command]
+pub async fn set_auto_download_playlist(state: St<'_>, id: String, on: bool) -> Result<(), String> {
+    state.db.set_auto_download_playlist(&id, on);
+    if on {
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn(async move { sync_playlist(&state, &id).await });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Db {
+        Db::open(Path::new(":memory:")).unwrap()
+    }
+
+    fn song(id: &str) -> SongItem {
+        SongItem { video_id: id.into(), title: "T".into(), ..Default::default() }
+    }
+
+    fn made(path: &Path) -> Made {
+        Made {
+            path: path.to_string_lossy().into_owned(),
+            loudness: Some(-3.5),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn each_lane_takes_its_own_downloads_in_the_order_they_were_asked_for() {
+        let db = db();
+        db.queue_download(&song("a"), Kind::Mp3, false);
+        db.queue_download(&song("b"), Kind::Offline, true);
+        db.queue_download(&song("c"), Kind::Video, false);
+        let next = |lane| db.claim_download(lane).map(|d| (d.video_id, d.kind));
+        assert_eq!(next(Lane::Export), Some(("a".into(), Kind::Mp3)));
+        assert_eq!(next(Lane::Export), Some(("c".into(), Kind::Video)));
+        assert_eq!(next(Lane::Export), None);
+        assert!(db.claim_download(Lane::Offline).unwrap().with_video);
+        assert!(!db.has_queued_downloads(Lane::Offline));
+        // The app closed with all three running: they start over.
+        db.requeue_download(None);
+        assert!(db.has_queued_downloads(Lane::Offline) && db.has_queued_downloads(Lane::Export));
+    }
+
+    /// Cancelled while the file was being written, and asked for again straight away: the first
+    /// job must not mark the second one done.
+    #[test]
+    fn a_cancelled_job_cannot_finish_the_one_that_replaced_it() {
+        let db = db();
+        db.queue_download(&song("a"), Kind::Offline, false);
+        let first = db.claim_download(Lane::Offline).unwrap();
+        db.forget_download(first.seq);
+        db.queue_download(&song("a"), Kind::Offline, false);
+        assert!(!db.finish_download(first.seq, &made(Path::new("/x"))));
+        assert_eq!(db.download("a", Kind::Offline).unwrap().status, "queued");
+    }
+
+    #[test]
+    fn playback_uses_a_copy_only_while_the_file_is_there() {
+        let db = db();
+        let file = std::env::temp_dir().join(format!("aura-dl-{}.audio", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        db.queue_download(&song("a"), Kind::Offline, false);
+        assert!(offline_copy(&db, "a").is_none(), "still queued");
+        let d = db.claim_download(Lane::Offline).unwrap();
+        assert!(db.finish_download(d.seq, &made(&file)));
+        let copy = offline_copy(&db, "a").unwrap();
+        assert_eq!((copy.stream_client.as_str(), copy.loudness_db), (OFFLINE, Some(-3.5)));
+        db.distrust_offline_copy("a");
+        assert!(offline_copy(&db, "a").is_none(), "a file that would not play");
+        db.requeue_download(Some(d.seq));
+        assert!(db.finish_download(d.seq, &made(&file)));
+        std::fs::remove_file(&file).unwrap();
+        assert!(offline_copy(&db, "a").is_none(), "deleted by the user");
+    }
+
+    #[test]
+    fn a_playlist_downloads_itself_under_either_form_of_its_id() {
+        let db = db();
+        db.set_auto_download_playlist("VLPL1", true);
+        db.set_auto_download_playlist("VLPL1", true);
+        assert_eq!(db.auto_download_playlists(), ["VLPL1"]);
+        assert!(same_playlist("VLPL1", "PL1") && !same_playlist("VLPL1", "PL2"));
+        db.set_auto_download_playlist("VLPL1", false);
+        assert!(db.auto_download_playlists().is_empty());
+    }
+
+    #[test]
+    fn names_are_ones_windows_accepts() {
+        assert_eq!(safe_name("AC/DC: Back?  in\tBlack").as_deref(), Some("AC_DC_ Back_ in_Black"));
+        assert_eq!(safe_name("Vol. 2...").as_deref(), Some("Vol. 2"));
+        assert_eq!(safe_name(" .. "), None);
+        assert_eq!(safe_name("con").as_deref(), Some("_con"));
+        assert_eq!(safe_name("COM1.live").as_deref(), Some("_COM1.live"));
+        assert_eq!(safe_name("Común").as_deref(), Some("Común"));
+        assert_eq!(safe_name(&"ñ".repeat(300)).unwrap().chars().count(), 110);
+    }
+
+    #[test]
+    fn files_are_sorted_by_artist_and_album() {
+        let tags = export::id3::Tags {
+            title: "Vol. 2".into(),
+            artist: Some("A feat. B".into()),
+            album: Some("C/D".into()),
+            ..Default::default()
+        };
+        let root = Path::new("r");
+        let at = |ext, sub| destination(root, &tags, ext, sub);
+        assert_eq!(at("mp3", true), root.join("A").join("C_D").join("A feat. B - Vol. 2.mp3"));
+        assert_eq!(at("mp3", false), root.join("A feat. B - Vol. 2.mp3"));
+        assert_eq!(at("mp4", true), root.join("Videos").join("A feat. B - Vol. 2.mp4"));
+    }
+
+    #[test]
+    fn a_taken_name_gets_a_number() {
+        let dir = std::env::temp_dir().join(format!("aura-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let go = AtomicBool::new(false);
+        let put = || {
+            let made = write_new(
+                &dir.join("Vol. 2.mp3"),
+                |o| Ok(std::io::Write::write_all(o, b"x")?),
+                &go,
+            );
+            PathBuf::from(made.unwrap().path).file_name().unwrap().to_owned()
+        };
+        assert_eq!((put(), put()), ("Vol. 2.mp3".into(), "Vol. 2 (2).mp3".into()));
+        // A failed write leaves nothing behind.
+        assert!(write_new(&dir.join("z.mp3"), |_| anyhow::bail!("no"), &go).is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dates_and_years() {
+        assert_eq!(date(0), "1970-01-01");
+        assert_eq!(date(1_709_164_800), "2024-02-29");
+        assert_eq!(date(1_798_070_400), "2026-12-24");
+        assert_eq!(year_in("Album • 2026"), Some(2026));
+        assert_eq!(year_in("EP • 12345"), None);
+    }
+
+    #[test]
+    fn covers_are_asked_for_large_and_come_out_square() {
+        let big = &cover_urls("https://lh3.googleusercontent.com/abc=w60-h60-l90-rj")[0];
+        assert_eq!(big, "https://lh3.googleusercontent.com/abc=w1200-h1200-l90-rj");
+        let frame = &cover_urls("https://i.ytimg.com/vi/xyz/hq720.jpg?sqp=1")[0];
+        assert_eq!(frame, "https://i.ytimg.com/vi/xyz/maxresdefault.jpg");
+
+        // 4:3 with black bars around a white 16:9 frame: no black may survive.
+        let img = image::RgbImage::from_fn(480, 360, |_, y| {
+            image::Rgb(if (45..315).contains(&y) { [255; 3] } else { [0; 3] })
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let out = image::load_from_memory(&square_jpeg(png.get_ref()).unwrap()).unwrap().to_rgb8();
+        assert_eq!(out.dimensions(), (270, 270));
+        assert!(out.pixels().all(|p| p.0[0] > 200));
+    }
+
+    /// The whole way from YouTube to an MP3 and an MP4 on disk, against the real thing:
+    /// `AURA_LIVE_VIDEO=<id> cargo test -p aura-app --lib live_export -- --ignored --nocapture`.
+    /// The files stay in the temp folder to be looked at.
+    #[tokio::test]
+    #[ignore = "downloads from YouTube"]
+    async fn live_export() {
+        let id = std::env::var("AURA_LIVE_VIDEO").unwrap_or_else(|_| "dQw4w9WgXcQ".into());
+        let it = innertube::InnerTube::new(Default::default(), None).unwrap();
+        it.set_visitor_data(it.fetch_visitor_data().await.ok());
+        let clients = innertube::Clients::bundled();
+        let client = clients.get("VISIONOS").unwrap();
+        let resp = it.player(client, &id, None, None, None).await.unwrap();
+        println!("status {}", resp.playability_status.status);
+        let sd = resp.streaming_data.unwrap();
+        let (v, a) = innertube::find_mp4_formats(&sd, 1080).unwrap();
+        let best = innertube::find_format(&sd, innertube::AudioQuality::High).unwrap();
+        println!("video {} audio {} best {}", v.itag, a.itag, best.itag);
+
+        let dir = std::env::temp_dir().join("aura-live");
+        std::fs::create_dir_all(&dir).unwrap();
+        let headers = HashMap::from([("User-Agent".to_owned(), client.user_agent.clone())]);
+        let go = AtomicBool::new(false);
+        for (f, name) in [(v, "v"), (a, "a"), (best, "best")] {
+            let at = std::time::Instant::now();
+            let url = f.direct_url().unwrap();
+            let n = fetch(url, &headers, &dir.join(name), &go, |_| {}).await.unwrap();
+            println!("{name}: {n} bytes in {:?}", at.elapsed());
+        }
+        let cover =
+            fetch_cover(&cover_urls(&format!("https://i.ytimg.com/vi/{id}/hq720.jpg"))[0]).await;
+        let mut video = std::fs::File::open(dir.join("v")).unwrap();
+        let mut audio = std::fs::File::open(dir.join("a")).unwrap();
+        let mut out = std::fs::File::create(dir.join("out.mp4")).unwrap();
+        let meta = export::mp4::Meta {
+            title: "Título".into(),
+            cover: cover.clone(),
+            ..Default::default()
+        };
+        export::mp4::mux(&mut video, &mut audio, &mut out, &meta, |_| true).unwrap();
+
+        let wav = dir.join("pcm.wav");
+        let at = std::time::Instant::now();
+        let mut heard = 0.0;
+        let opts = player::DecodeOptions {
+            filters: LOUDNORM,
+            float: true,
+            max_secs: None,
+            progress: &mut |p| heard = p,
+        };
+        let input = dir.join("best");
+        player::decode_file(input.to_str().unwrap(), &wav, &HashMap::new(), &go, opts).unwrap();
+        println!("decoded in {:?}, last progress {heard:.2}", at.elapsed());
+        let tags = export::id3::Tags {
+            title: "Título".into(),
+            artist: Some("Artista".into()),
+            cover,
+            lyrics: Some("uno\ndos".into()),
+            synced_lyrics: vec![(0, "uno".into()), (1500, "dos".into())],
+            track: Some((3, Some(12))),
+            year: Some(1987),
+            ..Default::default()
+        };
+        let at = std::time::Instant::now();
+        let made = write_new(
+            &dir.join("out.mp3"),
+            |o| {
+                std::io::Write::write_all(o, &export::id3::build(&tags))?;
+                export::mp3::encode(std::fs::File::open(&wav)?, o, |_| true)
+            },
+            &go,
+        );
+        println!("{} in {:?}", made.unwrap().path, at.elapsed());
+    }
+}

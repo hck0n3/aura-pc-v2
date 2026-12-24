@@ -13,9 +13,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use innertube::{
-    find_format, find_video_format, pick_hls_variant, rustypipe_fallback, AudioQuality, Clients,
-    Format, InnerTube, Live, PlayerResponse, StreamingData, YouTubeClient, MAIN_CLIENT,
-    STREAM_FALLBACK_ORDER, UPLOAD_FALLBACK_ORDER,
+    find_format, find_mp4_formats, find_video_format, pick_hls_variant, rustypipe_fallback,
+    AudioQuality, Clients, Format, InnerTube, Live, PlayerResponse, StreamingData, YouTubeClient,
+    MAIN_CLIENT, STREAM_FALLBACK_ORDER, UPLOAD_FALLBACK_ORDER,
 };
 use tokio::sync::Mutex;
 
@@ -172,6 +172,12 @@ fn blacklist_insert(map: &mut HashMap<String, Instant>, video_id: &str, now: Ins
 /// Is WEB_REMIX still barred for this id? An entry past the TTL counts as absent.
 fn blacklist_blocks(map: &HashMap<String, Instant>, video_id: &str, now: Instant) -> bool {
     map.get(video_id).is_some_and(|at| now.duration_since(*at) < WEB_REMIX_BLACKLIST_TTL)
+}
+
+/// The two streams of [`Orchestrator::resolve_video_file`].
+pub struct VideoFile {
+    pub video: String,
+    pub audio: String,
 }
 
 impl Orchestrator {
@@ -703,6 +709,61 @@ impl Orchestrator {
             }
         }
         tracing::debug!(video_id, "video: no usable format");
+        None
+    }
+
+    /// The picture and the sound to save as an MP4, from whichever client gives out both.
+    pub async fn resolve_video_file(
+        &self,
+        video_id: &str,
+        max_height: i32,
+        disabled: &HashSet<String>,
+    ) -> Option<VideoFile> {
+        for key in [MAIN_CLIENT, "VISIONOS"] {
+            if disabled.contains(key) {
+                continue;
+            }
+            let Some(client) = self.clients.get(key) else { continue };
+            let web = key == MAIN_CLIENT;
+            let visitor = self.it.visitor_data().filter(|_| web);
+            let sts = if web { self.cipher.signature_timestamp().await } else { None };
+            let pot = match &visitor {
+                Some(vd) => self.potoken.get_session_po_token(vd).await,
+                None => None,
+            };
+            let resp = match self.it.player(client, video_id, None, sts, pot.as_deref()).await {
+                Ok(r) if r.playability_status.is_ok() => r,
+                Ok(_) => continue,
+                Err(e) => {
+                    tracing::debug!(video_id, client = key, error = %e, "video file: /player failed");
+                    continue;
+                }
+            };
+            let Some(sd) = resp.streaming_data else { continue };
+            let Some((video, audio)) = find_mp4_formats(&sd, max_height) else { continue };
+            let mut urls = Vec::with_capacity(2);
+            for format in [video, audio] {
+                let Some(url) = self.find_url(format, video_id).await else { break };
+                let url = if web {
+                    self.sign(url, Some(client), video_id, visitor.as_deref()).await
+                } else {
+                    url
+                };
+                if !self.validate_stream(&url, &HashMap::new(), content_length(format)).await {
+                    tracing::debug!(
+                        video_id,
+                        client = key,
+                        itag = format.itag,
+                        "video file: refused"
+                    );
+                    break;
+                }
+                urls.push(url);
+            }
+            if let Ok([video, audio]) = <[String; 2]>::try_from(urls) {
+                return Some(VideoFile { video, audio });
+            }
+        }
         None
     }
 

@@ -964,6 +964,45 @@ export const startRadio = (
 	name?: string,
 	start?: number
 ) => invoke<void>('start_radio', { kind, id, name, start });
+// --- downloads (downloads.rs) ---------------------------------------------------------------
+/** Kept inside Aura to play with no connection, or written to the user's folder. */
+export type DownloadKind = 'offline' | 'mp3' | 'video';
+export interface DownloadTarget {
+	videoId: string;
+	kind: DownloadKind;
+}
+export interface Download extends DownloadTarget {
+	status: 'queued' | 'running' | 'done' | 'failed';
+	song: SongItem;
+	path?: string | null;
+	bytes: number;
+	/** Why it failed, as a code: `failureReason` words it. */
+	error?: string | null;
+	addedAt: number;
+	progress: number;
+}
+export const downloadsList = () => invoke<Download[]>('downloads_list');
+/** `withVideo` keeps a music video's picture with its offline copy. */
+export const downloadsAdd = (songs: SongItem[], kind: DownloadKind, withVideo: boolean) =>
+	invoke<{ added: number; already: number }>('downloads_add', { songs, kind, withVideo });
+/** Cancels what is under way and deletes what is done, exported files included. */
+export const downloadsRemove = (targets: DownloadTarget[]) =>
+	invoke<void>('downloads_remove', { targets });
+export const downloadsRetry = (targets: DownloadTarget[]) =>
+	invoke<void>('downloads_retry', {
+		targets: targets.map(({ videoId, kind }) => ({ videoId, kind }))
+	});
+export const downloadFolder = () => invoke<string>('download_folder');
+export const openDownloadFolder = () => invoke<void>('open_download_folder');
+export const openDownload = (videoId: string, kind: DownloadKind, inFolder: boolean) =>
+	invoke<void>('open_download', { videoId, kind, inFolder });
+/** A like downloads the song (when the setting is on); taking it back in time stops that. */
+export const downloadLiked = (song: SongItem, liked: boolean) =>
+	invoke<void>('download_liked', { song, liked });
+export const autoDownloadPlaylists = () => invoke<string[]>('auto_download_playlists');
+export const setAutoDownloadPlaylist = (id: string, on: boolean) =>
+	invoke<void>('set_auto_download_playlist', { id, on });
+
 export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id });
 export const getArtist = (id: string) => invoke<ArtistPage>('get_artist', { id });
 /** Other artists' releases this one is featured on (#456). `songsId` is the page's `topSongsId`. */
@@ -1266,6 +1305,17 @@ export const onAccountSelectionRequired = (cb: () => void): Promise<UnlistenFn> 
  */
 export const onLocalChanged = (cb: (removed: string[]) => void): Promise<UnlistenFn> =>
 	listen<{ removed: string[] }>('local-changed', (e) => cb(e.payload.removed));
+/** The export folder was read again: what an MP3 download added is in it. */
+export const onLocalLibrary = (cb: (lib: LocalLibrary) => void): Promise<UnlistenFn> =>
+	listen<LocalLibrary>('local-library', (e) => cb(e.payload));
+export const onDownloadsChanged = (cb: () => void): Promise<UnlistenFn> =>
+	listen('downloads-changed', () => cb());
+export const onDownloadProgress = (
+	cb: (p: { videoId: string; kind: DownloadKind; progress: number }) => void
+): Promise<UnlistenFn> =>
+	listen<{ videoId: string; kind: DownloadKind; progress: number }>('download-progress', (e) =>
+		cb(e.payload)
+	);
 export const onLoginError = (cb: (msg: string) => void): Promise<UnlistenFn> =>
 	listen<string>('login-error', (e) => cb(e.payload));
 export const onLoginDone = (cb: () => void): Promise<UnlistenFn> =>
