@@ -2529,6 +2529,50 @@ mod tests {
         assert_eq!(fade_volume(40, 0.0), 0.0);
     }
 
+    /// The sleep timer's fade: what is heard goes down, the user's own level does not, and a drag
+    /// of the slider meanwhile keeps the fade.
+    #[test]
+    fn the_sleep_fade_leaves_the_users_volume_alone() {
+        use super::{fade_volume, perceptual_to_mpv, Player};
+
+        let dir = tempfile::tempdir().unwrap();
+        let p = Player::new(dir.path().to_str().unwrap()).unwrap();
+        let heard = || p.mpv().get_property::<f64>("volume").unwrap();
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 0.01, "{a} is not {b}");
+        p.set_volume(80).unwrap();
+        p.set_sleep_gain(0.5).unwrap();
+        near(heard(), fade_volume(80, 0.5));
+        assert_eq!(p.volume(), 80);
+        p.set_volume(60).unwrap();
+        near(heard(), fade_volume(60, 0.5));
+        p.set_sleep_gain(0.0).unwrap();
+        near(heard(), 0.0);
+        p.set_sleep_gain(1.0).unwrap();
+        near(heard(), perceptual_to_mpv(60));
+    }
+
+    /// "End of this song" loads the next one paused, which is only silent if a load leaves the
+    /// pause alone.
+    #[test]
+    fn a_track_loaded_while_paused_stays_paused() {
+        use super::Player;
+
+        let dir = tempfile::tempdir().unwrap();
+        let p = Player::new(dir.path().to_str().unwrap()).unwrap();
+        p.mpv().set_property("ao", "null").unwrap();
+        p.pause().unwrap();
+        p.load("av://lavfi:sine=duration=30", &Default::default(), None, None, false).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert!(!p.is_idle(), "it did not load");
+        assert!(p.is_paused());
+        let at = p.mpv().get_property::<f64>("time-pos").unwrap_or(0.0);
+        assert!(at < 0.05, "{at} s were played");
+        p.play().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(p.mpv().get_property::<f64>("time-pos").unwrap() > 0.1, "play did not start it");
+        p.stop().unwrap();
+    }
+
     #[test]
     fn crossfade_does_not_wait_for_effect_updates() {
         use super::{maybe_crossfade, Ordering, Player};
