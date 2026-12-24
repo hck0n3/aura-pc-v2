@@ -10,13 +10,14 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		Add01Icon,
+		CloudIcon,
 		CloudSyncIcon,
 		CloudUploadIcon,
 		DriveIcon,
+		FileImportIcon,
 		MusicNote01Icon,
 		MusicNoteSquare02Icon,
 		Playlist02Icon,
-		SpotifyIcon,
 		SquareStackIcon,
 		UserCheck01Icon,
 		UserSharingIcon
@@ -25,6 +26,7 @@
 	import * as Tabs from '$lib/components/ui/tabs';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import LibrarySongs from '$lib/components/LibrarySongs.svelte';
+	import CloudMusic from '$lib/components/CloudMusic.svelte';
 	import LocalMusic from '$lib/components/LocalMusic.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
@@ -138,7 +140,7 @@
 			class="mt-4 flex max-w-md cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition-colors hover:bg-accent/10"
 			onclick={() => openImport()}
 		>
-			<HugeiconsIcon icon={SpotifyIcon} class="h-8 w-8 shrink-0 text-primary" />
+			<HugeiconsIcon icon={FileImportIcon} class="h-8 w-8 shrink-0 text-primary" />
 			<span>
 				<span class="flex items-center gap-2 text-sm font-medium">
 					{t('import.nudge_title')}
@@ -205,7 +207,7 @@
 				title={t('import.button_tooltip')}
 				onclick={() => openImport()}
 			>
-				<HugeiconsIcon icon={SpotifyIcon} class="h-4 w-4" /> {t('import.button')}
+				<HugeiconsIcon icon={FileImportIcon} class="h-4 w-4" /> {t('import.button')}
 				<ExperimentalBadge />
 			</Button>
 			<!-- Signed out too: a playlist can live on this machine with no account (#251). -->
@@ -239,6 +241,9 @@
 			</Tabs.Trigger>
 			<Tabs.Trigger value="local">
 				<HugeiconsIcon icon={DriveIcon} class="h-4 w-4" /> {t('library.local_tab')}
+			</Tabs.Trigger>
+			<Tabs.Trigger value="cloud">
+				<HugeiconsIcon icon={CloudIcon} class="h-4 w-4" /> {t('cloud.tab')}
 			</Tabs.Trigger>
 		</Tabs.List>
 		<!-- Every branch below is gated on `tab`, because bits-ui never unmounts an inactive panel: it
@@ -314,8 +319,9 @@
 			{/if}
 		</Tabs.Content>
 		<Tabs.Content value="local">{#if tab === 'local'}<LocalMusic />{/if}</Tabs.Content>
-		{#if tab === 'local' || tab === 'songs' || tab === 'uploads'}
-			<!-- nothing else: the grid states below have no bearing on these three -->
+		<Tabs.Content value="cloud">{#if tab === 'cloud'}<CloudMusic />{/if}</Tabs.Content>
+		{#if tab === 'local' || tab === 'cloud' || tab === 'songs' || tab === 'uploads'}
+			<!-- nothing else: the grid states below have no bearing on these four -->
 		{:else if loading}
 			<div class="card-grid">
 				{#each Array(12) as _, i (i)}

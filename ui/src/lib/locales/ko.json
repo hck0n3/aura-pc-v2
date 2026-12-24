@@ -187,7 +187,11 @@
 		"skip_back": "{seconds}초 뒤로",
 		"skip_forward": "{seconds}초 앞으로",
 		"speed": "재생 속도",
-		"scroll_to_end": "맨 아래로 스크롤"
+		"scroll_to_end": "맨 아래로 스크롤",
+		"shuffle_hint": "이 곡들을 무작위 순서로 재생합니다",
+		"dynamic_shuffle": "다이내믹 셔플",
+		"dynamic_shuffle_hint": "좋아할 만한 추천곡을 함께 섞어 재생합니다",
+		"suggested": "다이내믹 셔플 추천곡"
 	},
 	"home": {
 		"good_morning": "즐거운 아침이에요",
@@ -499,7 +503,9 @@
 			"preview": "미리보기",
 			"preview_hint": "슬라이더나 색상 선택기를 드래그하는 동안 이곳에 미리보기가 표시되며, 마우스를 놓으면 앱 전체에 적용됩니다.",
 			"cover_lyric": "앨범 아트 아래에 가사 한 줄 표시",
-			"cover_lyric_hint": "싱크 가사가 있는 곡의 경우 앨범 아트와 곡 제목 사이에 현재 부르는 가사 줄을 표시합니다. 클릭하면 가사 창이 열립니다. 새 레이아웃에서만 지원됩니다."
+			"cover_lyric_hint": "싱크 가사가 있는 곡의 경우 앨범 아트와 곡 제목 사이에 현재 부르는 가사 줄을 표시합니다. 클릭하면 가사 창이 열립니다. 새 레이아웃에서만 지원됩니다.",
+			"player_album": "제목 아래에 앨범 및 발매 연도 표시",
+			"player_album_hint": "아티스트 이름 뒤에 곡의 앨범과 발매 연도를 표시합니다. 앨범을 클릭하면 해당 앨범 페이지가 열립니다. 새 레이아웃에서만 지원됩니다."
 		},
 		"playback": {
 			"audio_quality": "오디오 음질",
@@ -555,7 +561,9 @@
 			"videos_first": "뮤직비디오 우선 재생",
 			"videos_first_hint": "뮤직비디오가 있는 앨범 및 재생목록 곡을 재생할 때 뮤직비디오부터 시작합니다. 끄면 일반 곡(오디오)으로 시작합니다. 설정 여부와 관계없이 플레이어 화면의 노래/동영상 전환 스위치를 통해 언제든 바꿀 수 있습니다.",
 			"lyrics_prefer_words": "단어별 싱크 가사 우선 사용",
-			"lyrics_prefer_words_hint": "가사 제공처 우선순위에서 아래에 있더라도 단어별 싱크가 포함된 가사를 줄 단위 싱크 가사보다 우선적으로 사용합니다. 곡을 처음 재생할 때는 가사가 표시되기까지 몇 초 정도 더 걸릴 수 있습니다."
+			"lyrics_prefer_words_hint": "가사 제공처 우선순위에서 아래에 있더라도 단어별 싱크가 포함된 가사를 줄 단위 싱크 가사보다 우선적으로 사용합니다. 곡을 처음 재생할 때는 가사가 표시되기까지 몇 초 정도 더 걸릴 수 있습니다.",
+			"lyrics_whole_line": "가사 전체 줄 강조",
+			"lyrics_whole_line_hint": "노래가 재생될 때 단어별이 아닌 한 줄 전체가 한 번에 강조됩니다."
 		},
 		"data": {
 			"clear_cache_button": "캐시 지우기",
@@ -606,7 +614,7 @@
 			"off": "비활성화",
 			"rebind": "키 변경",
 			"recording": "조합키(Ctrl, Alt 등)와 키를 함께 누르세요...",
-			"wayland_hint": "GNOME(Wayland) 환경에서는 작동하지 않을 수 있습니다.",
+			"wayland_hint": "Wayland 환경에서는 Aura 창이 활성화되어 있을 때만 이 단축키가 작동합니다. 어느 화면에서나 사용하려면 해당 명령어를 복사한 뒤 데스크톱 설정에서 단축키를 직접 지정해 주세요.",
 			"clear": "단축키 해제",
 			"reset": "기본값으로 초기화",
 			"conflict": "이미 \"{action}\" 기능에 지정된 단축키입니다",
@@ -631,13 +639,24 @@
 			"action_seek_backward": "뒤로 이동",
 			"action_seek_backward_hint": "현재 곡의 재생 위치를 10초 뒤로 이동합니다.",
 			"action_toggle_shuffle": "셔플 전환",
-			"action_toggle_shuffle_hint": "대기열의 셔플을 켜거나 끕니다.",
+			"action_toggle_shuffle_hint": "대기열의 재생 모드를 셔플, 다이내믹 셔플, 끄기 순으로 전환합니다.",
 			"action_toggle_repeat": "반복 재생 전환",
 			"action_toggle_repeat_hint": "반복 모드가 해제, 전체 반복, 한 곡 반복 순서로 전환됩니다.",
 			"action_show_app": "앱 화면 표시",
 			"action_show_app_hint": "Aura 창을 화면 맨 앞으로 가져옵니다.",
 			"title": "전역 단축키",
-			"description": "Aura 창을 최소화하거나 백그라운드에서 실행 중일 때도 원하는 단축키로 재생을 제어할 수 있습니다."
+			"description": "Aura 창을 최소화하거나 백그라운드에서 실행 중일 때도 원하는 단축키로 재생을 제어할 수 있습니다.",
+			"hyprland_hint": "Hyprland 환경에서는 Aura 창에 포커스가 있을 때만 작동합니다. 어디서든 사용하려면 해당 줄을 복사해 `hyprland.lua`에 넣어 주세요.",
+			"copy_command": "명령어 복사",
+			"copied": "복사됨",
+			"section_library": "라이브러리",
+			"action_toggle_playlist": "플레이리스트에 추가 / 제거",
+			"action_toggle_playlist_hint": "재생 중인 곡을 지정한 플레이리스트에 추가하거나, 다시 눌러 제거합니다.",
+			"target_playlist": "대상 플레이리스트",
+			"target_playlist_hint": "추가 / 제거 단축키에서 사용하는 플레이리스트입니다.",
+			"target_playlist_none": "없음",
+			"playlist_notify": "알림 표시",
+			"playlist_notify_hint": "곡이 추가되거나 제거될 때 데스크톱 알림을 표시합니다."
 		},
 		"scrobbling": {
 			"account_disconnected": "Last.fm 계정을 연결하면 재생한 음악을 감상 기록으로 연동할 수 있습니다.",
@@ -751,7 +770,14 @@
 			"artwork_note": "선택한 이미지는 즉시 반영되며, 백그라운드에서 YouTube Music에 자동으로 업로드됩니다. 정사각형 구조의 JPEG 또는 PNG 파일이 가장 잘 어울립니다.",
 			"pick_artwork": "재생목록 커버 이미지 선택",
 			"image_filter": "이미지",
-			"local_artwork_note": "이미지는 이 컴퓨터에만 저장됩니다. 정사각형 모양의 JPEG 또는 PNG 파일이 가장 잘 어울립니다."
+			"local_artwork_note": "이미지는 이 컴퓨터에만 저장됩니다. 정사각형 모양의 JPEG 또는 PNG 파일이 가장 잘 어울립니다.",
+			"public_unlisted": "링크가 있는 사용자만 이 재생목록을 볼 수 있습니다.",
+			"collaborate": "공동 작업",
+			"collaborate_on": "초대 링크가 있는 사용자가 이 재생목록에 곡을 추가할 수 있습니다.",
+			"collaborate_off": "다른 사용자가 초대 링크를 통해 곡을 추가할 수 있도록 허용합니다.",
+			"collaborate_private_note": "다른 사용자가 초대 링크를 통해 곡을 추가할 수 있습니다. 이 옵션을 켜면 재생목록이 일부 공개로 전환됩니다.",
+			"get_invite_link": "초대 링크 생성",
+			"invite_link": "초대 링크"
 		},
 		"share": {
 			"title": "공유",
@@ -866,6 +892,15 @@
 			"device_desc": "계정 필요 없음, 이 컴퓨터에 유지됨",
 			"device_only": "이 컴퓨터에 유지되며 계정이 필요 없습니다. 대신 YouTube Music에서 재생목록을 만들려면 로그인하세요.",
 			"local_files": "컴퓨터의 곡은 이 기기의 재생목록에만 담을 수 있습니다."
+		},
+		"collab_invite": {
+			"desc": "이 재생목록의 공동 작업에 초대되었습니다. 참여하면 곡을 추가할 수 있으며 내 보관함에도 저장됩니다.",
+			"fallback_title": "공동 작업 재생목록",
+			"loading": "재생목록 정보를 불러오는 중…",
+			"sign_in_required": "이 재생목록에 공동 작업자로 참여하려면 YouTube Music 계정에 로그인하세요.",
+			"view_only": "보기만 하기",
+			"join": "참여 및 공동 작업",
+			"joining": "참여 중…"
 		}
 	},
 	"integrations": {
@@ -923,7 +958,8 @@
 		"show_video": "비디오 표시",
 		"zoom": "화면 배율",
 		"close_comments": "댓글 닫기",
-		"share_start_time": "시작 시간"
+		"share_start_time": "시작 시간",
+		"collaborate_playlist": "재생목록 공동 작업"
 	},
 	"lyrics": {
 		"title": "가사",
@@ -966,14 +1002,14 @@
 		"translation": "번역",
 		"translation_hint": "일부 출처에서 제공하는 번역을 각 가사 줄 아래에 표시",
 		"about": {
-			"boidu": "더 나은 가사 데이터베이스입니다. 이전에 누군가 검색한 적이 있는 곡의 단어별 가사를 제공합니다.",
 			"lyricsplus": "Apple Music 가사이며, 글자별 싱크와 Apple 고유의 로마자 표기를 제공합니다.",
 			"lrclib": "공개 싱크 가사 라이브러리입니다. 가장 방대한 데이터 양을 보유하고 있습니다.",
 			"youtube": "라이선스가 있는 경우 제공되는 YouTube Music 자체 가사입니다.",
 			"netease": "방대한 중국어 카탈로그입니다. 많은 곡에 중국어 번역 가사를 추가로 제공합니다.",
 			"qq": "중국어 카탈로그입니다. 만도팝과 칸토팝 음악이 풍부합니다.",
 			"kugou": "중국어 카탈로그입니다. 희귀한 곡을 찾을 때 좋습니다.",
-			"unison": "Better Lyrics 커뮤니티에서 제작한 가사입니다. 대부분 단어별 싱크가 지원되며 현재 동영상에 정확히 맞춰져 있습니다."
+			"unison": "Better Lyrics 커뮤니티에서 제작한 가사입니다. 대부분 단어별 싱크가 지원되며 현재 동영상에 정확히 맞춰져 있습니다.",
+			"lrcred": "곡별 동기화 가사이며, 지원되는 경우 단어 단위로 싱크를 제공합니다."
 		},
 		"rate": "이 가사가 정확한가요?",
 		"rate_hint": "익명으로 전송되며 로그인이 필요하지 않습니다.",
@@ -981,7 +1017,8 @@
 		"text_size": "글자 크기",
 		"text_size_hint": "가사 글자 크기를 크게 또는 작게 조절합니다",
 		"text_size_larger": "글자 크게",
-		"text_size_smaller": "글자 작게"
+		"text_size_smaller": "글자 작게",
+		"lrcred_view": "Lrc.Red에서 제공한 가사"
 	},
 	"queue": {
 		"title": "대기열"
@@ -1073,7 +1110,13 @@
 		"comment_posted": "등록되었습니다. 다음에 댓글을 새로 불러올 때 표시됩니다.",
 		"comment_delete_failed": "삭제하지 못했습니다. 인터넷 연결을 확인한 후 다시 시도해 주세요.",
 		"comment_gone": "해당 댓글이 더 이상 존재하지 않습니다.",
-		"playlist_not_editable": "{playlist} 재생목록의 소유자만 곡을 추가할 수 있습니다."
+		"playlist_not_editable": "{playlist} 재생목록의 소유자만 곡을 추가할 수 있습니다.",
+		"collab_disabled": "공동 작업이 꺼졌습니다",
+		"collab_refused": "YouTube Music에서 이 재생목록의 초대 링크를 발급하지 못했습니다.",
+		"collab_left_unlisted": "공동 작업이 켜지지 않았지만, 재생목록 공개 상태가 비공개에서 일부 공개로 변경되었습니다.",
+		"collab_joined": "공동 작업 재생목록에 참여했습니다",
+		"collab_already_joined": "이미 이 재생목록의 공동 작업자로 참여 중입니다.",
+		"collab_invite_invalid": "이 초대 링크는 더 이상 유효하지 않습니다. 소유자가 공동 작업을 껐을 수 있습니다."
 	},
 	"errors": {
 		"unreachable": "YouTube Music에 연결할 수 없습니다. 네트워크 연결을 확인해 주세요.",
@@ -1439,5 +1482,113 @@
 		"plays": "재생 횟수",
 		"mine": "내 재생 횟수",
 		"duration": "재생 시간"
+	},
+	"recovery": {
+		"crashed": "• Aura 창의 응답이 멈춰 다시 불러왔습니다. 음악 재생은 계속 유지되었습니다.",
+		"unresponsive": "Aura 창의 응답이 멈춰 다시 불러왔습니다. 음악 재생은 계속 유지되었습니다."
+	},
+	"recap": {
+		"title": "{year} 연말 결산",
+		"close": "연말 결산 닫기",
+		"previous": "이전",
+		"next": "다음",
+		"go_to": "{n}번 슬라이드",
+		"sound_on": "사운드트랙 재생",
+		"sound_off": "사운드트랙 음소거",
+		"volume": "사운드트랙 음량",
+		"intro_kicker": "Aura 연말 결산",
+		"intro_title": "올 한 해의 기록, 다시 듣기.",
+		"intro_partial": "Aura에 기록된 첫 재생일 {date} 부터 집계되었습니다.",
+		"intro_sticker": "{count} 곡",
+		"start": "가자",
+		"first_kicker": "첫날",
+		"first_lead": "첫 시작은 바로",
+		"time_lead": "올 한 해 재생 버튼을 누른 시간은 총",
+		"time_repeat": "“{song}” 을(를) {count} 번 연속으로 재생할 수 있는 시간이에요.",
+		"time_hours": "무려 {hours}시간 분량의 음악이에요.",
+		"active_days": "음악과 함께한 날들",
+		"active_days_of": "총 {count}일 중",
+		"every_day": "단 하루도 빠짐없이.",
+		"longest_streak": "최장 연속 기록",
+		"biggest_day": "최고의 하루",
+		"biggest_day_hint": "그날 무슨 일이 있었나요?",
+		"guess_kicker": "가볍게 퀴즈 하나",
+		"guess_title": "올해의 최애곡은 무엇이었나요?",
+		"guess_right": "정답이에요! 역시 스스로를 제일 잘 아시네요.",
+		"guess_wrong": "아쉽네요! 정답은 이거였어요.",
+		"guess_reveal": "정답 보기",
+		"song_kicker": "올해의 노래",
+		"song_lead": "계속해서 틀고 싶었던 바로 그 곡",
+		"song_fact": "이 곡 한 곡으로 {plays}, {time} 함께했어요.",
+		"song_grid": "하루하루 쌓인 기록",
+		"song_days": "{days} 동안 재생됨",
+		"song_streak": "최고조일 때 {days} 연속 재생",
+		"runners_up": "계속 반복 재생한 다른 곡들",
+		"artist_kicker": "최고 아티스트",
+		"artist_lead": "푹 빠졌던 아티스트",
+		"artist_fact": "총 {time} 동안 함께했고, 들은 전체 음악의 {percent}를 차지했어요.",
+		"album_kicker": "자주 돌려 들은 곡들",
+		"album_lead": "올해의 앨범",
+		"share_line": {
+			"morning": "전체 감상 시간의 {percent}가 아침 시간대에 이루어졌어요.",
+			"afternoon": "전체 감상 시간의 {percent}가 오후 시간대에 이루어졌어요.",
+			"evening": "전체 감상 시간의 {percent}가 저녁 시간대에 이루어졌어요.",
+			"night": "전체 감상 시간의 {percent}가 밤 시간대에 이루어졌어요."
+		},
+		"weekday_line": "음악을 가장 많이 들은 요일: {day}.",
+		"peak_hour": "가장 많이 들은 시간대",
+		"part_songs": {
+			"morning": "아침을 여는 사운드트랙",
+			"afternoon": "오후를 채우는 사운드트랙",
+			"evening": "저녁을 감싸는 사운드트랙",
+			"night": "밤을 마무리하는 사운드트랙"
+		},
+		"persona_line": {
+			"morning": "한 손에는 커피, 다른 손에는 음악.",
+			"afternoon": "점심 이후에 음악 감상이 절정에 달해요.",
+			"evening": "황금빛 노을, 황금빛 플레이리스트.",
+			"night": "세상이 고요해지고, 당신은 재생 버튼을 누릅니다."
+		},
+		"type_kicker": "나의 리스너 유형",
+		"types": {
+			"loyalist": {
+				"name": "한우물 리스너",
+				"line": "마음에 드는 아티스트를 찾으면 한결같이 함께하는 편이네요. 올해 감상 시간의 {percent}를 {artist}와 함께했어요.",
+				"meaning": "한우물 리스너는 마음에 드는 아티스트를 찾으면 꾸준히 함께합니다. 한 아티스트가 전체 감상 시간의 4분의 1 이상을 차지했어요."
+			},
+			"replayer": {
+				"name": "반복 재생 리스너",
+				"line": "들어도 들어도 질리지 않는데 굳이 새 최애곡을 찾을 필요가 있을까요? \"{song}\": {plays}회 재생.",
+				"meaning": "반복 재생 리스너는 자신이 좋아하는 곡을 잘 알고 몇 번이고 다시 듣습니다. 몇몇 곡들이 일 년 내내 꾸준히 재생되었네요."
+			},
+			"explorer": {
+				"name": "탐험가 리스너",
+				"line": "무려 {songs}곡이나 들으셨네요. 끝없이 새로운 음악을 찾아 나섰어요.",
+				"meaning": "탐험가 리스너는 언제나 다음 곡을 찾아 나섭니다. 재생한 곡 대부분을 한두 번씩만 들었네요."
+			},
+			"curator": {
+				"name": "큐레이터 리스너",
+				"line": "{artists} 명의 아티스트와 {songs} 곡의 완벽한 조화.",
+				"meaning": "큐레이터 리스너는 균형을 유지합니다. 특정 아티스트나 곡 하나가 올해를 독차지하지 않았어요."
+			}
+		},
+		"type_means": "이 유형의 의미",
+		"type_all": "네 가지 리스너 유형",
+		"outro_kicker": "{year}년 음악 연말 결산 끝",
+		"outro_title": "내 손안에 간직하기",
+		"outro_body": "카드를 공유하거나, 인기곡을 플레이리스트로 저장해 보세요.",
+		"save_image": "이미지 저장",
+		"copy_image": "이미지 복사",
+		"saved": "결산 이미지가 저장되었어요",
+		"copied": "결산 이미지가 복사되었어요",
+		"save_playlist": "인기곡 플레이리스트로 저장",
+		"play_top": "내 인기곡 재생",
+		"playlist_name": "내 {year}년 인기곡",
+		"again": "다시 보기",
+		"card_alt": "내 결산 카드",
+		"card_song": "올해의 노래",
+		"card_minutes": "총 재생 시간(분)",
+		"empty_title": "아직 돌아볼 음악 기록이 없어요",
+		"empty": "Aura에서 음악을 재생하면 이곳에 {year}년 결산이 채워집니다."
 	}
 }

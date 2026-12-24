@@ -19,7 +19,7 @@
 		ComputerIcon,
 		SquareArrowLeft01Icon,
 		SquareArrowRight01Icon,
-		SpotifyIcon,
+		FileImportIcon,
 		Chart02Icon,
 		VolumeHighIcon,
 		PlayIcon,
@@ -151,8 +151,8 @@
 >
 	<div class="flex items-center justify-center px-2 py-2 {wide('lg:justify-between')}">
 		<span class="hidden font-heading text-lg font-bold tracking-tight {wide('lg:block')}">Aura</span>
-		<!-- Column when collapsed: the two buttons don't fit side by side in the 64px rail. -->
-		<div class="flex items-center gap-1 {collapsed ? 'flex-col' : ''}">
+		<!-- Column on the 64px rail (two buttons don't fit side by side), a row only when wide (#886). -->
+		<div class="flex flex-col items-center gap-1 {wide('lg:flex-row')}">
 			<Button
 				variant="ghost"
 				size="icon-sm"
@@ -240,7 +240,7 @@
 			class="mt-2 flex flex-col gap-1.5 rounded-lg bg-primary/10 px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-primary/15"
 		>
 			<span class="flex items-center justify-center gap-3 {wide('lg:justify-start')}">
-				<HugeiconsIcon icon={SpotifyIcon} class="h-5 w-5 shrink-0" />
+				<HugeiconsIcon icon={FileImportIcon} class="h-5 w-5 shrink-0" />
 				<span class="hidden truncate {wide('lg:inline')}">{importing.label}</span>
 			</span>
 			{#if importing.progress !== null}

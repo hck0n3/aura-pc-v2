@@ -13,6 +13,7 @@
 // and survives switching presets. Anything the user hasn't touched stays null and the preset shows
 // through — the customization is a set of overrides, not a rival theme to maintain.
 
+import { setWebPref } from './webprefs';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { logUi } from './errlog';
 import { hexToHsv, hexToOklch, isLight } from './color';
@@ -143,6 +144,8 @@ export const appearance = $state({
 	 *  script. Apart from the lyrics tab's Romanized switch: that one adds a reading under each line,
 	 *  this one swaps a line that only has room for one. */
 	coverLyricRomanized: false,
+	/** The new layout's album and release year after the artists (#664). */
+	playerAlbum: true,
 	/**
 	 * The now-playing view carries queue and lyrics itself, as tabs, and the player bar's two
 	 * buttons switch between them while it's open. Off, those buttons only ever open the floating
@@ -166,7 +169,10 @@ export const appearance = $state({
 	theaterClockSide: 'right' as 'left' | 'right',
 	theaterClockFormat: 'auto' as 'auto' | '12' | '24',
 	enhancedLyrics: false,
-	...LYRICS_DEFAULTS
+	...LYRICS_DEFAULTS,
+	/** Lyrics highlight the whole line as it is sung instead of sweeping word by word. For anyone
+	 *  who reads better without the words lighting up one at a time, whatever the style above. */
+	lyricsWholeLine: false
 });
 
 export type LyricsAnim = 'bounce' | 'float' | 'wave' | 'pop' | 'slide' | 'none';
@@ -176,7 +182,7 @@ export const LYRICS_STYLES: LyricsStyle[] = ['feather', 'accent', 'crisp', 'word
 
 export function setAppearance(patch: Partial<typeof appearance>): void {
 	Object.assign(appearance, patch);
-	localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance));
+	setWebPref(APPEARANCE_KEY, JSON.stringify(appearance));
 }
 
 /**
@@ -290,10 +296,10 @@ function apply(): void {
 export function applyTheme(id: ThemeId): void {
 	theme.id = THEMES.some((t) => t.id === id) ? id : THEMES[0].id;
 	apply();
-	localStorage.setItem(KEY, theme.id);
+	setWebPref(KEY, theme.id);
 }
 
-const persist = () => localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom));
+const persist = () => setWebPref(CUSTOM_KEY, JSON.stringify(custom));
 
 export function setCustom(patch: Partial<Custom>): void {
 	Object.assign(custom, patch);
@@ -583,7 +589,7 @@ export function initTheme(): void {
 			custom.accent = hex;
 			persist();
 		}
-		localStorage.setItem(KEY, theme.id); // migrated once, not on every launch
+		setWebPref(KEY, theme.id); // migrated once, not on every launch
 	}
 	try {
 		const saved = JSON.parse(localStorage.getItem(APPEARANCE_KEY) ?? '{}');
@@ -594,6 +600,7 @@ export function initTheme(): void {
 			'classicPlayer',
 			'coverLyric',
 			'coverLyricRomanized',
+			'playerAlbum',
 			'tabbedPlayer',
 			'openPlayerOnPlay',
 			'emptyClickTogglesPlayer',
@@ -603,7 +610,8 @@ export function initTheme(): void {
 			'matugen',
 			'theaterClock',
 			'enhancedLyrics',
-			'enhancedLyricsLineSync'
+			'enhancedLyricsLineSync',
+			'lyricsWholeLine'
 		] as const) {
 			if (typeof saved?.[k] === 'boolean') appearance[k] = saved[k];
 		}

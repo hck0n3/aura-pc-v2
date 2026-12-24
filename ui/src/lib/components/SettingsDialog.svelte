@@ -17,8 +17,7 @@
 		Alert02Icon,
 		LinkSquare02Icon,
 		Search01Icon,
-		ArrowRight01Icon,
-		AudioWave01Icon
+		ArrowRight01Icon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -30,11 +29,12 @@
 	import * as Select from '$lib/components/ui/select';
 	import { HELP_COMBO, IS_MAC } from '$lib/shortcuts';
 	import { copyText } from '$lib/clipboard';
+	import { appearance, setAppearance } from '$lib/theme.svelte';
 	import * as api from '$lib/api';
 	import { blocked, karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, ui, toast, unblockArtist, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
-	import AudioSettings from '$lib/components/AudioSettings.svelte';
+	import BackupSettings from '$lib/components/BackupSettings.svelte';
 	import Changelog from '$lib/components/Changelog.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
 	import { KARAOKE_TIERS, tierMB } from '$lib/karaoke-tiers';
@@ -62,7 +62,6 @@
 		{ id: 'general', label: t('settings.tabs.general'), hint: t('settings.tabs.general_hint'), icon: Settings02Icon },
 		{ id: 'themes', label: t('settings.tabs.themes'), hint: t('settings.tabs.themes_hint'), icon: PaintBoardIcon },
 		{ id: 'playback', label: t('settings.tabs.playback'), hint: t('settings.tabs.playback_hint'), icon: PlayCircleIcon },
-		{ id: 'audio', label: t('settings.tabs.audio'), hint: t('settings.tabs.audio_hint'), icon: AudioWave01Icon },
 		{ id: 'hotkeys', label: t('settings.tabs.hotkeys'), hint: t('settings.tabs.hotkeys_hint'), icon: KeyboardIcon },
 		{ id: 'scrobbling', label: t('settings.tabs.scrobbling'), hint: t('settings.tabs.scrobbling_hint'), icon: LastFmIcon },
 		{ id: 'data', label: t('settings.tabs.data'), hint: t('settings.tabs.data_hint'), icon: Database02Icon },
@@ -444,6 +443,7 @@
 	const HOTKEY_SECTIONS = {
 		playback: 'settings.hotkeys.section_playback',
 		audio: 'settings.hotkeys.section_audio',
+		library: 'settings.hotkeys.section_library',
 		window: 'settings.hotkeys.section_window'
 	} as const;
 	// Rows this machine never shows, the same tests as the markup below.
@@ -779,7 +779,7 @@
 				query = '';
 			}
 		}}
-		class="gap-0 overflow-hidden p-0 {tab === 'scrobbling' || tab === 'themes' || tab === 'audio' ? 'sm:max-w-5xl' : tab === 'hotkeys' ? 'sm:max-w-4xl' : 'sm:max-w-3xl'}"
+		class="gap-0 overflow-hidden p-0 {tab === 'scrobbling' || tab === 'themes' ? 'sm:max-w-5xl' : tab === 'hotkeys' ? 'sm:max-w-4xl' : 'sm:max-w-3xl'}"
 	>
 		<Dialog.Description class="sr-only">{t('settings.title')}</Dialog.Description>
 
@@ -1115,6 +1115,12 @@
 									control: preferWordsSwitch,
 									tall: true
 								})}
+								{@render row({
+									title: t('settings.playback.lyrics_whole_line'),
+									desc: t('settings.playback.lyrics_whole_line_hint'),
+									control: wholeLineSwitch,
+									tall: true
+								})}
 							</div>
 						</section>
 						<section class={GROUP} id="settings-karaoke">
@@ -1169,8 +1175,6 @@
 								{@render row({ title: t('settings.general.stream_clients'), below: clientList })}
 							</div>
 						</section>
-					{:else if tab === 'audio'}
-						<AudioSettings {settings} />
 					{:else if tab === 'hotkeys'}
 						<GlobalHotkeysSettings />
 					{:else if tab === 'data'}
@@ -1184,6 +1188,7 @@
 								})}
 							</div>
 						</section>
+						<BackupSettings {row} />
 						<section class={GROUP}>
 							<h3 class={LABEL}>{t('settings.sections.storage')}</h3>
 							<div data-settings-card class={CARD}>
@@ -1446,6 +1451,11 @@
 	</Popover.Root>
 {/snippet}
 {#snippet preferWordsSwitch()}<Switch checked={preferWordsOn} onCheckedChange={setPreferWords} />{/snippet}
+{#snippet wholeLineSwitch()}<Switch
+		aria-label={t('settings.playback.lyrics_whole_line')}
+		checked={appearance.lyricsWholeLine}
+		onCheckedChange={(on) => setAppearance({ lyricsWholeLine: on })}
+	/>{/snippet}
 {#snippet hideVideoSwitch()}<Switch checked={hideVideosOn} onCheckedChange={setHideVideos} />{/snippet}
 {#snippet bannerSwitch()}<Switch checked={updateBannerOn} onCheckedChange={setUpdateBanner} />{/snippet}
 {#snippet betaSwitch()}<Switch checked={betaOn} onCheckedChange={setBeta} />{/snippet}

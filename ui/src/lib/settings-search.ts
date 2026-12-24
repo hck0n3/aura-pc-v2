@@ -13,7 +13,6 @@ export type SettingsTab =
 	| 'general'
 	| 'themes'
 	| 'playback'
-	| 'audio'
 	| 'hotkeys'
 	| 'scrobbling'
 	| 'data'
@@ -37,7 +36,6 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	['general', null, [['settings.tabs.general', 'settings.tabs.general_hint']]],
 	['themes', null, [['settings.tabs.themes', 'settings.tabs.themes_hint']]],
 	['playback', null, [['settings.tabs.playback', 'settings.tabs.playback_hint']]],
-	['audio', null, [['settings.tabs.audio', 'settings.tabs.audio_hint']]],
 	['hotkeys', null, [['settings.tabs.hotkeys', 'settings.tabs.hotkeys_hint']]],
 	['scrobbling', null, [['settings.tabs.scrobbling', 'settings.tabs.scrobbling_hint']]],
 	['data', null, [['settings.tabs.data', 'settings.tabs.data_hint']]],
@@ -101,6 +99,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.themes.classic_player', 'settings.themes.classic_player_hint'],
 			['settings.themes.cover_lyric', 'settings.themes.cover_lyric_hint'],
 			['settings.themes.cover_lyric_romanized', 'settings.themes.cover_lyric_romanized_hint'],
+			['settings.themes.player_album', 'settings.themes.player_album_hint'],
 			['settings.themes.open_player', 'settings.themes.open_player_hint'],
 			['settings.themes.empty_click_player', 'settings.themes.empty_click_player_hint'],
 			['settings.themes.tabbed_player', 'settings.themes.tabbed_player_hint'],
@@ -156,7 +155,8 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			],
 			['settings.themes.lyrics_glow', 'settings.themes.lyrics_glow_hint', 'settings.themes.enhanced_lyrics'],
 			['settings.playback.lyrics_sources', 'settings.playback.lyrics_sources_hint'],
-			['settings.playback.lyrics_prefer_words', 'settings.playback.lyrics_prefer_words_hint']
+			['settings.playback.lyrics_prefer_words', 'settings.playback.lyrics_prefer_words_hint'],
+			['settings.playback.lyrics_whole_line', 'settings.playback.lyrics_whole_line_hint']
 		]
 	],
 	[
@@ -174,36 +174,21 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	['playback', 'settings.sections.advanced', [['settings.general.stream_clients']]],
 
 	['hotkeys', null, [['settings.hotkeys.enable', 'settings.hotkeys.description']]],
-
 	[
-		'audio',
-		'settings.audio.section_general',
-		[['settings.audio.enabled', 'settings.audio.enabled_hint'], ['settings.audio.preamp', 'settings.audio.preamp_hint'], ['settings.audio.device', 'settings.audio.device_hint']]
-	],
-	[
-		'audio',
-		'settings.audio.section_eq',
-		[['settings.audio.eq_mode', 'settings.audio.eq_mode_hint'], ['settings.audio.preset', 'settings.audio.preset_hint'], ['settings.audio.autoeq', 'settings.audio.autoeq_hint']]
-	],
-	[
-		'audio',
-		'settings.audio.section_processing',
+		'hotkeys',
+		'settings.hotkeys.section_library',
 		[
-			['settings.audio.loudness', 'settings.audio.loudness_hint'],
-			['settings.audio.bass', 'settings.audio.bass_hint'],
-			['settings.audio.width', 'settings.audio.width_hint'],
-			['settings.audio.exciter', 'settings.audio.exciter_hint'],
-			['settings.audio.tube', 'settings.audio.tube_hint'],
-			['settings.audio.dialogue', 'settings.audio.dialogue_hint'],
-			['settings.audio.mb_comp', 'settings.audio.mb_comp_hint'],
-			['settings.audio.spatial', 'settings.audio.spatial_hint'],
-			['settings.audio.crossfeed', 'settings.audio.crossfeed_hint']
+			[
+				'settings.hotkeys.target_playlist',
+				'settings.hotkeys.target_playlist_hint',
+				'settings.hotkeys.enable'
+			],
+			[
+				'settings.hotkeys.playlist_notify',
+				'settings.hotkeys.playlist_notify_hint',
+				'settings.hotkeys.enable'
+			]
 		]
-	],
-	[
-		'audio',
-		'settings.audio.section_mastering',
-		[['settings.audio.limiter', 'settings.audio.limiter_hint'], ['settings.audio.deesser', 'settings.audio.deesser_hint']]
 	],
 
 	[
@@ -248,6 +233,17 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	],
 
 	['data', 'settings.sections.network', [['settings.general.proxy', 'settings.general.proxy_hint']]],
+	[
+		'data',
+		'settings.sections.backup',
+		[
+			['settings.backup.save', 'settings.backup.save_hint'],
+			['settings.backup.restore', 'settings.backup.restore_hint'],
+			['settings.backup.auto', 'settings.backup.auto_hint'],
+			['settings.backup.how_often', undefined, 'settings.backup.auto'],
+			['settings.backup.folder', 'settings.backup.folder_none', 'settings.backup.auto']
+		]
+	],
 	[
 		'data',
 		'settings.sections.storage',
