@@ -1679,7 +1679,7 @@ impl AppState {
     /// ponytail: two rungs, not Metrolist's three — the third scrapes the Related tab, which needs
     /// a whole endpoint + an ATV-only filter to salvage the cases these two already miss. Add it
     /// if songs turn up that reach here and still come back empty.
-    async fn fetch_radio(
+    pub(crate) async fn fetch_radio(
         &self,
         video_id: Option<&str>,
         playlist_id: &str,

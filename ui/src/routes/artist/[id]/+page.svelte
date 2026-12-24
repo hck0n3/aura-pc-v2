@@ -185,7 +185,7 @@
 	<div class="p-6"><ErrorState message={error} onRetry={() => load(id)} /></div>
 {:else if artist}
 	<!-- Hero -->
-	<div class="content-in relative flex min-h-[45vh] flex-col justify-end overflow-hidden">
+	<div class="page-hero content-in relative flex min-h-[45vh] flex-col justify-end overflow-hidden">
 		{#if artist.thumbnail}
 			<img src={artist.thumbnail} alt="" class="absolute inset-0 h-full w-full object-cover" />
 		{/if}
@@ -214,7 +214,7 @@
 			{/if}
 			<div class="mt-5 flex items-center gap-3">
 				<button
-					class="flex items-center gap-2 rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition hover:opacity-90 disabled:opacity-50"
+					class="flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
 					onclick={shuffle}
 					disabled={!artist.topSongs.length || shuffleBusy}
 				>

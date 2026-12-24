@@ -469,8 +469,7 @@
      z-20 matches the highest a page uses for its own chrome (home's sticky mood chips) and wins the
      tie on DOM order, since <main> is static and its z-indexes land in the same stacking context.
      The player bar and the queue/lyrics panels come later/higher, so they still paint above.
-     ponytail: left offsets mirror Sidebar's w-16/lg:w-60 (and its manual collapse), keep in sync
-     if those change. -->
+     --rail is the sidebar's width, collapsed or not; the shell in +layout sets it. -->
 <!-- The player bar's chevron, E, Esc (and the new layout's collapse button) are the keyboard
      equivalents of clicking the backdrop, so this stays a plain region rather than a control
      wrapping the whole view. -->
@@ -486,11 +485,9 @@
 	onpointerup={(e) => (releasedKeep = keeps(e.target))}
 	onclick={onBackdropClick}
 	data-np-view
-	class="absolute top-0 -bottom-px left-16 right-0 z-20 flex overflow-hidden inert:bg-background {video.hole
+	class="absolute top-0 -bottom-px left-(--rail) right-0 z-20 flex overflow-hidden inert:bg-background {video.hole
 		? ''
-		: 'bg-background'} {stage ? '' : 'justify-center px-4 py-4 sm:px-6 sm:py-6 lg:px-10'} {ui.sidebarCollapsed
-		? ''
-		: 'lg:left-60'} {inset}"
+		: 'bg-background'} {stage ? '' : 'justify-center [--np-pad:1.5rem] px-4 py-4 sm:px-6 sm:py-6 lg:px-10'} {inset}"
 >
 	<!-- The ambient light (Settings > Video): the video's colours spilling into the view around it. Not
 	     under theater mode, which covers this view. -->

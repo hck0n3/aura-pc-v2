@@ -16,6 +16,7 @@
 		DashboardSquareEditIcon,
 		DragDropVerticalIcon,
 		RefreshIcon,
+		SparklesIcon,
 		Tick02Icon,
 		UserStar01Icon,
 		YoutubeIcon
@@ -48,6 +49,7 @@
 
 	// The sections the app builds get their own glyph; everything else is a YouTube shelf.
 	const OURS: Record<string, IconSvgElement> = {
+		'@picks': SparklesIcon,
 		'@shortcuts': DashboardSquare02Icon,
 		'@recent': ArrowTurnBackwardIcon,
 		'@familiar': UserStar01Icon,

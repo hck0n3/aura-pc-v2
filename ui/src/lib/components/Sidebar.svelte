@@ -27,6 +27,7 @@
 	} from '@hugeicons/core-free-icons';
 	import LogoMark from './LogoMark.svelte';
 	import AuraLoader from './AuraLoader.svelte';
+	import { appIcon } from '$lib/appicon.svelte';
 	import { playItem } from '$lib/browse';
 	import { toggleMode } from 'mode-watcher';
 	import { Button } from '$lib/components/ui/button';
@@ -145,11 +146,11 @@
 
 <aside
 	data-nav-rail
-	class="flex h-full w-16 shrink-0 flex-col border-r bg-sidebar p-3 text-sidebar-foreground {wide(
-		'lg:w-60'
-	)}"
+	class="flex h-full w-(--rail) shrink-0 flex-col border-r bg-sidebar p-3 text-sidebar-foreground"
 >
-	<div class="flex items-center justify-center px-2 py-2 {wide('lg:justify-between')}">
+	<!-- Drawn by the Aura theme only (layout.css); the others keep the wordmark below on its own. -->
+	<img data-nav-logo src={appIcon.src} alt="" class="hidden" />
+	<div data-nav-head class="flex items-center justify-center px-2 py-2 {wide('lg:justify-between')}">
 		<span class="hidden font-heading text-lg font-bold tracking-tight {wide('lg:block')}">Aura</span>
 		<!-- Column when collapsed: the two buttons don't fit side by side in the 64px rail. -->
 		<div class="flex items-center gap-1 {collapsed ? 'flex-col' : ''}">
@@ -173,6 +174,7 @@
 				variant="ghost"
 				size="icon-sm"
 				class="hover:text-primary"
+				data-mode-toggle
 				onclick={toggleMode}
 				aria-label={t('a11y.toggle_theme')}
 			>

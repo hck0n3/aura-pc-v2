@@ -1592,7 +1592,7 @@ export const ui = $state({
 	// Manual sidebar collapse, lg and up (below that the rail is already collapsed by the
 	// breakpoint). Here rather than in Sidebar because the now-playing view and the fullscreen
 	// lyrics panel are overlays that offset themselves by the sidebar's width.
-	sidebarCollapsed: browser && localStorage.getItem('sidebar_collapsed') === '1'
+	sidebarCollapsed: browser && localStorage.getItem('sidebar_collapsed') !== '0'
 });
 
 /**

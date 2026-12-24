@@ -335,11 +335,14 @@
 						</button>
 					{/each}
 				</div>
-				{@render row({
-					title: t('settings.themes.mode'),
-					desc: t('settings.themes.mode_hint'),
-					below: modePicker
-				})}
+				{#if theme.id !== 'aura'}
+					<!-- Aura is dark whatever the mode: nothing for this to change. -->
+					{@render row({
+						title: t('settings.themes.mode'),
+						desc: t('settings.themes.mode_hint'),
+						below: modePicker
+					})}
+				{/if}
 			</div>
 		</section>
 

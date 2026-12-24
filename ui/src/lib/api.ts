@@ -2,6 +2,7 @@
 // touches YouTube; everything here is a Tauri command or event payload.
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { TasteArtist } from './homehero';
 import { t } from './i18n.svelte';
 
 /** How the signed-in user rated a track (innertube `Rating`). The three states are mutually
@@ -932,6 +933,17 @@ export const listeningStats = (since: number) =>
 	invoke<ListeningStats>('listening_stats', { since });
 /** The `limit` most played artists of all time, on the stats page's counts. Home's Familiar Artists. */
 export const topArtists = (limit: number) => invoke<TopArtist[]>('top_artists', { limit });
+/** The artists played most in the last four weeks, for Home's two personal sections. */
+export const homeTaste = () => invoke<TasteArtist[]>('home_taste');
+/** A Moods & Genres category, shelf by shelf (`getBrowseGrid` flattens them). */
+export const getMoodShelves = (params: string) =>
+	invoke<HomeSection[]>('get_mood_shelves', { params });
+/** The songs of an artist's radio, not played. */
+export const artistRadio = (artistId: string) =>
+	invoke<SongItem[]>('artist_radio', { artistId });
+/** An artist's radio without them and without anything already heard, shuffled. */
+export const discoveryStation = (artistId: string) =>
+	invoke<SongItem[]>('discovery_station', { artistId });
 /** Forget every counted play. On Repeat empties with it. */
 export const clearListeningHistory = () => invoke<void>('clear_listening_history');
 /**

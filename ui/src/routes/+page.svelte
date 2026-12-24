@@ -6,8 +6,10 @@
 	import {
 		ArrowUpBigIcon,
 		DashboardSquareEditIcon,
+		HistoryIcon,
 		IterationCcwIcon,
 		MusicNote01Icon,
+		Search01Icon,
 		ViewOffSlashIcon
 	} from '@hugeicons/core-free-icons';
 	import { Skeleton } from '$lib/components/ui/skeleton';
@@ -16,6 +18,8 @@
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import HomeHero from '$lib/components/HomeHero.svelte';
+	import SearchSuggest from '$lib/components/SearchSuggest.svelte';
+	import TopPicks from '$lib/components/TopPicks.svelte';
 	import Shortcuts from '$lib/components/Shortcuts.svelte';
 	import RecentRail from '$lib/components/RecentRail.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
@@ -45,6 +49,7 @@
 		recentItems
 	} from '$lib/personal';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { loadForYou, noteFeed } from '$lib/foryou.svelte';
 
 	const FORGOTTEN_KEY = 'home:forgotten';
 
@@ -71,14 +76,14 @@
 			.map((r) => freshen(r, library.items))
 	);
 
-	// A faint tint at rest, the accent when on, so the one active filter is the only saturated thing
-	// above the feed. Tinted rather than outlined: a row of outlines was another dozen lines on a page
-	// that had too many (#319), and a tint of the foreground reads on the artwork and on a plain page.
+	// A flat fill at rest, the accent when on, so the one active filter is the only saturated thing
+	// above the feed. Solid rather than see-through: the row sits on the day's photo, and a tint let
+	// a bright one through under the words. Not outlined either (#319).
 	const chipClass = (active: boolean) =>
 		`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
 			active
 				? 'bg-primary text-primary-foreground'
-				: 'bg-foreground/5 text-foreground/75 hover:bg-foreground/10 hover:text-foreground'
+				: 'bg-secondary text-foreground/85 hover:bg-muted hover:text-foreground'
 		}`;
 
 	// The chips stay while a filter is on even when Edit home switched them off: "All" is the way out.
@@ -118,6 +123,7 @@
 	// --- the arrangement the user set in Edit home (personal.ts) --------------------------------
 	// The sections the app builds itself get reserved keys (a YouTube shelf title can't start with
 	// "@"), so they keep their slot even before (or without) any content to show.
+	const PICKS = '@picks';
 	const SHORTCUTS = '@shortcuts';
 	const RECENT = '@recent';
 	const FAMILIAR = '@familiar';
@@ -130,6 +136,7 @@
 	const hidden = $derived(hiddenSections(personal));
 	/** Ours above the feed, in the order they sit on a home nobody has arranged. */
 	const local = $derived<Block[]>([
+		{ id: PICKS, key: PICKS, title: t('home.top_picks') },
 		{ id: SHORTCUTS, key: SHORTCUTS, title: t('home.shortcuts') },
 		{ id: RECENT, key: RECENT, title: t('home.jump_back_in') },
 		{ id: FAMILIAR, key: FAMILIAR, title: t('home.familiar_artists') },
@@ -155,7 +162,15 @@
 		}));
 		return selected ? shelves : arrangeSections([...local, ...shelves, live], personal);
 	});
-	const visible = $derived(selected ? blocks : blocks.filter((b) => !hidden.has(b.key)));
+	// "Destacados para ti" ends with a card per quick pick, so their own shelf would list the same
+	// songs again right under it. It is back the moment the section is switched off.
+	const visible = $derived(
+		selected
+			? blocks
+			: blocks.filter(
+					(b) => !hidden.has(b.key) && (b.key !== 'quick_picks' || hidden.has(PICKS))
+				)
+	);
 	/**
 	 * What Edit home lists: ours and every kind home knows, whether or not the feed has sent it yet
 	 * (it arrives a page at a time, and a section can be hidden or moved before the page gets to it).
@@ -202,7 +217,7 @@
 		const order = personal.home.order;
 		if (!order.length) return false;
 		const rank = new Map(order.map((k, i) => [k, i]));
-		const here = new Set([SHORTCUTS, RECENT, FAMILIAR, LIVE, FORGOTTEN, ...feed.map((s) => s.kind)]);
+		const here = new Set([PICKS, SHORTCUTS, RECENT, FAMILIAR, LIVE, FORGOTTEN, ...feed.map((s) => s.kind)]);
 		let deepest = -1;
 		for (const [k, r] of rank) if (here.has(k) && r > deepest) deepest = r;
 		// Kinds only: a title key left from another language would never arrive.
@@ -367,6 +382,17 @@
 	});
 
 	onMount(() => load(null));
+	onMount(loadForYou);
+	$effect(() => {
+		const sections = !selected && home?.sections;
+		if (sections && sections.length) untrack(() => noteFeed(sections));
+	});
+
+	let searchQuery = $state('');
+	function goSearch() {
+		if (!searchQuery.trim()) return;
+		goto(`/search?${new URLSearchParams({ q: searchQuery }).toString()}`);
+	}
 
 	// On Repeat crosses its threshold while you listen, so re-check on every track change rather
 	// than once per visit: sitting on home through your fifth song should be enough to see the tile.
@@ -377,22 +403,23 @@
 	});
 </script>
 
-<!-- isolate: the header's artwork canvas sits at -z-10 and must stay inside this page, above the
-     window's background rather than behind it. -->
-<div class="relative isolate">
+<!-- isolate: the day's photo sits at -z-10 and must stay inside this page, above the window's
+     background rather than behind it. --home-top: the control row's height plus whatever chrome lies
+     over the page (layout.css), which is how far up the photo has to reach from under the row. -->
+<div class="relative isolate" style="--home-top:calc(3.5rem + var(--chrome-top, 0px))">
 	<div class="pointer-events-none absolute inset-x-0 top-0 h-[400px]" {@attach watchScroll}></div>
-	<HomeHero />
 	<!-- The feed's control row: Edit Home, then the mood chips. Sticky, so both
 	     stay reachable while the feed scrolls under them instead of leaving with the header.
 	     Always rendered, even with the chips switched off in Edit home: the button that switches them
 	     back on lives here, so this row is the one part of the page that can't be hidden.
 	     Opaque when pinned rather than blurred: a backdrop-filter repainting on every scroll frame
 	     is the one thing WebKitGTK reliably chokes on. Under it, a short fade instead of a rule. -->
-	<div class="h-px" {@attach stickWatch}></div>
+	<div class="-mb-px h-px" {@attach stickWatch}></div>
 	<div
-		class="sticky top-0 z-20 flex items-start gap-2 px-6 py-2.5 transition-colors duration-200 {stuck
+		class="sticky top-0 z-20 flex h-(--home-top) items-start gap-2 px-6 pb-2.5 transition-colors duration-200 {stuck
 			? 'bg-background'
 			: ''}"
+		style="padding-top:calc(0.625rem + var(--chrome-top, 0px))"
 	>
 		<!-- Leads the row, ahead of the chips, and never scrolls away with them: the only way into
 		     arranging home. An icon beside the chips (the tooltip names it); labelled once the chips
@@ -404,7 +431,7 @@
 			onclick={() => (editing = true)}
 			title={chipRow ? t('home.edit_home') : undefined}
 			aria-label={chipRow ? t('home.edit_home') : undefined}
-			class="-mt-px flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground {chipRow
+			class="-mt-px flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-secondary py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground {chipRow
 				? 'px-1.5'
 				: 'pl-3 pr-3.5 text-sm font-medium'}"
 		>
@@ -435,13 +462,42 @@
 				</div>
 			{/if}
 		</div>
+		<form
+			class="relative hidden w-60 shrink-0 min-[62rem]:block"
+			onsubmit={(e) => {
+				e.preventDefault();
+				goSearch();
+			}}
+		>
+			<HugeiconsIcon
+				icon={Search01Icon}
+				class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+			/>
+			<!-- The panel is wider than this field and hangs off its right edge: the rows carry artwork
+			     and two lines of text, which 15rem can't hold. -->
+			<SearchSuggest
+				bind:value={searchQuery}
+				placeholder={t('common.search')}
+				inputClass="rounded-full pl-9"
+				panelClass="right-0 w-[26rem]"
+			/>
+		</form>
+		<button
+			onclick={() => goto('/history')}
+			title={t('nav.history')}
+			aria-label={t('nav.history')}
+			class="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full border border-border bg-secondary text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+		>
+			<HugeiconsIcon icon={HistoryIcon} class="h-5 w-5" />
+		</button>
 		{#if stuck}
 			<div
 				class="pointer-events-none absolute inset-x-0 top-full h-5 bg-gradient-to-b from-background to-transparent"
 			></div>
 		{/if}
 	</div>
-	<div class="px-6 pb-8 pt-4">
+	{#if !selected}<HomeHero />{/if}
+	<div class="px-6 pb-8 pt-6">
 		{#snippet shelfSkeletons(n: number)}
 			{#each Array(n) as _, s (s)}
 				<section aria-hidden="true">
@@ -470,6 +526,8 @@
 						icon={block.shelf.kind === 'listen_again' ? IterationCcwIcon : undefined}
 						onMore={block.shelf.moreBrowseId ? () => showMore(block.shelf!) : undefined}
 					/>
+				{:else if block.key === PICKS}
+					<TopPicks />
 				{:else if block.key === SHORTCUTS}
 					<Shortcuts />
 				{:else if block.key === RECENT}
@@ -556,7 +614,7 @@
 		onclick={() => scroller?.scrollTo({ top: 0, behavior: 'smooth' })}
 		aria-label={t('a11y.back_to_top')}
 		class="fixed right-6 z-10 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-110 {playback.now
-			? 'bottom-24'
+			? 'bottom-(--above-bar)'
 			: 'bottom-6'}"
 	>
 		<HugeiconsIcon icon={ArrowUpBigIcon} class="h-5 w-5" />

@@ -50,3 +50,7 @@ on Linux/macOS next to the library in `<app data dir>/runtime/onnxruntime-1.24.4
 ## Microsoft Visual C++ Redistributable (Windows)
 
 - Limusic ships four Microsoft Visual C++ runtime DLLs in the Windows installer, in the `vcruntime` folder next to the app: vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll and msvcp140_1.dll (under 1 MB in total, version 14.44 or newer), unmodified, copied from the Visual Studio redistributable folder that Microsoft's licence terms allow applications to redistribute. `onnxruntime.dll` needs them. They are only loaded when karaoke is turned on; the loader refuses a copy older than 14.44, and if the folder is missing it uses the system's copy instead (the Microsoft Visual C++ Redistributable 14.44 or newer), showing a message with Microsoft's download link when that is missing or older.
+
+## Home: "Top Picks for You" (all platforms)
+
+- The choice of cards, the moods by hour of day, the emblems and the mood station follow Aura Hi-Res for Android, which adapted them from BitChord (kushagrasinghx/bitchord, commit 06b6585, GPL-3.0) and Levyra-deepsound (LUC4N3X/Levyra-deepsound, commit 704cef8, GPL-3.0-only). Rewritten here in TypeScript and Svelte under this repository's GPL-3.0 license (`ui/src/lib/toppicks.ts`, `ui/src/lib/components/MoodArt.svelte`, `ui/src/lib/components/TopPickCard.svelte`).

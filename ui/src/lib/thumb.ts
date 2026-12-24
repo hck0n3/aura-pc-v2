@@ -22,6 +22,11 @@ export function thumb(url: string | undefined | null, px: number): string | unde
 	return url;
 }
 
+/** The same for a picture that isn't square (an artist's header): `px` wide, its own proportions. */
+export function wideThumb(url: string, px: number): string {
+	return url.replace(/=w(\d+)-h(\d+)/, (_, w, h) => `=w${px}-h${Math.round((px * h) / w)}`);
+}
+
 // i.ytimg answers a size it doesn't have with a 404 *and* a 120x90 grey picture, which a webview
 // may load without firing `error`. Read that picture as the miss it is.
 export function isMissingThumb(e: Event): boolean {

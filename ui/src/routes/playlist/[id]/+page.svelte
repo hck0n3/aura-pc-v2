@@ -1195,11 +1195,12 @@
 		     the list it covers no row (#380 on the queue). -->
 		<div
 			bind:this={scrollerEl}
+			data-page-scroller
 			class="content-in min-h-0 flex-1 overflow-y-auto pb-12"
 			{@attach sc.attach}
 			{@attach (node) => dragScroll(node, PLAYLIST_ROW_MIME)}
 		>
-			<div class="relative flex min-h-[38vh] shrink-0 items-end gap-6 overflow-hidden p-6">
+			<div class="page-hero relative flex min-h-[38vh] shrink-0 [--pad:1.5rem] items-end gap-6 overflow-hidden p-6">
 				<!-- The backdrop and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->
 				<div class="art-wash pointer-events-none absolute inset-0 overflow-hidden">
 					{#if backdrop}

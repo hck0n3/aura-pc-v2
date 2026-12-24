@@ -213,7 +213,7 @@
 <div class="relative isolate">
 	<header class="relative">
 		<div
-			class="art-wash pointer-events-none absolute inset-x-0 top-0 -z-10 h-[28rem] overflow-hidden"
+			class="art-wash page-wash pointer-events-none absolute right-0 top-0 -z-10 h-[28rem] overflow-hidden"
 			aria-hidden="true"
 		>
 			{#if cover && !artFailed}

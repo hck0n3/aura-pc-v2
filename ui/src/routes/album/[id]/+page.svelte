@@ -225,7 +225,7 @@
     <div class="p-6"><ErrorState message={error} onRetry={() => load(id)} /></div>
 {:else if album}
     <!-- Header with the blurred album cover as a hero backdrop -->
-    <div class="content-in relative overflow-hidden">
+    <div class="page-hero content-in relative overflow-hidden">
         <!-- The wash and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->
         <div class="art-wash absolute inset-0 overflow-hidden">
             {#if album.thumbnail}

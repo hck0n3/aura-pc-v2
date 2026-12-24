@@ -38,6 +38,7 @@ mod state;
 mod stats;
 #[cfg(target_os = "windows")]
 mod taskbar;
+mod taste;
 mod tray;
 mod videoproxy;
 mod watchtime;
@@ -1479,6 +1480,10 @@ pub fn run() {
             commands::play_counts,
             commands::listening_stats,
             commands::top_artists,
+            taste::home_taste,
+            taste::get_mood_shelves,
+            taste::artist_radio,
+            taste::discovery_station,
             commands::clear_listening_history,
             commands::get_album,
             commands::get_blocked_artists,

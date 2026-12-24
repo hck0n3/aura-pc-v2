@@ -13,6 +13,7 @@
 // and survives switching presets. Anything the user hasn't touched stays null and the preset shows
 // through — the customization is a set of overrides, not a rival theme to maintain.
 
+import { setMode } from 'mode-watcher';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { logUi } from './errlog';
 import { hexToHsv, hexToOklch, isLight } from './color';
@@ -26,6 +27,7 @@ import {
 } from './api';
 
 export type ThemeId =
+	| 'aura'
 	| 'default'
 	| 'catppuccin'
 	| 'tokyonight'
@@ -39,6 +41,7 @@ export type ThemeId =
 type Theme = { id: ThemeId; label: string; color: string };
 
 export const THEMES: Theme[] = [
+	{ id: 'aura', label: 'Aura', color: '#3fe7ce' },
 	{ id: 'default', label: 'Default', color: 'oklch(0.514 0.222 16.935)' },
 	{ id: 'catppuccin', label: 'Catppuccin', color: 'oklch(0.5547 0.2503 297.0156)' },
 	{ id: 'tokyonight', label: 'Tokyo Night', color: 'oklch(0.3593 0.0513 273.1802)' },
@@ -62,6 +65,7 @@ const LEGACY_ACCENTS: Record<string, string | null> = {
 
 /** Font stacks bundled with the app (imported in layout.css). "System" needs no download. */
 export const FONTS: { label: string; value: string }[] = [
+	{ label: 'Inter', value: "'Inter Variable', sans-serif" },
 	{ label: 'Oxanium', value: "'Oxanium Variable', sans-serif" },
 	{ label: 'IBM Plex Sans', value: "'IBM Plex Sans Variable', sans-serif" },
 	{ label: 'Montserrat', value: "'Montserrat Variable', sans-serif" },
@@ -84,6 +88,7 @@ export type Custom = {
 };
 
 const KEY = 'primary-theme';
+const DESIGN_KEY = 'aura_design';
 const CUSTOM_KEY = 'custom-theme';
 const APPEARANCE_KEY = 'appearance';
 const PALETTE_CLASSES = THEMES.map((t) => `theme-${t.id}`);
@@ -98,7 +103,7 @@ const ON_DARK = 'oklch(0.985 0 0)';
 const ON_LIGHT = 'oklch(0.205 0 0)';
 
 /** Reactive current selection, so the picker reflects it. */
-export const theme = $state<{ id: ThemeId }>({ id: 'default' });
+export const theme = $state<{ id: ThemeId }>({ id: 'aura' });
 export const custom = $state<Custom>({
 	accent: null,
 	hue: null,
@@ -271,6 +276,9 @@ function apply(): void {
 		root.style.removeProperty(v)
 	);
 	root.classList.remove(...PALETTE_CLASSES, TINT_CLASS);
+	// The Aura palette is a dark one with no light half, so the parts of the app that ask for the
+	// mode rather than for a token have to hear the same answer.
+	if (t.id === 'aura') setMode('dark');
 	root.classList.add(`theme-${t.id}`); // 'default' has no rule: :root/.dark are its tokens
 
 	// The Matugen palette brings its own accent (its stylesheet sets it), so the custom one steps aside.
@@ -560,7 +568,14 @@ export function syncMatugen(): Promise<void> {
 /** Apply the stored theme + customization on startup (defaults to the default palette, no overrides). */
 export function initTheme(): void {
 	const stored = localStorage.getItem(KEY);
-	theme.id = THEMES.some((t) => t.id === stored) ? (stored as ThemeId) : 'default';
+	theme.id = THEMES.some((t) => t.id === stored) ? (stored as ThemeId) : 'aura';
+	// The Aura design arrived after people had been using the app: everyone starts on it once, and
+	// whatever they pick from there on is theirs.
+	if (!localStorage.getItem(DESIGN_KEY)) {
+		theme.id = 'aura';
+		localStorage.setItem(KEY, theme.id);
+		localStorage.setItem(DESIGN_KEY, 'cine');
+	}
 	try {
 		const saved = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '{}');
 		// Only keys we know about, only the shape we expect: a hand-edited or older localStorage
