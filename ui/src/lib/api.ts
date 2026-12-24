@@ -932,6 +932,34 @@ export const listeningStats = (since: number) =>
 	invoke<ListeningStats>('listening_stats', { since });
 /** The `limit` most played artists of all time, on the stats page's counts. Home's Familiar Artists. */
 export const topArtists = (limit: number) => invoke<TopArtist[]>('top_artists', { limit });
+/** "Your year in Aura" and "Your month" (Rust `wrapped.rs`). Times in seconds. */
+export interface Recap {
+	secs: number;
+	plays: number;
+	songs: number;
+	artists: number;
+	/** As in `ListeningStats`. */
+	days: [string, number][];
+	hours: number[];
+	/** Most played first, fifty at most. */
+	topSongs: TopSong[];
+	topArtists: TopArtist[];
+	topAlbums: TopAlbum[];
+	/** Artists never heard before the window, and the one of them heard most. */
+	newArtists: number;
+	topNewArtist: TopArtist | null;
+	firstSong: [SongItem, number] | null;
+	/** From files on this computer, from the user's clouds, from YouTube Music. */
+	sources: [number, number, number];
+	/** Seconds and plays of the stretch it is compared with. */
+	before: [number, number];
+	firstAt: number | null;
+}
+export const wrapped = (since: number, until: number, before: [number, number]) =>
+	invoke<Recap>('wrapped', { since, until, before });
+/** `png`: base64. */
+export const wrappedSaveImage = (path: string, png: string) =>
+	invoke<void>('wrapped_save_image', { path, png });
 /** Forget every counted play. On Repeat empties with it. */
 export const clearListeningHistory = () => invoke<void>('clear_listening_history');
 /**

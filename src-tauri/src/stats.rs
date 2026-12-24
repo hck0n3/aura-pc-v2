@@ -166,7 +166,7 @@ pub fn top_artists(songs: Vec<(String, i64, i64, i64)>, n: usize) -> Vec<TopArti
 }
 
 /// The rows whose song still parses, each with its first play ever.
-fn parse(rows: Vec<(String, i64, i64, i64)>) -> Vec<(TopSong, i64)> {
+pub(crate) fn parse(rows: Vec<(String, i64, i64, i64)>) -> Vec<(TopSong, i64)> {
     rows.into_iter()
         .filter_map(|(json, plays, secs, first)| {
             Some((TopSong { song: serde_json::from_str(&json).ok()?, plays, secs }, first))
@@ -178,7 +178,7 @@ fn parse(rows: Vec<(String, i64, i64, i64)>) -> Vec<(TopSong, i64)> {
 /// song and from a file is one row, and per id, so a channel credited under two names (a renamed
 /// or localized credit) is one too. `songs` come most heard first: each artist takes its picture
 /// from the first.
-fn tally_artists(songs: &[TopSong]) -> Vec<TopArtist> {
+pub(crate) fn tally_artists(songs: &[TopSong]) -> Vec<TopArtist> {
     let mut out: Vec<TopArtist> = Vec::new();
     // Names lowercased, ids as they are: a lowercased name can't pass for a `UC…` id.
     let mut row: HashMap<String, usize> = HashMap::new();
@@ -215,14 +215,14 @@ fn tally_artists(songs: &[TopSong]) -> Vec<TopArtist> {
 
 /// Whether a play counts as a song. See [`LONGEST_VIDEO_SONG_SECS`]. A video of unknown length is
 /// given the benefit of the doubt.
-fn is_song(s: &SongItem) -> bool {
+pub(crate) fn is_song(s: &SongItem) -> bool {
     !s.is_video
         || crate::state::parse_duration_ms(s.duration.as_deref()) <= LONGEST_VIDEO_SONG_SECS * 1000
 }
 
 /// Who a song counts toward: every artist its credit links (a collab counts for each of them), or
 /// else the lead name of the plain credit, pointed at a local file's artist page where it is one.
-fn credits(s: &SongItem) -> Vec<(Option<String>, String)> {
+pub(crate) fn credits(s: &SongItem) -> Vec<(Option<String>, String)> {
     let linked: Vec<_> = s
         .artist_runs
         .iter()

@@ -50,3 +50,15 @@ on Linux/macOS next to the library in `<app data dir>/runtime/onnxruntime-1.24.4
 ## Microsoft Visual C++ Redistributable (Windows)
 
 - Limusic ships four Microsoft Visual C++ runtime DLLs in the Windows installer, in the `vcruntime` folder next to the app: vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll and msvcp140_1.dll (under 1 MB in total, version 14.44 or newer), unmodified, copied from the Visual Studio redistributable folder that Microsoft's licence terms allow applications to redistribute. `onnxruntime.dll` needs them. They are only loaded when karaoke is turned on; the loader refuses a copy older than 14.44, and if the folder is missing it uses the system's copy instead (the Microsoft Visual C++ Redistributable 14.44 or newer), showing a message with Microsoft's download link when that is missing or older.
+
+## rclone 1.76.0 (music in OneDrive and Dropbox)
+
+- © Nick Craig-Wood and the rclone authors, MIT License. Not part of the app: the official build is
+  downloaded from [rclone.org](https://rclone.org) the first time the user connects a cloud, checked
+  against a pinned SHA-256 (`src-tauri/src/cloud/rclone.rs`), and run unmodified as a separate program.
+
+## SongMirror (reading an Amazon Music library)
+
+- `src-tauri/src/sources/amazon.rs` is adapted from the read side of
+  [ahnafnafee/songmirror](https://github.com/ahnafnafee/songmirror). Copyright (c) 2026 Ahnaf An Nafee,
+  MIT License; the full text is at the top of that file.

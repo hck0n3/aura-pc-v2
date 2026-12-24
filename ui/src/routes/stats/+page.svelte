@@ -20,6 +20,7 @@
 		FireIcon,
 		MusicNote01Icon,
 		PlayCircleIcon,
+		SparklesIcon,
 		UserIcon,
 		UserMultipleIcon,
 		UserStar01Icon,
@@ -52,6 +53,7 @@
 		tagOf,
 		type Bar
 	} from '$lib/stats';
+	import { monthNow, periodArg, yearNow } from '$lib/wrapped';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
 	// A touch heavier than HugeIcons' 1.5 on every icon on this page: the thin default read faint
@@ -284,6 +286,20 @@
 						<span>{t(`stats.compared.${shown}`)}</span>
 					{/if}
 				</p>
+				<div class="mt-5 flex flex-wrap gap-2">
+					<Button size="sm" class="gap-2 rounded-full" href="/wrapped/{periodArg(yearNow())}">
+						<HugeiconsIcon strokeWidth={STROKE} icon={SparklesIcon} class="h-4 w-4" />
+						{t('wrapped.year_button', { year: yearNow().year })}
+					</Button>
+					<Button
+						size="sm"
+						variant="outline"
+						class="rounded-full"
+						href="/wrapped/{periodArg(monthNow())}"
+					>
+						{t('wrapped.month_button')}
+					</Button>
+				</div>
 			</div>
 			<div class="content-in grid grid-cols-2 gap-3 px-6 pt-8 lg:grid-cols-4">
 				{@render tile(PlayCircleIcon, t('stats.plays'), num.format(stats.plays))}

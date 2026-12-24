@@ -1480,6 +1480,36 @@ pub fn listening_stats(state: St<'_>, since: i64) -> crate::stats::Stats {
     stats
 }
 
+/// "Your year in Aura" and "Your month": what was heard from `since` up to `until`, and how much
+/// in the stretch it is compared with. The page picks both, like the stats page's window.
+#[tauri::command]
+pub async fn wrapped(
+    state: St<'_>,
+    since: i64,
+    until: i64,
+    before: (i64, i64),
+) -> Result<crate::wrapped::Recap, String> {
+    let state = state.inner().clone();
+    let mut recap =
+        blocking(move || crate::wrapped::recap(&state.db, since, until, before)).await?;
+    for t in &mut recap.top_songs {
+        t.song = shed_queue_context(std::mem::take(&mut t.song));
+    }
+    Ok(recap)
+}
+
+/// Write the picture of a recap card where the user asked. `png` is base64: it is drawn in the
+/// page, on a canvas.
+#[tauri::command]
+pub async fn wrapped_save_image(path: std::path::PathBuf, png: String) -> Result<(), String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(png).map_err(|e| e.to_string())?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("not a picture".into());
+    }
+    blocking(move || std::fs::write(path, bytes)).await?.map_err(|e| e.to_string())
+}
+
 /// Home's Familiar Artists and the community shelf's seed (#497): the `limit` most played artists
 /// of all time, on the stats page's counts.
 #[tauri::command]

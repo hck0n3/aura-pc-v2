@@ -1062,6 +1062,32 @@ impl Db {
         songs(&self.0.lock().unwrap(), since, now)
     }
 
+    /// The first `n` plays of a window, as `(song_json, played_at)`.
+    pub fn first_listens(&self, since: i64, until: i64, n: i64) -> Vec<(String, i64)> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT s.song_json, l.played_at FROM listens l
+             JOIN listen_songs s ON s.video_id = l.video_id
+             WHERE l.played_at >= ?1 AND l.played_at < ?2 ORDER BY l.played_at LIMIT ?3",
+            [since, until, n],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    /// `(seconds, plays)` of a window.
+    pub fn heard(&self, since: i64, until: i64) -> (i64, i64) {
+        self.0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COALESCE(SUM(secs), 0), COUNT(*) FROM listens
+                 WHERE played_at >= ?1 AND played_at < ?2",
+                [since, until],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap_or_default()
+    }
+
     // --- playlist membership index (which of your playlists hold a track) ----------------------
     // Populated by `commands::sync_playlist_index`, which walks the library's owned playlists.
     // Nothing here talks to YouTube; it is the answer, cached, so a track list can draw the

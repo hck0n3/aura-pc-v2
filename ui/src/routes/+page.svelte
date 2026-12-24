@@ -16,6 +16,7 @@
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import HomeHero from '$lib/components/HomeHero.svelte';
+	import WrappedHomeCard from '$lib/components/WrappedHomeCard.svelte';
 	import Shortcuts from '$lib/components/Shortcuts.svelte';
 	import RecentRail from '$lib/components/RecentRail.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
@@ -382,6 +383,7 @@
 <div class="relative isolate">
 	<div class="pointer-events-none absolute inset-x-0 top-0 h-[400px]" {@attach watchScroll}></div>
 	<HomeHero />
+	<WrappedHomeCard />
 	<!-- The feed's control row: Edit Home, then the mood chips. Sticky, so both
 	     stay reachable while the feed scrolls under them instead of leaving with the header.
 	     Always rendered, even with the chips switched off in Edit home: the button that switches them

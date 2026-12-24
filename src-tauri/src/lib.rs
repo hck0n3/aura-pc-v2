@@ -46,6 +46,7 @@ mod videoproxy;
 mod watchtime;
 mod webview;
 mod windowtitle;
+mod wrapped;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -1484,6 +1485,8 @@ pub fn run() {
             commands::sync_playlist_index,
             commands::play_counts,
             commands::listening_stats,
+            commands::wrapped,
+            commands::wrapped_save_image,
             commands::top_artists,
             commands::clear_listening_history,
             commands::get_album,
