@@ -1006,6 +1006,65 @@ impl Db {
         let _ = conn.execute("UPDATE listens SET secs = ?2 WHERE id = ?1", [id, secs]);
     }
 
+    /// `(video_id, played_at, secs)`, newest first.
+    pub fn recent_listens(&self, limit: usize) -> Vec<(String, i64, i64)> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT video_id, played_at, secs FROM listens ORDER BY played_at DESC, id DESC LIMIT ?1",
+            [limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+
+    /// The `SongItem` a play was recorded with.
+    pub fn listened_song(&self, video_id: &str) -> Option<String> {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT song_json FROM listen_songs WHERE video_id = ?1";
+        conn.query_row(sql, [video_id], |r| r.get(0)).ok()
+    }
+
+    /// This computer's distance from UTC right now, as SQLite sees it (the stats page's clock).
+    pub fn local_offset_secs(&self) -> i64 {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT CAST(strftime('%s', 'now', 'localtime') AS INTEGER)
+                   - CAST(strftime('%s', 'now') AS INTEGER)";
+        conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0)
+    }
+
+    // --- likes ----------------------------------------------------------------------------------
+
+    /// `(song_json, liked_at)`, newest first.
+    pub fn liked_songs(&self) -> Vec<(String, i64)> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT song_json, liked_at FROM liked_songs ORDER BY liked_at DESC",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    pub fn liked_ids(&self) -> std::collections::HashSet<String> {
+        let conn = self.0.lock().unwrap();
+        all(&conn, "SELECT video_id FROM liked_songs", [], |r| r.get(0)).into_iter().collect()
+    }
+
+    /// Like a song (its `SongItem` and when), or take the like away.
+    pub fn set_liked(&self, video_id: &str, like: Option<(&str, i64)>) {
+        let conn = self.0.lock().unwrap();
+        let done = match like {
+            Some((json, at)) => conn.execute(
+                "INSERT INTO liked_songs(video_id, song_json, liked_at) VALUES(?1, ?2, ?3)
+                 ON CONFLICT(video_id) DO UPDATE SET song_json = excluded.song_json,
+                 liked_at = excluded.liked_at",
+                rusqlite::params![video_id, json, at],
+            ),
+            None => conn.execute("DELETE FROM liked_songs WHERE video_id = ?1", [video_id]),
+        };
+        if let Err(e) = done {
+            tracing::warn!(error = %e, "saving a like failed");
+        }
+    }
+
     /// "Clear listening history" on the stats page. On Repeat empties with it: same rows.
     pub fn clear_listens(&self) {
         let conn = self.0.lock().unwrap();
