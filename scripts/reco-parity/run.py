@@ -86,7 +86,7 @@ def literals(android):
             continue
         for m in re.finditer(r'"((?:[^"\\\n]|\\.)*)"', path.read_text()):
             text = m.group(1).replace('\\"', '"').replace("\\'", "'")
-            code = re.search(r"\w\.\w+\(|[{}$\\]|==|\.kt|→|──|AURA_|%d|%s", text)
+            code = re.search(r"\w\.\w+\(|[{}$\\]|==|&&|\.kt|→|──|AURA_|%d|%s", text)
             if text.strip() and len(text) <= 140 and not code:
                 found.add(text)
     return sorted(found)
