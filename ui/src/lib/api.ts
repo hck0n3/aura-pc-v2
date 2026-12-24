@@ -1469,3 +1469,81 @@ export const onMatugenThemeChanged = (cb: (css: string | null) => void): Promise
 	listen<string | null>('matugen-theme-changed', (event) => cb(event.payload));
 export const startMatugenWatcher = () => invoke<void>('start_matugen_watcher');
 export const stopMatugenWatcher = () => invoke<void>('stop_matugen_watcher');
+
+// --- Ask for music -----------------------------------------------------------------------------
+
+/** Which songs a request may use: any, by artists you play, or new to you. */
+export type MusicFocus = 'all' | 'familiar' | 'discover';
+/** Why a song is there. */
+export type MusicReason = 'played' | 'knownArtist' | 'newToYou';
+
+export interface MusicUnderstood {
+	styles: string[];
+	excluded: string[];
+	live: 'live' | 'noLive' | null;
+	christian: boolean;
+	secular: boolean;
+	/** ISO 639-1. */
+	language: string | null;
+	years: [number, number] | null;
+	era: 'old' | 'new' | null;
+	best: boolean;
+	count: number | null;
+	likeArtist: string | null;
+}
+
+/** The latest request that found music. Field by field in `request/session.rs`. */
+export interface MusicFound {
+	title: string;
+	songs: SongItem[];
+	sourceId: string;
+	filling: boolean;
+	saved: boolean;
+	focus: MusicFocus;
+	relaxed: boolean;
+	chip: MusicFocus;
+	fixedFocus: boolean;
+	typed: string;
+	said: string;
+	understood: MusicUnderstood | null;
+	reasons: Record<string, MusicReason>;
+	oneArtist: boolean;
+	offersMood: boolean;
+	other:
+		| { kind: 'notAsked' | 'loading' | 'empty' }
+		| { kind: 'ready'; songs: SongItem[]; saved: boolean; sourceId: string };
+}
+
+export interface MusicRequest {
+	phase: { kind: 'idle' | 'empty' } | { kind: 'working'; done: number; total: number };
+	found: MusicFound | null;
+	history: string[];
+}
+
+export interface MusicSuggestion {
+	kind: 'artist' | 'song';
+	title: string;
+	artists: string;
+	thumbnail: string | null;
+	/** The request with this name written in it. */
+	text: string;
+}
+
+export const getMusicRequest = () => invoke<MusicRequest>('music_request');
+export const onMusicRequest = (cb: (r: MusicRequest) => void): Promise<UnlistenFn> =>
+	listen<MusicRequest>('music-request', (e) => cb(e.payload));
+/** Plays as soon as it finds music. */
+export const askForMusic = (text: string, focus: MusicFocus) =>
+	invoke<void>('ask_for_music', { text, focus });
+export const cancelMusicRequest = () => invoke<void>('cancel_music_request');
+/** Look for a second list for the request on screen. */
+export const otherMusicRequest = () => invoke<void>('other_music_request');
+export const saveMusicRequest = (other: boolean) => invoke<void>('save_music_request', { other });
+export const leaveOutOfMusicRequest = (videoId: string) =>
+	invoke<void>('leave_out_of_music_request', { videoId });
+export const dismissMusicRequest = () => invoke<void>('dismiss_music_request');
+/** Without `text`, the whole history. */
+export const forgetMusicRequest = (text?: string) =>
+	invoke<void>('forget_music_request', { text });
+export const suggestForMusicRequest = (text: string, picked: string) =>
+	invoke<MusicSuggestion[]>('suggest_for_music_request', { text, picked });

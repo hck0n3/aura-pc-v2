@@ -34,6 +34,7 @@ mod nativevideo;
 mod notify;
 mod orchestrator;
 mod potoken;
+mod request;
 mod romanize;
 mod session;
 mod smart_queue;
@@ -1389,6 +1390,15 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(only_ui(tauri::generate_handler![
+            commands::music_request,
+            commands::ask_for_music,
+            commands::cancel_music_request,
+            commands::other_music_request,
+            commands::save_music_request,
+            commands::leave_out_of_music_request,
+            commands::dismiss_music_request,
+            commands::forget_music_request,
+            commands::suggest_for_music_request,
             commands::search,
             commands::search_all,
             commands::search_suggestions,

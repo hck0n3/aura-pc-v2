@@ -1021,6 +1021,13 @@ impl Db {
         conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0)
     }
 
+    /// The year on this computer's calendar.
+    pub fn this_year(&self) -> i32 {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT CAST(strftime('%Y', 'now', 'localtime') AS INTEGER)";
+        conn.query_row(sql, [], |r| r.get(0)).expect("SQLite tells the time")
+    }
+
     // --- likes ----------------------------------------------------------------------------------
 
     /// `(song_json, liked_at)`, newest first.
@@ -1350,6 +1357,16 @@ impl Db {
             }
         }
         out
+    }
+
+    /// The `song_json` of every song the user keeps: liked, or in a playlist of theirs.
+    pub fn kept_songs(&self) -> Vec<String> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT song_json FROM liked_songs UNION SELECT song_json FROM local_playlist_tracks",
+            [],
+            |r| r.get(0),
+        )
     }
 
     /// Append `(video_id, song_json)` rows, answering per row whether it went in: `false` is a

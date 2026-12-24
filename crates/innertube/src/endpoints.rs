@@ -35,6 +35,8 @@ pub const FILTER_ARTIST: &str = "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D";
 /// search understands it.
 pub const FILTER_LIVE_NOW: &str = "EgJAAQ%3D%3D";
 pub const FILTER_COMMUNITY_PLAYLIST: &str = "EgeKAQQoAEABagoQAxAEEAoQCRAF";
+/// Playlists YouTube Music's own editors made.
+pub const FILTER_FEATURED_PLAYLIST: &str = "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D";
 
 /// A comment's like/unlike/dislike/undislike and delete: `{context, actions: [<token>]}`.
 pub const COMMENT_ACTION_PATH: &str = "comment/perform_comment_action";
@@ -219,7 +221,8 @@ impl InnerTube {
         Ok(r)
     }
 
-    /// Filtered card search for a "Show more" page. `category` ∈ albums / artists / playlists.
+    /// Filtered card search for a "Show more" page. `category` ∈ albums / artists / playlists /
+    /// featured_playlists.
     pub async fn search_cards(
         &self,
         client: &YouTubeClient,
@@ -230,6 +233,7 @@ impl InnerTube {
             "albums" => FILTER_ALBUM,
             "artists" => FILTER_ARTIST,
             "playlists" => FILTER_COMMUNITY_PLAYLIST,
+            "featured_playlists" => FILTER_FEATURED_PLAYLIST,
             other => return Err(Error::Other(format!("unknown search category: {other}"))),
         };
         // No history: "Show more" repeats the query the search page already recorded.

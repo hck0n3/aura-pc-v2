@@ -1,13 +1,16 @@
 //! The "Todo / Conocido / Descubrir" filter and why each song is there. Port of `MusicRequestFocus.kt` and
 //! `MusicRequestReason.kt`.
 
+use serde::{Deserialize, Serialize};
+
 use super::song::Song;
 use crate::no_repeat_key;
 use crate::rx;
 use crate::text::{distinct, sort_desc};
 use std::collections::HashSet;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Focus {
     #[default]
     All,
@@ -87,7 +90,8 @@ pub fn artist_variants(name: &str) -> Vec<String> {
     distinct(all.into_iter().filter(|v| !v.is_empty()))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Reason {
     Played,
     KnownArtist,

@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use aura_reco::request::focus::Focus;
 use innertube::{
     ActionError, AlbumPage, ArtistPage, BrowseItem, Comment, CommentAction, CommentReplies,
     CommentThread, CommentWrite, CommentsPage, HistoryGroup, HomePage, MoodSection,
@@ -14,12 +15,12 @@ use tauri::{Emitter, Manager, State};
 use aura_reco::dislikes::Kind as HiddenKind;
 use aura_reco::soft_like_log::Source as SoftLikeSource;
 
+use crate::request::session;
 use crate::state::likes::{HiddenItem, LessOf};
 use crate::state::{
     is_local_playlist, AppState, LOCAL_PLAYLIST_PREFIX, ON_REPEAT_ID, ON_REPEAT_LIMIT,
     ON_REPEAT_WINDOW_SECS,
 };
-
 use crate::taste::HiddenName;
 
 type St<'a> = State<'a, Arc<AppState>>;
@@ -3371,6 +3372,66 @@ pub fn start_matugen_watcher(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn stop_matugen_watcher() {
     crate::matugen::stop();
+}
+
+// --- "Pedir música" (see `request::session`) -------------------------------------------------------
+
+/// The state of the request; the UI then follows the `music-request` event.
+#[tauri::command]
+pub fn music_request() -> session::View {
+    session::view()
+}
+
+#[tauri::command]
+pub async fn ask_for_music(state: St<'_>, text: String, focus: Focus) -> Result<(), String> {
+    session::ask(&state, &text, focus).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_music_request(state: St<'_>) -> Result<(), String> {
+    session::cancel(&state);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn other_music_request(state: St<'_>) -> Result<(), String> {
+    session::ask_other(&state);
+    Ok(())
+}
+
+/// Keep the songs found as a playlist on this computer. `other`: those of the second option.
+#[tauri::command]
+pub async fn save_music_request(state: St<'_>, other: bool) -> Result<(), String> {
+    session::save(&state, other)
+}
+
+#[tauri::command]
+pub async fn leave_out_of_music_request(state: St<'_>, video_id: String) -> Result<(), String> {
+    session::leave_out(&state, &video_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn dismiss_music_request(state: St<'_>) -> Result<(), String> {
+    session::dismiss(&state);
+    Ok(())
+}
+
+/// `text`: the one to take out of the history; every one without it.
+#[tauri::command]
+pub async fn forget_music_request(state: St<'_>, text: Option<String>) -> Result<(), String> {
+    session::forget(&state, text.as_deref());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn suggest_for_music_request(
+    state: St<'_>,
+    text: String,
+    picked: String,
+) -> Result<Vec<session::Suggestion>, String> {
+    Ok(session::suggest(&state, &text, &picked).await)
 }
 
 #[cfg(test)]

@@ -34,6 +34,7 @@
 		compact = false,
 		showPlayCount = false,
 		columns,
+		note,
 		hideRating = false,
 		onplay,
 		onAdd,
@@ -41,7 +42,6 @@
 		removeLabel = t('player.remove_from_playlist'),
 		playlistId,
 		queueIndex,
-		note,
 		inLibraryList = false,
 		selection,
 		selectionKey,
@@ -60,8 +60,6 @@
 		 * for a separate duration column, and hearting is the whole point of that shelf.
 		 */
 		compact?: boolean;
-		/** Said after the artist: why Aura put the song in the queue. */
-		note?: string;
 		/**
 		 * Opt-in, because `play_count` rides along on the song object wherever it goes after an album
 		 * page (queue, previously played) and a narrow panel has no width to spare for it.
@@ -74,6 +72,8 @@
 		 * the artist, as the header has no column for it.
 		 */
 		columns?: TrackColumn[];
+		/** Said after the artists: "New to you", or why Aura put the song in the queue. */
+		note?: string;
 		/**
 		 * The narrow queue-panel variant: drops the inline thumbs and the explicit mark. Two buttons
 		 * plus the duration leave nothing for the title and artists at that width, and the queue is

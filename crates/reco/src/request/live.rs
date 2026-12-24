@@ -6,7 +6,8 @@ use crate::rx;
 use crate::tables::live as t;
 use crate::text::words;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Pref {
     Live,
     NoLive,

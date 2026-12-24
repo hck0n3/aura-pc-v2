@@ -14,7 +14,8 @@ use super::{
     is_mix, merge_radio, play_next_index, retain_upcoming, shuffle_upcoming, trim_played, AppState,
     QueueState, RepeatMode, KEEP_PLAYED,
 };
-use crate::smart_queue::{Ended, Event, How, Origin, QueueMemory, View, RESERVE};
+use crate::request::targets::{self, Aim};
+use crate::smart_queue::{Ended, Event, How, Origin, QueueMemory, View, Wanted, RESERVE};
 
 /// A radio's next page is asked for with this many songs left.
 const PAGE_AHEAD: usize = 5;
@@ -142,7 +143,7 @@ impl AppState {
             pool,
             title: q.source_name.clone().filter(|_| list),
             context_id: q.source_id.clone().filter(|_| list),
-            ..Origin::default()
+            wanted: q.source_id.as_deref().and_then(targets::get).map(wanted).unwrap_or_default(),
         });
         let upcoming = q.items.iter().skip(q.current + 1);
         let aura = upcoming.filter(|i| i.autoplay || (radio && !i.queued && !i.queued_end));
@@ -444,6 +445,12 @@ const NO_NEW_SONGS: &str = "smart_queue_no_new_songs";
 
 fn left(q: &QueueState) -> usize {
     q.items.len().saturating_sub(q.current + 1)
+}
+
+/// What the queue behind a music request has to keep to. After the karaoke of one song, that is no
+/// more karaoke: the radio of a backing track is made of them.
+fn wanted(aim: Aim) -> Wanted {
+    Wanted { style: aim.style, artist: aim.artist, originals_only: aim.closed }
 }
 
 /// The queue's own songs: neither added by hand nor by Aura.
