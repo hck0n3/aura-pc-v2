@@ -1,5 +1,6 @@
 //! Aura Tauri app. Wires transport + player + db + orchestrator behind the command boundary.
 
+mod ai_music;
 mod appicon;
 mod audioproxy;
 mod autopause;
@@ -34,6 +35,7 @@ mod orchestrator;
 mod potoken;
 mod romanize;
 mod session;
+mod smart_queue;
 mod spotify;
 mod state;
 mod stats;
