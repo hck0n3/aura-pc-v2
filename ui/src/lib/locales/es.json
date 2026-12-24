@@ -374,6 +374,7 @@
 		"no_artists": "Todavía no hay artistas. Aparecerán cuando guardes sus canciones o álbumes.",
 		"on_repeat": "En repetición",
 		"on_repeat_subtitle": "{count} canciones que más has escuchado este mes",
+		"on_repeat_tile": "Lo que más escuchas",
 		"songs_count": "{count} canciones",
 		"delete_playlist_desc": "\"{title}\" sera eliminado de tu cuenta de YouTube Music. Esto no puede deshacerse.",
 		"delete_playlist_desc_local": "\"{title}\" sera eliminado de este dispositivo. Esto no puede deshacerse.",
