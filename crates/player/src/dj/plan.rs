@@ -168,6 +168,7 @@ fn stretch_ratio(bpm_out: f64, bpm_in: f64) -> Option<f64> {
 /// Under this nobody hears two drums instead of one.
 const PHASE_OK: f64 = 0.008;
 const NUDGE_SHARE: f64 = 0.03;
+const NUDGE_QUIET: f64 = 0.06;
 const NUDGE_MAX: f64 = 2.0;
 
 /// What to do about the beats, heard to be this far apart.
@@ -187,13 +188,15 @@ impl BeatMatch {
         wrap((in_pos - self.in_anchor) / self.ratio - (out_pos - self.out_anchor), fine)
     }
 
-    pub fn correct(&self, error: f64) -> Phase {
+    /// `quiet`: the new song is hardly heard yet, and takes a stronger pull.
+    pub fn correct(&self, error: f64, quiet: bool) -> Phase {
+        let most = if quiet { NUDGE_QUIET } else { NUDGE_SHARE };
         if error.abs() < PHASE_OK {
             return Phase::Together;
         }
-        let secs = (error.abs() / NUDGE_SHARE).min(NUDGE_MAX);
+        let secs = (error.abs() / most).min(NUDGE_MAX);
         let share = -error / secs;
-        if share.abs() > NUDGE_SHARE + 1e-9 {
+        if share.abs() > most + 1e-9 {
             return Phase::Apart;
         }
         Phase::Nudge(self.ratio * (1.0 + share), secs)
@@ -342,12 +345,12 @@ mod tests {
             in_anchor: 0.0,
             in_beat: 0.5,
         };
-        assert_eq!(beats.correct(beats.error(101.5, 1.505)), Phase::Together);
+        assert_eq!(beats.correct(beats.error(101.5, 1.505), false), Phase::Together);
         let error = beats.error(101.5, 1.53);
         assert!((error - 0.03).abs() < 1e-9);
-        let Phase::Nudge(speed, secs) = beats.correct(error) else { panic!() };
+        let Phase::Nudge(speed, secs) = beats.correct(error, false) else { panic!() };
         assert!(((speed - 1.0) * secs + error).abs() < 1e-9 && speed < 1.0);
-        assert_eq!(beats.correct(0.09), Phase::Apart);
+        assert_eq!(beats.correct(0.09, false), Phase::Apart);
         let mut speed = 1.07;
         for _ in 0..4 {
             speed = ease(speed);

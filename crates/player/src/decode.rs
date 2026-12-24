@@ -96,9 +96,6 @@ pub fn decode_edge(
     Ok(bytes?.chunks_exact(2).map(|b| i16::from_ne_bytes([b[0], b[1]])).collect())
 }
 
-/// Without a second of the song in this long, a decode is given up. Longer than any network timeout.
-const STALLED: std::time::Duration = std::time::Duration::from_secs(120);
-
 fn decode(
     input: &str,
     out_wav: &Path,
@@ -147,7 +144,8 @@ fn decode(
         mpv.set_property("end", format!("{secs:.0}").as_str())
             .map_err(|e| anyhow::anyhow!("{}", e))?;
     }
-    mpv.set_property("idle", "no").map_err(|e| anyhow::anyhow!("{}", e))?;
+    // `idle` stays on, as libmpv has it: an instance told not to idle quits when it notices it has
+    // nothing to play, and on a busy machine that came before the `loadfile` below.
     mpv.set_property("cache", "no").map_err(|e| anyhow::anyhow!("{}", e))?;
     mpv.set_property("audio-display", "no").map_err(|e| anyhow::anyhow!("{}", e))?;
     mpv.set_property("terminal", "no").map_err(|e| anyhow::anyhow!("{}", e))?;
@@ -164,8 +162,6 @@ fn decode(
     ev.disable_deprecated_events().ok();
 
     let mut result = Ok(());
-    // mpv can miss its own wake-up on a busy machine and then wait forever.
-    let mut moved = (0.0, std::time::Instant::now());
     loop {
         if cancel.load(Ordering::Relaxed) {
             result = Err(anyhow::anyhow!("cancelled"));
@@ -173,13 +169,6 @@ fn decode(
         }
         if let Ok(percent) = mpv.get_property::<f64>("percent-pos") {
             progress(percent / 100.0);
-            if percent != moved.0 {
-                moved = (percent, std::time::Instant::now());
-            }
-        }
-        if moved.1.elapsed() > STALLED {
-            result = Err(anyhow::anyhow!("mpv stopped decoding"));
-            break;
         }
         match ev.wait_event(0.1) {
             Some(Ok(Event::EndFile(reason))) => {
@@ -197,6 +186,11 @@ fn decode(
                         break;
                     }
                 }
+            }
+            // Nothing more will come.
+            Some(Ok(Event::Shutdown)) => {
+                result = Err(anyhow::anyhow!("mpv quit while decoding"));
+                break;
             }
             Some(Err(e)) => {
                 result = Err(anyhow::anyhow!("{}", super::friendly_error(&e)));

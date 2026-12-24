@@ -48,7 +48,14 @@ const LEAD: f64 = 3.0;
 /// A graph put on a playing deck is first heard this much later: what is ahead of it is decoded.
 const BUFFERED: f64 = 0.25;
 const STEP: Duration = Duration::from_millis(20);
-const PHASE_CHECK: f64 = 1.5;
+/// The beats are first compared this long into a mix, with the new song still hardly heard: how soon
+/// a deck starts to sound depends on how busy the computer is.
+const PHASE_CHECK: f64 = 0.3;
+/// And again after this much of steady speed, as often as [`PHASE_CHECKS`].
+const PHASE_AGAIN: f64 = 0.4;
+const PHASE_CHECKS: usize = 4;
+/// One reading can be off by a hiccup: the middle one of these counts.
+const PHASE_READINGS: usize = 5;
 
 #[derive(Default, Clone)]
 struct Part {
@@ -532,21 +539,32 @@ fn set_stretch(decks: &Decks, deck: usize, epoch: u64, stretch: f64) -> bool {
     mpv.is_some_and(|m| m.set_property("speed", af.speed * stretch).is_ok())
 }
 
-/// The beat match of a running mix: checked once, then undone when the old song is gone.
+/// The beat match of a running mix: checked a few times, then undone when the old song is gone.
 struct Tempo {
     deck: usize,
     epoch: u64,
     beats: Option<BeatMatch>,
-    checked: bool,
+    checks: usize,
+    /// When the next comparison starts, in seconds of the mix.
+    next: f64,
+    readings: Vec<f64>,
     /// The end of a correction.
-    nudged: Option<Instant>,
+    nudged: Option<f64>,
     eased: Option<Instant>,
 }
 
 impl Tempo {
     fn new(deck: usize, mix: &Mix) -> Self {
-        let (beats, epoch) = (mix.beats, mix.epochs[deck]);
-        Self { deck, epoch, beats, checked: false, nudged: None, eased: None }
+        Self {
+            deck,
+            epoch: mix.epochs[deck],
+            beats: mix.beats,
+            checks: 0,
+            next: PHASE_CHECK,
+            readings: Vec::new(),
+            nudged: None,
+            eased: None,
+        }
     }
 
     fn set(&mut self, decks: &Decks, stretch: f64) {
@@ -557,23 +575,38 @@ impl Tempo {
 
     fn step(&mut self, decks: &Decks, elapsed: f64, out: &Mpv, incoming: &Mpv) {
         let Some(beats) = self.beats else { return };
-        if self.nudged.is_some_and(|end| Instant::now() >= end) {
+        if self.nudged.is_some_and(|end| elapsed >= end) {
             self.nudged = None;
+            self.next = elapsed + PHASE_AGAIN;
             self.set(decks, beats.ratio);
         }
-        if self.checked || elapsed < PHASE_CHECK {
+        if self.nudged.is_some() || self.checks >= PHASE_CHECKS || elapsed < self.next {
             return;
         }
-        self.checked = true;
-        let (Some(a), Some(b)) = (position(out), position(incoming)) else { return };
-        let error = beats.error(a, b);
-        let phase = beats.correct(error);
+        // The old song read on both sides of the new one: apart, something came in between.
+        let (Some(a), Some(b), Some(c)) = (position(out), position(incoming), position(out)) else {
+            return;
+        };
+        if (c - a).abs() > 0.004 {
+            return;
+        }
+        self.readings.push(beats.error((a + c) / 2.0, b));
+        if self.readings.len() < PHASE_READINGS {
+            return;
+        }
+        self.readings.sort_by(f64::total_cmp);
+        let error = self.readings[PHASE_READINGS / 2];
+        self.readings.clear();
+        let quiet = self.checks == 0;
+        self.checks += 1;
+        self.next = elapsed + PHASE_AGAIN;
+        let phase = beats.correct(error, quiet);
         tracing::info!(error_ms = error * 1000.0, ?phase, "dj beats");
         match phase {
             Phase::Together => {}
             Phase::Nudge(speed, secs) => {
                 self.set(decks, speed);
-                self.nudged = Some(Instant::now() + Duration::from_secs_f64(secs));
+                self.nudged = Some(elapsed + secs);
             }
             Phase::Apart => {
                 self.set(decks, 1.0);
