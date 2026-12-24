@@ -246,6 +246,13 @@ impl InnerTube {
         })
     }
 
+    /// The same client with no account, asking in another language and country. What is hidden or
+    /// blocked stays so.
+    pub fn anonymous_in(&self, locale: Locale) -> InnerTube {
+        let session = Session { locale, ..Session::default() };
+        InnerTube { session: Arc::new(RwLock::new(session)), ..self.clone() }
+    }
+
     /// Point `post` somewhere else (a local test server).
     #[cfg(test)]
     pub(crate) fn set_base_url(&mut self, url: &str) {
@@ -607,6 +614,34 @@ impl InnerTube {
         let headers = resp.headers().clone();
         self.absorb_cookies(&headers);
         Ok((headers, resp.bytes().await?.to_vec()))
+    }
+
+    /// One anonymous question to www.youtube.com answered with only `fields`, as text.
+    pub(crate) async fn ask_youtube<B: Serialize>(
+        &self,
+        path: &str,
+        client: &YouTubeClient,
+        body: &B,
+        fields: &'static str,
+    ) -> Result<String, Error> {
+        const WWW: &str = "https://www.youtube.com";
+        let mut headers = self.headers(client, false);
+        // YouTube refuses the call when either of these names another host.
+        for name in ["x-origin", "referer"] {
+            headers.insert(HeaderName::from_static(name), HeaderValue::from_static(WWW));
+        }
+        headers
+            .insert(HeaderName::from_static("x-goog-fieldmask"), HeaderValue::from_static(fields));
+        let resp = self
+            .http
+            .post(format!("{WWW}/youtubei/v1/{path}?prettyPrint=false"))
+            .headers(headers)
+            .timeout(Duration::from_secs(8))
+            .body(serde_json::to_vec(body)?)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(resp.text().await?)
     }
 
     /// Per-request headers. context/01 §ytClient. Note `X-YouTube-Client-Name` carries the

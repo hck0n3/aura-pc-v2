@@ -1,5 +1,7 @@
 //! Aura Tauri app. Wires transport + player + db + orchestrator behind the command boundary.
 
+mod account_push;
+mod ai_music;
 mod appicon;
 mod audioproxy;
 mod autopause;
@@ -7,7 +9,9 @@ mod blocked;
 mod cipher;
 mod commands;
 mod db;
+mod devicesync;
 mod diagnostics;
+mod discover;
 mod hotkeys;
 mod http;
 mod import;
@@ -17,12 +21,14 @@ mod karaoke;
 mod karaoke_model;
 mod karaoke_runtime;
 mod lastfm;
+mod license;
 mod listenbrainz;
 mod local;
 mod lyrics;
 mod matugen;
 mod media;
 mod mini;
+mod music_facts;
 #[cfg(target_os = "linux")]
 mod nativevideo;
 #[cfg(windows)]
@@ -31,13 +37,16 @@ mod nativevideo;
 mod notify;
 mod orchestrator;
 mod potoken;
+mod request;
 mod romanize;
 mod session;
+mod smart_queue;
 mod spotify;
 mod state;
 mod stats;
 #[cfg(target_os = "windows")]
 mod taskbar;
+mod taste;
 mod tray;
 mod videoproxy;
 mod watchtime;
@@ -90,16 +99,15 @@ fn spawn_heap_trimmer() {
 /// keeps whole previous documents alive; this is a SvelteKit SPA doing client-side routing, so it
 /// never gets a back/forward navigation to restore and that memory is pure waste.
 ///
-/// **Subsystems.** Audio is libmpv's job and the UI has no `<audio>`, `AudioContext`,
-/// `getUserMedia` or WebGL anywhere in it (only 2D canvas, in `theme.svelte.ts`), yet every web
+/// **Subsystems.** Audio is libmpv's job and the UI has no `<audio>` or WebGL anywhere in it (only 2D canvas, in `theme.svelte.ts`), yet every web
 /// process boots the media and 3D stacks regardless: GStreamer, libLLVM and Mesa's gallium are all
 /// mapped into it. Measured A/B in `cargo tauri dev`, same build otherwise, home feed loaded:
 /// **259 MiB → 247 MiB** PSS at T+180s (236 → 223 at T+60s).
 ///
 /// `media` is the one exception, and only the main window passes `true`: the player view draws a
-/// `<video>` for music videos (plan 031). That is a plain `<video src>`, so `mediasource`,
-/// `media_stream`, `media_capabilities`, `encrypted_media`, `webaudio`, `webrtc` and `webgl` all
-/// stay off. The mini player has no video surface, so it keeps the whole media stack off. WebGL
+/// `<video>` for music videos (plan 031), and names a song by the microphone (`media_stream` and
+/// `webaudio`). The video is a plain `<video src>`, so `mediasource`, `media_capabilities`,
+/// `encrypted_media`, `webrtc` and `webgl` all stay off. The mini player has no video surface, so it keeps the whole media stack off. WebGL
 /// comes back on in the main window only while the ambient light is on ([`set_webgl`]).
 ///
 /// Applies to one webview, because WebKit settings are per-view: the main window and the mini
@@ -134,10 +142,11 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
             settings.set_enable_page_cache(false);
             settings.set_enable_media(media);
             settings.set_enable_mediasource(false);
-            settings.set_enable_media_stream(false);
+            // The microphone, for naming the song playing in the room: only the main window asks.
+            settings.set_enable_media_stream(media);
             settings.set_enable_media_capabilities(false);
             settings.set_enable_encrypted_media(false);
-            settings.set_enable_webaudio(false);
+            settings.set_enable_webaudio(media);
             settings.set_enable_webrtc(false);
             settings.set_enable_webgl(false);
             settings.set_enable_html5_database(false); // WebSQL. localStorage is a separate switch.
@@ -158,6 +167,9 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
             // live, so it needs no restart.
             features_off(&settings, &[b"SpeculationRulesPrefetch"]);
         }
+        if media {
+            allow_microphone(&webview);
+        }
         heal_lost_release(&webview);
     });
     match res {
@@ -166,6 +178,25 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
         }
         Err(e) => tracing::warn!(label, error = %e, "webkit tuning failed (continuing)"),
     }
+}
+
+/// WebKitGTK refuses the microphone unless the app answers for the user; Windows and macOS ask them
+/// on their own. The page only opens it from the "listen" button, and never the camera.
+#[cfg(target_os = "linux")]
+fn allow_microphone(webview: &webkit2gtk::WebView) {
+    use webkit2gtk::glib::prelude::Cast;
+    use webkit2gtk::{
+        PermissionRequestExt, UserMediaPermissionRequest, UserMediaPermissionRequestExt, WebViewExt,
+    };
+    webview.connect_permission_request(|_, request| {
+        match request.downcast_ref::<UserMediaPermissionRequest>() {
+            Some(media) if media.is_for_audio_device() && !media.is_for_video_device() => {
+                request.allow();
+                true
+            }
+            _ => false,
+        }
+    });
 }
 
 /// Turns WebKit runtime features off by identifier. Returns whether any was on.
@@ -1045,7 +1076,7 @@ pub fn run() {
             // the setup that could fail is out of the way.
             #[cfg_attr(target_os = "macos", allow(unused_variables))]
             let system_titlebar = db.get_setting("system_titlebar").as_deref() == Some("true");
-            it.set_blocked(blocked::block_list(&db));
+            it.set_blocked(taste::hidden_from_home(&db));
             let clients = Clients::bundled();
 
             let mut player = match Player::new(&cache_dir.to_string_lossy()) {
@@ -1122,6 +1153,12 @@ pub fn run() {
                 lastfm::ScrobbleConfig::load(&db),
             );
 
+            // Decided from what is stored before anything can play; the server is asked below.
+            let license = license::License::new(db.clone(), handle.clone());
+            app.manage(license.clone());
+
+            let (engine, engine_events) = tokio::sync::mpsc::unbounded_channel();
+            let smart = smart_queue::SmartQueue::new(db.clone(), it.clone(), clients.clone(), engine);
             let app_state = Arc::new(AppState::new(
                 it,
                 clients,
@@ -1132,8 +1169,17 @@ pub fn run() {
                 cache_dir.clone(),
                 media,
                 lastfm,
+                license.clone(),
+                smart,
             ));
             app.manage(app_state.clone());
+            license.spawn();
+
+            // The user's other Aura devices: what they play, and control both ways.
+            devicesync::spawn(app_state.clone());
+
+            tauri::async_runtime::spawn(app_state.clone().follow_engine(engine_events));
+            tauri::async_runtime::spawn(app_state.clone().push_to_account());
 
             app_state.set_auto_pause_enabled(
                 app_state.db.get_setting("auto_pause_other_audio").as_deref() == Some("true"),
@@ -1212,6 +1258,8 @@ pub fn run() {
                     st.play_on_start().await;
                 });
             }
+
+            tauri::async_runtime::spawn(discover::radar::watch(app_state.clone()));
 
             // First-run visitorData bootstrap, off the startup path. `set_visitor_data` writes
             // through the shared session (Arc<RwLock>), so the orchestrator's InnerTube clone sees
@@ -1379,6 +1427,21 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(only_ui(tauri::generate_handler![
+            commands::license_status,
+            commands::license_check,
+            commands::license_start_demo,
+            commands::license_activate,
+            commands::license_link_start,
+            commands::license_link_stop,
+            commands::music_request,
+            commands::ask_for_music,
+            commands::cancel_music_request,
+            commands::other_music_request,
+            commands::save_music_request,
+            commands::leave_out_of_music_request,
+            commands::dismiss_music_request,
+            commands::forget_music_request,
+            commands::suggest_for_music_request,
             commands::search,
             commands::search_all,
             commands::search_suggestions,
@@ -1481,9 +1544,14 @@ pub fn run() {
             commands::top_artists,
             commands::clear_listening_history,
             commands::get_album,
-            commands::get_blocked_artists,
+            commands::hidden_items,
+            commands::hide_item,
+            commands::unhide_item,
+            commands::less_of_song,
+            commands::likes_of_artist,
+            commands::note_soft_like,
+            commands::queue_reasons,
             commands::block_artist,
-            commands::unblock_artist,
             commands::get_local_library,
             commands::add_local_folder,
             commands::remove_local_folder,
@@ -1546,6 +1614,35 @@ pub fn run() {
             commands::diagnostics_summary,
             commands::save_diagnostics,
             commands::log_ui,
+            commands::device_sync_status,
+            commands::device_sync_set_code,
+            commands::device_sync_new_code,
+            commands::device_sync_configure,
+            commands::device_sync_control,
+            commands::device_sync_resolve,
+            commands::device_sync_take,
+            commands::device_sync_send,
+            discover::shuffle_heard,
+            discover::restart_shuffle,
+            discover::play_smart_mix,
+            discover::remove_suggestions,
+            discover::keep_suggestion,
+            discover::get_radar,
+            discover::refresh_radar,
+            discover::follow_in_radar,
+            discover::kept_stations,
+            discover::browse_stations,
+            discover::search_stations,
+            discover::station_countries,
+            discover::play_station,
+            discover::favorite_station,
+            discover::recognize_song,
+            discover::find_song,
+            discover::recognized_songs,
+            discover::forget_recognized,
+            discover::plan_playlist_edit,
+            discover::my_taste,
+            discover::correct_taste,
         ]))
         .on_window_event(|window, event| {
             // Close-to-tray: ✕ hides the main window and playback keeps running; real quit is

@@ -1,0 +1,1046 @@
+tier~0001UNKNOWNes1rock1002
+context_languagees,0|~,1|es,0|en,1|x,0|es,0|x,00en,0,0
+few_known~|~
+family_hint~|~|urban|urban|~
+circle_familiesAna,latin|Gala,~|Caro,~|Gala,latin|Fito,urban|Fito,~|Ana,latin|Gala,~| ANA ,urbanlilly goodman|hugo|marcos witt
+cap_unproven1|2|4|040|1|2|3
+choose1|2|4|01|1|0|143|0|1|2
+weakest1|2|4|01|1|0|1142
+keep_style1|2|4|00|1|0|010|1110|1|3
+pattern_sharesbalada,0.2balada,1.0
+seed_lanesbalada,0.26balada|balada|balada|balada|balada|balada
+patternbalada,0.2salsa,1,Dani|corridos,0,Caro|balada,0, ANA |~,0,Beto2|0|1|3
+inheritedbalada|~|traps6|s4|s3|s5|s1s0|s7|s7|s6|s0s1|s8|s5|s2s1,trap|s2,trap|s3,balada|s4,balada|s5,trap|s6,balada|s8,trap
+study_artistsDani| ANA |Caro|Ana|Eva|Fito|Hugo| ANA 0
+space~|ana|dani|eva|fito|caro|betoMarcos Witt|Eva0|1|2|3|4|5|6
+cap_artist~|ana|dani|eva|fito|caro|betohugo0|1|2|3|4|5|6
+profileDanimúsica mexicana~
+faith_vote~,~,~,0,~Christian & Gospel0|0|0|1|1
+faith_circle1,1,~,0,0|1,1,~,1,~|~,~,1,0,~~
+seed_song_faith~|0|~10One~Love me nowPerreo0,1
+joineds1,caro,salsa,~,1,1|s7,ana,bachata,~,1,0|s7,ana,worship,~,1,0|s0,beto,~,rock,1,1|s0,~,worship,rock,1,1|s1,beto,bachata,~,1,1|s2,hugo,cumbia,latin,0,1|s1,gala,bachata,rock,1,1worshipbachata
+kept_seedss1,caro,salsa,~,1,1|s7,ana,bachata,~,1,0|s7,ana,worship,~,1,0|s0,beto,~,rock,1,1|s0,~,worship,rock,1,1|s1,beto,bachata,~,1,1|s2,hugo,cumbia,latin,0,1|s1,gala,bachata,rock,1,1worships0|s7
+drift_seeds0|s7s0|s6|s2|s4|s2s7
+off_styles1,salsa,0|s7,bachata,0|s7,worship,0|s0,~,0|s0,worship,1|s1,bachata,1|s2,cumbia,0|s1,bachata,0worships1|s2|s7
+skipped_stylebachata|salsaworship~
+hour_bucket50
+artist_first~,0,0|bachata,0,0|salsa,0,1|~,1,0|salsa,1,1|bachata,1,0|cumbia,0,0worship3|0
+backingAmor eternoFuego (En Vivo)0
+style_namedAmor eternoFuego (En Vivo)worship~
+momentCALM,1,11,1,1790000200000|FAST,0,16,1,1790000400000|CALM,1,20,1,1790000600000|CALM,0,17,1,1790000800000|FAST,1,1,1,1790001000000|FAST,1,10,0,1790001200000|FAST,0,9,0,1790001400000|FAST,1,16,1,1790001600000|FAST,1,19,0,1790001800000|~,0,5,1,1790002000000|FAST,0,4,1,1790002200000|~,1,13,1,1790002400000|FAST,1,6,0,1790002600000|FAST,1,23,1,1790002800000~|~|~|~|~|~|~|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE
+burst1,0,29999,0|1,0,10000,1|0,1,9999,1|1,0,10000,0|0,0,0,0|1,0,200000,1|0,1,10000,0|1,0,10000,0|1,0,9999,0|0,1,200000,0|1,0,200000,0|1,0,29999,0|1,0,9999,1|1,0,200000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1
+energyLilly Goodman0
+tail83,0,0,0,-2.1|4,0,0,1,9.2|5,1,0,0,-0.45|6,1,0,0,-8.0512|0|0|1|2|3|4|6|5|7
+pull_delta2.5|2.83|20.0
+model0,2.0,0,1.0,0.0,1.0,0.0,0.0,0.0,-0.3,0.0,0.2,0.0,0.0,0.0,0.0,0.0,-0.8,-1.0,0.0|1,0.5,1,1.0,0.3,0.0,0.0,0.0,-0.1,0.0,0.0,-0.2,0.0,0.0,0.0,1.0,0.0,-0.6,-1.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,-0.2,0.1,-0.7,-0.4,1.0,0.0,0.0,0.0,0.8,0.0,0.7,0.0,-1.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.3|0,0.5,1,1.0,0.0,0.0,0.0,-0.5,0.0,0.0,1.0,-0.5,-1.0,0.6,0.0,0.0,0.0,0.0,0.0,0.3|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.1,0.0,1.0,0.8,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.5,0.0,0.0,0.0,0.0,-0.5,0.0,0.0,0.0|0,2.0,0,1.0,0.0,-0.8,0.8,0.0,1.0,-0.8,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.2|0,0.5,1,1.0,0.0,0.0,0.0,-0.6,0.0,0.0,0.1,0.0,-1.0,0.6,0.1,-1.0,-1.0,1.0,-0.3,0.0|1,1.0,0,1.0,-1.0,0.0,-0.9,0.0,0.0,0.0,-0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-1.0,0.0,-0.3,0.0,0.0,0.0,0.0,0.0,0.0,-0.7,0.0,-0.2,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.8,-0.7,-0.1,1.0,-0.5,0.4,0.0,0.0,-0.1,0.0,0.5,0.0,0.0,0.5|0,1.0,1,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,-1.0,0.1,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,1.0,0.0,0.0,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,-0.8,0.1,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-1.0,0.0,0.8,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,-0.1,-1.0,0.0|1,1.0,1,1.0,0.6,0.0,1.0,0.0,0.0,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1|1,2.0,1,1.0,0.9,0.0,0.0,0.0,-0.5,-0.6,0.7,1.0,0.0,0.5,0.0,0.0,0.8,0.1,-0.3,0.0|0,1.0,1,1.0,0.0,-0.8,0.0,0.0,0.0,0.0,1.0,0.0,0.1,-0.9,0.0,0.0,0.6,0.0,0.0,0.0|0,1.0,1,1.0,0.0,-0.8,-0.1,-0.8,0.0,0.0,0.0,0.6,0.0,-0.1,0.0,0.0,0.0,0.0,0.0,0.9|1,1.0,1,1.0,1.0,0.8,-0.8,0.0,0.3,0.0,-0.6,0.0,0.0,-0.2,0.4,0.7,0.0,0.0,0.0,-0.6|0,2.0,0,1.0,0.0,0.0,0.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.3,0.0,0.0,-1.0,0.0,0.0,0.0|1,2.0,1,1.0,0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,1.0,0.0,0.0,0.9,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.5,1.0,0.0,0.0,0.0|0,1.0,0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7,-1.0,0.0,-0.2,0.0|1,1.0,1,1.0,0.4,-0.5,0.4,0.0,-0.5,-1.0,0.0,0.0,0.0,0.0,-0.6,0.0,0.0,0.0,0.0,1.0|0,1.0,1,1.0,0.0,0.7,0.0,0.0,0.0,0.0,0.4,0.0,1.0,0.0,-1.0,0.1,0.0,-1.0,0.1,0.0|1,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.3,-0.9,0.0,0.0,-0.9,0.0,-1.0,0.0,1.0|0,1.0,1,1.0,0.0,0.0,0.0,-0.7,0.2,0.0,0.0,0.0,1.0,0.0,0.0,-1.0,0.0,0.0,-0.1,1.0|1,1.0,1,1.0,0.0,0.0,0.8,0.0,1.0,0.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,-1.0,0.0,1.01.0,0.3,0.8,-0.7,0.4,-0.5,0.1,-0.7,0.2,-0.6,-0.4,0.0,0.9,-0.3,0.1,0.7,0.31|0.4749160645030932|0.0
+memoriess2,Fito,s1, ANA ,0,1772806400000|s3,Dani,s1,Marcos Witt,1,1773065600000|s0,Fito,s3,Hugo,1,1773497600000|s2,Fito,s2,Gala,0,1773929600000|s3,Dani,s2,Lilly Goodman,0,1774102400000|s1,Marcos Witt,s1,Lilly Goodman,1,1775744000000|s2,Beto,s3,Marcos Witt,1,1776521600000|s1,Caro,s3,Beto,1,1776694400000|s3, ANA ,s2, ANA ,1,1776953600000|s0,Dani,s0,Dani,1,1777385600000|s3, ANA ,s0,Fito,0,1777558400000|s2,Marcos Witt,s0,Ana,0,1777731200000|s3,Hugo,s2,Caro,1,1777990400000|s3,Marcos Witt,s0,Beto,1,1778508800000|s2,Beto,s0,Dani,0,1781360000000|s3,Fito,s2,Beto,1,1781619200000|s2,Gala,s3,Marcos Witt,0,1782310400000|s2,Caro,s2,Marcos Witt,1,1782396800000|s1,Hugo,s3,Beto,0,1782742400000|s2,Hugo,s3,Gala,1,1782742400000|s2,Caro,s1,Hugo,1,1783174400000|s0,Caro,s3,Marcos Witt,1,1783174400000|s1,Ana,s0,Gala,0,1784038400000|s2,Gala,s1,Lilly Goodman,0,1784470400000|s3,Lilly Goodman,s2,Caro,0,1785852800000|s3, ANA ,s3,Lilly Goodman,1,1786025600000|s3, ANA ,s2,Caro,1,1786112000000|s2,Marcos Witt,s2,Caro,0,1786198400000|s1,Beto,s2,Ana,1,1786371200000|s1,Marcos Witt,s0,Fito,0,1786803200000|s3,Lilly Goodman,s1, ANA ,0,1787062400000|s1,Eva,s1,Beto,1,1787062400000|s3,Dani,s3,Gala,1,1787321600000|s3,Caro,s0,Ana,1,1787494400000|s2,Lilly Goodman,s2,Dani,0,1787494400000|s3,Dani,s3,Dani,1,1787926400000|s2,Eva,s1,Ana,1,1788531200000|s0,Fito,s2,Lilly Goodman,1,1788704000000|s2,Ana,s1,Dani,0,1788876800000|s3,Hugo,s3,Ana,0,1789308800000ana,Worship|dani,Christian & Gospel|hugo,Hip-Hop/Raps3,Beto,Fuego (En Vivo)|s1,Beto,Holy is the Lord|s0,Fito,Jesús te ama|s3,Eva,Baila bachata|s1,Lilly Goodman,Fuego (En Vivo)|s0,Dani,Mi corazóns0;s3||3.0,0.42|0.0,0.42|3.0,0.0|3.0,0.0|0.0,0.13999999999999999|3.0,-0.16307692307692306
+tastes0,Mi corazón,180,0,~,~,UCbeto:Beto|s1,Love me now,240,0,~,1785507200000,UCgala:Gala|s2,Fuego (En Vivo),180,0,al2,1788185600000,UCgala:Gala|s3,Dios es bueno,0,1,al1,1786025600000,UChugo:Hugo;UCbeto:Beto|s4,Noche de salsa,180,0,al1,~,UCmarcos witt:Marcos Witt|s5,Baila bachata,180,0,al1,~,UCeva:Eva;UCcaro:Caro|s6,One,180,1,~,1784124800000,UCfito:Fito|s7,Fuego (En Vivo),240,1,al1,~,UCgala:Gala|s8,Heart of rock,180,0,~,1787062400000,UC2:Ana|s9,Perreo,240,1,al4,~,UCfito:Fito|s10,Jesús te ama,0,1,al0,1784211200000,UCgala:Gala|s11,Perreo,0,0,al2,~,UChugo:Hugo;UC2:Ana|s12,Love me now,240,0,al4,~,UC2:Ana|s13,Perreo,180,1,al4,~,UClilly goodman:Lilly Goodman;UCcaro:Caros5,1787930000000,16918|s3,1785064400000,17149|s0,1784452400000,116419|s11,1789967600000,137701|s6,1784214800000,75018|s4,1785456800000,9813|s3,1783109600000,66075|s3,1785554000000,238890|s9,1786551200000,110076|s3,1782231200000,230855|s7,1785744800000,182265|s7,1788149600000,100835|s11,1788664400000,8220|s1,1785651200000,32466|s8,1783134800000,177376|s5,1783725200000,55207|s6,1786918400000,105621|s3,1782638000000,250686|s2,1786547600000,107414|s7,1789474400000,181528|s3,1785687200000,163386|s10,1784009600000,220479|s11,1783818800000,47131|s11,1786252400000,233136|s12,1783811600000,10040|s2,1786292000000,205823|s6,1784445200000,141578|s10,1786781600000,28703|s5,1783221200000,43873|s5,1788383600000,255936s1UCgalas10,UCcaro,Caro,1785071600000,43800,180000|s4,UCgala,Gala,1789636400000,20740,180000s11,UC2,Ana,1786904000000|s11,UCana,Ana,1787886800000|s13,UCdani,Dani,1788218000000|s9,UCmarcos witt,Marcos Witt,1786115600000hugo,Música Mexicana0.8443897742903287|-1000000.0|-1000000.0|2.3000000000000003|0.07852768231599318|0.2949633968678841|1.0715385721365087|-1000000.0|0.3842578607202865|1.0715385721365087|-1000000.0|1.55|0.3842578607202865|0.6322047766873133|0.8443897742903287|-1000000.0|-1000000.0|1.9500000000000002|0.07852768231599318|0.2949633968678841|0.7215385721365086|-1000000.0|0.43779388150835213|0.7215385721365086|-1000000.0|1.55|0.43779388150835213|0.2822047766873133|0.9294596258993075|1.7926842673567993|0.599135705741433|0.12418578120734841|0.626222932952484|1.5318646505961402|0.0|2.123053028281245|0.0|0.16671843374487688|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0
+song_maps63,1790010800000,180000|s15,1790021600000,180000|s37,1790021800000,180000|s60,1790022000000,180000|s39,1790022200000,180000|s29,1790022400000,180000|s69,1790022600000,180000|s67,1790022800000,180000|s64,1790023000000,180000|s32,1790033800000,180000|s38,1790034000000,180000|s65,1790034200000,180000|s59,1790034400000,180000|s36,1790034600000,180000|s20,1790034800000,180000|s34,1790035000000,180000|s38,1790035200000,180000|s66,1790035400000,180000|s10,1790035600000,180000|s34,1790035800000,180000|s65,1790036000000,180000|s27,1790036200000,180000|s49,1790036400000,180000|s21,1790036600000,180000|s19,1790036800000,180000|s29,1790037000000,180000|s58,1790037200000,180000|s39,1790037400000,180000|s4,1790037600000,180000|s11,1790037800000,180000|s15,1790038000000,180000|s2,1790038200000,180000|s38,1790038400000,180000|s12,1790038600000,180000|s18,1790038800000,180000|s69,1790039000000,180000|s11,1790039200000,180000|s39,1790039400000,180000|s54,1790050200000,180000|s15,1790050400000,180000|s24,1790050600000,180000|s30,1790050800000,180000|s49,1790051000000,180000|s47,1790051200000,180000|s34,1790051400000,180000|s22,1790051600000,180000|s67,1790051800000,180000|s2,1790052000000,180000|s6,1790052200000,180000|s60,1790052400000,180000|s50,1790063200000,180000|s13,1790074000000,180000|s12,1790074200000,180000|s13,1790074400000,180000|s44,1790074600000,180000|s34,1790074800000,180000|s14,1790075000000,180000|s56,1790085800000,180000|s33,1790086000000,180000|s41,1790086200000,180000|s13,1790086400000,180000|s3,1790086600000,180000|s59,1790086800000,180000|s34,1790087000000,180000|s18,1790087200000,180000|s4,1790087400000,180000|s60,1790087600000,180000|s41,1790098400000,180000|s0,1790098600000,180000|s67,1790098800000,180000|s36,1790099000000,180000|s41,1790099200000,180000|s12,1790099400000,180000|s63,1790099600000,180000|s68,1790099800000,180000|s8,1790100000000,180000|s58,1790100200000,180000|s0,1790100400000,180000|s5,1790100600000,180000|s45,1790100800000,180000|s55,1790101000000,180000|s1,1790101200000,180000|s21,1790101400000,180000|s28,1790112200000,180000|s29,1790112400000,180000|s8,1790112600000,180000|s60,1790123400000,180000|s16,1790123600000,180000|s19,1790123800000,180000|s12,1790124000000,180000|s9,1790124200000,180000|s4,1790124400000,180000|s42,1790124600000,180000|s30,1790124800000,180000|s22,1790125000000,180000|s3,1790125200000,180000|s14,1790136000000,180000|s39,1790136200000,180000|s3,1790136400000,180000|s13,1790136600000,180000|s36,1790136800000,180000|s32,1790147600000,180000|s25,1790147800000,180000|s33,1790148000000,180000|s55,1790148200000,180000|s40,1790148400000,180000|s69,1790148600000,180000|s58,1790148800000,180000|s44,1790149000000,180000|s46,1790149200000,180000|s45,1790149400000,180000|s4,1790149600000,180000|s14,1790149800000,180000|s29,1790150000000,180000|s68,1790150200000,180000|s14,1790161000000,180000|s14,1790161200000,180000|s9,1790161400000,180000|s38,1790161600000,180000|s62,1790161800000,180000|s12,1790162000000,180000|s0,1790162200000,180000|s12,1790162400000,180000|s33,1790162600000,180000|s33,1790162800000,180000|s51,1790173600000,180000|s43,1790184400000,180000|s3,1790184600000,180000|s4,1790184800000,180000|s43,1790185000000,180000|s42,1790185200000,180000|s46,1790185400000,180000|s46,1790185600000,180000|s64,1790185800000,180000|s61,1790186000000,180000|s55,1790186200000,180000|s25,1790186400000,180000|s21,1790186600000,180000|s27,1790186800000,180000|s2,1790187000000,180000|s2,1790187200000,180000|s6,1790187400000,180000|s24,1790187600000,180000|s39,1790187800000,180000|s56,1790188000000,180000|s46,1790188200000,180000|s62,1790188400000,180000|s26,1790188600000,180000|s44,1790188800000,180000|s50,1790189000000,180000|s16,1790189200000,180000|s44,1790189400000,180000|s28,1790189600000,180000|s41,1790189800000,180000|s34,1790190000000,180000|s66,1790190200000,180000|s69,1790190400000,180000|s23,1790190600000,180000|s41,1790190800000,180000|s18,1790191000000,180000|s19,1790191200000,180000|s55,1790191400000,180000|s19,1790191600000,180000|s16,1790191800000,180000|s34,1790192000000,180000|s30,1790192200000,180000|s59,1790192400000,180000|s63,1790192600000,180000|s36,1790192800000,180000|s4,1790193000000,180000|s11,1790203800000,180000|s2,1790214600000,180000|s16,1790214800000,180000|s46,1790215000000,180000|s59,1790215200000,180000|s67,1790215400000,180000|s54,1790215600000,180000|s22,1790215800000,180000|s0,1790216000000,180000|s15,1790216200000,180000|s34,1790216400000,180000|s28,1790216600000,180000|s24,1790216800000,180000|s47,1790227600000,180000|s52,1790227800000,180000|s34,1790228000000,180000|s47,1790228200000,180000|s29,1790239000000,180000|s4,1790239200000,180000|s3,1790239400000,180000|s49,1790239600000,180000|s10,1790239800000,180000|s10,1790240000000,180000|s45,1790240200000,180000|s14,1790240400000,180000|s41,1790240600000,180000|s48,1790240800000,180000|s17,1790241000000,180000|s40,1790241200000,180000|s48,1790241400000,180000|s24,1790241600000,180000|s61,1790241800000,180000|s21,1790242000000,180000|s53,1790242200000,180000|s60,1790242400000,180000|s61,1790242600000,180000|s1,1790242800000,180000|s44,1790243000000,180000|s47,1790243200000,180000|s9,1790243400000,180000|s51,1790243600000,180000|s10,1790243800000,180000|s66,1790244000000,180000|s14,1790244200000,180000|s5,1790255000000,180000|s9,1790255200000,180000|s11,1790255400000,180000|s25,1790255600000,180000|s37,1790255800000,180000|s5,1790256000000,180000|s7,1790256200000,180000|s54,1790256400000,180000|s18,1790256600000,180000|s33,1790256800000,180000|s9,1790257000000,180000|s8,1790257200000,180000|s35,1790257400000,180000|s29,1790257600000,180000|s39,1790268400000,180000|s3,1790268600000,180000|s5,1790268800000,180000|s24,1790269000000,180000|s36,1790269200000,180000|s26,1790269400000,180000|s28,1790269600000,180000|s43,1790269800000,180000|s12,1790270000000,180000|s12,1790270200000,180000|s18,1790281000000,180000|s15,1790281200000,180000|s27,1790281400000,180000|s33,1790292200000,180000|s30,1790292400000,180000|s28,1790292600000,180000|s0,1790292800000,180000|s2,1790293000000,180000|s65,1790293200000,180000|s24,1790293400000,180000|s0,1790293600000,180000|s16,1790293800000,180000|s7,1790304600000,180000|s17,1790304800000,180000|s47,1790305000000,180000|s14,1790305200000,180000|s51,1790305400000,180000|s58,1790316200000,180000|s23,1790316400000,180000|s48,1790316600000,180000|s22,1790316800000,180000|s57,1790317000000,180000s27,1790005200000|s45,1790007400000|s13,1790030600000|s21,1790006800000|s12,1790018600000|s13,1790000000000|s66,1790025400000|s54,1790029400000|s65,1790059400000|s8,1790059600000|s63,1790058200000|s64,1790045400000|s79,1790018200000|s39,1790033800000|s40,1790046400000|s32,1790023600000|s52,1790002400000|s45,1790023800000|s71,1790028200000|s62,1790046200000|s58,1790026000000|s56,1790040200000|s51,1790004600000|s78,1790018000000|s19,1790023600000|s15,1790008400000|s12,1790028400000|s43,1790028000000|s60,1790020400000|s51,1790033800000|s42,1790036000000|s28,1790002000000|s60,1790053600000|s48,1790046600000|s18,1790025400000|s49,1790006600000|s51,1790032200000|s59,1790029600000|s19,1790041200000|s5,1790049400000s57,singer 8|s39,singer 4|s37,singer 0s9,nobody|s39,~|s89,nobody|s44,nobody|s86,~|s2,Singer 3|s77,~|s13,nobody|s18,~|s28,~|s87,~|s60,Singer 30.10571417566097807|0.05031738709658384|0.0|0.0|0.0|0.06522308320563752|0.0|0.0|0.01201905170455575|0.0|0.0|0.0
+tier~11latin|pop01UNKNOWNx1urban110~
+context_language~,1|es,0|es,1|es,1|~,0|en,03~,0,0
+few_knownbachata|salsa|~
+family_hintrock|urban|~|urban|rock|rockrock|urban
+circle_familiesCaro,urban|Fito,urban|Fito,urban|Hugo,urban|Fito,latin|Caro,latin|Gala,latin|Hugo,~|Ana,latin|Beto,latin|Dani,~gala
+cap_unproven2|~|4|~21|3
+choose2|~|4|~1|0|1|120|2
+weakest2|0|4|01|0|1|1120|1|2
+keep_style2|~|4|~1|0|0|01010|1|3
+pattern_sharessalsa,0.15|balada,0.45|rock,0.55|pop,0.95pop,0.45238095238095244|rock,0.261904761904762|balada,0.21428571428571433|salsa,0.07142857142857144
+seed_lanessalsa,0.15|balada,0.45|rock,0.55|pop,0.955pop|rock|balada|pop|salsa
+patternsalsa,0.15|balada,0.45|rock,0.55|pop,0.95~,0,Eva0
+inheritedrock|trap|baladas4|s4|s8|s4|s8s2s7s2,trap|s4,rock|s7,balada|s8,rock
+study_artistsMarcos Witt|Beto|Dani| ANA |Eva|Caro|Fito0
+space~|beto|eva|beto|beto|betoEva|Ana0|1|2|3|4|5
+cap_artist~|beto|eva|beto|beto|beto0|1|2|3
+profilefito,Alternative|eva,RockMarcos Witt~~
+faith_vote~,1,0,1,~Hip-Hop/Rap~|0|1|0|0
+faith_circle~,~,~,~,1|0,~,1,1,~|0,0,0,~,~|~,0,1,0,~|0,0,~,~,~|0,~,~,0,~|1,~,~,0,~|1,~,~,~,~~
+seed_song_faith~|1|~00Jesús te amaPerreoDios es bueno,Rock,2012-10-10|Baila bachata,Pop Latino,~|Mi corazón,~,1999-01-01OneMi corazón~1,1
+joinedcumbia|salsa
+kept_seedscumbia|salsaeva
+drift_seeds3now
+off_stylecumbia|salsa
+skipped_stylebachata|bachata|~cumbia|salsa~
+hour_bucket181
+artist_firstcumbia|salsa
+backingJesús te ama~0
+style_namedJesús te ama~cumbia|salsa~
+momentCALM,1,14,0,1790003600000|FAST,1,7,1,1790003800000|CALM,0,21,1,1790004000000|CALM,0,18,1,1790004200000|CALM,1,14,1,1790004400000|~,0,0,1,1790004600000|CALM,0,11,1,1790004800000|CALM,0,13,1,1790005000000|FAST,1,10,0,1790005200000|CALM,1,13,1,1790005400000|CALM,1,10,0,1790005600000|FAST,1,20,1,1790005800000|CALM,1,13,1,1790006000000|~,0,17,0,1790006200000~|~|~|~|~|~|~|~|~|~|~|PARTY|PARTY|PARTY
+burst0,0,0,0|1,0,29999,1|1,0,200000,0|1,0,10000,0|1,0,3000,0|1,0,0,0|1,0,9999,0|1,0,10000,1|0,1,30000,0|0,0,29999,1|0,0,200000,0|0,0,0,0|1,0,30000,1|0,0,3000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|BURST_SKIP,2|NORMAL,3|STOP,3|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0
+energyCALM,~|CALM,dani|~,eva|CALM,beto|~,~|~,beto|FAST,ana|~,evaFito10|1|2|3|4|5|6|7
+tail113,1,1,0,-3.1|4,0,0,0,6.65|5,0,1,0,-5.0|6,0,1,0,8.0|7,1,0,0,-0.45|8,1,0,0,-1.55|9,1,0,0,-8.712|0|0|1|2|3|4|5|6|9|8|7|10
+pull_delta-0.7|-2.22|5-5.750000000000002
+tieren10pop01MATCHx1~000~
+context_languagees,1|en,0|x,1|x,00~,1,0
+few_knownbachata|~|salsa|~
+family_hintrock~|~|~|latin
+circle_families ANA ,~|Fito,latin|Ana,~|Caro,urbanana|fito
+cap_unproven3|3|1|4|420|2
+choose3|3|1|4|41|1|1|0|022|0|1
+weakest3|3|1|4|41|1|1|0|0220|1|2|3|4
+keep_style3|3|1|4|41|1|1|1|010|11|1210|1|2|3
+pattern_shares
+seed_lanes8
+pattern~,0,Eva|worship,1,~|~,0,Caro|~,1,Lilly Goodman|trap,0,~|reggaeton,0, ANA |rock,0,Caro|~,1,Gala|cumbia,0,Gala0|1|2|3|4|5|6|7|8
+inheritedsalsa|rock|~s4s8|s1|s5s5|s4|s1|s2|s0s1,rock|s4,salsa|s8,rock
+study_artistsDani| ANA |Fito|Eva|Ana|Beto| ANA |Gala4ANA|Dani|Fito|Eva
+space~|fito|eva|eva0|1|2|3
+cap_artist~|fito|eva|evaana0|1|2|3
+profilelilly goodman,Hip-Hop/Rap|fito,Christian & Gospel|beto,Hip-Hop/Rap|ana,Worship|eva,Música MexicanaHeart of rock,Eva,Lilly Goodman|Heart of rock, ANA |Noche de salsa, ANA |Love me now,Caro,Lilly Goodman|Amor eterno,Caro,Eva ANA dance1|2|0|0.6|-4.5|christian|0.6666666666666666|música mexicana|0.3333333333333333|ana|caro|eva|lilly goodman
+faith_vote0,~,~,1,~Hip-Hop/Rap1|0|0|0|0
+faith_circle~,1,0,1,~|1,1,1,0,~|1,0,~,1,~|1,~,1,0,~|0,1,1,1,~~
+seed_song_faith~|~|010Holy is the Lord~Perreo,Worship,~|Jesús te ama,Rock,2012-10-10|Jesús te ama,~,1999-01-01|Noche de salsa,Alternative,2005-05-05|Mi corazón,Dance,2020-02-02Fuego (En Vivo)Love me now~|~0,1
+joineds3,fito,cumbia,rock,0,1|s6,eva,salsa,~,1,1|s6,~,~,latin,1,0|s7,~,~,latin,1,1|s7,beto,cumbia,rock,1,1|s6,~,bachata,~,0,1|s2,dani,~,~,1,1|s0,~,salsa,rock,0,1bachata
+kept_seedss3,fito,cumbia,rock,0,1|s6,eva,salsa,~,1,1|s6,~,~,latin,1,0|s7,~,~,latin,1,1|s7,beto,cumbia,rock,1,1|s6,~,bachata,~,0,1|s2,dani,~,~,1,1|s0,~,salsa,rock,0,1bachata
+drift_seeds6|s3now
+off_styles3,cumbia,0|s6,salsa,0|s6,~,1|s7,~,0|s7,cumbia,0|s6,bachata,0|s2,~,0|s0,salsa,1bachatas3|s6|s7
+skipped_stylebachata~
+hour_bucket100
+artist_firstcumbia,0,0|bachata,1,0|cumbia,1,0bachata1
+backingLove me nowPerreo0
+style_namedLove me nowPerreobachatareggaeton
+momentCALM,1,14,0,1790000200000|FAST,1,2,1,1790000400000|CALM,1,16,1,1790004000000|FAST,1,16,1,1790004200000|FAST,0,3,0,1790004400000|FAST,1,12,0,1790004600000|CALM,1,15,0,1790004800000|FAST,1,16,0,1790005000000|FAST,1,1,1,1790005200000|~,1,16,1,1790005400000|FAST,0,12,0,1790005600000|CALM,1,2,1,1790005800000|CALM,1,8,1,1790006000000|CALM,0,13,1,1790006200000~|~|~|~|~|~|~|~|PARTY|PARTY|PARTY|PARTY|FOCUS|FOCUS
+burst0,1,30000,0|1,0,0,0|1,0,3000,0|1,0,9999,0|1,0,10000,1|1,0,30000,0|1,0,200000,1|1,0,200000,0|0,0,10000,1|1,0,29999,0|0,1,3000,0|1,0,9999,0|1,0,0,0|1,0,200000,0NORMAL,0|NORMAL,0|NORMAL,1|BURST_SKIP,2|NORMAL,3|STOP,3|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,2
+energyEva1
+tail53,1,0,0,2.35|4,1,0,0,-9.812|0|0|1|2|4|3
+pull_delta1.5|0.71|2-1.1500000000000004
+tier~00latin01UNKNOWN~0pop000~
+context_languagees,1|en,0|es,0|~,1|en,1|x,03~,0,0
+few_knowncumbia|~|cumbiacumbia
+family_hinturban|~|pop|~|~|~|~
+circle_familiesAna,urban| ANA ,urban| ANA ,urban|Lilly Goodman,latin|Gala,urban|Ana,urban|Beto,urban|Caro,urban|Eva,urban|Beto,latin|Lilly Goodman,latinbeto|gala|anaurban
+cap_unproven1|3|3|~|2|0|4|230|3|5
+choose1|3|3|~|2|0|4|20|0|1|1|1|0|1|135|0|4|7
+weakest1|3|3|0|2|0|4|20|0|1|1|1|0|1|1031|2|4|6|7
+keep_style1|3|3|~|2|0|4|20|1|1|0|0|0|1|01000|1|2|3|5|6
+pattern_sharesbachata,0.5|salsa,0.6salsa,0.5454545454545454|bachata,0.45454545454545453
+seed_lanesbachata,0.5|salsa,0.62salsa|bachata
+patternbachata,0.5|salsa,0.6~,0, ANA |balada,0,Caro|pop,1,~|~,0,Marcos Witt|bachata,1,Fito|~,0, ANA |~,0,Ana|bachata,0,~|trap,1,Marcos Witt|pop,0,~|~,1,Dani|cumbia,0,Caro|~,0,Caro2|4|8|7|10|0|1|3|5|6|9|11|12
+inherited~|salsa|~s3|s2|s3|s8|s4s2|s6|s2|s5|s3s5|s4|s2|s8s2,salsa|s6,salsa
+study_artistsBeto|Fito|Lilly Goodman|Hugo|Dani|Marcos Witt|Marcos Witt0
+space ANA 
+cap_artist
+profilefito,WorshipOne,Caro,Eva|Perreo,Caro, ANA |Perreo,Lilly Goodman|Holy is the Lord, ANA ,Fito|Fuego (En Vivo),Hugo, ANA |Noche de salsa,Gala|Perreo,BetoAnahip-hop/rap0|0|0|0.0|0.0|ana|beto|caro|eva|fito|gala|hugo|lilly goodman
+faith_vote1,~,1,~,~~1|0|0|0|~
+faith_circle~,~,~,1,~|~,0,~,0,~~
+seed_song_faith~|0|111Love me nowBaila bachataBaila bachataLove me now1,1
+joinedbachata|cumbia
+kept_seedsbachata|cumbia
+drift_seeds5|s6|s6now
+off_stylebachata|cumbia
+skipped_stylesalsabachata|cumbia~
+hour_bucket121
+artist_firstbachata|cumbia
+backingBaila bachataDios es bueno0
+style_namedBaila bachataDios es buenobachata|cumbiabachata
+momentFAST,1,8,1,1790003600000|FAST,1,11,1,1790003800000|FAST,1,9,0,1790004000000|FAST,0,20,0,1790004200000|~,1,18,0,1790004400000|FAST,1,12,0,1790008000000|CALM,1,21,1,1790008200000|CALM,1,1,1,1790008400000|FAST,0,13,0,1790008600000|FAST,1,6,1,1790008800000|CALM,1,2,0,1790009000000|~,0,19,1,1790012600000|CALM,1,16,0,1790012800000|CALM,0,8,0,1790013000000~|~|~|~|~|~|~|~|~|~|RELAX|~|~|~
+burst1,0,29999,0|1,0,30000,0|1,0,0,0|1,0,0,0|0,0,29999,0|0,1,0,0|1,0,30000,0|0,0,200000,0|1,0,30000,0|1,0,200000,0|1,0,30000,0|0,0,10000,1|1,0,3000,0|1,0,10000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,2|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1
+energyFAST,~|FAST,ana|FAST,ana|~,beto|~,~|~,eva|~,~00|1|2|3|4|5|6
+tail50~
+pull_delta1.3|-1.34|5-9.65
+tier~1011OFFen1rock010~
+context_languagees,01es,0,1
+few_known~
+family_hintrock|rock|pop|urban|urban|rockpop|rock|urban
+circle_families ANA ,latinbeto|dani|marcos witt
+cap_unproven~50
+choose~15
+weakest0125
+keep_style~01000
+pattern_sharescumbia,0.35|pop,0.05|rock,0.5|corridos,0.8corridos,0.4848484848484849|rock,0.30303030303030304|cumbia,0.21212121212121213
+seed_lanescumbia,0.35|pop,0.05|rock,0.5|corridos,0.86corridos|rock|cumbia|corridos|rock|corridos
+patterncumbia,0.35|pop,0.05|rock,0.5|corridos,0.8bachata,1,~|~,0,Dani|~,1,Lilly Goodman|pop,0,Eva|trap,0,~0|2|1|3|4
+inheritedrock|worship|corridoss5s4|s0|s6|s0s0,worship|s4,worship|s5,rock|s6,worship
+study_artists ANA |Dani|Eva| ANA 4ANA|Dani|Eva
+space~|dani|beto|ana|fito|dani|beto|beto|ana|evaBeto|Eva0|1|2|3|4|5|6|8|9|7
+cap_artist~|dani|beto|ana|fito|dani|beto|beto|ana|eva0|1|2|3|4|5|6|8|9
+profilegala,Christian & Gospel|ana,Salsa y Tropical|hugo,Urbano latinoNoche de salsa,Lilly Goodman|Holy is the Lord,Hugo,Caro|Fuego (En Vivo),Dani,Eva|One,Hugo,Caro|Baila bachata,Beto,Gala|Fuego (En Vivo),Eva|Dios es bueno,Gala|Jesús te ama,HugoAnaurbano latino1|2|0|0.5|-2.75|christian|0.5|urbano latino|0.5|beto|caro|dani|eva|gala|hugo|lilly goodman
+faith_vote1,~,~,~,~Urbano latino1|0|0|0|0
+faith_circle0,1,1,~,~|0,1,0,1,~|0,~,~,1,~~
+seed_song_faith~|~|~10Noche de salsaHoly is the LordJesús te ama,Alternative,2020-02-02|Love me now,~,~|Heart of rock,Salsa y Tropical,~Love me nowPerreo~,1
+joineds3,~,salsa,urban,1,1|s4,caro,cumbia,urban,1,1|s5,~,bachata,~,1,0|s7,~,~,~,0,0|s4,ana,~,~,0,0|s4,caro,cumbia,~,1,0|s1,gala,bachata,pop,1,0|s5,~,bachata,~,1,1|s3,caro,worship,~,1,1bachata
+kept_seedss3,~,salsa,urban,1,1|s4,caro,cumbia,urban,1,1|s5,~,bachata,~,1,0|s7,~,~,~,0,0|s4,ana,~,~,0,0|s4,caro,cumbia,~,1,0|s1,gala,bachata,pop,1,0|s5,~,bachata,~,1,1|s3,caro,worship,~,1,1bachataanas5|s1
+drift_seeds5|s1s0|s5|s7|s1|s0s5
+off_styles3,salsa,1|s4,cumbia,1|s5,bachata,0|s7,~,0|s4,~,1|s4,cumbia,0|s1,bachata,0|s5,bachata,1|s3,worship,0bachatas3|s4
+skipped_stylebachata|salsa|salsabachatasalsa
+hour_bucket151
+artist_firstbachata
+backingOne~0
+style_namedOne~bachata~
+momentCALM,0,10,1,1790003600000|CALM,0,6,0,1790003800000|FAST,1,15,1,1790004000000|~,0,14,1,1790004200000|CALM,1,20,0,1790004400000|FAST,1,10,0,1790004600000|CALM,1,14,0,1790004800000|~,1,0,1,1790005000000|FAST,1,5,1,1790005200000|FAST,1,16,0,1790005400000|CALM,1,17,1,1790005600000|~,1,13,0,1790005800000|CALM,0,13,1,1790006000000|CALM,1,9,0,1790006200000~|~|~|~|~|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE
+burst0,0,0,1|1,0,29999,0|1,0,30000,0|1,0,0,0|0,0,3000,1|1,0,30000,0|1,0,30000,0|1,0,30000,0|1,0,30000,0|1,0,9999,0|1,0,0,0|1,0,29999,1|1,0,9999,0|1,0,30000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,2|BURST_SKIP,2|STOP,3
+energyCALM,dani|FAST,ana|~,beto|FAST,ana10|1|2|3
+tail103,0,0,0,0.1|4,1,0,0,0.35|5,1,0,0,8.1|6,0,0,0,3.9|7,0,0,0,7.850~
+pull_delta-2.3|~5|40.0
+model0,0.5,1,1.0,0.0,0.3,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,-0.5,-0.2,0.0,0.0|0,0.5,0,1.0,0.0,-0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,-0.3,0.0,0.0|1,1.0,1,1.0,0.9,0.7,0.0,0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.8,0.0,0.0,-1.0,-0.7|0,0.5,0,1.0,0.0,0.0,0.0,0.0,0.9,0.3,0.0,-0.6,0.0,0.1,-0.1,0.0,0.0,0.0,0.3,0.0|1,2.0,1,1.0,-0.2,0.0,0.4,0.0,0.0,0.0,0.0,-0.7,0.0,0.0,0.0,-0.3,0.0,0.0,-0.5,0.8|0,2.0,1,1.0,-0.6,0.0,0.0,0.0,0.0,0.0,0.0,0.4,0.0,0.0,0.0,0.3,0.0,0.0,0.0,-1.0|0,1.0,1,1.0,0.0,0.0,-1.0,-0.7,0.7,0.0,0.0,1.0,0.0,-0.3,0.0,0.0,-0.7,0.8,-0.1,0.0|0,1.0,1,1.0,0.0,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.3,1.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-1.0,0.0,0.0,0.9,0.0,-0.3,0.0,-1.0,0.0,0.0,0.0,0.1,0.8,0.5,0.0,0.7|0,2.0,1,1.0,0.0,0.0,-0.4,-1.0,0.0,0.0,0.2,0.5,0.0,0.0,0.0,0.0,-0.7,-0.1,-0.2,-0.9|0,0.5,0,1.0,0.0,-0.9,0.6,0.0,0.0,0.0,0.0,0.0,-1.0,0.7,0.0,0.0,0.7,0.0,0.0,-1.0|1,1.0,1,1.0,0.3,0.0,0.0,0.0,0.2,0.0,0.0,-0.9,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,-0.2,0.4,0.0,1.0,0.0,0.0,1.0,-1.0,0.7,0.0,0.0,0.9|0,0.5,1,1.0,0.0,0.0,-1.0,-0.9,-0.6,0.7,0.0,-0.4,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.7,-0.7,0.0,-0.7,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,2.0,1,1.0,0.7,0.0,0.0,-0.8,0.0,-0.1,0.0,0.4,-0.8,0.0,0.0,0.0,0.0,1.0,0.0,0.0|0,0.5,1,1.0,0.0,1.0,0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.3,0.0,0.0,-1.0|0,0.5,1,1.0,0.0,0.7,0.0,0.3,0.0,0.0,1.0,0.0,1.0,1.0,0.0,-0.4,0.6,0.0,0.0,0.0|0,2.0,1,1.0,0.0,-0.2,-0.8,0.9,0.0,0.0,0.0,0.0,0.7,0.0,0.0,0.0,0.0,1.0,0.0,0.0|0,2.0,1,1.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.4,0.0,0.0,-0.4,-1.0,0.0,0.0,0.0,0.0|0,0.5,1,1.0,-0.1,0.0,1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,1.0,0.0,-0.5,-1.0,0.0,-1.0,0.0,1.0,0.0,0.7,0.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-0.2,0.0,0.0,0.7,0.0,0.0,-0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,0.5,0,1.0,0.0,0.0,0.0,-0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0,0.0,0.0,0.0,-0.6,0.0,0.0,-0.7,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.4,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,0,1.0,0.8,0.0,0.0,0.0,-0.4,-1.0,0.2,-1.0,0.0,0.0,-0.8,0.8,0.0,0.0,-0.7,0.0|1,0.5,1,1.0,1.0,0.7,0.6,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,1.0,0.0,0.0|1,2.0,1,1.0,-0.8,-1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0|0,0.5,1,1.0,-0.8,0.0,0.0,-0.8,0.0,0.0,-0.7,0.0,-0.6,1.0,0.0,0.0,0.0,0.4,1.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.9,0.0,0.9,-0.5,0.0,0.4,-1.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,0.7,0.0,0.0,-0.1,0.0,1.0,0.0,0.0,0.8|0,0.5,1,1.0,0.0,0.1,0.0,0.0,0.0,-0.3,0.0,0.0,0.3,0.0,0.0,0.0,0.0,0.0,-0.7,-0.9|1,0.5,1,1.0,0.0,0.0,-0.3,-1.0,0.0,-0.9,0.2,0.2,0.0,1.0,0.0,0.0,0.0,0.0,0.0,-1.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,0.0,0.1,0.0,-0.2,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,-1.0,-1.0,0.0,1.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,0.5,1,1.0,0.0,-1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.9,0.0,-0.8|0,1.0,1,1.0,0.0,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,-0.9,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.2,0.0,0.0,-1.0,1.0,0.0|0,2.0,1,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,-0.5,0.0,-1.0,-0.2,0.0,0.0|0,2.0,1,1.0,0.0,1.0,1.0,0.0,0.0,1.0,0.9,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-1.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.4,-0.5,0.0,0.0,0.0,0.0|1,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,-0.9|1,2.0,1,1.0,0.8,-1.0,-0.1,0.0,-0.5,0.6,0.0,0.0,0.0,0.0,0.4,0.0,0.0,0.0,0.0,1.0|0,2.0,1,1.0,1.0,-0.6,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,1.0,0.0,0.0,0.0,0.0,-0.4,-0.4,0.0,0.0,-1.0,0.0,0.0,0.0,1.0,1.01.0,0.6,-0.6,-0.2,-0.2,-0.2,0.6,0.9,0.0,-0.8,0.7,-0.6,0.4,0.3,0.6,-0.8,-0.41|0.4488871995172142|0.6401535624777738
+memoriess3, ANA ,s3,Gala,0,1772892800000|s1,Marcos Witt,s3,Marcos Witt,1,1773411200000|s0,Dani,s1,Ana,1,1775139200000|s0,Eva,s1,Ana,0,1775225600000|s1,Caro,s0,Gala,1,1775398400000|s0,Eva,s1,Fito,1,1775398400000|s2,Marcos Witt,s2,Marcos Witt,0,1776089600000|s1,Dani,s1,Hugo,1,1776435200000|s2,Eva,s1,Ana,1,1776608000000|s0, ANA ,s2,Dani,1,1776694400000|s3,Ana,s0, ANA ,0,1777126400000|s0,Eva,s3,Marcos Witt,0,1777558400000|s1,Hugo,s3,Lilly Goodman,1,1778249600000|s1, ANA ,s2,Caro,0,1778336000000|s1, ANA ,s1,Eva,0,1778508800000|s3,Hugo,s2,Dani,0,1779545600000|s3,Marcos Witt,s1,Caro,0,1779718400000|s1,Hugo,s1,Marcos Witt,1,1779718400000|s1,Hugo,s1, ANA ,0,1780236800000|s2,Beto,s0,Hugo,0,1780323200000|s1,Caro,s0,Gala,1,1780755200000|s2,Caro,s2,Caro,1,1780928000000|s3,Dani,s2, ANA ,0,1781532800000|s2,Hugo,s3,Marcos Witt,1,1781964800000|s1,Ana,s2,Fito,1,1782656000000|s2,Caro,s3,Marcos Witt,1,1783260800000|s0,Dani,s1,Eva,0,1783347200000|s2,Ana,s2,Beto,1,1783952000000|s2,Beto,s0,Marcos Witt,0,1784124800000|s2,Hugo,s0,Caro,1,1784211200000|s0,Ana,s1,Lilly Goodman,0,1784556800000|s1,Dani,s3,Marcos Witt,1,1784988800000|s1,Hugo,s0,Beto,1,1785248000000|s1,Marcos Witt,s1,Ana,1,1785852800000|s1,Dani,s1,Caro,1,1787235200000|s0,Fito,s1,Dani,0,1787840000000|s1,Eva,s3,Lilly Goodman,1,1787926400000|s3,Marcos Witt,s3,Ana,1,1787926400000|s2,Gala,s2,Lilly Goodman,0,1789395200000|s2,Lilly Goodman,s2, ANA ,0,1790000000000eva,Christian & Gospel|lilly goodman,Christian & Gospel|marcos witt,Worship|ana,Música Mexicanas0,Beto,Perreo|s2,Gala,Baila bachata|s2, ANA ,Baila bachata|s1,Eva,Amor eterno|s2,Caro,Fuego (En Vivo)|s3,Eva,Amor eternos0;s2;s3||3.0,0.0|3.0,0.2333333333333333|3.0,-0.07777777777777777|0.0,0.0|3.0,0.13999999999999999|3.0,0.0
+tastes0,One,0,0,al2,~,UCdani:Dani|s1,Fuego (En Vivo),0,0,al2,1782656000000,UCeva:Eva;UCana:Ana|s2,Love me now,240,0,~,1785852800000,UCmarcos witt:Marcos Witt;UChugo:Hugo|s3,Jesús te ama,180,0,~,1788704000000,UCgala:Gala|s4,One,180,1,al1,1785507200000,UCeva:Eva;UClilly goodman:Lilly Goodman|s5,Baila bachata,240,0,al4,1782224000000,UC2:Ana|s6,Perreo,0,0,al4,~,UCmarcos witt:Marcos Witt|s7,Fuego (En Vivo),180,0,al2,1787580800000,UChugo:Hugo;UCbeto:Beto|s8,Love me now,240,0,al1,1786198400000,UC2:Ana|s9,Perreo,240,1,al0,1788444800000,UCeva:Eva|s10,Dios es bueno,0,0,~,~,UCcaro:Caro;UCmarcos witt:Marcos Witt|s11,Holy is the Lord,240,1,al1,~,UCcaro:Caro|s12,Amor eterno,0,1,~,~,UC2:Ana|s13,Fuego (En Vivo),0,0,al0,~,UCeva:Eva;UClilly goodman:Lilly Goodmans13,1788354800000,166874|s4,1783905200000,28918|s3,1788452000000,110363|s7,1782551600000,62167|s3,1783350800000,132227s10UCdanis4s13,UCfito,Fito,1785536000000,32219,180000|s12,~,Lilly Goodman,1788552800000,52766,180000|s6,UCfito,Fito,1785932000000,46829,180000|s3,UCeva,Eva,1787091200000,14823,180000|s13,UC2,Ana,1785525200000,58368,180000s9,UCcaro,Caro,1788563600000|s5,UClilly goodman,Lilly Goodman,1788326000000UCfito,Fito,~|UC2,Ana,1789740800000~,Gala,1790000000000~,Eva,1788790400000ana,Música Mexicana|dani,Christian & Gospel|hugo,Worship|beto,Hip-Hop/Rap-1000000.0|0.7948524215325715|0.8522072279555846|1.2578861853004353|1.35|1.529409686130286|0.48970484306514295|0.8522072279555846|1.529409686130286|0.35|-1000000.0|-0.00792693677647266|1.8794096861302858|1.0|-1000000.0|1.55|0.8522072279555846|1.4|0.991857759212803|1.55|0.48970484306514295|0.8522072279555846|1.55|0.0|0.889704843065143|-0.35792693677647264|1.55|0.991857759212803|1.0|0.20884400277453305|-0.29236136162031745|0.0|0.0|0.5236377176967304|0.8168185503258134|0.4088440027745331|0.0|0.4|0.8101678170096114|0.0|0.0|0.0|0.0|0.5|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0
+tieres0101OFF~0latin110~
+context_language2~,0,0
+few_knownsalsasalsa
+family_hinturban|pop|urban|~|poppop|urban
+circle_familiesHugo,latin| ANA ,urban|Fito,urban|Eva,latin|Eva,~marcos witt|ana
+cap_unproven1|3|3|4|4|2|0|430|1|6
+choose1|3|3|4|4|2|0|40|1|1|1|0|0|1|136|0|5
+weakest1|3|3|4|4|2|0|40|1|1|1|0|0|1|1230|1|2|3|4|5|7
+keep_style1|3|3|4|4|2|0|40|1|1|0|0|0|1|01010|1|2|6
+pattern_sharesreggaeton,0.9|bachata,0.45reggaeton,0.6666666666666666|bachata,0.3333333333333333
+seed_lanesreggaeton,0.9|bachata,0.4511reggaeton|bachata|reggaeton|reggaeton|bachata|reggaeton|reggaeton|bachata|reggaeton|reggaeton|bachata
+patternreggaeton,0.9|bachata,0.45bachata,1,Lilly Goodman|~,0,Fito|cumbia,1,~|trap,1,Eva|trap,0,Marcos Witt|bachata,1,Marcos Witt|~,1,Ana|cumbia,0,Gala2|0|3|6|5|1|7|4
+inherited~|bachata|~s5s4|s1|s7|s0s5,bachata
+study_artistsGala|Caro| ANA | ANA |Hugo|Lilly Goodman|Caro|Marcos Witt|Gala|Beto|Caro4Caro|Gala|ANA|Hugo
+space~|beto|dani|beto|fito|dani|dani|~|~ ANA 0|1|2|4|3|5|7|8|6
+cap_artist~|beto|dani|beto|fito|dani|dani|~|~dani0|1|2|3|4|5|6|7|8
+profileJesús te ama,Caro,Beto|Baila bachata,Marcos Witt,AnaHugo~1|1|0|0.5|1.0|christian|1.0|ana|beto|caro|marcos witt
+faith_vote~,~,1,~,~Urbano latino1|0|0|0|0
+faith_circle~,0,0,0,~|~,1,0,~,~|~,1,0,1,~|1,1,~,~,~|1,~,0,0,~~
+seed_song_faith~|~|001Fuego (En Vivo)~Heart of rock,Alternative,~|Dios es bueno,Worship,1999-01-01|Noche de salsa,~,2005-05-05Love me now~0,1
+joineds0,marcos witt,worship,urban,1,1cumbia|salsa
+kept_seedss0,marcos witt,worship,urban,1,1cumbia|salsalatin
+drift_seednow
+off_styles0,worship,1cumbia|salsa
+skipped_stylesalsacumbia|salsa~
+hour_bucket90
+artist_firstcumbia,1,1|~,0,0|~,1,0|bachata,1,0cumbia|salsa2|1
+backingHoly is the Lord~0
+style_namedHoly is the Lord~cumbia|salsa~
+moment~,1,17,0,1790003600000|CALM,1,11,1,1790003800000|CALM,1,7,1,1790007400000|FAST,1,17,0,1790007600000|FAST,0,23,1,1790011200000|FAST,0,8,1,1790011400000|FAST,1,11,0,1790011600000|~,1,10,1,1790011800000|FAST,0,22,1,1790012000000|CALM,1,14,0,1790012200000|CALM,1,2,0,1790012400000|CALM,1,0,1,1790016000000|FAST,1,9,1,1790016200000|FAST,0,3,1,1790016400000~|~|~|~|~|~|~|~|~|~|RELAX|~|~|~
+burst1,0,9999,1|0,1,29999,0|1,0,29999,0|0,0,29999,0|1,0,9999,1|1,0,29999,0|0,0,30000,0|1,0,200000,0|1,0,0,0|0,0,30000,0|0,0,9999,1|0,1,30000,0|1,0,0,0|1,0,29999,0NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1
+energy~,ana|CALM,~|CALM,~Hugo|Fito10|1|2
+tail133,0,0,0,-2.1|4,1,1,0,-8.5|5,0,0,0,3.0|6,1,0,0,-5.2|7,0,0,0,4.2|8,0,0,1,6.1|9,0,0,0,0.35|10,1,1,0,-3.65|11,1,0,0,-8.050~
+pull_delta-1.7|~5|20.0
+tieren1010MATCHen1latin1102
+context_language~,00~,0,0
+few_knownworship|salsa|~|rock|~
+family_hintrockpop|latin|pop|latin
+circle_familiesDani,latin|Beto,latin|Fito,urban|Dani,~|Ana,urban|Lilly Goodman,~|Dani,~|Dani,latin|Beto,~|Beto,latin|Eva,~lilly goodman|dani|analatin
+cap_unproven4|~|0|240|1|2|3
+choose4|~|0|20|1|0|042|3|0
+weakest4|0|0|20|1|0|0140
+keep_style4|~|0|21|0|0|100|1|2|3
+pattern_sharescorridos,0.45|cumbia,0.1|bachata,0.3corridos,0.5294117647058824|bachata,0.3529411764705882|cumbia,0.11764705882352941
+seed_lanescorridos,0.45|cumbia,0.1|bachata,0.310corridos|bachata|corridos|cumbia|bachata|corridos|corridos|bachata|corridos|bachata
+patterncorridos,0.45|cumbia,0.1|bachata,0.3
+inheritedsalsa|~|reggaetons2|s8s6|s7|s6|s6|s1s5|s5|s0s0,reggaeton|s2,salsa|s5,reggaeton|s8,salsa
+study_artistsGala| ANA |Caro|Lilly Goodman|Caro|Gala|Ana0
+spacebeto|~|caro|beto|~|caro|ana|ana|caroCaro|Beto1|4|6|2|0|7|5|3|8
+cap_artistbeto|~|caro|beto|~|caro|ana|ana|caro0|1|2|3|4|5|6|7
+profilelilly goodman,Rock|ana,Urbano latinoFuego (En Vivo),Hugo,Beto|Fuego (En Vivo),Ana,Hugo|Dios es bueno,Caro,Ana|Mi corazón,Eva,Dani ANA música mexicana1|2|0|0.5|-4.5|christian|0.5|urbano latino|0.5|ana|beto|caro|dani|eva|hugo
+faith_vote1,0,~,1,~Hip-Hop/Rap1|0|0|0|0
+faith_circle0,1,~,0,~|0,~,1,1,~|0,0,~,1,~|~,1,~,0,~|~,~,0,1,~|~,1,1,0,~~
+seed_song_faith~|0|001Jesús te amaBaila bachataHeart of rock,~,2005-05-05|Love me now,Rock,~|Dios es bueno,~,~Baila bachataBaila bachata00,1
+joineds1,beto,~,~,0,1|s0,ana,~,~,0,1|s1,~,salsa,~,0,1|s3,eva,~,pop,1,1|s3,~,~,pop,0,1|s5,eva,cumbia,~,0,0|s3,eva,~,latin,1,1|s3,beto,worship,rock,0,0
+kept_seedss1,beto,~,~,0,1|s0,ana,~,~,0,1|s1,~,salsa,~,0,1|s3,eva,~,pop,1,1|s3,~,~,pop,0,1|s5,eva,cumbia,~,0,0|s3,eva,~,latin,1,1|s3,beto,worship,rock,0,0
+drift_seeds2|s3|s4|s6|s6now
+off_styles1,~,1|s0,~,0|s1,salsa,1|s3,~,0|s3,~,0|s5,cumbia,0|s3,~,0|s3,worship,0
+skipped_stylebachata|bachatabachata
+hour_bucket22
+artist_firstcumbia,0,0|salsa,1,1|salsa,0,0|~,0,0|salsa,0,0|~,1,05|0|2|3|4
+backingFuego (En Vivo)~0
+style_namedFuego (En Vivo)~~
+momentFAST,1,6,1,1790000200000|CALM,0,21,1,1790000400000|FAST,0,12,0,1790000600000|CALM,0,9,1,1790000800000|CALM,1,23,1,1790001000000|CALM,1,19,0,1790001200000|CALM,1,10,1,1790004800000|~,1,18,0,1790005000000|CALM,1,21,1,1790008600000|CALM,1,17,1,1790008800000|CALM,1,20,0,1790009000000|CALM,1,22,0,1790012600000|FAST,0,18,1,1790012800000|FAST,1,9,0,1790013000000~|~|~|~|~|~|~|~|~|~|~|~|~|~
+burst1,0,30000,0|0,1,0,0|1,0,29999,0|1,0,0,0|1,0,3000,0|1,0,29999,0|1,0,9999,0|1,0,9999,0|1,0,200000,1|1,0,30000,0|1,0,29999,0|0,0,10000,1|1,0,10000,0|1,0,3000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0
+energyFAST,eva|~,caroAna|Beto10|1
+tail123,1,0,0,-4.95|4,1,0,0,-5.0|5,1,0,1,-6.55|6,1,0,0,4.05|7,0,0,0,-5.5|8,0,0,0,-8.95|9,1,1,0,-1.110|1|0|1|2|3|4|6|7|8|9|10|11
+pull_delta1.2|2.63|40.0
+tier~1001UNKNOWNx1~0002
+context_languagees,1|~,1|~,1|~,01es,0,0
+few_known~|baladabalada
+family_hintpop
+circle_familiesBeto,latin|Eva,urbandani|hugo|marcos witt|ana
+cap_unproven0|1|~|2|2|~|0|330|1|2|5|6
+choose0|1|~|2|2|~|0|31|1|1|1|0|0|0|130|6|1
+weakest0|1|0|2|2|0|0|31|1|1|1|0|0|0|1231|2|3|4|5|6|7
+keep_style0|1|~|2|2|~|0|31|0|0|1|1|0|1|11000|1|2|3|4|5|6|7
+pattern_sharespop,0.95pop,1.0
+seed_lanespop,0.9510pop|pop|pop|pop|pop|pop|pop|pop|pop|pop
+patternpop,0.95~,0,Hugo|~,0,Dani|salsa,0, ANA |corridos,0,Dani|worship,0,Gala|cumbia,0,Beto|~,0,Hugo|worship,0,Gala|bachata,0,~|trap,0,Gala|salsa,0,Dani|salsa,0,Gala|pop,0,Caro12|0|1|2|4|3|5|6|7|8|10|9|11
+inherited~|salsa|cumbias4|s0|s6|s4s2|s1s0,salsa|s1,cumbia|s2,cumbia|s4,salsa|s6,salsa
+study_artistsAna|Marcos Witt|Beto|Lilly Goodman|Lilly Goodman|Beto|Dani4Beto|Lilly Goodman|Ana|Marcos Witt
+spaceAna|Fito
+cap_artistmarcos witt
+profilebeto,Worship|ana,Dance|caro,Música Mexicana|gala,Salsa y Tropical|hugo,Salsa y TropicalNoche de salsa,Caro, ANA Lilly Goodman~1|1|1|1.0|1.0|música mexicana|1.0|ana|caro
+faith_vote~,0,1,0,~Alternative~|0|1|0|0
+faith_circle1,~,~,~,~|~,~,1,0,~|0,1,0,0,~|~,~,0,1,~|1,0,~,0,~~
+seed_song_faith~|0|~11Heart of rock~Baila bachata,Christian & Gospel,2012-10-10|Noche de salsa,Música Mexicana,~|Holy is the Lord,Hip-Hop/Rap,2020-02-02|One,Urbano latino,~OneLove me now0,1
+joineds7,eva,~,~,1,1|s7,~,cumbia,rock,1,1|s5,gala,bachata,pop,1,0|s7,~,worship,~,1,1|s7,~,~,urban,0,1
+kept_seedss7,eva,~,~,1,1|s7,~,cumbia,rock,1,1|s5,gala,bachata,pop,1,0|s7,~,worship,~,1,1|s7,~,~,urban,0,1popana
+drift_seeds6now
+off_styles7,~,0|s7,cumbia,0|s5,bachata,0|s7,worship,0|s7,~,0
+skipped_style~
+hour_bucket110
+artist_firstcumbia,0,0|bachata,0,0|salsa,0,1|cumbia,1,0|bachata,1,03|4|0|1
+backingLove me nowOne0
+style_namedLove me nowOne~
+momentCALM,0,10,0,1790000200000|FAST,1,7,0,1790000400000|CALM,1,7,0,1790000600000|CALM,0,1,1,1790000800000|~,1,23,0,1790001000000|CALM,0,16,0,1790001200000|CALM,1,20,0,1790001400000|FAST,0,2,0,1790001600000|CALM,1,10,1,1790005200000|CALM,0,3,0,1790008800000|CALM,1,22,0,1790009000000|FAST,0,15,1,1790009200000|CALM,1,16,1,1790009400000|FAST,0,23,1,1790009600000~|~|~|~|~|~|~|~|~|~|~|~|~|RELAX
+burst1,0,0,1|1,0,9999,1|1,0,200000,0|0,1,10000,0|1,0,0,0|0,1,30000,1|1,0,200000,0|1,0,0,0|0,1,30000,0|1,0,0,1|1,0,9999,0|1,0,3000,1|1,0,29999,0|1,0,9999,0NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,3|NORMAL,0
+energyFAST,caro00
+tail123,1,0,0,-5.6|4,1,0,0,-3.65|5,1,1,0,-5.35|6,1,0,0,9.25|7,0,0,0,1.95|8,1,0,0,1.3|9,1,0,0,5.05|10,1,0,1,-5.2513|1|0|1|2|3|4|5|8|7|9|6|11
+pull_delta~|-1.00|00.0
+tier~00urban|rock10OFFpt0rock011~
+context_languagees,13~,0,0
+few_knownsalsa|cumbia|~|cumbia|~
+family_hintcorridosrock|rock|urban|rock|pop|~
+circle_familiesGala,urban|Dani,~|Lilly Goodman,~|Fito,~|Lilly Goodman,urban|Hugo,urban|Fito,~|Hugo,latin|Eva,~
+cap_unproven~|0|000|1|2
+choose~|0|00|1|101|2
+weakest0|0|00|1|1000|1|2
+keep_style~|0|00|0|010|1110|1|2
+pattern_sharesreggaeton,0.65|rock,0.5|trap,0.15reggaeton,0.5000000000000001|rock,0.3846153846153847|trap,0.11538461538461539
+seed_lanesreggaeton,0.65|rock,0.5|trap,0.152reggaeton|rock
+patternreggaeton,0.65|rock,0.5|trap,0.15pop,1,~|~,1,Fito|~,0,Fito|salsa,1,~|bachata,0,~|rock,0,Hugo|~,1,~|~,1,~|~,0,Hugo|rock,0,Caro|worship,0,Gala|~,0,~0|5|1|9|3|6|7|4|8|2|10|11
+inheritedbalada|~|corridoss7s4|s4|s6s4,corridos|s6,corridos
+study_artists ANA |Gala|Ana|Gala4ANA|Gala
+spacebeto|fito|~|fito|evaLilly Goodman|Hugo0|1|2|4|3
+cap_artistbeto|fito|~|fito|eva0|1|2|3|4
+profilecaro,Christian & Gospel|eva,Christian & Gospel|lilly goodman,Música Mexicana|fito,Música MexicanaBaila bachata,Fito|Mi corazón,Lilly Goodman|Perreo,Beto|Jesús te ama,Eva,Beto|Amor eterno,Fito,Eva|Perreo,Ana,Gala|Love me now,Lilly Goodman|Mi corazón,Caro|Heart of rock,Fito|Heart of rock,Beto,FitoCaroworship1|4|1|0.7|-4.5|christian|0.2857142857142857|música mexicana|0.7142857142857143|ana|beto|caro|eva|fito|gala|lilly goodman
+faith_vote~,~,1,1,~Música Mexicana1|0|0|0|0
+faith_circle0,~,~,0,~|~,~,~,~,~|1,0,~,1,~|1,0,1,0,~|0,1,0,~,~|1,0,~,0,~|~,0,1,0,~~
+seed_song_faith1|0|111Noche de salsaAmor eternoMi corazónJesús te ama1,1
+joineds6,~,~,rock,0,1|s3,~,salsa,pop,0,0|s6,fito,worship,~,1,1|s7,ana,cumbia,urban,0,1|s0,~,worship,~,1,0|s4,fito,bachata,rock,0,1|s1,marcos witt,~,~,1,1|s1,~,bachata,rock,0,1
+kept_seedss6,~,~,rock,0,1|s3,~,salsa,pop,0,0|s6,fito,worship,~,1,1|s7,ana,cumbia,urban,0,1|s0,~,worship,~,1,0|s4,fito,bachata,rock,0,1|s1,marcos witt,~,~,1,1|s1,~,bachata,rock,0,1dani
+drift_seeds5now
+off_styles6,~,0|s3,salsa,0|s6,worship,0|s7,cumbia,0|s0,worship,0|s4,bachata,0|s1,~,0|s1,bachata,0
+skipped_style~
+hour_bucket90
+artist_firstbachata,1,0|~,1,0|bachata,1,0|~,1,0|bachata,1,0|~,0,0|bachata,1,00|1|2|3|4|6|5
+backingPerreoHeart of rock0
+style_namedPerreoHeart of rock~
+momentFAST,0,23,0,1790000200000|FAST,0,13,0,1790003800000|FAST,1,17,1,1790004000000|FAST,1,7,0,1790004200000|CALM,1,18,1,1790004400000|~,1,23,1,1790004600000|CALM,1,19,1,1790004800000|CALM,0,6,1,1790005000000|CALM,0,1,1,1790005200000|FAST,1,2,0,1790008800000|CALM,1,7,1,1790009000000|~,0,12,1,1790009200000|~,1,15,1,1790009400000|~,0,9,1,1790009600000~|~|~|~|~|~|~|~|PARTY|~|~|~|~|~
+burst1,0,200000,0|1,0,10000,0|1,0,10000,0|1,0,3000,1|1,0,9999,1|1,0,30000,0|0,1,3000,0|0,0,9999,0|1,0,30000,1|0,0,30000,0|0,1,200000,0|1,0,3000,1|0,1,9999,0|0,0,29999,1NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0
+energyBeto0
+tail113,1,0,0,5.45|4,0,0,0,0.6|5,1,0,0,4.8|6,1,0,0,-4.0|7,0,0,0,-9.25|8,1,0,0,6.6|9,1,0,0,8.7|10,0,0,0,2.513|0|0|1|2|6|4|3|5|7|8|9|10
+pull_delta-1.5|~3|50.0
+model0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.4,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,-0.9,-0.2,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0|1,1.0,1,1.0,1.0,0.0,0.0,0.0,0.0,0.0,-0.6,0.5,0.0,0.0,0.7,0.0,0.0,0.3,0.0,0.0|1,1.0,0,1.0,1.0,0.0,0.0,0.0,0.7,0.0,1.0,0.0,0.0,0.2,0.0,0.0,-0.2,0.0,0.0,0.3|0,2.0,0,1.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.6,0.0,0.0,1.0|0,1.0,1,1.0,0.0,0.0,1.0,0.0,0.0,-0.7,0.0,0.8,-0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.8|0,2.0,1,1.0,0.0,0.0,0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7,1.0,0.2,-0.4|0,1.0,1,1.0,0.0,0.0,-0.9,0.0,0.0,0.0,0.8,0.0,0.0,0.0,0.0,0.9,0.0,0.0,0.0,0.0|1,0.5,1,1.0,0.3,0.0,0.0,0.0,-0.8,0.4,0.9,-0.9,-0.4,0.0,0.0,-1.0,0.0,0.0,0.0,0.1|0,0.5,1,1.0,0.0,-0.4,0.3,0.1,0.6,0.0,0.0,0.0,-1.0,0.0,0.0,0.9,0.0,0.0,0.0,0.1|0,0.5,1,1.0,0.0,0.0,0.5,1.0,0.0,0.0,0.4,1.0,0.0,0.9,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,1.0,0.0,0.8,0.0,0.0,-1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,-0.5,0.0,0.0,0.0,0.0,1.0,0.0,0.0,-0.8|0,1.0,1,1.0,0.0,-1.0,0.0,1.0,0.0,0.0,1.0,-1.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0|1,2.0,1,1.0,0.0,0.1,0.7,0.0,0.0,0.0,0.0,1.0,0.2,0.8,0.0,-0.7,0.2,-1.0,0.0,0.0|0,1.0,1,1.0,-1.0,0.0,0.0,-0.1,0.0,-0.3,0.0,0.0,0.0,1.0,-0.1,0.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,-0.2,0.3,0.0,0.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.4,0.0,0.0,0.0,-1.0,0.0,-0.4,0.0,0.0|0,0.5,1,1.0,0.0,0.0,1.0,1.0,-0.7,0.0,0.0,-1.0,0.0,0.0,0.6,-1.0,0.0,0.0,0.0,-0.2|1,0.5,0,1.0,0.1,0.0,0.0,0.0,0.0,0.0,-0.1,0.0,0.0,0.0,-0.3,-0.3,0.0,0.0,0.7,0.0|1,0.5,1,1.0,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,-1.0,0.0,0.3,0.0,0.1,0.5,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.6,0.0,-0.4,0.0,0.0,0.0,0.0,0.9,-0.7,-1.0,0.0,0.0,0.0,1.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,-0.8,-0.8,0.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.3,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.7,0.0,0.0,-1.0,0.0,0.4,1.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,-0.5,0.9,0.0,0.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0|0,0.5,0,1.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0,-0.1,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,1.0,-0.8,1.0,0.0,0.0,-0.4,0.0,-0.6,-0.5,0.6,0.0,0.4,0.0,0.0|1,1.0,1,1.0,0.0,0.0,-0.6,1.0,-0.3,-0.5,0.0,0.0,0.0,0.0,-1.0,0.6,-1.0,0.0,0.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.5,0.0,-0.1,-0.7,0.0,0.0,0.0,0.1,0.0|0,1.0,1,1.0,0.0,1.0,0.0,0.0,0.3,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-0.7,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-1.0,0.0,0.0,0.3,0.0,0.6,0.0,-1.0,0.0,0.0,0.0,0.0,0.2,0.0|0,1.0,1,1.0,0.0,0.0,-1.0,-1.0,0.0,0.0,0.0,1.0,0.0,0.4,1.0,0.0,0.0,0.0,0.0,1.0|1,1.0,1,1.0,0.5,0.0,0.0,0.0,0.0,0.1,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.1,0.0,0.0,0.6,0.3,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0|0,1.0,1,1.0,-0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,0.0,0.0,0.0,0.6,0.0|0,1.0,1,1.0,-1.0,0.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,-0.8,0.0,0.0|0,0.5,0,1.0,0.0,0.0,0.0,0.0,0.0,-0.4,0.0,-0.4,0.0,-0.6,0.0,0.0,0.0,-0.1,0.0,1.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.3,-0.6,0.0|0,1.0,1,1.0,0.0,0.0,0.6,0.0,1.0,0.0,-0.1,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,-0.4,0.0|0,2.0,1,1.0,0.6,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,1.0,0.0,0.0,0.0,0.9|1,0.5,1,1.0,0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.5,0.0,0.0,-0.3,0.0,-0.4,0.0|0,2.0,1,1.0,-0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.8,0.0,0.4|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.6,0.0,0.8,0.0,0.0,0.0,0.0,0.0,0.0,-0.9,0.2,0.0|0,1.0,1,1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.9,0.0,1.0,-0.5,-0.9,0.0,0.0,0.7,-0.1|0,1.0,1,1.0,-0.4,0.0,0.0,0.0,0.0,0.0,0.8,1.0,1.0,0.0,-1.0,1.0,0.6,0.0,0.0,-0.7|0,1.0,1,1.0,0.0,0.0,0.6,1.0,0.0,0.0,0.0,0.0,0.0,-1.0,-1.0,-0.2,0.0,0.0,0.0,1.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.9,1.0,-0.6,0.0,-0.9,0.0,1.0,-0.2,-0.2,-1.0,0.5,0.0|1,1.0,0,1.0,1.0,0.9,0.0,0.0,0.0,0.0,-0.3,-0.9,0.0,0.4,0.0,0.6,0.0,0.0,0.0,0.8|0,1.0,1,1.0,0.0,-1.0,0.6,0.0,0.0,0.6,1.0,-1.0,-0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,-0.2,0.0,0.0,0.0,0.0,0.0|0,1.0,0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,0.0,0.8,0.3,0.0,0.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,-0.1,0.5,-1.0,0.7,0.0,1.0,1.0,0.0,0.0,0.0,-0.2,0.0,0.0|0,1.0,1,1.0,0.0,-1.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.0,1.0,0.0,-0.8,0.0,0.0,0.0|0,2.0,1,1.0,-0.2,-1.0,0.0,-1.0,0.0,0.0,-1.0,0.0,-0.9,-1.0,0.0,0.0,0.0,0.8,0.3,0.0|0,2.0,1,1.0,0.0,0.0,-0.2,0.0,1.0,0.0,-0.2,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.2,0.0|1,1.0,1,1.0,0.7,-1.0,0.0,0.0,0.7,0.0,0.0,0.0,0.5,-1.0,0.0,0.0,0.0,-0.6,-1.0,1.0|0,2.0,1,1.0,0.0,1.0,1.0,0.0,0.0,-0.7,0.0,0.0,-0.9,-1.0,0.0,-0.1,0.6,0.0,0.0,-0.9|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,-0.3,0.0,0.0,0.0,0.0,1.0,-0.4,1.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,-0.6,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0|1,1.0,1,1.0,0.0,0.0,-0.9,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.2,-0.6,0.0,0.0,-1.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.4,0.9,0.5,0.0,0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.6,0.7,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.9,0.6,0.0,0.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0,1.0,0.4,0.3,-0.8,0.0,-1.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,-1.0,1.0,0.0,0.0,0.9|0,1.0,1,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7|0,2.0,1,1.0,0.0,-1.0,0.0,-0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.8,0.0,-1.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,1.0,0.0,-0.7,0.0,-0.8,0.0,0.0,-0.3,0.3,0.0|1,2.0,1,1.0,0.0,0.5,0.0,0.8,-0.9,0.0,1.0,0.0,-1.0,0.2,0.0,0.0,0.0,0.8,0.6,0.01.0,0.9,-0.2,0.6,0.9,0.9,-0.9,-0.1,-0.5,0.1,-0.8,0.6,-0.3,0.7,-0.7,0.3,0.41|0.38973980777398504|0.5119824599526884
+memoriess0,Beto,s0,Hugo,1,1773238400000|s1,Lilly Goodman,s2,Lilly Goodman,1,1773670400000|s1, ANA ,s2,Eva,1,1773670400000|s3,Dani,s1, ANA ,0,1774880000000|s1,Caro,s2,Gala,1,1774880000000|s0,Ana,s3,Ana,1,1775312000000|s2,Hugo,s0, ANA ,0,1775744000000|s1,Ana,s2,Hugo,1,1776003200000|s0,Beto,s3,Lilly Goodman,1,1776521600000|s2,Gala,s1,Dani,1,1776953600000|s1,Dani,s3,Caro,0,1777126400000|s1, ANA ,s3, ANA ,1,1777212800000|s0,Ana,s1,Marcos Witt,0,1778249600000|s1,Ana,s0,Beto,1,1778422400000|s2, ANA ,s3,Caro,1,1778508800000|s2,Eva,s2, ANA ,1,1779804800000|s1,Marcos Witt,s2,Lilly Goodman,1,1780496000000|s2,Hugo,s0,Marcos Witt,0,1781964800000|s3,Gala,s1,Beto,1,1782915200000|s3,Ana,s1,Beto,1,1783520000000|s1,Ana,s2,Caro,1,1784038400000|s3, ANA ,s0,Hugo,1,1784038400000|s0,Caro,s3,Hugo,0,1784729600000|s3,Dani,s1,Dani,0,1785075200000|s0,Beto,s2,Beto,1,1785507200000|s0,Marcos Witt,s2,Ana,0,1785680000000|s0,Ana,s3,Fito,1,1786198400000|s0,Fito,s2,Hugo,1,1786371200000|s0,Caro,s3,Fito,0,1786457600000|s0,Eva,s1,Ana,0,1786457600000|s2,Marcos Witt,s2,Marcos Witt,0,1786630400000|s3,Lilly Goodman,s1,Beto,1,1786803200000|s2,Fito,s2,Eva,1,1787580800000|s0,Marcos Witt,s0,Caro,0,1788012800000|s3,Fito,s3,Eva,1,1788358400000|s1,Dani,s3,Ana,1,1788704000000|s1,Eva,s3, ANA ,1,1788790400000|s2,Dani,s2,Marcos Witt,0,1789049600000|s2,Beto,s1,Ana,0,1789222400000|s3,Eva,s2,Lilly Goodman,0,1789913600000dani,Dance|lilly goodman,Pop Latino|ana,Hip-Hop/Rap|marcos witt,Urbano latinos0,Gala,Love me now|s1,Ana,Love me now|s1,Beto,Noche de salsa|s1,Marcos Witt,One|s1,Lilly Goodman,Holy is the Lord|s3,Beto,Baila bachatas2;s3|beto;caro|0.0,0.0|0.0,-0.0857142857142857|2.5,0.7|0.0,-0.7857142857142857|0.0,0.5|5.5,0.7
+tastes0,Perreo,240,0,~,~,UCmarcos witt:Marcos Witt|s1,Noche de salsa,180,0,~,1782396800000,UChugo:Hugo|s2,Jesús te ama,0,0,al2,1787062400000,UChugo:Hugo;UCfito:Fito|s3,Noche de salsa,0,0,al2,1788963200000,UCbeto:Beto|s4,Love me now,240,0,al1,~,UCmarcos witt:Marcos Witt|s5,Fuego (En Vivo),0,0,~,~,UCdani:Dani|s6,One,240,0,~,1785593600000,UCcaro:Caro|s7,Perreo,0,0,al4,~,UClilly goodman:Lilly Goodman|s8,Jesús te ama,180,0,al3,~,UCcaro:Caro|s9,Mi corazón,0,0,al1,1784211200000,UCdani:Dani|s10,Amor eterno,0,0,~,1785939200000,UCana:Ana;UCfito:Fito|s11,Baila bachata,0,0,al4,1787753600000,UCeva:Eva|s12,Baila bachata,0,0,~,1781705600000,UC2:Ana|s13,Heart of rock,180,0,~,~,UCeva:Evas11,1789881200000,192772|s4,1787858000000,146576|s5,1787944400000,84369|s13,1783944800000,227950|s13,1782450800000,114559|s11,1784078000000,233636|s1,1785798800000,61788|s0,1787058800000,3823|s7,1788732800000,87041|s0,1786936400000,229250|s4,1787310800000,7174|s7,1784553200000,66051|s4,1786007600000,2240|s13,1788243200000,204906|s4,1784625200000,42641|s0,1787786000000,54008al0UChugos4,UCdani,Dani,17896796000000.2778141897242936|0.3302826671268896|0.7302826671268896|0.15724106367137994|0.2778141897242936|0.4312092615920767|0.15724106367137994|0.3827395591261266|0.5572410636713799|0.4312092615920767|0.15724106367137994|1.0|0.0|1.0|0.2778141897242936|0.3302826671268896|0.7302826671268896|0.15724106367137994|0.2778141897242936|0.4312092615920767|0.15724106367137994|0.3827395591261266|0.5572410636713799|0.4312092615920767|0.15724106367137994|1.0|0.0|1.0|0.0|0.2|0.2|0.5484690214170344|1.2719323777787621|0.2|0.0|0.4200972181378161|0.0|0.35336086291670094|0.48681883750928934|0.0|0.5|0.5|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0
+tier~1011OFFen1rock001~
+context_language~,1|x,0|es,12~,0,0
+few_knownsalsasalsa
+family_hintworshippop|pop|rock|~|~|rock
+circle_familiesGala,urban|Hugo,urban|Fito,latinlilly goodman|fito|marcos witt
+cap_unproven4
+choose4
+weakest04
+keep_style10|11|12010
+pattern_sharesbachata,0.3bachata,1.0
+seed_lanesbachata,0.310bachata|bachata|bachata|bachata|bachata|bachata|bachata|bachata|bachata|bachata
+patternbachata,0.3corridos,0,Ana|rock,0,~0|1
+inheritedcorridos|pop|~s6|s7s6|s6s6,pop|s7,pop
+study_artistsHugo|Eva|Gala4Hugo|Eva|Gala
+spacebeto|ana|dani|evaBeto|Fito1|0|2|3
+cap_artistbeto|ana|dani|evamarcos witt0|1|2|3
+profilecaro,Worship|eva,Hip-Hop/Rap|marcos witt,Urbano latino|ana,AlternativeOne,Marcos Witt|Amor eterno, ANA |Baila bachata,Caro, ANA |Dios es bueno,Gala|Fuego (En Vivo),Gala,Beto|One,Hugo|Baila bachata,Beto|Amor eterno,Fito,HugoDani~1|4|0|0.5|1.0|alternative|0.25|christian|0.5|urbano latino|0.25|ana|beto|caro|fito|gala|hugo|marcos witt
+faith_vote~,1,1,1,~Worship1|0|0|0|1
+faith_circle~,1,0,1,~|0,1,0,0,~|0,0,1,0,0|~,~,1,1,~|~,~,~,~,~|~,1,1,0,~|1,0,0,1,~|~,~,~,~,~~
+seed_song_faith~|0|~10Dios es buenoMi corazónLove me nowNoche de salsa01,0
+joineds7,~,cumbia,urban,1,0|s3,~,~,rock,1,1|s7,~,cumbia,rock,1,1bachata
+kept_seedss7,~,cumbia,urban,1,0|s3,~,~,rock,1,1|s7,~,cumbia,rock,1,1bachatahugo
+drift_seeds2|s6|s4|s1|s1now
+off_styles7,cumbia,1|s3,~,0|s7,cumbia,0bachatas7
+skipped_stylebachatabachata~
+hour_bucket151
+artist_firstbachata,1,0|cumbia,1,1|cumbia,0,1|salsa,1,0|~,0,1|bachata,0,0bachata0|5
+backingPerreoAmor eterno0
+style_namedPerreoAmor eternobachatareggaeton
+momentFAST,0,9,1,1790000200000|CALM,0,9,0,1790000400000|FAST,0,15,0,1790000600000|CALM,1,18,1,1790000800000|FAST,0,11,0,1790004400000|CALM,1,9,0,1790004600000|FAST,0,20,1,1790004800000|FAST,1,1,1,1790005000000|FAST,0,7,1,1790005200000|CALM,0,5,0,1790005400000|CALM,1,1,0,1790005600000|~,1,11,0,1790005800000|CALM,0,5,1,1790006000000|FAST,1,8,0,1790006200000~|~|~|~|~|~|~|~|~|~|RELAX|RELAX|RELAX|EXERCISE
+burst1,0,0,0|1,0,10000,0|1,0,200000,0|1,0,30000,0|0,0,30000,1|1,0,10000,1|1,0,3000,0|1,0,9999,0|0,0,9999,1|0,1,30000,0|1,0,3000,1|1,0,9999,0|1,0,10000,0|1,0,200000,1NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,2|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,0
+energy1
+tail50~
+pull_delta-2.7|-2.20|22.8999999999999986
+tier~1010MATCHpt1urban1000
+context_languagex,1|es,1|x,11~,0,0
+few_knownbachata|~|bachata|bachata|bachata
+family_hintpoplatin|~|urban
+circle_familiesEva,latinhugo
+cap_unproven2|4|~|0|~|432|3|4
+choose2|4|~|0|~|41|0|1|0|1|133|0|5|1
+weakest2|4|0|0|0|41|0|1|0|1|1330|1|2|3|4|5
+keep_style2|4|~|0|~|41|1|0|0|0|11000|1|2|3|4|5
+pattern_sharesbalada,0.35|worship,0.55|trap,0.25worship,0.47826086956521746|balada,0.30434782608695654|trap,0.2173913043478261
+seed_lanesbalada,0.35|worship,0.55|trap,0.2510worship|balada|trap|worship|balada|worship|trap|worship|balada|worship
+patternbalada,0.35|worship,0.55|trap,0.25trap,0,Dani|worship,1,~|pop,1,~|~,1, ANA |~,1,Gala|salsa,1,Ana|reggaeton,0,Caro|cumbia,0,~|rock,0, ANA |worship,0,Marcos Witt|bachata,1,Marcos Witt1|2|0|9|3|4|5|10|6|7|8
+inherited~|salsa|pops5|s7|s6s0|s3|s1|s0s8|s1|s1s0,salsa|s1,pop|s3,salsa|s8,pop
+study_artistsBeto|Ana|Hugo|Eva|Dani|Caro|Eva| ANA |Lilly Goodman|Lilly Goodman0
+spaceeva|ana|caro|beto|eva|fito|~Hugo0|1|2|3|4|5|6
+cap_artisteva|ana|caro|beto|eva|fito|~dani0|1|2|3|4|5|6
+profileeva,Urbano latinoNoche de salsa,Eva,Ana|Heart of rock,Fito,Ana|Mi corazón,DaniHugoworship1|1|1|0.3333333333333333|8.0|urbano latino|1.0|ana|dani|eva|fito
+faith_vote1,~,~,1,~Rock1|0|0|0|0
+faith_circle~,~,1,0,~~
+seed_song_faith~|0|~00Dios es bueno~Love me nowFuego (En Vivo)~1,1
+joined
+kept_seedsrock
+drift_seeds1|s6now
+off_style
+skipped_style~
+hour_bucket50
+artist_firstcumbia,0,0|bachata,0,1|cumbia,0,00|2
+backingHoly is the LordAmor eterno0
+style_namedHoly is the LordAmor eterno~
+momentFAST,0,6,0,1790000200000|CALM,1,5,1,1790000400000|FAST,1,6,0,1790000600000|~,1,11,1,1790000800000|FAST,1,10,1,1790001000000|CALM,1,12,1,1790001200000|FAST,1,13,0,1790001400000|CALM,1,23,1,1790001600000|FAST,1,6,0,1790001800000|FAST,1,17,0,1790005400000|FAST,1,9,1,1790005600000|FAST,1,15,1,1790005800000|CALM,1,22,1,1790006000000|~,0,17,0,1790006200000~|~|~|~|~|~|~|~|EXERCISE|~|~|~|~|~
+burst1,0,9999,1|1,0,29999,0|1,0,0,0|1,0,10000,0|1,0,29999,0|0,1,0,1|1,0,3000,0|0,0,3000,0|1,0,29999,0|1,0,200000,0|1,0,30000,0|1,0,0,0|1,0,30000,0|0,0,3000,1NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0
+energyHugo0
+tail63,1,1,0,5.70~
+pull_delta-0.6|2.63|15.8
+tieren1000MATCHx0urban1001
+context_language2~,0,0
+few_knownsalsa|salsasalsa
+family_hintcorridos
+circle_familiesDani,latin|Fito,urban|Lilly Goodman,latinbeto|lilly goodman|dani|eva|marcos witt
+cap_unproven4|2|2|~|1|1|1|4|370|1|2|3|4|5|6
+choose4|2|2|~|1|1|1|4|30|0|0|1|0|1|1|1|175|6|4|1|2|8|7|0
+weakest4|2|2|0|1|1|1|4|30|0|0|1|0|1|1|1|1270|2|7|8
+keep_style4|2|2|~|1|1|1|4|30|1|0|0|1|0|0|1|01001|3|4|5|6|7
+pattern_sharesrock,0.95|corridos,0.3rock,0.76|corridos,0.24
+seed_lanesrock,0.95|corridos,0.36rock|rock|corridos|rock|rock|rock
+patternrock,0.95|corridos,0.3
+inherited~|~|~s1|s7|s6|s7|s0
+study_artistsGala|Lilly Goodman|Lilly Goodman2Lilly Goodman|Gala
+spacefito|dani|~|dani0|1|2|3
+cap_artistfito|dani|~|daniana0|1|2|3
+profilemarcos witt,Rock|gala,Pop LatinoBaila bachata,Dani|Jesús te ama,Gala,Fito|Mi corazón,Hugo|One, ANA |Perreo,Hugo,Beto|Perreo,Gala|Noche de salsa,Gala, ANA Lilly Goodmanalternative1|1|1|0.42857142857142855|8.0|christian|0.3333333333333333|pop latino|0.6666666666666666|ana|beto|dani|fito|gala|hugo
+faith_vote0,0,0,~,~Urbano latino0|0|0|1|0
+faith_circle~,1,~,1,~|1,1,1,~,~|0,~,0,0,~|1,~,0,0,1|1,~,1,1,~1
+seed_song_faith~|~|101OneDios es buenoHeart of rock,Rock,2005-05-05|One,Christian & Gospel,2012-10-10|Holy is the Lord,~,2020-02-02Amor eternoAmor eterno0|11,0
+joineds6,lilly goodman,~,urban,0,0|s5,ana,~,~,1,0|s0,ana,~,~,0,1|s5,gala,~,~,0,1|s7,ana,~,rock,0,1|s1,marcos witt,worship,~,0,1|s1,beto,cumbia,urban,1,0|s7,gala,cumbia,rock,1,1
+kept_seedss6,lilly goodman,~,urban,0,0|s5,ana,~,~,1,0|s0,ana,~,~,0,1|s5,gala,~,~,0,1|s7,ana,~,rock,0,1|s1,marcos witt,worship,~,0,1|s1,beto,cumbia,urban,1,0|s7,gala,cumbia,rock,1,1rocks7
+drift_seeds7s6|s2|s6|s1s7
+off_styles6,~,0|s5,~,0|s0,~,0|s5,~,0|s7,~,0|s1,worship,0|s1,cumbia,0|s7,cumbia,0
+skipped_stylesalsa~
+hour_bucket32
+artist_first
+backingOneHoly is the Lord0
+style_namedOneHoly is the Lord~
+momentFAST,0,20,0,1790000200000|~,1,2,0,1790000400000|FAST,0,21,1,1790004000000|~,0,14,1,1790004200000|FAST,1,14,0,1790004400000|FAST,1,11,0,1790004600000|~,0,9,0,1790008200000|FAST,1,20,1,1790008400000|CALM,0,4,1,1790008600000|FAST,1,3,0,1790008800000|CALM,1,12,0,1790009000000|FAST,1,12,0,1790009200000|FAST,1,14,0,1790009400000|CALM,0,21,1,1790009600000~|~|~|~|~|~|~|~|~|~|~|EXERCISE|EXERCISE|EXERCISE
+burst1,0,30000,0|1,0,3000,0|1,0,200000,1|1,0,10000,0|1,0,30000,0|0,1,10000,0|0,1,30000,0|1,0,29999,0|1,0,200000,0|1,0,0,0|0,0,10000,0|1,0,0,0|1,0,29999,0|1,0,0,0NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,2|NORMAL,0
+energyFAST,ana|~,~|FAST,dani|FAST,dani|CALM,eva|FAST,caro|FAST,beto|~,caroLilly Goodman|Ana00|1|2|3|4|5|6|7
+tail63,1,0,0,-5.650~
+pull_delta0.6|-0.73|1-11.35
+tier~10latin|urban10MATCH~0~0000
+context_languageen,1|es,1|es,1|en,0|x,1|es,0|~,00~,1,0
+few_known~|salsa|salsa|~salsa
+family_hinturban|urbanurban
+circle_familiesEva,latin| ANA ,latin|Hugo,~| ANA ,latin
+cap_unproven440
+choose4140
+weakest4134
+keep_style4010|11010
+pattern_sharescorridos,0.35|trap,0.25|pop,0.7|salsa,0.75salsa,0.3658536585365854|pop,0.34146341463414637|corridos,0.17073170731707318|trap,0.12195121951219513
+seed_lanescorridos,0.35|trap,0.25|pop,0.7|salsa,0.754salsa|pop|corridos|trap
+patterncorridos,0.35|trap,0.25|pop,0.7|salsa,0.75trap,0,Gala0
+inheritedsalsa|reggaeton|~s8|s7|s6s0s6|s8|s7|s7|s6s0,reggaeton|s7,salsa|s8,salsa
+study_artistsDani|Fito|Hugo|Beto|Marcos Witt|Dani|Lilly Goodman|Ana|Caro|Fito| ANA 3Dani|Fito|Ana
+spaceana|fito|beto|caro|~|beto|~|betoGala0|1|2|3|4|6|5|7
+cap_artistana|fito|beto|caro|~|beto|~|beto0|1|2|3|4|5|6
+profileana,Worship|gala,Dance|eva,Pop Latino|fito,AlternativeBaila bachata,Lilly Goodman,Ana|Mi corazón,Dani|Amor eterno,Fito,Eva|Noche de salsa,Hugo,Hugo|Fuego (En Vivo),Caro|Baila bachata,Dani,DaniCaroalternative0|1|0|0.16666666666666666|0.0|alternative|1.0|ana|caro|dani|eva|fito|hugo|lilly goodman
+faith_vote0,~,0,1,~Alternative~|0|1|0|0
+faith_circle~,~,~,1,~|~,~,~,~,~|~,0,1,~,~~
+seed_song_faith~|1|~01Fuego (En Vivo)~Fuego (En Vivo),~,2005-05-05|Amor eterno,~,~Dios es buenoFuego (En Vivo)~|01,1
+joineds6,~,salsa,pop,1,0|s6,~,~,~,1,1|s0,fito,bachata,urban,1,1|s2,beto,bachata,latin,1,1|s0,~,worship,rock,1,1|s3,ana,salsa,pop,1,1bachata
+kept_seedss6,~,salsa,pop,1,0|s6,~,~,~,1,1|s0,fito,bachata,urban,1,1|s2,beto,bachata,latin,1,1|s0,~,worship,rock,1,1|s3,ana,salsa,pop,1,1pops3
+drift_seeds3s5|s2s3
+off_styles6,salsa,1|s6,~,0|s0,bachata,0|s2,bachata,0|s0,worship,0|s3,salsa,1
+skipped_stylebachata|bachata|salsa~
+hour_bucket110
+artist_firstcumbia,0,0|bachata,1,0|cumbia,1,0|bachata,1,0|salsa,1,0|~,0,01|2|3|4|0|5
+backingOne~0
+style_namedOne~~
+momentFAST,0,19,1,1790000200000|FAST,1,20,0,1790000400000|CALM,0,13,0,1790000600000|FAST,1,8,0,1790000800000|CALM,1,10,1,1790001000000|CALM,1,5,0,1790001200000|FAST,1,18,1,1790001400000|~,1,15,0,1790005000000|CALM,0,22,0,1790005200000|FAST,1,9,1,1790005400000|FAST,0,8,0,1790005600000|CALM,1,23,1,1790005800000|CALM,0,12,0,1790006000000|FAST,1,21,0,1790009600000~|~|~|~|~|~|EXERCISE|~|~|~|~|~|~|~
+burst1,0,0,0|1,0,3000,1|1,0,10000,0|1,0,9999,0|1,0,29999,1|1,0,3000,0|0,0,200000,0|1,0,10000,0|1,0,3000,0|0,0,29999,0|0,0,3000,0|1,0,10000,1|1,0,30000,0|1,0,3000,0NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,1|NORMAL,1|NORMAL,0
+energy~,eva|FAST,ana|FAST,ana|FAST,caro|FAST,ana|FAST,caro|CALM,daniEva| ANA 10|1|2|3|6|4|5
+tail73,1,0,0,0.1|4,1,0,0,9.3|5,0,1,0,-2.451~
+pull_delta-2.3|-0.75|38.799999999999999
+model0,0.5,1,1.0,-0.7,0.0,0.0,0.0,0.6,0.0,0.0,0.0,0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.6,0.0,1.0,-1.0,0.5,1.0,1.0,-0.1,1.0,0.0,0.0,0.0,0.0,0.0|1,0.5,1,1.0,0.0,0.0,0.0,0.6,0.0,0.0,1.0,0.0,0.1,0.0,0.3,0.0,0.0,0.0,0.8,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,-0.5,0.0,0.0,0.0,-0.2,0.0,-0.2,0.0,0.0,0.0,0.0,0.3|0,0.5,1,1.0,0.0,0.0,0.0,1.0,0.0,-0.1,-1.0,0.2,0.0,0.3,0.0,0.0,0.0,0.0,0.0,-0.6|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.9,0.2,0.0,0.0,0.4,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,-0.4,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0,-0.7,0.0|0,1.0,1,1.0,-0.1,0.0,-0.1,0.0,-0.5,0.0,0.0,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.1,0.0,-0.1,-0.3,0.0,-1.0|1,1.0,1,1.0,0.0,0.0,0.6,0.0,0.0,0.0,-0.9,-0.9,-0.1,0.0,1.0,0.0,0.0,-1.0,0.0,-1.0|0,2.0,1,1.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.4,0.0,0.0,0.3,0.0|0,2.0,0,1.0,0.0,0.0,-0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.3,0.0,1.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,-1.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,-0.3,-0.6,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,-0.3|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0,0.0,0.0|1,1.0,1,1.0,-1.0,1.0,0.0,-1.0,1.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.8|0,1.0,1,1.0,0.0,1.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.9,0.0,0.0,0.0,0.0,0.0,-0.7,0.0,0.6,-0.5,0.0,0.5,0.0,-1.0,0.0,0.0|0,1.0,0,1.0,0.0,-0.5,-0.1,-0.8,-1.0,-0.8,-1.0,0.0,0.0,0.0,0.0,0.1,0.0,0.0,0.1,0.0|0,2.0,1,1.0,-1.0,0.0,0.1,1.0,-1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.6,-0.2,-0.7,0.0,0.0|1,0.5,1,1.0,-0.3,0.0,0.0,-1.0,0.0,-0.4,1.0,0.5,0.1,0.0,-0.7,0.5,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.4,0.0,1.0,0.0,0.8,0.0,0.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,-0.5,0.1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.6,0.2,0.0|0,1.0,1,1.0,0.0,-0.4,0.0,0.0,0.0,0.0,-0.3,-0.7,0.0,-1.0,0.0,-1.0,0.0,-0.1,0.8,0.0|0,0.5,1,1.0,-0.3,0.0,0.0,0.0,0.4,0.0,0.0,0.4,0.0,0.0,-1.0,0.0,-0.6,0.0,0.0,0.0|1,1.0,1,1.0,0.6,0.0,0.0,0.0,0.0,0.0,0.9,0.3,0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,1.0,0.3,1.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,-0.8,1.0,0.0|1,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0,0.0,0.0,0.0,0.0,-1.0|0,2.0,1,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,0.5,0.0|1,1.0,1,1.0,-0.9,-0.2,0.0,0.0,0.0,0.5,0.1,0.0,0.0,0.0,-0.1,0.0,0.0,0.0,0.4,0.0|0,2.0,1,1.0,-1.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,-0.2,0.0,-1.0,0.0,-0.1,0.3,-0.1|0,1.0,0,1.0,-0.8,0.0,0.0,0.3,-0.5,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.9,0.7,0.0,-0.6|1,1.0,1,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,1.0,0.0,0.0,0.0,1.0,0.0|1,2.0,1,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,1.0,1.0,-0.4,0.0,0.0,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.3,-0.9|0,1.0,1,1.0,-0.3,0.0,0.0,-0.3,0.0,0.0,0.0,0.5,0.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0|1,1.0,1,1.0,1.0,0.0,0.0,0.0,0.0,0.5,0.4,1.0,0.0,0.0,-0.3,0.0,-1.0,0.5,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,-0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.1,0.0,-1.0|0,1.0,0,1.0,0.0,0.0,1.0,0.0,0.0,0.0,-1.0,1.0,0.0,0.0,-0.5,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,-0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-0.6,0.0,0.0,0.6,0.0,0.0,-1.0,0.2,-1.0,-0.6,0.0,0.0,-1.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,1.0,-0.7,0.0,0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,-1.0,0.0,0.0,0.0,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.9,0.0,-1.0,0.0|0,2.0,1,1.0,0.0,0.0,0.7,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.1,-0.5|0,1.0,1,1.0,0.0,0.0,0.2,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,-1.0|0,1.0,1,1.0,0.0,0.0,1.0,-1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,-0.6,0.0,1.0,0.0,-0.1|0,2.0,1,1.0,-0.5,0.0,-0.9,1.0,0.3,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,1.0,-1.0|0,0.5,1,1.0,0.7,1.0,0.0,0.0,0.4,0.0,0.0,0.0,0.0,-0.3,-0.2,0.0,0.0,0.0,-0.2,0.0|0,2.0,0,1.0,0.0,0.0,0.3,-0.6,0.0,0.0,0.0,0.4,0.9,0.4,0.0,0.0,0.0,0.5,-1.0,-0.6|0,1.0,1,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-1.0,0.4,-1.0,0.0,0.0,-0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.7,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.6,-1.0,0.0,1.0,0.8,0.0,0.0,0.0,-0.7,0.0,0.0,0.2,1.0,0.0|1,1.0,1,1.0,0.6,0.0,0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.3,0.4,0.0,0.3|0,2.0,1,1.0,0.0,0.0,0.0,-1.0,-0.8,-0.4,0.0,0.1,-0.6,0.7,0.0,0.0,0.0,-0.3,0.3,0.0|1,1.0,1,1.0,-0.5,-1.0,-1.0,-0.3,0.6,0.9,0.0,0.0,0.0,-0.8,0.0,0.0,0.0,-0.7,-0.8,-0.7|0,1.0,1,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,1.0|1,1.0,1,1.0,1.0,0.3,0.0,0.0,0.0,0.0,0.0,-0.3,0.0,0.0,0.0,-0.6,0.0,0.0,0.0,0.2|0,0.5,0,1.0,0.0,-0.6,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.4,-0.9,0.0,0.0,0.0,-0.2|0,1.0,0,1.0,-0.7,0.0,0.0,-1.0,0.0,0.0,-0.9,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,-0.5,0.0,0.6,-0.6,0.1,0.0,1.0,0.0,-0.3,-0.5,0.0,-0.1,0.0,0.0,0.0|0,0.5,1,1.0,0.0,-0.6,0.0,0.7,0.0,0.8,-1.0,-0.2,0.0,0.0,0.0,0.7,-0.8,0.0,0.0,0.0|1,2.0,1,1.0,0.0,0.0,0.0,0.0,-0.9,0.0,0.0,0.0,-1.0,-1.0,-0.7,0.0,0.0,0.0,0.0,-1.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,-0.2,0.4,0.0,-0.4,0.0,0.9,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.7,1.0,0.0,0.0,0.0,0.0,-0.1,0.6,1.0,-1.0|0,2.0,0,1.0,0.0,0.0,0.8,0.0,0.0,0.0,0.0,1.0,0.0,-0.3,0.0,0.0,0.0,0.4,0.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,-1.0,0.9,-0.9,1.0,0.0,-0.2,0.0,1.0,0.7,0.0,0.0,0.0,-0.9|1,0.5,1,1.0,0.4,0.0,0.0,-0.2,-1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.9,0.0,-0.8|0,1.0,0,1.0,0.0,0.7,0.0,0.0,0.1,-0.2,-0.9,0.0,-0.8,0.0,0.0,0.8,0.0,0.0,-1.0,0.0|0,1.0,1,1.0,0.0,0.0,1.0,1.0,0.0,0.0,-1.0,0.5,0.0,0.0,0.5,0.0,0.0,1.0,0.0,0.0|0,1.0,0,1.0,0.0,0.0,0.0,0.0,0.0,-0.8,0.0,-1.0,0.2,0.0,0.0,0.0,-0.4,0.4,-1.0,1.0|1,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.2,0.7,0.0,0.0,0.0,1.0,0.1,0.8,0.0|1,1.0,1,1.0,1.0,0.0,0.0,0.0,-1.0,-0.6,0.0,1.0,-1.0,0.0,1.0,0.0,0.0,0.0,-0.6,-1.0|0,2.0,1,1.0,0.0,1.0,-1.0,0.0,-0.6,0.0,0.0,0.8,0.8,0.0,0.0,0.0,0.0,-1.0,0.0,0.0|0,1.0,1,1.0,0.0,1.0,0.0,0.0,-0.5,-0.3,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.6|0,2.0,1,1.0,0.1,-1.0,0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.2,0.01.0,-0.9,0.6,0.0,-0.4,-0.9,0.6,0.8,0.4,-1.0,-0.1,0.5,0.6,-0.3,0.9,-0.3,-0.61|0.41358707095467884|0.8208267593477492
+memoriess1,Lilly Goodman,s3,Marcos Witt,0,1773152000000|s1,Eva,s3,Eva,1,1773238400000|s0,Eva,s0, ANA ,1,1773843200000|s2,Lilly Goodman,s1,Fito,1,1773843200000|s3,Eva,s3,Caro,0,1774102400000|s0,Beto,s0,Dani,0,1774361600000|s3,Dani,s1,Dani,1,1774793600000|s0,Eva,s0,Caro,0,1776262400000|s3,Beto,s0,Caro,1,1776694400000|s2,Hugo,s0,Fito,1,1776867200000|s1,Gala,s1,Hugo,1,1776867200000|s0,Beto,s2,Fito,1,1777904000000|s2,Marcos Witt,s3, ANA ,1,1778076800000|s1,Hugo,s1,Caro,1,1778422400000|s3,Eva,s3,Caro,1,1779113600000|s0,Eva,s3,Eva,0,1780928000000|s2,Gala,s1,Gala,1,1781964800000|s2,Marcos Witt,s3,Eva,0,1782137600000|s2,Dani,s0,Fito,0,1782656000000|s1, ANA ,s1,Hugo,0,1782915200000|s0,Eva,s2,Marcos Witt,0,1783692800000|s1,Fito,s1,Eva,1,1784038400000|s0,Dani,s1,Lilly Goodman,0,1785334400000|s3,Eva,s3,Eva,0,1785507200000|s1,Caro,s3,Gala,1,1785593600000|s1,Ana,s2,Fito,0,1785680000000|s2,Beto,s0,Fito,0,1785766400000|s1, ANA ,s3,Marcos Witt,1,1786716800000|s3,Lilly Goodman,s3,Gala,1,1786889600000|s1,Marcos Witt,s3,Caro,0,1787408000000|s0, ANA ,s1,Dani,0,1787753600000|s0,Gala,s0,Lilly Goodman,1,1787753600000|s3,Beto,s2,Lilly Goodman,0,1788012800000|s3,Lilly Goodman,s3,Hugo,0,1788272000000|s2,Eva,s1, ANA ,1,1788617600000|s2,Beto,s1,Fito,1,1788617600000|s0,Lilly Goodman,s0,Marcos Witt,1,1788963200000|s1,Ana,s0,Hugo,0,1789913600000|s0,Marcos Witt,s0,Fito,1,1790000000000|s0,Caro,s0,Dani,0,1790000000000s0,Caro,Dios es bueno|s1,Dani,Heart of rock|s3,Hugo,Love me now|s3,Dani,Amor eterno|s3, ANA ,Fuego (En Vivo)|s0,Eva,Ones3||0.0,0.0|0.0,-0.35|3.0,-0.35|3.0,-0.35|3.0,0.7|0.0,-0.13999999999999999
+tastes0,Jesús te ama,180,0,al4,~,UClilly goodman:Lilly Goodman|s1,Baila bachata,240,0,~,1783088000000,UCeva:Eva|s2,Perreo,240,0,al4,~,UClilly goodman:Lilly Goodman|s3,Dios es bueno,240,0,al0,1787235200000,UC2:Ana|s4,Love me now,180,1,~,~,UChugo:Hugo|s5,One,240,0,~,~,UChugo:Hugo;UC2:Ana|s6,One,180,0,al0,1789654400000,UChugo:Hugo|s7,Love me now,0,0,al0,1785334400000,UCdani:Dani;UCfito:Fito|s8,Amor eterno,240,1,al1,~,UCbeto:Beto|s9,Fuego (En Vivo),0,1,~,~,UCcaro:Caro|s10,Fuego (En Vivo),0,0,al2,~,UC2:Ana|s11,Mi corazón,180,0,al4,~,UCgala:Gala|s12,Noche de salsa,240,1,al3,~,UCmarcos witt:Marcos Witt;UClilly goodman:Lilly Goodman|s13,Heart of rock,0,0,al4,1781964800000,UCdani:Dani;UCcaro:Caros2,1789838000000,163797|s9,1789283600000,239639|s0,1789528400000,67283|s3,1789294400000,95365|s4,1783689200000,43197|s8,1789258400000,139742|s12,1784859200000,216817|s0,1789892000000,91560|s12,1782364400000,185093|s0,1789845200000,201000|s4,1786054400000,191157|s10,1785291200000,240538|s0,1787807600000,198532|s9,1784686400000,64402|s11,1789229600000,4432|s5,1785208400000,127945|s2,1789568000000,100335|s7,1783592000000,257208|s5,1783098800000,215161|s1,1783566800000,106364|s10,1784996000000,212657|s1,1783210400000,51431|s3,1789686800000,142612|s5,1787958800000,119658|s4,1788657200000,13409|s12,1786810400000,14281|s4,1788380000000,123640|s9,1783412000000,173980|s9,1783833200000,98837|s6,1784438000000,198676|s11,1786763600000,183122s4al1UCevas3,UCmarcos witt,Marcos Witt,1784920400000,49937,180000|s8,UCgala,Gala,1786828400000,25624,180000|s5,UCfito,Fito,1788059600000,20402,180000|s11,UCdani,Dani,1789046000000,8882,180000|s8,UCmarcos witt,Marcos Witt,1786360400000,19229,180000|s6,UCbeto,Beto,1786198400000,45950,180000s12,UClilly goodman,Lilly Goodman,1785431600000|s12,UCdani,Dani,1785078800000|s5,~,Dani,1786047200000|s6,UCdani,Dani,1785852800000|s12,UClilly goodman,Lilly Goodman,1786796000000|s3,UC2,Ana,1786749200000UC2,Ana,~|UClilly goodman,Lilly Goodman,~UCmarcos witt,Marcos Witt,1790000000000ana,Música Mexicana|caro,Música Mexicana1.4|0.04912637953766397|1.0|1.4454555923560215|-1000000.0|1.0454555923560216|0.14111566607370574|0.021035529799276323|-1000000.0|1.15492358835496|1.0454555923560216|-0.01717887045592567|1.35|0.8049235883549601|1.4|0.04912637953766397|1.0|1.4454555923560215|0.14111566607370574|1.0454555923560216|0.14111566607370574|0.021035529799276323|-0.006550869369915112|0.8049235883549601|1.0454555923560216|-0.01717887045592567|1.0|0.8049235883549601|2.18539770886154|-0.02889513234472977|1.1244386672002031|0.024293667176618378|0.2166908173863676|0.09278530576155765|-0.07577402438164826|0.6224449942233022|0.0|4.410885137998744|4.410885137998744|0.0|0.5|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0
+tieren10pop00MATCHx0~1103
+context_languagees,1|es,1|es,0|x,0|es,0|es,02es,0,0
+few_knowncorridoscorridos
+family_hint~|latinlatin
+circle_familiesMarcos Witt,urban| ANA ,urban| ANA ,urban|Ana,latin|Hugo,urban|Lilly Goodman,urban|Ana,urban|Hugo,latin|Fito,latin|Gala,urban|Ana,urbanfito|caro|gala|marcos witt|daniurban
+cap_unproven2
+choose2
+weakest02
+keep_style10010
+pattern_sharestrap,0.35|salsa,0.05|corridos,0.45|bachata,0.75bachata,0.48387096774193544|corridos,0.2903225806451613|trap,0.2258064516129032
+seed_lanestrap,0.35|salsa,0.05|corridos,0.45|bachata,0.751bachata
+patterntrap,0.35|salsa,0.05|corridos,0.45|bachata,0.75
+inherited~|trap|~s7|s0|s0s5|s0|s2|s2|s8s2,trap|s5,trap|s8,trap
+study_artistsGala|Hugo|Eva|Eva4Eva|Gala|Hugo
+spacefito|caro|ana|~|caro|~|daniAna0|1|2|3|5|6|4
+cap_artistfito|caro|ana|~|caro|~|dani0|1|2|3|4|5|6
+profileana,Pop Latino|gala,Alternative|lilly goodman,Worship|beto,Urbano latinoAmor eterno, ANA |Noche de salsa,Beto|Baila bachata,Marcos Witt,Beto|Perreo,Marcos Witt|Perreo,Eva,Eva|Perreo,Dani, ANA |Jesús te ama,Gala|Amor eterno,Dani,Marcos Witt|Mi corazón,Gala,GalaEva~1|3|0|0.4444444444444444|-4.5|alternative|0.25|christian|0.25|pop latino|0.25|urbano latino|0.25|ana|beto|dani|eva|gala|marcos witt
+faith_vote~,0,1,1,~Salsa y Tropical1|0|0|0|0
+faith_circle~,~,~,~,~|~,1,1,0,~|0,1,1,~,~~
+seed_song_faith~|0|011OneMi corazónJesús te ama,Rock,~|Holy is the Lord,~,2020-02-02|Amor eterno,Urbano latino,1999-01-01|Mi corazón,Música Mexicana,~PerreoJesús te ama00,0
+joineds7,~,cumbia,pop,0,1|s3,gala,cumbia,latin,1,1bachata
+kept_seedss7,~,cumbia,pop,0,1|s3,gala,cumbia,latin,1,1bachata
+drift_seeds1|s1now
+off_styles7,cumbia,0|s3,cumbia,1bachatas7
+skipped_style~|bachata|salsabachata~
+hour_bucket131
+artist_firstbachata,0,0|~,0,0|salsa,1,0|~,0,0|cumbia,0,1bachata0|1|3
+backingAmor eternoPerreo0
+style_namedAmor eternoPerreobachatareggaeton
+momentFAST,1,20,0,1790003600000|CALM,0,17,1,1790007200000|~,1,20,1,1790007400000|CALM,0,23,0,1790007600000|FAST,0,7,0,1790007800000|CALM,1,11,1,1790011400000|~,1,16,0,1790011600000|~,1,3,1,1790015200000|FAST,1,6,1,1790015400000|CALM,1,5,0,1790015600000|FAST,1,17,0,1790015800000|FAST,1,21,0,1790016000000|CALM,1,17,1,1790019600000|FAST,1,5,0,1790019800000~|~|~|~|~|~|~|~|~|~|~|~|~|~
+burst0,0,3000,1|0,0,9999,0|1,0,0,0|0,1,30000,0|1,0,0,0|0,1,9999,0|1,0,0,0|0,1,29999,0|0,0,3000,0|0,1,0,0|1,0,200000,0|1,0,9999,0|0,1,9999,0|1,0,9999,1NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0
+energyFAST,dani|~,eva|CALM,dani|FAST,beto|CALM,ana|CALM,beto|CALM,~Caro02|1|0|3|4|5|6
+tail41~
+pull_delta-1.0|1.54|18.0
+tieren00pop11UNKNOWN~1latin001~
+context_languagex,0|es,1|~,1|~,0|~,03~,0,0
+few_knowncumbia|~|bachata|salsa
+family_hintcorridos~|~|~|~|rock|urban
+circle_familiesGala,~|Gala,urban|Dani,latin|Ana,urban|Caro,urban| ANA ,latin|Beto,~|Caro,latin
+cap_unproven210
+choose2010
+weakest20110
+keep_style2010|11|12110
+pattern_sharesreggaeton,0.75|rock,0.45|corridos,0.05|pop,0.6|balada,0.6reggaeton,0.3125|balada,0.25|pop,0.25|rock,0.1875
+seed_lanesreggaeton,0.75|rock,0.45|corridos,0.05|pop,0.6|balada,0.65reggaeton|balada|pop|rock|reggaeton
+patternreggaeton,0.75|rock,0.45|corridos,0.05|pop,0.6|balada,0.6pop,1,Marcos Witt|trap,1,Caro1|0
+inherited~|~|worships0|s3|s8s5s5,worship
+study_artistsHugo|Hugo|Fito|Eva|Fito|Lilly Goodman|Fito|Ana0
+spacecaro|fito|beto|~|fito|beto|~|eva|caro|dani|caroLilly Goodman|Caro1|2|0|3|4|5|6|7|8|9|10
+cap_artistcaro|fito|beto|~|fito|beto|~|eva|caro|dani|caro0|1|2|3|4|5|6|7|8|9
+profiledani,Dance|fito,Christian & GospelFuego (En Vivo),Hugo|Amor eterno,Dani,Marcos Witt|Heart of rock,Lilly Goodman|Baila bachata,Marcos Witt|Holy is the Lord,Marcos Witt,AnaMarcos Wittrock0|1|0|0.2|0.0|dance|1.0|ana|dani|hugo|lilly goodman|marcos witt
+faith_vote~,1,0,~,~~~|0|1|0|~
+faith_circle1,0,0,0,~|1,1,0,1,~|1,0,0,1,~|0,1,1,~,~~
+seed_song_faith~|~|001Heart of rockHoly is the LordAmor eterno,~,1999-01-01|Jesús te ama,Hip-Hop/Rap,2005-05-05|Perreo,Worship,1999-01-01Love me now~0|~0,1
+joineds3,eva,cumbia,~,1,0|s3,fito,cumbia,urban,1,1|s6,~,bachata,~,0,0|s5,~,~,~,1,1worship|salsa
+kept_seedss3,eva,cumbia,~,1,0|s3,fito,cumbia,urban,1,1|s6,~,bachata,~,0,0|s5,~,~,~,1,1worship|salsaurban
+drift_seeds6|s0|s4|s4now
+off_styles3,cumbia,0|s3,cumbia,0|s6,bachata,0|s5,~,0worship|salsas3|s6
+skipped_stylesalsaworship|salsa~
+hour_bucket90
+artist_firstcumbia,0,0|bachata,0,0|cumbia,1,0|~,0,0|salsa,1,1|cumbia,1,0|bachata,1,0worship|salsa3
+backingMi corazónOne0
+style_namedMi corazónOneworship|salsa~
+momentCALM,1,0,1,1790000200000|~,1,15,1,1790000400000|FAST,1,16,0,1790000600000|FAST,0,19,1,1790000800000|CALM,1,12,0,1790001000000|CALM,0,8,0,1790001200000|FAST,1,1,1,1790001400000|FAST,1,2,1,1790005000000|FAST,1,17,0,1790005200000|CALM,0,0,0,1790005400000|CALM,1,22,0,1790005600000|CALM,1,10,0,1790005800000|FAST,0,13,0,1790006000000|CALM,1,16,1,1790006200000~|~|~|~|~|~|~|~|~|~|~|~|~|FOCUS
+burst1,0,29999,0|0,1,3000,0|1,0,30000,0|0,0,29999,0|1,0,9999,0|1,0,10000,1|1,0,30000,0|0,1,9999,1|0,1,3000,0|0,1,200000,0|0,0,200000,0|1,0,9999,0|1,0,30000,0|1,0,30000,1NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0
+energyGala0
+tail93,1,0,0,6.55|4,0,0,0,2.65|5,1,0,0,-5.4|6,1,0,0,-2.35|7,0,0,1,-4.313|0|0|1|2|5|4|6|3|7|8
+pull_delta-0.6|1.45|35.8
+tieren00rock11MATCHen1~1000
+context_languagees,0|es,1|~,03~,0,0
+few_knownsalsasalsa
+family_hintlatin|rock|rock|~|~|latinlatin|rock
+circle_families ANA ,latin| ANA ,urban|Dani,urban|Marcos Witt,urban|Marcos Witt,urban| ANA ,latin|Caro,latin|Eva,~|Beto,~|Ana,~|Fito,latinbeto|marcos witt|anaurban
+cap_unproven1|2|2|1|~|4|030|3|4|6
+choose1|2|2|1|~|4|01|0|1|0|0|0|036|0|3
+weakest1|2|2|1|0|4|01|0|1|0|0|0|0230|1|2|3|5|6
+keep_style1|2|2|1|~|4|01|0|0|1|0|0|11010|3|4|6
+pattern_sharesworship,0.3|balada,0.5balada,0.625|worship,0.37499999999999994
+seed_lanesworship,0.3|balada,0.510balada|worship|balada|balada|worship|balada|worship|balada|balada|worship
+patternworship,0.3|balada,0.5reggaeton,0,Beto|bachata,0,Beto|salsa,0,Beto0|1|2
+inheritedcumbia|~|cumbias3|s5|s6|s2|s2s3s2,cumbia|s3,cumbia|s5,cumbia|s6,cumbia
+study_artistsFito|Lilly Goodman| ANA |Dani5Fito|Lilly Goodman|ANA|Dani
+spacedani|beto|caro|~|~|~|~|fito|fito|caro0|1|2|3|4|5|6|7|8|9
+cap_artistdani|beto|caro|~|~|~|~|fito|fito|carocaro0|1|2|3|4|5|6|7|8|9
+profilemarcos witt,Música Mexicana|gala,Dance|eva,Christian & Gospel|fito,AlternativeMi corazón,Hugo|Love me now,Hugo,Caro|Holy is the Lord,Ana|Holy is the Lord,Lilly Goodman,Beto|Perreo,HugoMarcos Wittalternative0|0|0|0.0|0.0|ana|beto|caro|hugo|lilly goodman
+faith_vote1,~,~,~,~Urbano latino1|0|0|0|0
+faith_circle~,~,~,0,~|0,1,0,1,~|0,~,0,~,~|~,~,~,0,~|1,1,~,1,~|~,1,1,1,1~
+seed_song_faith~|0|~10Heart of rock~Fuego (En Vivo)~~0,1
+joineds3,fito,cumbia,~,0,1|s2,~,bachata,rock,1,1|s7,eva,salsa,urban,0,0|s1,hugo,~,urban,0,0|s2,hugo,worship,latin,1,0|s4,fito,salsa,rock,1,1cumbia|bachata
+kept_seedss3,fito,cumbia,~,0,1|s2,~,bachata,rock,1,1|s7,eva,salsa,urban,0,0|s1,hugo,~,urban,0,0|s2,hugo,worship,latin,1,0|s4,fito,salsa,rock,1,1cumbia|bachatamarcos witts2
+drift_seeds2s7|s0|s0|s5|s0s2
+off_styles3,cumbia,0|s2,bachata,0|s7,salsa,0|s1,~,0|s2,worship,0|s4,salsa,0cumbia|bachatas2|s4|s7
+skipped_stylesalsa|salsacumbia|bachatasalsa
+hour_bucket161
+artist_firstcumbia,0,1|bachata,0,0|salsa,1,0|cumbia,1,0|cumbia,1,1|bachata,0,0|salsa,1,0cumbia|bachata3|1|5
+backingNoche de salsaPerreo0
+style_namedNoche de salsaPerreocumbia|bachata~
+momentFAST,1,8,0,1790003600000|~,0,21,1,1790003800000|FAST,0,22,0,1790004000000|FAST,1,13,1,1790007600000|CALM,0,7,1,1790007800000|CALM,1,8,1,1790008000000|CALM,1,8,1,1790008200000|CALM,1,6,1,1790008400000|CALM,0,14,1,1790012000000|CALM,0,22,1,1790012200000|CALM,0,5,1,1790012400000|CALM,1,9,1,1790012600000|CALM,0,5,1,1790012800000|FAST,1,11,1,1790013000000~|~|~|~|~|~|~|~|~|~|~|~|~|~
+burst1,0,29999,0|1,0,200000,0|1,0,0,0|1,0,30000,0|1,0,3000,0|0,1,0,0|1,0,9999,1|1,0,10000,0|1,0,200000,0|1,0,3000,1|0,1,200000,0|1,0,10000,0|1,0,30000,1|1,0,3000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0
+energyFAST,daniMarcos Witt|Eva00
+tail123,1,0,0,1.55|4,1,0,1,-1.5|5,0,0,0,-4.2|6,1,0,0,9.35|7,1,1,0,-1.2|8,1,0,1,-1.4|9,1,0,0,1.4500|2|0|1|2|3|5|6|7|9|10|11
+pull_delta-2.6|-2.91|41.5500000000000007
+tieren0111UNKNOWNen0~000~
+context_languagees,1|x,0|~,1|es,03~,0,0
+few_known~|~
+family_hintlatin|latin|~|~|~|rocklatin|rock
+circle_familiesLilly Goodman,urbancaro|beto|gala
+cap_unproven4|2|0|4|4|4|~40|1|2|6
+choose4|2|0|4|4|4|~0|0|1|0|0|0|042|1|0|3|4|5
+weakest4|2|0|4|4|4|00|0|1|0|0|0|0140|3|4|5
+keep_style4|2|0|4|4|4|~0|0|1|1|0|0|01002|3|6
+pattern_sharesrock,0.95|bachata,0.7|salsa,0.65|pop,0.8rock,0.3064516129032258|pop,0.2580645161290323|bachata,0.22580645161290325|salsa,0.20967741935483875
+seed_lanesrock,0.95|bachata,0.7|salsa,0.65|pop,0.810rock|pop|bachata|salsa|rock|pop|bachata|salsa|rock|pop
+patternrock,0.95|bachata,0.7|salsa,0.65|pop,0.8~,0,Caro|bachata,0,Hugo1|0
+inheritedtrap|corridos|worships6|s1|s3|s4s1,worship|s3,worship|s4,worship|s6,worship
+study_artistsLilly Goodman|Lilly Goodman|Marcos Witt|Dani|Fito1Lilly Goodman
+spacebeto|ana|ana|beto|beto|fitoMarcos Witt|Ana0|5|1|3|2|4
+cap_artistbeto|ana|ana|beto|beto|fito0|1|2|3|5
+profilehugo,Salsa y Tropical|beto,Alternative|ana,WorshipAmor eterno, ANA |Heart of rock,Eva|Heart of rock,Caro,Fito|Jesús te ama, ANA ,Beto|One,Marcos Witt|Love me now,Ana|Love me now,Gala,Caro|Fuego (En Vivo),Hugo,Marcos Witt|Love me now,Marcos Witt|Dios es bueno,Beto,Caro|Fuego (En Vivo),FitoMarcos Witt~1|3|0|0.45454545454545453|-4.5|christian|0.8|salsa y tropical|0.2|ana|beto|caro|eva|fito|gala|hugo|marcos witt
+faith_vote~,1,0,~,~Salsa y Tropical~|0|1|0|0
+faith_circle0,1,~,~,~|1,0,0,1,~|0,~,~,1,~|1,1,0,~,~|1,~,1,1,~|~,0,0,~,~|~,~,0,0,~|0,0,~,0,~~
+seed_song_faith~|1|010Heart of rockFuego (En Vivo)Amor eterno,Salsa y Tropical,2012-10-10|Dios es bueno,Pop Latino,~|One,~,2005-05-05|Heart of rock,Urbano latino,2005-05-05Jesús te amaMi corazón01,1
+joineds0,beto,cumbia,rock,1,1|s5,dani,bachata,urban,0,1|s2,~,~,rock,1,1
+kept_seedss0,beto,cumbia,rock,1,1|s5,dani,bachata,urban,0,1|s2,~,~,rock,1,1pop
+drift_seeds2|s1|s3|s0|s0now
+off_styles0,cumbia,0|s5,bachata,0|s2,~,0
+skipped_stylebachata~
+hour_bucket121
+artist_first
+backingPerreo~0
+style_namedPerreo~reggaeton
+momentCALM,1,0,1,1790000200000|CALM,1,3,0,1790000400000|~,0,14,1,1790000600000|~,1,21,1,1790000800000|~,1,22,0,1790001000000|CALM,1,1,0,1790001200000|FAST,1,6,1,1790001400000|FAST,1,9,0,1790001600000|FAST,1,18,1,1790001800000|FAST,0,22,1,1790002000000|FAST,1,10,0,1790002200000|CALM,0,7,0,1790005800000|CALM,1,17,0,1790006000000|~,1,0,0,1790006200000~|~|~|~|~|~|~|~|~|~|EXERCISE|~|~|~
+burst1,0,200000,1|1,0,200000,0|1,0,29999,0|0,1,3000,0|1,0,9999,0|1,0,29999,0|1,0,200000,0|1,0,200000,0|1,0,29999,0|1,0,10000,0|1,0,3000,0|1,0,29999,0|1,0,0,1|0,0,30000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1
+energyFAST,beto|FAST,dani|~,caro|~,dani|FAST,daniEva00|1|2|3|4
+tail113,1,0,0,-0.7|4,1,0,0,1.4|5,0,0,0,-4.25|6,1,0,1,9.3|7,1,0,0,-4.6|8,1,0,0,8.1513|1|0|1|2|7|3|5|4|8|9|10
+pull_delta-0.5|2.25|25.25
+model0,1.0,1,1.0,-1.0,0.0,1.0,0.0,0.0,0.2,0.8,0.0,0.0,0.0,-0.9,0.8,0.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,-1.0,0.6,0.0,0.0,0.0,0.5,0.0,0.0,0.0|1,1.0,1,1.0,0.0,0.9,0.0,0.0,-1.0,0.8,0.0,0.0,-0.5,0.0,1.0,0.0,1.0,0.0,0.0,-1.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.2,0.9|0,0.5,1,1.0,-0.2,0.0,0.0,0.0,-1.0,-0.8,0.0,0.0,0.0,0.0,-0.3,0.4,0.0,0.0,0.0,0.0|0,2.0,1,1.0,-0.8,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.1,0.0,0.0,0.0,1.0,0.7|0,1.0,1,1.0,0.0,0.0,0.0,0.0,-0.8,1.0,0.0,0.2,0.0,0.0,-0.5,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.5,0.0,-0.7,0.0,0.6,-1.0,0.0,0.3,0.0,0.0,-1.0,0.0,-1.0,0.0,0.0,0.0|1,1.0,0,1.0,1.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,-0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.9|0,0.5,1,1.0,0.0,0.0,0.0,0.4,0.5,0.0,0.0,0.0,0.0,0.0,1.0,0.0,-0.6,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,-0.9,0.5,0.0,0.0,0.0,0.0,-0.3,0.0,-1.0,0.0,-1.0,0.0,0.0|1,0.5,1,1.0,0.0,0.0,-0.4,0.0,0.0,0.1,0.0,0.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.6|1,2.0,1,1.0,-0.4,0.0,0.0,1.0,1.0,0.0,0.0,0.8,0.0,0.0,0.9,0.0,0.0,0.0,1.0,-1.0|1,2.0,1,1.0,0.1,0.6,-0.5,1.0,0.0,1.0,-0.3,0.0,0.0,0.0,0.8,0.0,0.0,1.0,-1.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,1.0,-0.9,0.0,0.0,0.8,0.0,0.0,0.0,0.0,0.6,0.0,0.0,0.0|1,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.6,-0.4,-1.0|0,2.0,1,1.0,0.0,-1.0,1.0,1.0,1.0,1.0,0.0,0.0,-0.8,1.0,0.0,0.4,-0.4,0.0,0.0,0.0|1,1.0,1,1.0,-0.5,0.0,0.5,0.0,0.2,-1.0,0.8,0.0,0.2,-1.0,0.0,-0.3,0.0,0.0,0.0,-0.7|0,2.0,1,1.0,0.0,0.2,-0.2,-0.4,0.6,0.0,0.0,0.0,0.0,-0.9,0.0,0.0,1.0,0.0,0.0,0.0|0,0.5,0,1.0,-1.0,0.0,-1.0,-1.0,0.6,0.0,0.0,1.0,1.0,-0.3,-1.0,0.0,0.0,-0.6,0.0,0.0|0,2.0,1,1.0,-1.0,-0.5,0.0,0.1,0.0,0.7,0.0,1.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0,0.0|1,2.0,1,1.0,0.0,0.0,0.0,0.0,-0.6,0.0,0.0,0.0,0.0,0.0,0.0,-0.6,-1.0,0.5,0.0,-0.6|0,0.5,1,1.0,-0.8,0.0,0.6,0.0,0.1,-0.5,0.0,0.0,0.0,0.0,-0.7,1.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,-1.0,0.0,0.4,-1.0,0.0,0.0,0.8,0.0,0.1,1.0,0.0,0.0,0.0|1,1.0,1,1.0,0.4,1.0,1.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0,0.0,0.0,0.0,-1.0,0.0|1,1.0,1,1.0,0.2,0.0,-0.1,0.2,0.0,0.0,1.0,0.0,-0.4,0.0,0.1,0.0,0.0,1.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,-0.5,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7,-1.0,1.0,0.0|0,0.5,1,1.0,0.0,0.0,-0.1,1.0,-0.3,0.0,0.0,0.2,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0|1,0.5,1,1.0,0.4,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.2,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,-1.0,-0.3,0.5,0.0,0.0,0.0,0.0,-1.0,-0.3,0.0,0.9,1.0|0,1.0,1,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,-0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.2,0.0,0.7,0.0,0.0,0.0,0.0,0.0,0.0,0.6,0.0,0.0,0.0,0.4,0.0,0.0|0,0.5,1,1.0,0.0,-1.0,0.0,0.0,0.5,0.9,0.0,0.0,0.0,0.1,-0.6,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-1.0,0.9,0.3,0.0,-0.5,0.0,0.0,0.0,1.0,0.0,0.0,1.0,0.0,-0.3|0,0.5,1,1.0,0.0,0.7,0.8,0.3,0.0,0.0,0.0,0.0,-0.5,-0.2,1.0,-1.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,0.0,-1.0,0.0,0.0,0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,0.0|0,1.0,0,1.0,0.0,0.0,-1.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,-0.9,0.0,0.5|1,2.0,1,1.0,0.0,1.0,0.0,-1.0,0.0,0.0,0.0,0.0,1.0,0.3,-0.1,0.0,0.0,-0.2,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,1.0,0.0,-0.1,-0.1,0.0,0.0,0.0,1.0,0.2,0.8,0.0,-0.9,0.0|0,0.5,1,1.0,0.0,0.0,1.0,0.0,0.0,0.8,0.0,-1.0,-0.1,0.4,0.0,0.0,0.0,0.0,0.0,0.0|0,0.5,1,1.0,-1.0,0.0,0.0,-0.6,0.0,0.9,-0.2,0.0,0.0,0.0,-1.0,1.0,0.0,0.2,0.0,0.0|0,0.5,1,1.0,-0.2,-1.0,0.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,1.0,0.6,0.0,-0.6,0.0,0.0,-1.0,1.0,0.0,-0.9,0.0,0.0,0.3,-0.7|1,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.8,0.7,0.0,0.0,0.0,0.0,0.0,0.4,0.0,0.0|0,1.0,0,1.0,-1.0,0.0,0.0,0.0,-1.0,0.8,0.0,-1.0,0.7,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,-0.5,0.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.8,0.0,0.0,0.4,0.0,0.0,0.0|1,1.0,1,1.0,0.0,0.0,-0.1,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,1.0,-0.1,0.0,0.0,0.4,0.8,0.0,-0.8,1.0,0.6,0.7|1,0.5,1,1.0,0.2,0.0,1.0,0.0,0.0,0.1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,0.3,0.0,0.0,0.9,-0.7,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,-0.6,0.3,0.0|0,1.0,1,1.0,0.0,-0.3,-0.3,0.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,-0.3,0.0,-1.0,0.0,0.0|1,1.0,1,1.0,1.0,0.0,-0.1,0.0,0.0,-0.4,0.0,0.7,0.0,0.0,0.0,0.3,0.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,1.0,0.6,0.0,0.0,1.0,0.6,0.0,-1.0,0.0|0,2.0,1,1.0,0.0,1.0,0.0,-1.0,-0.3,0.0,-0.2,0.0,0.0,0.0,0.0,0.6,0.0,0.9,-0.2,0.0|0,1.0,0,1.0,0.0,0.0,1.0,0.0,0.9,0.0,-0.4,0.0,-1.0,-1.0,0.0,0.6,0.0,0.0,0.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.6,0.4,1.0,0.2,0.0,0.0,1.0,0.0,0.8|0,2.0,1,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,-1.0,0.0,0.6,0.0,0.0,0.3,0.0,0.0,-0.8,0.0|1,1.0,1,1.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,-0.9,-0.2,0.0,0.0,0.0,-0.4,0.0,-0.2,0.0|1,1.0,1,1.0,0.6,0.0,1.0,0.0,0.0,1.0,-1.0,1.0,0.0,0.6,-1.0,0.0,-0.9,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-0.3,0.0,0.0,0.0,0.2,0.0,0.0,0.0,0.7,-1.0,-0.2,0.5,0.0,0.0|0,1.0,1,1.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,0.2,0.0,0.0,0.0,-0.3,0.7,0.0,0.0,0.0|0,1.0,1,1.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0,0.3,0.9|0,1.0,1,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-1.0,1.0,0.0,0.0,0.0,0.8,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.7,-0.6,0.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.6,1.0,0.0|0,2.0,1,1.0,-0.8,-1.0,0.0,0.1,-0.9,-0.2,0.0,0.0,0.0,0.8,0.0,0.0,0.0,0.0,-0.3,0.8|0,1.0,1,1.0,0.0,0.0,0.0,0.0,1.0,-0.1,0.0,-1.0,-0.2,0.0,0.0,0.0,0.0,-0.8,0.0,-0.4|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,-0.2,0.0,0.0,0.0,-0.7,-1.0,0.0,1.0,0.0,0.4,0.0|0,0.5,0,1.0,0.6,0.0,-1.0,0.0,-1.0,0.0,0.0,0.0,1.0,0.0,0.0,1.0,1.0,0.0,0.0,1.0|1,1.0,1,1.0,1.0,0.0,0.0,0.0,0.0,-0.2,0.0,0.0,0.7,0.0,1.0,0.0,0.0,0.0,0.0,0.01.0,-0.4,0.7,0.5,-0.2,0.4,0.5,0.7,0.1,-0.1,0.6,-0.7,0.3,-0.6,0.7,0.3,0.91|0.33701708566944877|-0.7115104135877942
+memoriess3,Eva,s3,Marcos Witt,1,1772806400000|s2, ANA ,s3,Lilly Goodman,0,1773065600000|s2,Beto,s1,Beto,0,1773152000000|s2,Marcos Witt,s3,Ana,0,1773238400000|s0, ANA ,s3, ANA ,1,1773497600000|s2,Lilly Goodman,s2,Caro,1,1773584000000|s1,Ana,s3,Lilly Goodman,1,1773756800000|s0,Gala,s2,Dani,1,1774102400000|s1,Dani,s2,Beto,1,1774534400000|s1,Caro,s0,Fito,1,1774620800000|s0,Ana,s3,Marcos Witt,0,1775225600000|s3,Ana,s3,Eva,0,1776608000000|s1,Eva,s3,Gala,0,1776608000000|s1,Lilly Goodman,s0,Marcos Witt,0,1777644800000|s2,Marcos Witt,s1,Fito,1,1778422400000|s1,Marcos Witt,s0,Marcos Witt,1,1778508800000|s1,Ana,s3,Gala,0,1779372800000|s3,Eva,s0, ANA ,1,1779718400000|s1,Marcos Witt,s1,Beto,0,1779891200000|s2,Lilly Goodman,s2,Caro,1,1780150400000|s0,Hugo,s1, ANA ,1,1780323200000|s3,Beto,s1,Hugo,0,1781619200000|s2,Ana,s3,Marcos Witt,1,1781964800000|s1,Hugo,s1, ANA ,1,1782396800000|s0,Eva,s3,Dani,0,1783692800000|s0,Gala,s2,Eva,0,1783692800000|s3,Lilly Goodman,s3,Hugo,1,1784038400000|s1,Lilly Goodman,s1,Dani,1,1784211200000|s1,Hugo,s0,Beto,0,1784556800000|s2, ANA ,s0, ANA ,1,1784902400000|s2,Hugo,s2,Hugo,0,1785075200000|s3,Dani,s1,Hugo,1,1786716800000|s1,Marcos Witt,s1,Ana,1,1787235200000|s0,Ana,s3,Hugo,1,1787580800000|s3,Fito,s1,Marcos Witt,1,1787667200000|s1,Eva,s1,Eva,1,1788012800000|s0,Hugo,s0,Fito,1,1788185600000|s0,Fito,s1, ANA ,1,1788531200000|s3, ANA ,s1,Hugo,1,1788704000000|s2,Eva,s1,Caro,1,1789740800000marcos witt,Urbano latino|beto,Christian & Gospel|ana,Rock|gala,Alternative|lilly goodman,Urbano latinos0,Beto,Amor eterno|s3,Fito,Noche de salsa|s0,Gala,Heart of rock|s1,Fito,Dios es bueno|s0,Marcos Witt,One|s0, ANA ,Ones0|hugo|3.0,-0.5|0.0,0.7|3.0,0.12|0.0,0.7|3.0,0.3083333333333333|3.0,0.6449999999999999
+tastes0,Mi corazón,0,0,al4,~,UChugo:Hugo;UCeva:Eva|s1,Love me now,180,0,al4,1788272000000,UCana:Ana|s2,One,240,1,~,1787235200000,UCcaro:Caro|s3,Fuego (En Vivo),240,1,~,~,UClilly goodman:Lilly Goodman|s4,Heart of rock,180,0,~,1782569600000,UCcaro:Caro;UCmarcos witt:Marcos Witt|s5,Amor eterno,180,0,~,~,UClilly goodman:Lilly Goodman|s6,Dios es bueno,0,0,al4,1788876800000,UCeva:Eva|s7,Baila bachata,240,0,~,~,UCcaro:Caro|s8,One,180,0,~,~,UChugo:Hugo|s9,One,240,1,~,~,UChugo:Hugo;UCcaro:Caro|s10,Amor eterno,240,0,al4,~,UCeva:Eva;UCdani:Dani|s11,Perreo,240,1,~,1788099200000,UCana:Ana|s12,Love me now,180,0,~,~,UClilly goodman:Lilly Goodman|s13,Fuego (En Vivo),0,0,~,1787148800000,UCbeto:Betos9,1788178400000,201171|s4,1784427200000,58000|s9,1788470000000,84524|s4,1782591200000,174935|s7,1788398000000,173652|s4,1787739200000,94123|s2,1788653600000,23405|s12,1787238800000,67177|s4,1786936400000,96258|s1,1787634800000,212962|s0,1789258400000,252220|s3,1783325600000,25946|s10,1784250800000,199480|s1,1785503600000,198032|s7,1784204000000,123118|s7,1785395600000,50452|s6,1786893200000,103586UCgalas12UCcaros12,UCana,Ana,1786385600000,55162,180000|s4,UChugo,Hugo,1786972400000,9747,180000|s12,UCmarcos witt,Marcos Witt,1789269200000,32481,180000|s1,~,Lilly Goodman,1787184800000,51458,180000s10,UClilly goodman,Lilly Goodman,1786792400000|s8,UCdani,Dani,1787746400000|s12,UCeva,Eva,1788923600000|s3,~,Ana,1787606000000|s9,UCfito,Fito,1789679600000|s8,UCeva,Eva,1788524000000|s9,UChugo,Hugo,1786684400000|s9,UChugo,Hugo,1787562800000UCbeto,Beto,1788444800000|UClilly goodman,Lilly Goodman,~gala,Hip-Hop/Rap|eva,Hip-Hop/Rap|dani,Salsa y Tropical|ana,Hip-Hop/Rap1.0955372084532202|0.9041752849080329|1.35|0.7932434285147416|1.0|0.4432434285147416|1.298076940053594|1.0|0.5455372084532203|1.35|0.8980769400535942|1.2541752849080328|0.4432434285147416|0.1919914148928144|1.0955372084532202|0.9041752849080329|1.0|0.44020265876028686|1.0|0.44020265876028686|1.298076940053594|1.0|0.5455372084532203|1.0|0.8980769400535942|0.9041752849080329|0.44020265876028686|0.1919914148928144|1.1068472570164543|0.6|3.1251397378105157|0.2725630894954071|1.0877890771769758|0.18357745442477102|0.0|1.7048800085913773|0.0|0.5208236331488312|1.3756948215816147|0.0|0.0|0.5|0.0|0.5|0.0|0.0|0.5|0.0|0.5|0.0|0.0|0.5|0.0
+tieres11latin00MATCHpt0urban100~
+context_languagees,1|~,1|x,00es,0,0
+few_knownsalsa|salsa|salsa
+family_hintlatin|~|rock|~|urban|~|poplatin|pop|rock|urban
+circle_familiesMarcos Witt,~|Gala,urban|Gala,~| ANA ,urban|Marcos Witt,~marcos witt|ana
+cap_unproven~|3|300
+choose~|3|31|0|10
+weakest0|3|31|0|1100|1|2
+keep_style~|3|31|1|010|11|1200|1
+pattern_sharesbalada,0.55balada,1.0
+seed_lanesbalada,0.554balada|balada|balada|balada
+patternbalada,0.55~,0,~|pop,0,Ana|trap,0,Caro|~,0,Ana|worship,0,Dani|reggaeton,0,~|worship,0,~0|1|2|3|4|5|6
+inherited~|pop|bachatas0|s2s5|s5s5,pop
+study_artistsBeto|Dani|Beto|Eva|Fito| ANA |Caro3Beto|Dani|Eva
+spaceBeto|Dani
+cap_artist
+profilehugo,Rock|fito,Alternative|beto,Salsa y TropicalHoly is the Lord,Caro,Marcos Witt|Amor eterno, ANA ,Eva|Noche de salsa,Lilly Goodman, ANA |Fuego (En Vivo),FitoEva~0|1|0|0.25|0.0|alternative|1.0|ana|caro|eva|fito|lilly goodman|marcos witt
+faith_vote~,~,~,~,~~~|1|0|0|~
+faith_circle0,1,1,~,~|1,1,0,0,~|1,~,~,~,~|~,0,0,~,~|1,0,0,~,0|0,1,0,0,~~
+seed_song_faith~|0|~00One~Amor eterno,Dance,~|Perreo,Dance,~|Baila bachata,Música Mexicana,2005-05-05|Fuego (En Vivo),Alternative,2005-05-05Fuego (En Vivo)~0|10,0
+joineds2,~,bachata,urban,0,1|s7,~,~,pop,1,1|s5,hugo,~,urban,1,0|s5,ana,salsa,pop,1,0|s5,hugo,~,~,1,0|s1,ana,worship,urban,1,1cumbia|worship
+kept_seedss2,~,bachata,urban,0,1|s7,~,~,pop,1,1|s5,hugo,~,urban,1,0|s5,ana,salsa,pop,1,0|s5,hugo,~,~,1,0|s1,ana,worship,urban,1,1cumbia|worshipmarcos witts1
+drift_seeds1s1|s1|s1|s6|s1s1
+off_styles2,bachata,0|s7,~,0|s5,~,0|s5,salsa,0|s5,~,0|s1,worship,0cumbia|worships2|s5
+skipped_stylesalsa|bachatacumbia|worship~
+hour_bucket60
+artist_firstbachata,1,0|~,0,0|~,1,0|cumbia,0,1|~,1,1cumbia|worship2|1
+backingHeart of rock~0
+style_namedHeart of rock~cumbia|worship~
+momentFAST,1,15,0,1790000200000|CALM,0,7,0,1790000400000|FAST,1,15,0,1790004000000|CALM,1,19,0,1790004200000|CALM,0,18,1,1790004400000|~,1,14,0,1790004600000|CALM,0,19,0,1790004800000|CALM,0,19,1,1790005000000|FAST,0,7,1,1790005200000|~,0,5,1,1790005400000|CALM,0,6,0,1790005600000|FAST,1,12,0,1790005800000|CALM,1,17,0,1790006000000|~,1,10,1,1790006200000~|~|~|~|~|~|~|~|~|~|~|~|~|~
+burst1,0,29999,0|1,0,3000,1|0,0,3000,0|1,0,200000,0|0,0,10000,0|0,1,3000,0|1,0,10000,0|0,1,9999,0|1,0,3000,0|0,1,30000,0|1,0,10000,0|1,0,29999,0|0,1,0,0|1,0,29999,0NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0
+energy~,ana|FAST,ana|FAST,dani|~,beto|~,beto|FAST,beto|~,eva|~,anaCaro10|1|2|3|4|5|6|7
+tail93,1,0,0,8.25|4,1,0,0,-4.9|5,0,1,0,-3.9|6,1,0,0,9.150~
+pull_delta2.9|1.64|40.0
+tieres10rock11UNKNOWNx1latin000~
+context_language~,0|~,0|~,1|~,0|es,1|x,03~,0,0
+few_knownreggaeton|rock|~
+family_hintworship~|urban|rock|rock|urban|urban|latin
+circle_familiesAna,latin|Ana,latin|Caro,latin| ANA ,~|Gala,urban|Fito,urban|Hugo,~| ANA ,urban|Marcos Witt,urban|Eva,~dani|marcos witt
+cap_unproven~10
+choose~01
+weakest0001
+keep_style~000
+pattern_sharessalsa,0.1|rock,0.2|balada,0.7balada,0.7|rock,0.2|salsa,0.1
+seed_lanessalsa,0.1|rock,0.2|balada,0.76balada|balada|rock|balada|balada|salsa
+patternsalsa,0.1|rock,0.2|balada,0.7~,1,~|bachata,0,Hugo|~,0,Ana|corridos,0,Eva|~,0,~|~,0,~0|1|2|3|4|5
+inheritedsalsa|~|~s6|s8|s4|s8s1
+study_artistsCaro|Eva| ANA | ANA |Hugo|Marcos Witt|Ana|Dani|Beto|Lilly Goodman0
+spacecaro|~|~|daniHugo|Beto0|1|2|3
+cap_artistcaro|~|~|daniana0|1|2|3
+profileana,Urbano latino|caro,Salsa y Tropical|eva,Worship|marcos witt,DanceAnahip-hop/rap~
+faith_vote1,1,~,1,~Christian & Gospel1|0|0|0|1
+faith_circle0,~,1,~,~|~,~,1,1,~|1,~,0,0,~|0,0,1,1,~|~,~,1,0,~|1,0,0,~,~|~,1,1,1,0|~,0,~,0,~~
+seed_song_faith~|1|~11Amor eternoLove me nowHeart of rock,Salsa y Tropical,2020-02-02|Holy is the Lord,Rock,~|Amor eterno,~,~Fuego (En Vivo)Love me now~1,1
+joineds6,marcos witt,cumbia,~,0,0|s4,~,~,rock,0,1|s0,beto,~,~,1,1|s5,hugo,salsa,urban,1,1|s6,ana,worship,~,0,0bachata
+kept_seedss6,marcos witt,cumbia,~,0,0|s4,~,~,rock,0,1|s0,beto,~,~,1,1|s5,hugo,salsa,urban,1,1|s6,ana,worship,~,0,0bachatalatin
+drift_seeds2|s0|s0|s2now
+off_styles6,cumbia,0|s4,~,0|s0,~,0|s5,salsa,1|s6,worship,0bachatas6
+skipped_stylebachata|salsa|~bachata~
+hour_bucket232
+artist_firstcumbia,1,0|cumbia,1,0|salsa,0,1|~,0,1|cumbia,1,0|~,0,0|salsa,1,0bachata5
+backingJesús te ama~0
+style_namedJesús te ama~bachata~
+momentCALM,1,5,0,1790000200000|CALM,0,5,1,1790000400000|~,1,19,1,1790000600000|CALM,1,5,1,1790000800000|CALM,1,16,0,1790001000000|CALM,0,1,0,1790001200000|FAST,0,5,1,1790001400000|~,1,19,0,1790005000000|FAST,0,17,0,1790005200000|~,1,17,1,1790005400000|FAST,1,0,0,1790009000000|CALM,1,12,1,1790009200000|CALM,1,4,1,1790009400000|FAST,1,14,1,1790009600000~|~|~|~|~|~|RELAX|~|~|~|~|~|~|~
+burst1,0,30000,1|0,0,29999,0|1,0,29999,0|0,0,29999,0|1,0,10000,0|1,0,29999,0|0,0,3000,0|1,0,200000,0|0,1,30000,0|0,0,200000,0|1,0,29999,0|1,0,30000,0|0,1,3000,0|0,1,30000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0
+energy~,beto|FAST,anaEva10|1
+tail123,1,0,0,5.6|4,1,0,0,7.45|5,1,1,0,-6.75|6,1,0,0,-4.1|7,1,1,0,9.35|8,1,0,0,-2.1|9,1,0,0,0.75|10,1,0,0,-9.2516|0|0|1|2|10|6|5|8|7|9|3|4|11
+pull_delta-0.2|-0.82|2-3.3000000000000003
+tier~10rock11UNKNOWNpt0pop000~
+context_languagees,0|en,0|es,1|en,1|~,01~,1,0
+few_knownworship|~|bachata|balada|salsa
+family_hintcumbia~|urban|rock
+circle_familiesHugo,latin|Ana,urban| ANA ,urban|Lilly Goodman,latin|Eva,latin|Hugo,~|Gala,~|Hugo,latin|Lilly Goodman,urbancaro|eva|marcos witt
+cap_unproven3|4|2|1|4|040|1|3|5
+choose3|4|2|1|4|00|1|0|0|0|045|3|2|0
+weakest3|4|2|1|4|00|1|0|0|0|0340|1|2|3|4
+keep_style3|4|2|1|4|01|0|0|0|1|010|3|4|5
+pattern_sharescumbia,0.8cumbia,1.0
+seed_lanescumbia,0.82cumbia|cumbia
+patterncumbia,0.8~,0,~|~,0,Lilly Goodman|pop,0,Caro|salsa,0,Hugo|reggaeton,0,Marcos Witt0|1|2|3|4
+inherited~|~|corridoss0s6|s7s4|s4s4,corridos
+study_artistsMarcos Witt|Ana|Fito|Beto|Marcos Witt|Ana|Gala|Ana|Ana0
+space~|~|ana0|1|2
+cap_artist~|~|anahugo0|1|2
+profilebeto,Dance|caro,Música Mexicana|eva,Música Mexicana|ana,Alternative|gala,Christian & Gospel|fito,Urbano latinoLilly Goodmanpop latino~
+faith_vote~,1,~,1,~~1|0|0|0|~
+faith_circle~,0,1,0,~|0,~,0,1,~|1,~,0,~,~|0,1,1,~,~|0,0,~,0,~|~,1,1,1,~|~,~,1,~,~1
+seed_song_faith~|~|~00Mi corazónHoly is the LordHoly is the Lord,Urbano latino,1999-01-01|Perreo,Salsa y Tropical,2012-10-10|Jesús te ama,Worship,2012-10-10|Noche de salsa,~,2012-10-10Holy is the LordPerreo~~,1
+joineds3,~,salsa,rock,0,0|s5,caro,~,rock,1,1|s3,ana,worship,pop,0,1|s6,~,~,urban,1,1|s4,beto,salsa,latin,1,1|s2,~,salsa,~,0,0|s1,gala,~,urban,1,1|s5,dani,~,latin,1,1|s7,eva,salsa,~,0,1salsa|cumbia
+kept_seedss3,~,salsa,rock,0,0|s5,caro,~,rock,1,1|s3,ana,worship,pop,0,1|s6,~,~,urban,1,1|s4,beto,salsa,latin,1,1|s2,~,salsa,~,0,0|s1,gala,~,urban,1,1|s5,dani,~,latin,1,1|s7,eva,salsa,~,0,1salsa|cumbiapops4
+drift_seeds4s7s4
+off_styles3,salsa,0|s5,~,0|s3,worship,0|s6,~,0|s4,salsa,0|s2,salsa,0|s1,~,0|s5,~,0|s7,salsa,1salsa|cumbias3
+skipped_style~|bachata|salsasalsa|cumbia~
+hour_bucket60
+artist_firstcumbia,0,0salsa|cumbia0
+backingPerreoHoly is the Lord0
+style_namedPerreoHoly is the Lordsalsa|cumbiareggaeton
+momentFAST,0,19,0,1790000200000|CALM,0,4,0,1790000400000|FAST,0,3,0,1790000600000|CALM,1,2,0,1790000800000|CALM,1,5,0,1790001000000|CALM,0,8,0,1790001200000|CALM,1,19,1,1790001400000|FAST,1,17,1,1790001600000|CALM,1,12,0,1790001800000|CALM,1,12,1,1790002000000|FAST,1,14,0,1790002200000|FAST,1,12,0,1790005800000|CALM,1,4,0,1790006000000|FAST,0,12,0,1790006200000~|~|~|~|RELAX|RELAX|RELAX|RELAX|RELAX|RELAX|RELAX|~|~|~
+burst0,0,30000,0|1,0,9999,0|1,0,200000,0|1,0,0,1|1,0,30000,0|1,0,3000,0|1,0,9999,0|0,1,0,1|0,1,10000,1|1,0,29999,0|1,0,3000,0|1,0,0,1|1,0,10000,0|1,0,29999,0NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,2|NORMAL,2|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,0
+energyCALM,dani|~,beto|FAST,dani|FAST,~|FAST,beto|~,~|FAST,beto|~,eva10|1|2|3|4|5|6|7
+tail73,1,0,0,9.35|4,1,1,0,-5.3|5,0,0,0,-9.1|6,1,1,1,-6.1510|1|0|1|2|3|4|5
+pull_delta1.5|~0|50.0
+tieres10pop|rock11OFFes0~001~
+context_language~,1|x,1|es,1|~,1|~,1|en,1|es,0|~,03~,0,0
+few_known~|bachatabachata
+family_hintpoprock|rock|latin|latin|~|pop|~
+circle_familiesLilly Goodman,latin|Ana,urban|Dani,~|Marcos Witt,~|Hugo,~|Caro,~|Gala,~|Fito,~
+cap_unproven1
+choose1
+weakest21
+keep_style0
+pattern_shares
+seed_lanes6
+pattern~,0,Eva|cumbia,1, ANA |balada,0,Dani|salsa,1,~|worship,0,Ana|~,0,Marcos Witt|~,0,Ana|pop,0,Ana|rock,0, ANA |cumbia,0,~0|1|2|3|4|5|6|7|8|9
+inherited~|worship|pops3|s7s0s8|s8|s6|s4s0,worship|s4,pop|s6,pop|s8,pop
+study_artistsDani|Caro|Hugo|Lilly Goodman|Caro|Eva|Lilly Goodman|Eva|Fito1Caro
+space~|eva|fito|eva|fitoLilly Goodman0|1|2|3|4
+cap_artist~|eva|fito|eva|fitocaro0|1|2|3|4
+profiledani,Pop Latino|caro,Salsa y TropicalFuego (En Vivo),Beto,Marcos Witt|Noche de salsa, ANA ,Caro|Fuego (En Vivo),Dani,Caro|Noche de salsa,Gala|Baila bachata, ANA ,Marcos Witt|Love me now,Hugo,Lilly Goodman|Mi corazón,Gala,Gala|Amor eterno,Hugo|Amor eterno,Caro,Gala|Love me now,Gala|Jesús te ama,Lilly GoodmanFito~1|3|1|0.2727272727272727|1.0|christian|0.3333333333333333|pop latino|0.3333333333333333|salsa y tropical|0.3333333333333333|ana|beto|caro|dani|gala|hugo|lilly goodman|marcos witt
+faith_vote0,0,0,1,~~~|0|1|0|~
+faith_circle0,0,0,0,~~
+seed_song_faith~|0|000Noche de salsaHoly is the LordBaila bachata,Rock,2012-10-10Perreo~10,0
+joineds6,beto,cumbia,latin,1,0|s3,ana,~,rock,1,1|s2,lilly goodman,salsa,urban,0,1|s5,dani,worship,pop,1,0|s5,gala,cumbia,latin,0,0cumbia
+kept_seedss6,beto,cumbia,latin,1,0|s3,ana,~,rock,1,1|s2,lilly goodman,salsa,urban,0,1|s5,dani,worship,pop,1,0|s5,gala,cumbia,latin,0,0cumbiapopanas3|s6
+drift_seeds3|s6s7|s5s3
+off_styles6,cumbia,0|s3,~,1|s2,salsa,1|s5,worship,0|s5,cumbia,0cumbias5
+skipped_stylebachatacumbia~
+hour_bucket12
+artist_first~,0,1|cumbia,1,0cumbia1
+backingJesús te amaJesús te ama0
+style_namedJesús te amaJesús te amacumbia~
+momentFAST,1,20,1,1790000200000|CALM,1,19,0,1790000400000|~,1,21,0,1790000600000|~,1,10,0,1790000800000|CALM,0,5,1,1790001000000|CALM,1,1,1,1790001200000|CALM,1,9,1,1790001400000|FAST,0,8,0,1790001600000|FAST,1,22,1,1790001800000|CALM,1,11,1,1790002000000|CALM,1,16,1,1790005600000|CALM,0,6,0,1790005800000|FAST,1,17,0,1790006000000|FAST,1,14,1,1790006200000~|~|~|~|~|~|~|FOCUS|FOCUS|FOCUS|~|~|~|~
+burst1,0,9999,0|1,0,30000,1|1,0,3000,0|1,0,3000,0|0,1,29999,0|0,0,9999,0|0,0,29999,0|1,0,3000,0|0,0,30000,0|1,0,30000,0|0,0,9999,0|1,0,200000,0|1,0,29999,0|1,0,200000,0NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0
+energyFAST,~|~,evaBeto|Fito10|1
+tail63,1,0,1,-4.610|1|0|1|2|4|5
+pull_delta0.6|1.12|21.6999999999999993
+model1,2.0,1,1.0,0.0,0.9,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0|0,2.0,1,1.0,-0.3,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.3,0.0,-0.4,0.0,0.0,0.0,0.0,-0.2|1,2.0,0,1.0,1.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0,-1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0|0,2.0,0,1.0,0.0,0.0,0.7,-0.6,-1.0,0.0,0.0,-0.5,0.7,0.0,0.0,0.0,0.0,-0.5,0.5,0.0|0,0.5,1,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.4,0.8,0.0,0.0,-0.7,0.0,0.2,-0.6,0.2|0,1.0,1,1.0,0.0,0.0,0.0,0.0,-0.8,0.0,0.0,0.0,0.0,0.0,-1.0,0.4,0.0,0.0,0.6,0.0|0,1.0,1,1.0,0.0,0.0,0.0,-0.6,0.0,0.0,0.0,0.0,0.0,0.0,-0.1,0.0,0.0,1.0,0.0,0.0|0,1.0,0,1.0,0.0,0.0,0.0,-0.6,0.0,-0.9,0.0,0.0,0.0,-0.9,-1.0,0.0,0.0,0.2,0.0,0.4|1,1.0,0,1.0,1.0,0.0,-1.0,0.0,-1.0,1.0,0.0,0.0,-1.0,0.1,1.0,-0.4,-0.9,0.0,-1.0,0.0|0,0.5,0,1.0,-0.4,1.0,0.0,0.1,0.0,0.0,0.0,0.1,0.0,0.0,-1.0,0.0,0.0,0.0,1.0,-1.0|1,1.0,1,1.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0,-1.0,0.2,1.0,0.0,0.0,0.0,0.0,1.0,-0.9|0,1.0,0,1.0,0.0,0.0,0.0,0.0,-0.5,0.0,-0.4,0.0,0.0,0.0,0.0,1.0,-1.0,0.0,0.0,0.0|0,2.0,0,1.0,0.0,0.0,0.0,0.0,0.0,-0.1,-1.0,-1.0,0.0,0.0,-0.4,0.0,-1.0,0.0,0.0,0.0|1,0.5,1,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.5,0.0,0.0,0.2,0.7,0.0,0.0,0.0,0.3|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,-0.3,0.0,-0.4,0.0,0.1,0.0,0.0,0.0,0.0,0.0,-0.7|1,0.5,1,1.0,-1.0,0.0,1.0,0.0,0.0,-0.9,0.0,-0.9,0.0,-0.9,0.4,0.0,0.0,0.0,0.8,0.3|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.6,0.9,-1.0|0,1.0,1,1.0,0.0,-0.6,0.0,0.0,0.0,-0.2,-0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,2.0,0,1.0,0.0,0.0,-1.0,0.2,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.4|0,2.0,1,1.0,0.0,-0.4,-0.7,1.0,0.0,0.0,0.0,0.0,-0.6,0.1,0.3,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-1.0,0.0,1.0,-1.0,-0.5,0.0,0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,-0.3,0.0,0.0,0.0,0.8,0.0,0.0,0.0,0.0,0.0,1.0,0.0,1.0|0,2.0,1,1.0,0.0,0.0,0.0,0.1,0.5,0.0,0.0,0.5,1.0,0.3,0.0,0.0,-0.8,0.0,0.0,0.3|0,1.0,0,1.0,0.0,0.0,0.0,0.0,-0.8,-0.7,0.0,0.0,0.0,0.4,0.0,0.0,0.1,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,-0.4,1.0,0.0,0.0,0.0|1,1.0,1,1.0,0.7,0.0,0.0,-1.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0|0,0.5,0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7,0.6,0.0,0.0,-1.0,0.0,0.0,-1.0,0.0|0,2.0,1,1.0,-0.5,0.5,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.6,0.0,0.0|0,0.5,0,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,-0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,0,1.0,1.0,1.0,0.1,0.0,0.0,0.0,-0.7,0.0,0.1,0.0,0.4,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,0.0,-0.6,0.0,0.8,0.0,0.0,0.0,0.0,0.0,1.0,0.0,-1.0,0.1,0.0,-1.0,-1.0|1,1.0,1,1.0,0.4,0.1,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.6,0.0,-1.0,0.0,-0.6,-0.8,0.0|0,1.0,1,1.0,-0.4,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,-0.1|0,1.0,0,1.0,0.0,0.9,0.0,0.0,1.0,0.0,0.0,0.0,-0.5,0.8,0.4,0.0,0.0,0.9,0.0,0.0|0,0.5,1,1.0,0.0,-0.3,0.0,0.0,0.0,0.0,-1.0,1.0,0.0,0.0,0.0,-0.7,1.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.4,0.0,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,-0.6,0.2,-0.6,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.6,0.0,0.0,-0.1,0.0,0.3,-1.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,-0.2,-0.5,0.6,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,-1.0,1.0,0.0,-1.0|0,1.0,1,1.0,0.0,0.0,0.0,-0.6,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.9,0.0|0,1.0,0,1.0,-0.1,-0.2,-0.1,0.0,1.0,1.0,0.0,0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.3,-1.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.7,0.0,0.5,0.0,0.3,0.6|0,2.0,1,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.8,-0.9,0.0,0.0,0.0,0.0,-0.5,-1.0,-1.0,0.0|1,0.5,1,1.0,0.8,0.0,0.0,1.0,0.3,0.0,-0.9,-0.2,0.0,0.0,0.0,0.0,-1.0,0.7,0.4,-0.8|0,0.5,1,1.0,0.0,-0.6,0.0,-1.0,0.0,-0.6,-0.7,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.4|0,1.0,1,1.0,-0.6,-0.8,0.0,0.0,0.0,0.0,0.4,0.0,0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,-0.3,-1.0,0.0,0.0,0.0,0.0,0.0,0.2,-1.0,0.0,1.0,0.0,1.0|1,2.0,0,1.0,0.4,-0.6,0.0,0.0,-1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.7,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.6,0.0,0.0,0.0,0.9,0.0,0.0,-1.0|0,2.0,1,1.0,0.0,0.0,0.0,-0.9,-0.8,0.0,-1.0,0.0,0.0,0.0,-0.2,-0.9,0.0,-1.0,0.0,0.0|0,2.0,1,1.0,0.0,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.2,-0.2,0.0,0.0,0.0,1.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,-0.3,0.0,0.0,0.0,0.0,0.4,0.0|1,0.5,1,1.0,1.0,1.0,0.0,-0.8,0.0,0.0,0.1,-0.5,0.0,0.0,0.1,0.0,0.0,0.0,0.0,-0.7|0,1.0,1,1.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.8,-0.5,-0.8,0.0,0.0,0.0,1.0|0,2.0,1,1.0,0.0,0.0,0.9,-0.8,-1.0,-0.3,0.0,0.0,0.0,0.0,-1.0,0.9,0.0,0.0,0.0,-0.6|1,0.5,1,1.0,0.8,0.0,0.0,0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.3,-1.0,0.0,0.0|1,1.0,1,1.0,0.0,1.0,0.0,0.0,0.1,0.0,1.0,0.0,0.0,0.0,1.0,0.0,-0.2,0.0,0.0,0.0|0,0.5,0,1.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.7,0.0,0.0,0.0,0.5,-0.2,0.0,-0.4,0.0|1,1.0,1,1.0,0.7,0.0,0.2,0.0,1.0,-1.0,0.0,0.0,-0.3,0.0,0.0,0.0,-1.0,0.9,0.0,-0.7|0,2.0,0,1.0,0.0,0.0,0.0,-0.4,0.3,0.0,0.0,0.0,0.0,-1.0,0.0,-0.8,0.0,0.0,0.0,0.0|0,0.5,1,1.0,-0.5,-1.0,0.0,0.0,0.2,0.0,0.0,-0.2,0.0,-0.5,0.0,0.0,0.0,0.0,0.0,0.9|0,1.0,1,1.0,0.0,1.0,-1.0,-1.0,-1.0,-0.7,0.0,0.0,1.0,0.0,0.0,0.0,-0.6,-1.0,0.0,0.0|1,1.0,1,1.0,0.0,-0.7,0.0,0.0,0.0,0.7,0.0,0.0,0.0,0.0,0.0,-0.3,0.0,0.0,1.0,0.01.0,-0.3,0.1,-0.3,-0.3,-0.5,-0.2,-0.2,0.3,0.7,0.2,-0.5,0.2,0.6,0.7,0.1,0.91|0.24810190798415094|-1.005225569193663
+memoriess3,Beto,s0,Ana,1,1772806400000|s0,Hugo,s0, ANA ,0,1773324800000|s0,Dani,s2,Ana,1,1773324800000|s0,Fito,s0,Caro,1,1773929600000|s0,Lilly Goodman,s0,Gala,1,1774016000000|s0,Caro,s3,Dani,0,1774188800000|s3,Fito,s3, ANA ,1,1774448000000|s0,Dani,s1,Ana,0,1774793600000|s3,Hugo,s3,Lilly Goodman,1,1774880000000|s1,Hugo,s1,Beto,1,1774880000000|s0,Gala,s0,Dani,0,1775916800000|s2,Gala,s2,Beto,1,1776003200000|s2,Eva,s2,Lilly Goodman,1,1776608000000|s0, ANA ,s1,Hugo,1,1777385600000|s2,Dani,s1,Dani,1,1777644800000|s3,Gala,s0,Gala,0,1778076800000|s0, ANA ,s3,Gala,0,1778595200000|s1,Lilly Goodman,s0, ANA ,0,1778681600000|s1,Beto,s2,Lilly Goodman,1,1779027200000|s0,Eva,s1,Marcos Witt,1,1779718400000|s2,Fito,s2,Dani,1,1780496000000|s1,Dani,s1, ANA ,1,1780496000000|s0,Eva,s1,Eva,1,1780755200000|s3,Beto,s3,Gala,0,1781446400000|s0,Dani,s1,Gala,1,1781446400000|s0,Fito,s2,Caro,1,1781532800000|s2,Lilly Goodman,s0,Beto,0,1782137600000|s3,Eva,s1,Dani,1,1782310400000|s2,Marcos Witt,s3,Lilly Goodman,0,1782396800000|s0,Dani,s2,Ana,1,1783174400000|s0,Dani,s2,Gala,1,1783692800000|s2,Fito,s1,Hugo,1,1784124800000|s2,Hugo,s0,Lilly Goodman,0,1784902400000|s1,Lilly Goodman,s0, ANA ,0,1785075200000|s0,Fito,s3,Lilly Goodman,1,1785420800000|s1,Ana,s3,Beto,1,1785593600000|s3,Ana,s1,Fito,0,1785852800000|s2,Dani,s0,Lilly Goodman,1,1785939200000|s0,Hugo,s2,Eva,1,1787235200000|s1,Eva,s1, ANA ,1,1789481600000gala,Alternative|ana,Dances2,Marcos Witt,Noche de salsa|s2,Ana,Fuego (En Vivo)|s3,Marcos Witt,Mi corazón|s2,Hugo,Dios es bueno|s2,Dani,Heart of rock|s2,Eva,Holy is the Lords0||0.0,0.0|0.0,0.19999999999999998|0.0,0.0|0.0,0.0|0.0,0.13999999999999999|0.0,0.0
+tastes0,Baila bachata,180,0,~,~,UC2:Ana;UCfito:Fito|s1,One,180,0,al4,~,UCmarcos witt:Marcos Witt|s2,Dios es bueno,240,1,al3,1788099200000,UC2:Ana|s3,Baila bachata,180,0,~,1789740800000,UCeva:Eva|s4,Jesús te ama,240,1,al2,~,UChugo:Hugo;UCcaro:Caro|s5,Dios es bueno,0,0,al0,1785766400000,UCdani:Dani|s6,Heart of rock,240,0,~,1789395200000,UChugo:Hugo|s7,Baila bachata,0,1,~,~,UC2:Ana|s8,Noche de salsa,0,0,~,1790000000000,UCcaro:Caro|s9,Heart of rock,180,0,al2,1781878400000,UCgala:Gala|s10,One,240,0,~,1783088000000,UCana:Ana|s11,Holy is the Lord,180,0,~,1784470400000,UCeva:Eva|s12,Baila bachata,0,0,al1,1787580800000,UCgala:Gala;UCgala:Gala|s13,Holy is the Lord,0,0,~,1785852800000,UCfito:Fitos8,1784571200000,22290s0s12UCfitos4,UCana,Ana,1789445600000,28074,180000|s2,UChugo,Hugo,1788844400000,30224,180000|s10,UCcaro,Caro,1788610400000,1826,180000|s7,~,Ana,1787422400000,7487,180000s3,UC2,Ana,1789985600000|s11,UC2,Ana,1788070400000|s9,UCmarcos witt,Marcos Witt,1788704000000|s3,UCbeto,Beto,1787408000000|s8,UCdani,Dani,1784819600000UCeva,Eva,~marcos witt,Dance|gala,Worship|ana,Urbano latino|caro,Hip-Hop/Rap-1000000.0|0.7017766952966369|2.162549281510642|1.0|1.7470069358068763|0.7125601979978802|0.5768314367999864|1.7625492815106418|0.5576152238856127|0.0|0.3282375488211155|1.0|0.0|0.0|0.9591774137083258|0.7017766952966369|1.3591774137083257|1.0|1.3970069358068762|0.7125601979978802|0.5768314367999864|0.9591774137083258|0.5576152238856127|0.0|0.9591774137083258|1.0|0.0|0.0|0.3273419309666606|0.1|0.10995177990297816|0.2500481583983042|0.8|0.0|0.0|0.4614651494399892|0.0|0.3414213562373095|0.0|0.5|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.5|0.5
+song_maps49,1790000200000,180000|s4,1790000400000,180000|s9,1790000600000,180000|s19,1790000800000,180000|s22,1790001000000,180000|s21,1790001200000,180000|s69,1790001400000,180000|s24,1790001600000,180000|s15,1790001800000,180000|s28,1790012600000,180000|s32,1790012800000,180000|s3,1790013000000,180000|s64,1790013200000,180000|s57,1790013400000,180000|s17,1790013600000,180000|s13,1790013800000,180000|s9,1790014000000,180000|s21,1790014200000,180000|s4,1790025000000,180000|s10,1790025200000,180000|s41,1790025400000,180000|s1,1790036200000,180000|s69,1790047000000,180000|s17,1790047200000,180000|s55,1790058000000,180000|s4,1790058200000,180000|s13,1790058400000,180000|s48,1790058600000,180000|s64,1790058800000,180000|s11,1790059000000,180000|s22,1790059200000,180000|s39,1790059400000,180000|s50,1790059600000,180000|s52,1790059800000,180000|s69,1790060000000,180000|s58,1790060200000,180000|s8,1790071000000,180000|s46,1790071200000,180000|s54,1790071400000,180000|s32,1790082200000,180000|s2,1790082400000,180000|s33,1790082600000,180000|s17,1790082800000,180000|s63,1790093600000,180000|s38,1790093800000,180000|s33,1790094000000,180000|s42,1790094200000,180000|s40,1790094400000,180000|s40,1790094600000,180000|s16,1790094800000,180000|s53,1790095000000,180000|s36,1790095200000,180000|s31,1790095400000,180000|s30,1790106200000,180000|s64,1790106400000,180000|s49,1790106600000,180000|s25,1790106800000,180000|s46,1790107000000,180000|s30,1790107200000,180000|s53,1790107400000,180000|s67,1790107600000,180000|s56,1790107800000,180000|s35,1790108000000,180000|s3,1790108200000,180000|s45,1790108400000,180000|s3,1790108600000,180000|s6,1790108800000,180000|s59,1790109000000,180000|s38,1790119800000,180000|s21,1790120000000,180000|s68,1790120200000,180000|s33,1790120400000,180000|s38,1790120600000,180000|s59,1790120800000,180000|s6,1790121000000,180000|s3,1790121200000,180000|s34,1790121400000,180000|s16,1790121600000,180000|s6,1790121800000,180000|s54,1790122000000,180000|s52,1790122200000,180000|s3,1790122400000,180000|s51,1790133200000,180000|s42,1790133400000,180000|s43,1790133600000,180000|s10,1790133800000,180000|s46,1790134000000,180000|s63,1790134200000,180000|s27,1790134400000,180000|s19,1790134600000,180000|s21,1790134800000,180000|s50,1790135000000,180000|s8,1790135200000,180000|s66,1790135400000,180000|s24,1790135600000,180000|s16,1790135800000,180000|s35,1790136000000,180000|s18,1790136200000,180000|s19,1790136400000,180000|s4,1790136600000,180000|s2,1790136800000,180000|s4,1790137000000,180000|s61,1790137200000,180000|s1,1790137400000,180000|s25,1790137600000,180000|s58,1790137800000,180000|s27,1790138000000,180000|s11,1790138200000,180000|s67,1790138400000,180000|s34,1790138600000,180000|s43,1790138800000,180000|s19,1790139000000,180000|s20,1790139200000,180000|s4,1790139400000,180000|s34,1790139600000,180000|s37,1790139800000,180000|s59,1790140000000,180000|s19,1790140200000,180000|s42,1790151000000,180000|s27,1790151200000,180000|s40,1790162000000,180000|s14,1790172800000,180000|s22,1790173000000,180000|s52,1790183800000,180000|s33,1790184000000,180000|s54,1790184200000,180000|s43,1790184400000,180000|s32,1790184600000,180000|s2,1790184800000,180000|s35,1790185000000,180000|s29,1790185200000,180000|s27,1790185400000,180000|s28,1790185600000,180000|s53,1790185800000,180000|s27,1790186000000,180000|s40,1790186200000,180000|s26,1790186400000,180000|s39,1790197200000,180000|s6,1790208000000,180000|s53,1790208200000,180000|s30,1790208400000,180000|s30,1790208600000,180000|s38,1790208800000,180000|s57,1790209000000,180000|s21,1790209200000,180000|s30,1790209400000,180000|s27,1790209600000,180000|s61,1790209800000,180000|s10,1790210000000,180000|s62,1790210200000,180000|s13,1790210400000,180000|s56,1790210600000,180000|s43,1790210800000,180000|s47,1790221600000,180000|s17,1790221800000,180000|s45,1790222000000,180000|s34,1790222200000,180000|s54,1790222400000,180000|s62,1790222600000,180000|s39,1790222800000,180000|s31,1790223000000,180000|s5,1790223200000,180000|s7,1790223400000,180000|s59,1790223600000,180000|s46,1790223800000,180000|s59,1790234600000,180000|s61,1790234800000,180000|s48,1790235000000,180000|s44,1790235200000,180000|s58,1790235400000,180000|s7,1790235600000,180000|s57,1790235800000,180000|s18,1790236000000,180000|s67,1790236200000,180000|s24,1790236400000,180000|s57,1790236600000,180000|s14,1790236800000,180000|s29,1790237000000,180000|s25,1790237200000,180000|s55,1790237400000,180000|s28,1790237600000,180000|s53,1790237800000,180000|s20,1790238000000,180000|s29,1790238200000,180000|s3,1790238400000,180000|s18,1790238600000,180000|s17,1790238800000,180000|s62,1790239000000,180000|s27,1790249800000,180000|s43,1790250000000,180000|s37,1790260800000,180000|s5,1790261000000,180000|s5,1790271800000,180000|s37,1790272000000,180000|s4,1790282800000,180000|s47,1790283000000,180000|s25,1790283200000,180000|s49,1790283400000,180000|s38,1790283600000,180000|s64,1790283800000,180000|s10,1790284000000,180000|s33,1790284200000,180000|s41,1790284400000,180000|s33,1790284600000,180000|s54,1790284800000,180000|s12,1790285000000,180000|s34,1790295800000,180000|s59,1790296000000,180000|s54,1790296200000,180000|s29,1790296400000,180000|s13,1790296600000,180000|s46,1790296800000,180000|s52,1790297000000,180000|s28,1790297200000,180000|s54,1790308000000,180000|s62,1790308200000,180000|s37,1790308400000,180000|s39,1790308600000,180000|s28,1790308800000,180000|s37,1790309000000,180000|s63,1790309200000,180000|s62,1790309400000,180000|s69,1790309600000,180000|s12,1790309800000,180000|s62,1790310000000,180000|s19,1790310200000,180000|s16,1790310400000,180000|s58,1790310600000,180000|s19,1790310800000,180000|s67,1790311000000,180000|s36,1790311200000,180000|s43,1790311400000,180000|s50,1790311600000,180000|s8,1790311800000,180000|s39,1790312000000,180000|s65,1790312200000,180000|s23,1790312400000,180000|s48,1790312600000,180000|s45,1790312800000,180000|s34,1790323600000,180000|s4,1790323800000,180000|s39,1790324000000,180000|s11,1790334800000,180000|s15,1790335000000,180000|s46,1790335200000,180000|s24,1790335400000,180000|s60,1790335600000,180000|s54,1790346400000,180000|s19,1790346600000,180000|s51,1790346800000,180000|s40,1790347000000,180000|s27,1790347200000,180000|s6,1790347400000,180000|s59,1790347600000,180000|s0,1790347800000,180000|s17,1790348000000,180000|s30,1790348200000,180000|s59,1790348400000,180000|s47,1790348600000,180000|s27,1790348800000,180000s17,1790008000000|s53,1790014000000|s55,1790018600000|s4,1790050800000|s20,1790042000000|s26,1790040800000|s40,1790056400000|s25,1790031000000|s65,1790014400000|s24,1790049000000|s45,1790002000000|s3,1790054000000|s64,1790013200000|s32,1790006000000|s17,1790058600000|s76,1790059600000|s30,1790000400000|s52,1790041400000|s16,1790029800000|s16,1790032600000|s26,1790054000000|s25,1790045600000|s43,1790024400000|s43,1790027000000|s19,1790058600000|s22,1790026800000|s2,1790053000000|s47,1790009400000|s43,1790004400000|s19,1790033000000|s39,1790053400000|s75,1790031200000|s70,1790011600000|s74,1790021000000|s1,1790003200000|s36,1790052800000|s27,1790033600000|s57,1790034200000|s38,1790011600000|s31,1790025600000s29,singer 7|s40,singer 7|s25,singer 6s26,nobody|s49,~|s67,~|s23,nobody|s73,nobody|s18,Singer 3|s89,nobody|s38,nobody|s14,~|s47,~|s4,~|s52,Singer 30.0|0.05984044854994863|0.03068387182429433|0.0|0.0|0.12759371619904414|0.0|0.108754574386694|0.12510857707820833|0.0|0.06177804677281529|0.03147907002130523
+tieren0010OFFx0latin100~
+context_languagex,0|es,0|~,13~,0,0
+few_known~|~|bachata|balada
+family_hint
+circle_familiesAna,latin|Marcos Witt,latin|Beto,urban|Lilly Goodman,~|Hugo,~|Eva,~eva|ana|gala|beto
+cap_unproven1|3|1|0|3|3|~|000|2|3|6|7
+choose1|3|1|0|3|3|~|00|0|0|1|0|0|0|003|7
+weakest1|3|1|0|3|3|0|00|0|0|1|0|0|0|0300|1|2|3|4|5|6|7
+keep_style1|3|1|0|3|3|~|00|1|0|0|1|0|0|110|1100|1|2|3|4|6|7
+pattern_shares
+seed_lanes4
+patternbalada,1,~|~,0,Caro|~,0, ANA |corridos,0,Marcos Witt|trap,0,Eva|salsa,0,Gala|~,1,~|trap,0,Dani0|1|2|3|4|5|6|7
+inherited~|~|cumbias0|s8s5|s3|s7|s2|s2s2|s5s2,cumbia
+study_artists3
+spacecaro|caro|caro|fito|eva|caro|dani|beto|eva|fito|daniEva0|3|4|1|6|7|2|8|9|5|10
+cap_artistcaro|caro|caro|fito|eva|caro|dani|beto|eva|fito|dani0|1|3|4|6|7|8|9|10
+profilehugo,Salsa y Tropical|ana,Alternative|fito,Salsa y Tropical|gala,Rock|caro,Salsa y TropicalLove me now,Fito,Lilly Goodman|Fuego (En Vivo),Caro|Heart of rock,Marcos Witt,Lilly Goodman|Jesús te ama,Caro,GalaBetochristian & gospel1|2|1|0.75|8.0|christian|0.3333333333333333|salsa y tropical|0.6666666666666666|caro|fito|gala|lilly goodman|marcos witt
+faith_vote~,1,~,0,1Dance1|0|1|0|0
+faith_circle0,1,~,~,~|1,1,0,0,~|~,0,1,1,~~
+seed_song_faith~|0|~11Baila bachata~Fuego (En Vivo),Hip-Hop/Rap,1999-01-01|Noche de salsa,Música Mexicana,2005-05-05|Heart of rock,Hip-Hop/Rap,2005-05-05|Dios es bueno,~,2020-02-02Mi corazónFuego (En Vivo)00,1
+joineds1,beto,worship,pop,0,1|s5,caro,cumbia,pop,0,0|s6,caro,cumbia,~,0,1|s2,fito,bachata,urban,0,1|s1,caro,bachata,latin,0,1|s6,hugo,salsa,latin,0,1|s7,~,~,~,1,0
+kept_seedss1,beto,worship,pop,0,1|s5,caro,cumbia,pop,0,0|s6,caro,cumbia,~,0,1|s2,fito,bachata,urban,0,1|s1,caro,bachata,latin,0,1|s6,hugo,salsa,latin,0,1|s7,~,~,~,1,0latinfito
+drift_seeds6|s1|s6now
+off_styles1,worship,0|s5,cumbia,1|s6,cumbia,0|s2,bachata,0|s1,bachata,1|s6,salsa,0|s7,~,0
+skipped_style~
+hour_bucket121
+artist_firstsalsa,0,00
+backingHoly is the LordOne0
+style_namedHoly is the LordOne~
+momentCALM,0,19,0,1790000200000|FAST,0,16,0,1790000400000|CALM,1,22,0,1790000600000|FAST,1,22,1,1790004200000|~,1,10,0,1790004400000|FAST,0,18,1,1790004600000|~,0,6,0,1790004800000|CALM,1,4,1,1790005000000|CALM,0,6,1,1790005200000|CALM,0,2,0,1790005400000|~,0,10,0,1790005600000|~,1,18,0,1790005800000|FAST,0,13,1,1790006000000|FAST,1,18,0,1790006200000~|~|~|~|~|~|~|~|~|~|~|~|~|~
+burst1,0,30000,0|1,0,30000,0|1,0,30000,0|1,0,9999,1|1,0,30000,0|1,0,9999,0|1,0,30000,1|1,0,3000,0|1,0,200000,1|0,1,200000,0|1,0,29999,0|0,0,0,0|0,0,200000,0|0,1,30000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0
+energy~,dani|CALM,anaGala|Caro10|1
+tail53,1,0,0,-2.651~
+pull_delta0.0|~3|50.0
+tier~1111MATCH~0~000~
+context_languagees,0|~,00es,0,1
+few_knownsalsa|salsasalsa
+family_hintrocklatin|~|~|latin|~|rock
+circle_familiesLilly Goodman,latin|Dani,latin| ANA ,~|Caro,latin|Gala,urban|Hugo,urbanfito|hugo|lilly goodman|ana|beto|eva
+cap_unproven3|~|2|460|1|2|3
+choose3|~|2|40|0|0|162|0|3
+weakest3|0|2|40|0|0|1363
+keep_style3|~|2|40|1|1|11011|2|3
+pattern_sharestrap,0.45|balada,0.65|bachata,0.95bachata,0.4634146341463415|balada,0.3170731707317074|trap,0.21951219512195125
+seed_lanestrap,0.45|balada,0.65|bachata,0.9510bachata|balada|trap|bachata|balada|bachata|trap|bachata|balada|bachata
+patterntrap,0.45|balada,0.65|bachata,0.95rock,0,Gala|salsa,0,~|cumbia,0,Beto|~,0,~|bachata,0,Beto|salsa,1,Beto|trap,1,Dani4|5|6|0|1|2|3
+inheritedreggaeton|~|corridoss1s3|s1|s2s1,reggaeton
+study_artistsHugo|Gala|Eva|Caro|Fito|Fito1Fito
+spacefito|dani|caro|beto|caro|beto|dani|beto|beto|~|dani|dani|evaLilly Goodman|Caro0|1|2|3|6|4|5|9|10|12|7|11|8
+cap_artistfito|dani|caro|beto|caro|beto|dani|beto|beto|~|dani|dani|evalilly goodman0|1|2|3|4|5|6|9|12
+profileana,Dance|lilly goodman,Urbano latino|hugo,Hip-Hop/Rap|eva,AlternativeHoly is the Lord,Dani,Gala|Mi corazón,Gala|Noche de salsa,Hugo|Mi corazón,Beto|Holy is the Lord,Hugo|Heart of rock,Dani,Fito|Holy is the Lord,Gala,Marcos WittDani~0|1|0|0.2857142857142857|0.0|hip-hop/rap|1.0|beto|dani|fito|gala|hugo|marcos witt
+faith_vote1,~,0,~,~Worship~|0|1|0|1
+faith_circle~,1,0,1,~|1,0,~,~,~|~,0,~,0,~|0,~,1,0,~~
+seed_song_faith~|0|111Love me nowDios es buenoHoly is the Lord,Música Mexicana,1999-01-01|Amor eterno,Urbano latino,~Jesús te amaOne1,1
+joineds3,caro,bachata,pop,0,0worship|salsa
+kept_seedss3,caro,bachata,pop,0,0worship|salsaeva
+drift_seeds6|s7|s3|s5|s1now
+off_styles3,bachata,0worship|salsas3
+skipped_stylesalsa|bachata|bachataworship|salsabachata
+hour_bucket202
+artist_first~,0,0|~,0,1|~,1,1worship|salsa0
+backingJesús te amaFuego (En Vivo)0
+style_namedJesús te amaFuego (En Vivo)worship|salsa~
+momentFAST,0,10,1,1790000200000|CALM,1,17,0,1790000400000|FAST,0,19,1,1790000600000|CALM,1,20,0,1790000800000|FAST,1,18,0,1790001000000|FAST,1,17,1,1790001200000|CALM,0,23,1,1790001400000|CALM,1,23,1,1790001600000|~,0,15,1,1790001800000|CALM,1,0,1,1790002000000|~,0,7,1,1790002200000|~,1,6,0,1790002400000|~,0,2,0,1790002600000|CALM,1,19,0,1790002800000~|~|~|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS
+burst0,0,29999,0|1,0,29999,0|1,0,0,0|1,0,10000,0|1,0,30000,1|1,0,0,0|1,0,30000,0|0,0,10000,0|0,1,10000,1|0,1,3000,0|1,0,30000,0|1,0,0,0|1,0,29999,0|1,0,10000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0
+energyCALM,caro|CALM,eva|~,dani|~,dani|~,~|FAST,betoAna00|1|2|3|4|5
+tail83,0,0,0,-1.0|4,0,0,0,5.0|5,1,0,0,-0.55|6,0,0,0,-2.3|7,1,0,0,-9.3512|0|0|1|2|3|4|7|6|5
+pull_delta-3.0|-2.73|1-1.0
+tieren0011OFFes0latin100~
+context_language0~,0,0
+few_known~|~|salsa
+family_hintlatin|rock|~|latin|~|rock|urbanlatin|rock|urban
+circle_familiesBeto,latin|Beto,~|Gala,urban|Fito,latin|Marcos Witt,urban|Eva,~|Marcos Witt,~|Hugo,~|Ana,urban|Lilly Goodman,~eva|beto|ana
+cap_unproven0|~|1|3|170|1|2|3|4
+choose0|~|1|3|11|1|0|1|070|2|4|3
+weakest0|0|1|3|11|1|0|1|027
+keep_style0|~|1|3|10|0|0|0|100|1|2|4
+pattern_sharesbachata,0.95|worship,0.0bachata,1.0
+seed_lanesbachata,0.95|worship,0.05bachata|bachata|bachata|bachata|bachata
+patternbachata,0.95|worship,0.0balada,0,Eva0
+inheritedtrap|~|worships1s1|s0|s1s0,worship|s1,trap
+study_artistsCaro|Dani|Fito| ANA |Hugo|Ana|Caro1Caro
+space ANA 
+cap_artistlilly goodman
+profilebeto,Urbano latino|caro,Urbano latinoBetohip-hop/rap~
+faith_vote1,0,~,~,~~1|0|0|0|~
+faith_circle0,1,0,1,~|~,~,0,0,0|~,~,~,1,~|1,0,1,1,~|1,1,~,0,~|0,0,1,~,~1
+seed_song_faith~|~|~00Noche de salsaLove me nowBaila bachata,Worship,2020-02-02|Love me now,~,2012-10-10Jesús te ama~~,1
+joineds6,fito,salsa,~,0,1|s4,beto,cumbia,pop,0,1|s1,~,bachata,~,0,1|s6,hugo,worship,urban,0,0|s6,~,~,pop,0,1|s5,~,~,~,0,1|s5,~,~,~,0,0|s2,ana,cumbia,pop,1,1cumbia|bachata
+kept_seedss6,fito,salsa,~,0,1|s4,beto,cumbia,pop,0,1|s1,~,bachata,~,0,1|s6,hugo,worship,urban,0,0|s6,~,~,pop,0,1|s5,~,~,~,0,1|s5,~,~,~,0,0|s2,ana,cumbia,pop,1,1cumbia|bachatas2
+drift_seeds2s5|s5|s1|s2s2
+off_styles6,salsa,0|s4,cumbia,0|s1,bachata,0|s6,worship,0|s6,~,0|s5,~,1|s5,~,0|s2,cumbia,1cumbia|bachatas6
+skipped_stylecumbia|bachata~
+hour_bucket60
+artist_firstbachata,0,0|cumbia,1,0|bachata,1,1|cumbia,0,0cumbia|bachata1|0|3
+backingOneJesús te ama0
+style_namedOneJesús te amacumbia|bachata~
+momentFAST,0,19,1,1790003600000|FAST,1,12,1,1790003800000|CALM,1,1,0,1790004000000|FAST,1,21,1,1790004200000|~,0,2,1,1790004400000|CALM,0,5,1,1790004600000|FAST,0,12,1,1790004800000|~,1,4,1,1790005000000|CALM,0,2,1,1790005200000|~,1,11,0,1790005400000|FAST,1,16,0,1790005600000|CALM,1,21,1,1790005800000|FAST,1,23,0,1790006000000|CALM,1,16,0,1790006200000~|~|~|~|~|~|~|~|PARTY|PARTY|PARTY|PARTY|PARTY|PARTY
+burst1,0,29999,1|0,0,30000,1|0,0,3000,1|1,0,30000,0|0,0,30000,0|0,0,200000,0|1,0,9999,0|0,0,10000,0|1,0,3000,0|1,0,200000,0|0,1,0,0|1,0,9999,1|0,1,9999,0|0,1,9999,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,0
+energyCALM,caro|FAST,dani|~,ana|~,beto|FAST,dani10|1|2|3|4
+tail73,1,0,1,-9.2|4,1,0,0,-8.300|1|0|1|2|4|5|6
+pull_delta-3.0|-1.22|310.9
+tier~1001UNKNOWNes1urban1002
+context_language~,0|x,0|es,0|es,1|~,0|es,1|en,1|es,02~,1,0
+few_known~|~|salsa
+family_hintcumbialatin|rock|~|latin|~|rock|pop
+circle_familiesBeto,latin|Caro,urban|Ana,latin|Eva,~|Dani,~|Hugo,~|Eva,urban|Eva,~caro|eva
+cap_unproven4|4|~40|1|2
+choose4|4|~1|0|140|1
+weakest4|4|01|0|104
+keep_style4|4|~1|0|110|11|1210|2
+pattern_sharestrap,0.1|salsa,0.7|balada,0.95|rock,0.4balada,0.4418604651162791|salsa,0.3255813953488372|rock,0.186046511627907|trap,0.04651162790697675
+seed_lanestrap,0.1|salsa,0.7|balada,0.95|rock,0.41balada
+patterntrap,0.1|salsa,0.7|balada,0.95|rock,0.4rock,0,Dani0
+inheritedreggaeton|corridos|bachatas4|s1|s6|s0s5|s6|s4s8|s2|s2|s8s0,reggaeton|s1,reggaeton|s2,bachata|s4,reggaeton|s5,corridos|s6,corridos|s8,bachata
+study_artists ANA |Beto|Beto|Marcos Witt|Ana|Lilly Goodman|Lilly Goodman|Fito|Ana|Fito|Fito2ANA|Fito
+space~|eva|eva|caro|caro|fito|beto|fito|betoCaro|Caro0|1|5|3|2|6|4|7|8
+cap_artist~|eva|eva|caro|caro|fito|beto|fito|beto0|1|2|3|4|5|6|7|8
+profilelilly goodman,Hip-Hop/RapAmor eterno,Marcos Witt|Amor eterno,Caro,EvaMarcos Wittworship0|0|0|0.0|0.0|caro|eva|marcos witt
+faith_vote0,~,0,~,~~0|0|0|1|~
+faith_circle~,0,~,1,~|~,1,0,1,~|0,1,~,0,~|0,1,1,0,~|1,1,~,0,~|1,~,~,0,~~
+seed_song_faith~|1|~00Fuego (En Vivo)Noche de salsaNoche de salsa,~,2020-02-02Fuego (En Vivo)~1,1
+joineds6,marcos witt,cumbia,rock,1,1|s0,~,bachata,latin,1,1|s4,beto,~,~,0,1|s7,~,~,rock,0,1|s1,~,bachata,rock,1,1bachata
+kept_seedss6,marcos witt,cumbia,rock,1,1|s0,~,bachata,latin,1,1|s4,beto,~,~,0,1|s7,~,~,rock,0,1|s1,~,bachata,rock,1,1bachatarocks1|s0
+drift_seeds1|s0s2|s3|s7s1
+off_styles6,cumbia,0|s0,bachata,0|s4,~,0|s7,~,0|s1,bachata,0bachatas6
+skipped_stylebachata~
+hour_bucket100
+artist_firstbachata,1,0|~,0,0|cumbia,0,0|cumbia,1,0|salsa,0,1bachata0|1
+backingAmor eterno~0
+style_namedAmor eterno~bachata~
+momentCALM,0,12,1,1790000200000|CALM,1,7,0,1790000400000|~,0,22,1,1790000600000|CALM,1,11,0,1790000800000|FAST,1,10,1,1790001000000|~,1,4,0,1790001200000|FAST,1,0,0,1790001400000|CALM,1,11,0,1790005000000|CALM,1,10,0,1790005200000|FAST,1,0,1,1790008800000|~,1,7,1,1790009000000|~,1,15,0,1790012600000|CALM,1,6,1,1790012800000|FAST,0,15,0,1790013000000~|~|~|~|~|~|~|~|~|~|~|~|~|~
+burst0,0,0,0|1,0,9999,0|0,0,9999,0|0,0,30000,0|1,0,29999,0|1,0,30000,0|1,0,10000,0|0,1,29999,0|0,0,200000,0|1,0,0,0|0,0,3000,0|0,0,0,0|1,0,9999,0|1,0,10000,0NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,1|NORMAL,2
+energyCALM,eva|CALM,beto|CALM,caro00|1|2
+tail133,1,0,0,-9.9|4,1,0,0,9.45|5,1,0,0,-8.65|6,1,0,0,9.6|7,1,0,0,7.2|8,1,0,0,-9.2|9,1,0,0,-7.5|10,1,1,0,-6.05|11,0,0,0,-8.050~
+pull_delta0.3|2.30|48.35
+model1,2.0,1,1.0,0.8,0.8,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,-0.9,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.2,0.0,1.0,0.0,0.0,-0.8,-1.0,-0.8,0.0,0.0,0.0,0.0,-1.0|0,0.5,1,1.0,0.0,-1.0,0.0,0.0,-0.8,0.0,-0.5,0.0,0.0,0.0,-0.1,0.0,0.0,0.1,0.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7,0.0,0.0,-0.3,0.0|0,1.0,1,1.0,0.0,-0.8,0.9,1.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0|0,0.5,1,1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-0.9,0.0,0.2,0.1,0.8,0.0,0.0,0.0,0.0|1,1.0,0,1.0,0.0,-1.0,0.6,1.0,0.6,0.1,0.0,0.0,0.0,0.0,-0.2,0.0,0.0,0.0,0.0,0.8|0,1.0,1,1.0,0.0,0.0,1.0,-0.8,-0.9,1.0,0.0,0.0,0.0,0.0,0.0,-0.3,0.8,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,1.0,-1.0,0.0,-1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,-0.5,0.6,0.0,0.0,1.0,-1.0,0.4,0.0,0.0,0.0,-0.3,0.0,-1.0,-1.0,0.0|0,0.5,1,1.0,0.0,0.0,-1.0,0.0,-1.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,1.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-1.0,0.0,0.0,-1.0,0.0,-0.8,-1.0,0.8,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,0,1.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,0.0,-0.2,0.8,0.0,0.6,0.0,-0.6,0.0|0,1.0,1,1.0,0.0,0.0,-0.7,0.0,0.0,0.0,0.0,0.0,0.0,-0.6,0.0,0.0,0.0,0.7,0.0,0.2|0,2.0,1,1.0,-0.4,-0.5,-1.0,0.0,0.0,0.0,1.0,0.0,0.7,0.0,0.0,0.0,-0.8,-1.0,0.0,0.5|0,0.5,1,1.0,0.0,-0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2,-0.1,0.6,0.0,0.6|1,0.5,1,1.0,1.0,0.0,0.0,0.0,0.0,-0.2,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,-0.8,0.0,0.0,0.0,0.0,-1.0,0.0,0.0|0,2.0,1,1.0,-1.0,1.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,-1.0,0.8,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,-0.5,0.0,-0.8,-1.0,0.0,1.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.5,-0.2,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,1.0,0.2,0.0,0.7,0.0,0.0,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,-0.4,1.0,0.0|1,1.0,1,1.0,0.0,-1.0,-1.0,1.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,-1.0,0.0|1,0.5,1,1.0,1.0,0.0,-0.2,0.0,0.0,0.0,0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.5,0.0,0.0,0.0,0.0,0.0,-0.7,0.0,0.0,-0.9,0.0,0.0,0.0,0.1,0.0,0.0|0,1.0,1,1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,-0.6,0.4,0.0|0,0.5,1,1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.1,0.0,0.0,1.0,0.6,-1.0,0.0,1.0|0,1.0,1,1.0,0.0,0.6,0.0,0.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,-0.7,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,1.0,0.4,0.0,0.0,0.0,0.0,0.0,0.0,-0.3,0.0,1.0,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.9,0.0,0.0,0.7,0.0,0.6,0.0,0.0,0.0,0.0,-1.0,-0.1,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.1,0.0,0.5,-0.6,0.0,0.0,0.0,0.0,0.0,0.0,-0.6,0.0,0.0,0.0|0,2.0,1,1.0,-1.0,-1.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.0,-0.4,0.0,1.0,0.0,0.0,-0.2,0.0|0,1.0,1,1.0,-1.0,0.2,0.5,0.0,0.0,0.0,0.6,0.0,-0.7,0.2,-0.1,0.8,0.0,0.0,0.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,-1.0,1.0,0.7,-1.0,0.0,0.0,0.5,1.0,1.0,0.0,0.0,0.0,0.0|1,2.0,0,1.0,0.3,-1.0,0.0,-0.2,-0.4,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,-0.2,-1.0,0.0|0,1.0,1,1.0,-0.2,0.0,0.0,0.0,0.0,0.0,-0.1,0.0,0.8,0.0,0.1,-1.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,-1.0,-0.7,0.0,0.0,-1.0,0.0,0.4,-0.9,0.0,0.9,0.0,0.0|0,1.0,0,1.0,0.0,1.0,0.0,0.0,-0.1,0.0,0.0,0.0,0.0,0.0,-0.7,0.0,0.0,0.0,0.0,-0.2|0,1.0,1,1.0,0.0,-0.3,0.0,1.0,-0.1,0.0,0.0,-1.0,0.0,0.0,0.0,1.0,1.0,0.0,0.5,0.8|0,2.0,1,1.0,0.0,0.0,1.0,0.3,-1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.7|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,1.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0|0,0.5,1,1.0,0.0,0.0,0.0,0.8,0.3,0.0,-1.0,-0.4,0.0,-0.5,0.0,0.0,0.0,-0.8,0.0,0.0|0,2.0,0,1.0,0.0,0.0,0.0,0.0,-0.3,0.0,0.0,0.7,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0|0,0.5,0,1.0,-1.0,0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.3|0,2.0,1,1.0,0.0,0.0,1.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0|1,1.0,1,1.0,0.9,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.2,0.0,0.0,-0.4,0.0,0.8,0.0,0.0|0,1.0,1,1.0,0.0,-1.0,0.0,0.0,0.0,0.0,-0.9,-0.6,0.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,-0.6,0.0,-1.0,1.0,0.0,0.0,-1.0,0.0,0.0,-1.0,0.0,0.5|1,2.0,1,1.0,1.0,1.0,0.0,0.0,0.4,0.0,0.7,0.0,0.1,0.0,0.0,0.0,0.0,1.0,0.0,-0.1|1,2.0,1,1.0,1.0,0.0,0.0,0.0,-1.0,-0.6,0.0,0.2,0.0,0.6,0.0,0.0,0.0,0.0,0.5,0.0|0,1.0,1,1.0,0.0,0.5,-0.5,-0.1,0.0,0.0,1.0,0.0,-1.0,0.0,-0.2,1.0,0.0,0.0,0.0,-1.0|0,1.0,0,1.0,0.0,-0.8,-0.3,0.0,0.0,0.5,0.5,0.0,1.0,0.0,-1.0,1.0,-0.1,0.5,0.0,0.0|0,1.0,1,1.0,0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.6,0.9,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7,0.0,-0.6,0.5,0.3,0.0,0.0,0.0|1,0.5,1,1.0,0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.5,-0.2,0.0,0.0|1,0.5,1,1.0,-1.0,1.0,-0.7,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,1.0,1.0,0.0,1.0,-1.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.5,-1.0,0.0,0.0,-0.4,0.0,0.0,-0.7,0.0,0.0,0.0|0,0.5,1,1.0,-0.6,0.0,0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.9,0.0,0.0|1,1.0,1,1.0,0.0,-0.8,0.0,0.0,1.0,-0.8,0.0,0.4,1.0,-0.7,0.0,0.0,0.0,-1.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.8,1.0,0.0,-1.0,0.0,0.1,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,-1.0,-0.7,0.0,0.0,0.0,0.4,0.0,0.0,0.0,0.0,-0.1,0.0|1,1.0,1,1.0,0.5,0.2,0.0,0.0,-0.9,0.0,0.1,0.0,0.0,-0.5,0.8,1.0,0.0,0.0,0.6,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,-0.8,0.2,0.0,1.0,0.0,0.0,0.0,0.5|0,2.0,1,1.0,-0.6,0.0,0.0,-0.5,0.0,0.0,0.0,-0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,0.5,0,1.0,0.0,-0.3,0.0,0.0,0.0,0.0,0.0,-0.6,0.0,0.0,-0.1,0.0,0.0,0.0,0.0,0.0|0,0.5,1,1.0,-0.7,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,1.0,0.5,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0|0,1.0,1,1.0,0.0,0.7,-0.6,0.0,0.0,-0.7,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,-1.0,0.0,0.0,-0.9,0.0,-1.0,0.0,0.0,0.0,0.2,1.0,0.0,0.0,0.0,0.01.0,-0.3,0.5,0.5,0.7,0.5,0.8,0.6,0.5,0.8,0.1,-0.2,-0.8,0.1,0.0,0.9,0.01|0.3209499831943408|-0.15829355843888004
+memoriess3,Hugo,s0,Caro,1,1772806400000|s2,Eva,s3,Beto,1,1774016000000|s1,Gala,s1,Gala,0,1774534400000|s1,Hugo,s3,Lilly Goodman,1,1775139200000|s2,Ana,s3,Hugo,1,1775916800000|s3,Caro,s3,Caro,0,1776176000000|s2,Dani,s1,Caro,1,1776176000000|s2,Caro,s1,Gala,1,1777212800000|s1, ANA ,s3,Hugo,0,1777644800000|s3,Gala,s1,Gala,1,1777817600000|s3,Ana,s3,Lilly Goodman,1,1778163200000|s2,Lilly Goodman,s0,Gala,0,1778681600000|s0,Caro,s3, ANA ,1,1779113600000|s0,Beto,s0,Beto,1,1779545600000|s1,Beto,s2,Marcos Witt,0,1780409600000|s1,Fito,s0,Fito,0,1781014400000|s2,Gala,s0,Eva,1,1781446400000|s0,Caro,s3,Hugo,1,1781705600000|s2,Gala,s2,Eva,1,1781964800000|s0, ANA ,s3,Dani,0,1781964800000|s0, ANA ,s2,Hugo,0,1782483200000|s0,Marcos Witt,s2,Fito,1,1784297600000|s1,Marcos Witt,s3,Fito,1,1784816000000|s2,Hugo,s2,Ana,1,1784816000000|s2,Fito,s3,Eva,1,1784902400000|s2,Dani,s1,Ana,1,1785075200000|s1,Beto,s0,Beto,1,1786025600000|s0,Eva,s0,Hugo,1,1786284800000|s1,Marcos Witt,s2,Beto,0,1786284800000|s3, ANA ,s2,Beto,1,1786371200000|s2,Hugo,s1,Lilly Goodman,0,1786716800000|s2,Ana,s2,Lilly Goodman,1,1787062400000|s1,Eva,s1,Beto,0,1787148800000|s2,Beto,s3,Eva,1,1787235200000|s2, ANA ,s1,Gala,1,1787321600000|s1,Dani,s2,Marcos Witt,1,1787321600000|s2,Gala,s3,Ana,0,1788617600000|s0,Eva,s1,Eva,1,1789308800000|s0,Caro,s1,Ana,1,1789308800000|s1, ANA ,s3,Gala,1,1789913600000eva,Dance|marcos witt,Urbano latinos1,Hugo,Baila bachata|s0,Gala,Perreo|s1, ANA ,Baila bachata|s0,Fito,Heart of rock|s0,Gala,Love me now|s3, ANA ,Holy is the Lords0;s2;s3|gala;hugo|2.5,0.13999999999999999|5.5,0.2333333333333333|0.0,0.42|3.0,0.2333333333333333|5.5,0.2333333333333333|3.0,0.42
+tastes0,One,240,0,~,~,UCana:Ana|s1,Holy is the Lord,240,0,~,~,UClilly goodman:Lilly Goodman;UChugo:Hugo|s2,Mi corazón,0,1,~,1786976000000,UC2:Ana|s3,Holy is the Lord,0,0,~,~,UC2:Ana;UCana:Ana|s4,Heart of rock,180,1,~,~,UCgala:Gala|s5,Jesús te ama,180,1,al0,~,UClilly goodman:Lilly Goodman;UCmarcos witt:Marcos Witt|s6,Perreo,0,0,al0,1782483200000,UCgala:Gala;UCeva:Eva|s7,Baila bachata,180,0,al4,1788358400000,UClilly goodman:Lilly Goodman;UChugo:Hugo|s8,Mi corazón,240,0,al2,~,UChugo:Hugo|s9,Heart of rock,240,1,al3,1781964800000,UCdani:Dani|s10,Mi corazón,240,0,al4,1789654400000,UC2:Ana;UCdani:Dani|s11,Love me now,0,1,~,1784643200000,UCeva:Eva|s12,Perreo,0,0,~,1788963200000,UCfito:Fito|s13,Mi corazón,180,0,~,1783260800000,UCmarcos witt:Marcos Witt;UCcaro:Caros5,1785694400000,255310|s2,1787127200000,228102|s13,1784931200000,180959|s3,1787606000000,218961|s5,1786796000000,180472|s5,1786716800000,67905|s13,1783361600000,46568|s11,1789229600000,29894|s7,1788689600000,186709|s9,1785906800000,220789|s2,1784999600000,52484s8al1s9UCbetos5,UClilly goodman,Lilly Goodman,1787955200000,54562,180000|s5,UCana,Ana,1786540400000,34934,180000|s0,UClilly goodman,Lilly Goodman,1788408800000,6997,180000|s2,UCana,Ana,1787840000000,10238,180000|s3,UCana,Ana,1788164000000,54233,180000|s11,UCdani,Dani,1789557200000,44739,180000|s4,UCfito,Fito,1786821200000,34399,180000|s11,~,Beto,1789528400000,33385,180000s11,UCdani,Dani,1788444800000~,Gala,1790000000000UCfito,Fito,1789049600000dani,Salsa y Tropical|lilly goodman,Alternative|caro,Christian & Gospel|beto,Música Mexicana|gala,Urbano latino|hugo,Pop Latino0.08457169805508703|1.55|0.8385695324842526|0.4885695324842526|0.8152543645217241|2.3000000000000003|0.5737346138450445|1.55|-1000000.0|0.7541385501555145|0.7052916546613327|0.6772212029696651|0.0|0.9350211226352767|0.5731412305393395|1.55|0.5731412305393395|0.5731412305393395|1.2465134108753795|1.9500000000000002|1.2465134108753795|1.55|0.580827639526005|0.40413855015551453|0.7898633527164196|0.3272212029696651|0.0|0.9350211226352767|1.5721095322624796|-0.14422550181176472|0.24782692852534996|0.5140777477310763|0.8975581321604058|0.0|2.742970577745885|0.6758176493758886|0.0|2.1301648485647156|2.742970577745885|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.0|0.5|0.0|0.0|0.0|0.0
+tieren1101OFFen0pop100~
+context_languagees,0|es,11es,0,0
+few_knownbachata|bachatabachata
+family_hint
+circle_familiesEva,~|Fito,urban|Caro,urban|Eva,~|Caro,latin|Beto,~|Lilly Goodman,~|Lilly Goodman,~dani|ana|lilly goodman
+cap_unproven4|1|4|3|1|~|4|0|331|4|5|7
+choose4|1|4|3|1|~|4|0|30|1|1|0|1|1|1|0|037|1|4
+weakest4|1|4|3|1|0|4|0|30|1|1|0|1|1|1|0|0130|1|2|3|4|6|8
+keep_style4|1|4|3|1|~|4|0|30|0|0|0|1|1|0|1|010|11|1211|4|5|7
+pattern_shares
+seed_lanes0
+patternbachata,1,Fito|~,1,Dani|~,0,Eva|corridos,0,~|balada,0,Fito|trap,0,Hugo|rock,1,Hugo|pop,1,Caro|salsa,0,Eva0|1|2|3|4|5|6|7|8
+inherited~|~|cumbias4|s7s8|s5s1|s1|s4s1,cumbia
+study_artistsFito|Dani| ANA |Lilly Goodman|Gala|Marcos Witt|Hugo|Marcos Witt| ANA 4ANA|Marcos Witt|Fito|Dani
+spaceana|fito|fito|eva0|1|3|2
+cap_artistana|fito|fito|eva0|1|2|3
+profilemarcos witt,Hip-Hop/Rap|fito,Hip-Hop/Rap|hugo,Salsa y Tropical|lilly goodman,AlternativeLove me now,HugoBetoalternative1|1|1|1.0|8.0|salsa y tropical|1.0|hugo
+faith_vote~,1,1,0,~Christian & Gospel~|0|1|0|1
+faith_circle~,1,~,~,~~
+seed_song_faith~|~|~01Baila bachata~Holy is the LordLove me now1~,1
+joineds0,eva,cumbia,rock,1,1|s5,~,salsa,rock,0,0|s7,~,worship,pop,1,1|s2,~,worship,rock,1,1salsa|cumbia
+kept_seedss0,eva,cumbia,rock,1,1|s5,~,salsa,rock,0,0|s7,~,worship,pop,1,1|s2,~,worship,rock,1,1salsa|cumbiapops0
+drift_seeds0s3|s5|s6|s0|s0s0
+off_styles0,cumbia,0|s5,salsa,0|s7,worship,0|s2,worship,0salsa|cumbias2|s7
+skipped_stylesalsa|cumbia~
+hour_bucket100
+artist_firstsalsa,0,0|~,1,0|~,0,0|bachata,0,0salsa|cumbia1|0|2
+backingLove me nowFuego (En Vivo)0
+style_namedLove me nowFuego (En Vivo)salsa|cumbia~
+momentFAST,0,17,1,1790000200000|FAST,0,18,1,1790000400000|FAST,0,14,0,1790000600000|CALM,1,9,1,1790000800000|CALM,1,12,1,1790001000000|FAST,1,4,1,1790001200000|CALM,0,15,1,1790001400000|CALM,1,19,0,1790001600000|CALM,1,18,0,1790001800000|CALM,1,16,0,1790002000000|~,1,6,1,1790002200000|CALM,0,8,0,1790002400000|CALM,1,3,0,1790002600000|~,0,13,1,1790006200000~|~|~|~|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|FOCUS|~
+burst0,1,0,0|0,0,3000,0|1,0,30000,0|0,1,10000,0|1,0,29999,1|1,0,3000,0|1,0,10000,1|1,0,30000,0|1,0,29999,1|1,0,30000,0|1,0,30000,0|0,1,3000,0|1,0,29999,0|0,0,3000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0
+energyFAST,beto|CALM,ana|~,beto|~,dani00|1|2|3
+tail93,1,0,0,-5.0|4,1,0,0,5.15|5,1,0,0,-9.9|6,1,0,1,5.35|7,0,0,0,4.05|8,1,0,1,-2.813|2|0|1|2|5|3|4|7
+pull_delta0.0|-2.94|4-15.95
+tieres00urban01UNKNOWNes0urban1100
+context_language~,1|~,1|en,0|x,1|~,0|~,1|~,00~,0,0
+few_knownsalsasalsa
+family_hint~|~|~|rock|~|urban
+circle_familiesMarcos Witt,urban|Lilly Goodman,latinana
+cap_unproven4|4|1|~|1|2|~|470|1|2|3|4|5|6
+choose4|4|1|~|1|2|~|41|1|0|1|1|1|0|074|2|5|0|1|7
+weakest4|4|1|0|1|2|0|41|1|0|1|1|1|0|0370|1|5|7
+keep_style4|4|1|~|1|2|~|40|0|1|0|0|0|0|102|3|4|6|7
+pattern_sharessalsa,0.15|trap,0.9trap,0.8571428571428571|salsa,0.14285714285714285
+seed_lanessalsa,0.15|trap,0.911trap|trap|trap|salsa|trap|trap|trap|trap|trap|trap|salsa
+patternsalsa,0.15|trap,0.9cumbia,1,Fito|trap,1,Eva|pop,0,Caro|~,0,Ana|~,0,Hugo|reggaeton,0,~|corridos,0,Dani|~,0,Hugo|salsa,0,Fito1|0|8|2|3|4|5|6|7
+inherited~|rock|traps7|s5|s2s4|s3|s8|s4s2|s5s2,trap|s3,rock|s4,rock|s8,rock
+study_artistsBeto|Fito|Gala| ANA | ANA | ANA 3ANA|Beto|Fito
+spaceeva|fito|ana|beto|daniBeto|Lilly Goodman0|1|2|3|4
+cap_artisteva|fito|ana|beto|dani0|1|2|3|4
+profilelilly goodman,Urbano latino|gala,Hip-Hop/Rap|beto,WorshipAmor eterno,Marcos Witt|One,Marcos Witt|Fuego (En Vivo),Eva,Caro|Amor eterno,Fito ANA rock0|0|0|0.0|0.0|caro|eva|fito|marcos witt
+faith_vote~,1,1,0,~Urbano latino~|0|1|0|0
+faith_circle0,~,1,~,~~
+seed_song_faith1|1|000Noche de salsaPerreoNoche de salsa,Rock,~|Amor eterno,Dance,~|Perreo,Urbano latino,2020-02-02|One,Música Mexicana,~|Jesús te ama,~,1999-01-01Love me now~~|11,0
+joineds1,~,salsa,~,0,0|s0,eva,worship,urban,0,0|s1,gala,bachata,urban,0,1bachata|salsa
+kept_seedss1,~,salsa,~,0,0|s0,eva,worship,urban,0,0|s1,gala,bachata,urban,0,1bachata|salsa
+drift_seeds1now
+off_styles1,salsa,0|s0,worship,0|s1,bachata,1bachata|salsas0
+skipped_stylesalsabachata|salsa~
+hour_bucket212
+artist_firstbachata|salsa
+backingNoche de salsaJesús te ama0
+style_namedNoche de salsaJesús te amabachata|salsasalsa
+momentCALM,1,14,0,1790000200000|CALM,1,0,0,1790000400000|~,1,16,1,1790000600000|FAST,0,6,1,1790000800000|CALM,1,6,1,1790004400000|FAST,0,7,0,1790004600000|~,0,11,1,1790004800000|CALM,1,16,1,1790005000000|FAST,1,12,1,1790005200000|FAST,1,1,1,1790008800000|~,1,22,0,1790009000000|FAST,1,20,0,1790012600000|CALM,1,1,0,1790012800000|FAST,1,22,1,1790013000000~|~|~|~|~|~|~|~|~|~|~|~|~|~
+burst1,0,200000,0|1,0,9999,0|1,0,3000,1|1,0,9999,0|1,0,9999,0|1,0,10000,0|1,0,200000,0|0,0,3000,0|0,0,9999,0|1,0,200000,0|1,0,200000,1|1,0,200000,0|1,0,3000,0|0,0,0,0NORMAL,0|NORMAL,0|NORMAL,1|BURST_SKIP,2|BURST_SKIP,3|NORMAL,4|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1
+energy~,dani|FAST,caro|CALM,eva|CALM,beto10|2|3|1
+tail113,1,0,0,-8.75|4,1,0,0,8.25|5,1,0,0,9.7|6,0,0,1,-0.05|7,1,0,0,0.1|8,1,0,0,-4.814|0|0|1|2|3|8|7|6|4|5|9|10
+pull_delta-1.6|~5|00.0
+tier~10pop00OFFen0rock011~
+context_languagees,0|~,00es,0,1
+few_knownsalsa|salsa|salsa
+family_hint~|rock|latin|latinlatin|rock
+circle_familiesLilly Goodman,urban|Eva,urban|Dani,~|Beto,~|Dani,urban|Lilly Goodman,urban|Caro,~|Marcos Witt,latin|Fito,latin|Hugo,~gala|hugo|ana
+cap_unproven230
+choose2130
+weakest2113
+keep_style201
+pattern_sharesbalada,0.95|pop,0.45|cumbia,0.1|worship,0.4balada,0.5|pop,0.2368421052631579|worship,0.2105263157894737|cumbia,0.052631578947368425
+seed_lanesbalada,0.95|pop,0.45|cumbia,0.1|worship,0.49balada|pop|worship|balada|balada|pop|balada|worship|balada
+patternbalada,0.95|pop,0.45|cumbia,0.1|worship,0.4~,0,Hugo|balada,0,Caro|reggaeton,1,Caro1|2|0
+inheritedbachata|trap|rocks1|s6|s1s5|s7|s4s7|s6|s1s1,bachata|s4,trap|s5,trap|s6,bachata|s7,rock
+study_artistsCaro| ANA |Gala|Beto|Caro|Marcos Witt|Lilly Goodman|Fito|Ana|Dani5Caro|ANA|Gala|Beto|Marcos Witt
+spacebeto|fito|dani|eva|caro|fito|caro|~|~|fito|eva|daniCaro|Hugo0|1|2|3|4|5|7|8|10|6|9|11
+cap_artistbeto|fito|dani|eva|caro|fito|caro|~|~|fito|eva|dani0|1|2|3|4|5|6|7|8|10|11
+profiledani,Worship|fito,Pop Latino|ana,Rock|gala,Hip-Hop/Rap|beto,RockMi corazón,Lilly Goodman,Ana|Jesús te ama,Dani|One,Marcos Witt|Love me now, ANA , ANA |Mi corazón,Hugo|Noche de salsa,Caro|Jesús te ama,Lilly Goodman|Holy is the Lord, ANA |Mi corazón,Fito,Hugo|Fuego (En Vivo),Eva,Dani|Love me now,Marcos Witt,Marcos WittHugomúsica mexicana1|4|0|0.45454545454545453|-4.5|christian|0.4|pop latino|0.2|rock|0.4|ana|caro|dani|eva|fito|hugo|lilly goodman|marcos witt
+faith_vote~,0,~,~,~Música Mexicana0|1|0|1|0
+faith_circle1,~,1,1,~|~,1,1,1,~|1,~,~,1,~|1,~,0,1,~|~,1,0,~,~1
+seed_song_faith~|1|001OnePerreoBaila bachata,~,2020-02-02Holy is the LordHoly is the Lord1|00,0
+joineds1,hugo,~,latin,1,1bachata|worship
+kept_seedss1,hugo,~,latin,1,1bachata|worshipdani
+drift_seeds3now
+off_styles1,~,1bachata|worship
+skipped_style~|bachatabachata|worship~
+hour_bucket100
+artist_first~,1,0bachata|worship0
+backingOne~0
+style_namedOne~bachata|worship~
+momentFAST,0,3,1,1790003600000|~,0,14,0,1790003800000|CALM,1,12,0,1790004000000|FAST,1,1,1,1790007600000|FAST,1,8,0,1790007800000|FAST,1,20,0,1790011400000|CALM,1,22,1,1790011600000|FAST,1,0,0,1790011800000|FAST,1,17,1,1790012000000|FAST,1,7,0,1790012200000|~,0,12,0,1790012400000|CALM,0,7,0,1790012600000|FAST,1,2,0,1790012800000|FAST,1,6,0,1790013000000~|~|~|~|~|~|~|~|~|EXERCISE|EXERCISE|EXERCISE|EXERCISE|EXERCISE
+burst0,1,0,0|1,0,3000,0|0,0,10000,0|1,0,200000,0|0,1,9999,1|1,0,0,0|0,0,9999,0|1,0,3000,0|1,0,29999,0|1,0,9999,0|1,0,29999,0|1,0,3000,0|1,0,0,1|0,1,9999,1NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,2|NORMAL,0|NORMAL,1|NORMAL,0|NORMAL,1|NORMAL,2
+energyCALM,ana|~,eva|~,dani|FAST,dani|CALM,eva|CALM,beto|~,beto|~,dani|CALM,eva03|1|2|0|4|5|6|7|8
+tail73,1,1,0,4.2|4,1,0,1,4.6|5,1,0,0,3.9|6,1,0,0,0.0512|1|0|1|2|3|6|5
+pull_delta-1.4|0.21|513.799999999999999
+tieren0001UNKNOWNpt0~1013
+context_languagex,1|~,1|~,02~,0,0
+few_known~|corridos|~|trap
+family_hintsalsalatin
+circle_familiesLilly Goodman,latin|Hugo,latin|Marcos Witt,~|Hugo,~hugo|dani|eva|ana
+cap_unproven~|1|3|400|1
+choose~|1|3|40|0|1|00
+weakest0|1|3|40|0|1|0300|1|2|3
+keep_style~|1|3|40|1|0|010|11|1200|1
+pattern_sharessalsa,0.95|worship,0.2|corridos,0.8|trap,0.05|bachata,0.15salsa,0.45238095238095233|corridos,0.38095238095238093|worship,0.09523809523809523|bachata,0.07142857142857142
+seed_lanessalsa,0.95|worship,0.2|corridos,0.8|trap,0.05|bachata,0.151salsa
+patternsalsa,0.95|worship,0.2|corridos,0.8|trap,0.05|bachata,0.15~,0,Beto|pop,1,~|rock,0,Hugo|worship,1,~|corridos,0,Ana|trap,0,Fito|cumbia,0,Beto1|4|3|0|2|5|6
+inheritedbachata|~|~s6|s3|s3|s7s7|s5|s1|s4|s6s4|s6|s7s3,bachata|s6,bachata
+study_artistsGala|Eva|Beto|Beto|Caro| ANA |Beto|Eva|Lilly Goodman2Beto|Eva
+spacebeto|beto|ana|caro|~|caro|eva|fito|caroBeto|Dani2|0|3|4|6|1|5|7|8
+cap_artistbeto|beto|ana|caro|~|caro|eva|fito|caro0|1|2|3|4|5|6|7
+profilecaro,Pop Latino|fito,Worship|gala,Música Mexicana|marcos witt,Pop LatinoNoche de salsa,Caro,Marcos Witt|One,Ana|Holy is the Lord,Beto|Amor eterno,Caro,Dani|Baila bachata,Marcos Witt|Jesús te ama,Eva|Love me now,Ana,Beto|Love me now,Dani|Fuego (En Vivo),Lilly Goodman|Holy is the Lord,Fito|Heart of rock,FitoAnaalternative1|4|0|0.5454545454545454|-4.5|christian|0.5|pop latino|0.5|ana|beto|caro|dani|eva|fito|lilly goodman|marcos witt
+faith_vote1,1,~,1,0Hip-Hop/Rap0|0|0|1|0
+faith_circle0,1,~,1,~|0,0,0,~,~|1,~,0,1,~~
+seed_song_faith~|~|~00Fuego (En Vivo)~Holy is the LordDios es bueno~,1
+joineds0,~,~,rock,0,1|s3,gala,~,urban,1,0|s0,lilly goodman,cumbia,urban,1,1bachata
+kept_seedss0,~,~,rock,0,1|s3,gala,~,urban,1,0|s0,lilly goodman,cumbia,urban,1,1bachata
+drift_seeds5now
+off_styles0,~,0|s3,~,0|s0,cumbia,0bachatas0
+skipped_style~bachata~
+hour_bucket70
+artist_firstbachata
+backingHeart of rockDios es bueno0
+style_namedHeart of rockDios es buenobachata~
+momentFAST,0,10,1,1790000200000|~,1,7,1,1790000400000|CALM,1,22,1,1790000600000|FAST,1,8,1,1790000800000|FAST,1,8,0,1790001000000|FAST,1,15,0,1790001200000|~,1,19,0,1790001400000|FAST,1,15,1,1790001600000|CALM,0,0,0,1790001800000|~,1,20,0,1790002000000|~,1,9,0,1790005600000|CALM,1,0,1,1790005800000|FAST,1,12,1,1790009400000|CALM,1,9,0,1790013000000~|~|~|~|~|~|~|EXERCISE|EXERCISE|EXERCISE|~|~|~|~
+burst1,0,200000,0|1,0,30000,0|1,0,10000,0|1,0,10000,0|0,1,29999,0|1,0,29999,0|1,0,200000,0|1,0,3000,0|1,0,29999,1|0,1,30000,0|0,1,30000,0|1,0,0,0|1,0,3000,0|1,0,10000,0NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,2
+energyFAST,eva10
+tail123,1,0,0,-0.45|4,1,1,0,9.6|5,1,0,1,0.05|6,1,0,1,8.0|7,1,0,0,-0.2|8,1,0,1,7.65|9,1,1,0,3.610|3|0|1|2|3|4|7|9|10|11
+pull_delta~|-2.00|30.0
+model1,1.0,1,1.0,0.5,-0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.7,0.0,1.0|0,1.0,0,1.0,0.0,0.0,-0.5,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,-0.7,0.0,-0.9,0.0|0,2.0,1,1.0,-0.4,0.0,0.8,0.0,-1.0,0.0,0.9,0.0,0.0,0.8,-1.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.1,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.6,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.2,0.0,1.0,0.6,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,-1.0,0.0,0.0,0.0,-0.4,0.0,0.0,0.0,0.0,0.0,0.3,0.0,0.0,-0.2|0,1.0,1,1.0,0.0,-1.0,-0.8,0.0,0.0,-1.0,-0.4,0.0,0.0,-0.4,0.0,0.9,0.0,0.1,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,1.0,-0.2,0.0,0.0,0.0,0.0,-0.9,0.0,0.0,0.0,0.0|0,0.5,1,1.0,-0.5,0.0,0.0,-0.8,0.0,-0.7,0.0,0.0,0.0,-1.0,0.0,-1.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,1.0,1.0,0.0,-1.0,0.0,-1.0,0.0,-0.7,0.0,-0.1,0.0,0.0,0.0,-1.0,0.0|0,2.0,0,1.0,-0.8,0.0,0.0,0.0,0.0,0.0,0.8,0.0,0.0,0.0,-1.0,-1.0,0.0,0.0,0.0,0.0|0,2.0,0,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.5,1.0,0.0,-0.7,0.0,1.0,0.0,0.0,0.7,0.0,-0.1,0.0,-0.4|0,2.0,1,1.0,0.0,0.0,1.0,0.8,0.0,-0.7,0.0,0.0,0.6,0.0,-0.7,0.0,0.9,0.0,-0.6,1.0|0,2.0,1,1.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.8,-0.5,0.0,-0.4,0.0,1.0,0.0,-0.9|0,2.0,1,1.0,0.0,1.0,0.0,0.0,0.0,0.7,-0.7,0.0,0.0,-0.4,0.0,0.0,-1.0,-1.0,0.0,0.0|0,1.0,1,1.0,0.0,0.0,-0.9,1.0,0.0,0.0,-1.0,0.2,0.0,0.0,0.0,-0.7,0.0,0.0,0.0,0.0|0,1.0,0,1.0,0.0,0.0,0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,-0.6,1.0,0.0|0,1.0,1,1.0,-0.7,0.3,0.0,0.0,1.0,-0.8,1.0,0.0,-1.0,0.0,0.0,-0.6,0.0,0.0,0.0,0.0|0,1.0,1,1.0,1.0,0.0,-0.6,-0.5,-0.8,-0.8,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.7,0.0|0,2.0,1,1.0,0.0,1.0,0.0,0.0,-0.5,0.0,1.0,0.0,0.3,-1.0,1.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,0.5,0.0,0.0,-0.2,-1.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,0.0,1.0,0.0|1,2.0,1,1.0,0.0,-1.0,0.0,0.0,1.0,0.3,1.0,0.1,-0.5,1.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.7,0.2,0.0,0.0,0.0,1.0,0.0,0.0,1.0,-1.0,0.7,0.0,0.0,0.0,0.0,0.4|0,0.5,1,1.0,-1.0,0.0,0.2,0.0,0.0,0.0,-1.0,-1.0,0.0,-1.0,0.0,-0.8,0.0,0.9,1.0,0.0|1,0.5,1,1.0,0.0,0.0,0.0,-0.5,0.0,0.0,0.7,0.0,0.0,0.0,0.0,0.3,0.0,0.0,0.0,0.0|0,2.0,1,1.0,-1.0,1.0,0.0,0.0,-0.5,0.0,0.0,-0.4,0.6,0.4,0.0,-0.3,0.0,0.0,0.0,1.0|1,0.5,1,1.0,-1.0,0.0,0.0,-0.8,0.0,0.0,0.0,1.0,-1.0,0.0,0.8,0.0,1.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,-1.0,0.2,0.0,0.0,0.0,0.0,-0.5,-0.4,0.0,0.0,0.0,0.0,-1.0,0.0,0.0|0,2.0,1,1.0,0.0,-0.5,0.0,0.4,0.0,0.0,-0.8,0.0,0.0,0.7,1.0,0.0,-0.6,0.0,0.0,0.0|0,1.0,1,1.0,0.0,-1.0,0.0,0.0,0.0,-1.0,0.0,-1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,-1.0|0,2.0,1,1.0,-1.0,0.0,-1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.2,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,-0.5,-0.6,0.0,0.0,1.0,0.0,-1.0,0.8,-0.8,0.0,0.0|0,1.0,1,1.0,0.0,-0.9,0.0,-1.0,-0.8,0.0,0.0,0.0,-0.1,0.8,0.0,0.0,0.0,0.0,0.4,0.1|0,2.0,0,1.0,0.0,0.0,1.0,0.0,0.0,-1.0,0.0,1.0,-1.0,0.0,0.0,-0.4,0.0,1.0,1.0,0.6|0,0.5,1,1.0,0.0,0.5,-0.1,0.0,0.0,-0.7,0.0,0.0,0.0,0.0,0.0,0.0,-0.7,0.7,0.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,0.5,1,1.0,0.0,0.0,0.0,-1.0,0.0,0.0,0.0,1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,1.0|0,1.0,0,1.0,0.0,-1.0,0.0,-1.0,-0.6,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0|1,0.5,1,1.0,0.0,1.0,0.0,0.0,-0.8,-0.9,-0.3,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.2|0,1.0,1,1.0,0.0,0.0,0.7,0.0,0.0,0.0,0.0,0.6,0.3,0.0,0.0,0.0,0.0,0.0,0.7,0.0|0,1.0,1,1.0,0.0,0.0,0.2,0.0,0.0,0.9,0.0,0.0,0.0,1.0,-1.0,0.0,-0.9,0.0,0.0,0.0|0,2.0,1,1.0,-0.9,0.0,0.0,-0.1,0.0,0.0,1.0,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0|0,2.0,1,1.0,0.0,-0.9,0.0,0.0,-0.6,0.0,0.0,0.0,0.4,0.0,0.0,0.0,-0.7,-1.0,1.0,-1.0|0,1.0,1,1.0,0.0,0.0,1.0,0.0,0.0,-0.6,0.0,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,-0.8,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,1.0,0.0,0.0,0.0,0.0,-0.3|0,1.0,1,1.0,0.0,-1.0,0.0,1.0,0.0,0.0,0.0,0.9,0.0,-1.0,0.0,0.0,0.0,0.0,0.0,-1.0|1,1.0,1,1.0,0.0,0.0,-0.4,-1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,1.0,0.0,1.0,0.0,0.6,0.0,0.0,0.0,0.0,0.4,0.0,0.0,0.0,1.0,0.8|0,1.0,0,1.0,0.0,0.9,0.6,1.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-1.0|0,0.5,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.1,-0.7,0.0,0.2,1.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,-0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.1,0.0,0.0,0.0,1.0,0.0,0.3,0.0|0,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,1.0,0.0,0.0,0.0,0.0,-0.8,0.0,0.0|0,2.0,0,1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.8,-0.3,-0.1,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.4,0.0,0.0,0.0,0.0,0.0,0.4,0.1,0.0,0.0|0,2.0,1,1.0,0.0,-0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0|0,2.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0|0,1.0,1,1.0,0.0,-1.0,-0.8,0.0,-1.0,0.0,0.0,0.0,0.0,-0.7,0.0,0.0,0.0,0.0,0.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-0.1,0.0,0.0,0.0,0.6,0.0,0.0,0.0|1,1.0,1,1.0,0.0,0.0,0.0,0.0,0.0,0.2,0.0,0.0,0.0,-1.0,0.0,0.0,-1.0,0.0,-0.4,0.71.0,-0.5,0.7,-0.5,0.8,-0.5,0.1,0.6,-1.0,0.5,-0.2,-1.0,0.1,-0.4,-0.2,-1.0,0.50|0.2398258463041752|0.0
+memoriess2, ANA ,s0,Lilly Goodman,1,1774793600000|s0,Dani,s3,Marcos Witt,1,1775225600000|s3,Gala,s0,Ana,1,1775744000000|s1,Hugo,s1,Hugo,1,1776003200000|s3,Hugo,s3,Dani,1,1776348800000|s2, ANA ,s3,Dani,1,1776521600000|s2,Dani,s0,Dani,1,1776608000000|s3,Lilly Goodman,s1,Beto,1,1776867200000|s3,Caro,s1,Gala,1,1777212800000|s3,Beto,s0,Caro,1,1777299200000|s3,Marcos Witt,s1,Hugo,1,1777644800000|s2,Ana,s2,Lilly Goodman,1,1778163200000|s2, ANA ,s3, ANA ,1,1778681600000|s3,Fito,s2,Beto,0,1779113600000|s1,Caro,s2,Dani,1,1779718400000|s0,Lilly Goodman,s0, ANA ,0,1779977600000|s2,Marcos Witt,s3, ANA ,1,1780928000000|s3,Caro,s2,Eva,0,1780928000000|s2,Gala,s0,Gala,1,1781100800000|s0,Eva,s3,Caro,1,1781532800000|s0,Ana,s3,Gala,0,1781705600000|s0,Dani,s2,Beto,1,1781705600000|s2,Ana,s0,Ana,0,1782137600000|s1,Lilly Goodman,s2,Gala,1,1782483200000|s0,Caro,s3,Lilly Goodman,1,1783606400000|s3,Caro,s3,Hugo,1,1784729600000|s1,Caro,s1,Beto,0,1784816000000|s3,Hugo,s2,Beto,0,1785852800000|s0,Fito,s1, ANA ,1,1786198400000|s2,Dani,s0, ANA ,0,1786371200000|s2,Lilly Goodman,s3,Dani,1,1786716800000|s0,Marcos Witt,s1,Marcos Witt,1,1787148800000|s2, ANA ,s1,Ana,0,1787321600000|s0, ANA ,s2,Ana,1,1787321600000|s0,Caro,s2,Fito,1,1787408000000|s1,Dani,s3, ANA ,0,1787580800000|s0,Fito,s1,Gala,1,1788099200000|s1,Fito,s0,Caro,0,1788099200000|s3,Dani,s1,Caro,0,1788358400000|s3, ANA ,s0,Lilly Goodman,0,1789308800000eva,Rock|marcos witt,Hip-Hop/Rap|hugo,Salsa y Tropical|beto,Rock|ana,Música Mexicanas2,Fito,One|s1,Ana,Heart of rock|s0,Gala,Jesús te ama|s1,Fito,Noche de salsa|s1,Dani,Heart of rock|s2,Eva,Ones2||3.0,0.0|0.0,-0.09999999999999999|0.0,0.42|0.0,0.3|0.0,0.6|3.0,-0.09999999999999999
+tastes0,Jesús te ama,0,0,al4,1788012800000,UC2:Ana|s1,Perreo,0,0,~,~,UCgala:Gala|s2,Dios es bueno,0,0,al3,~,UCeva:Eva;UCfito:Fito|s3,One,0,1,al4,1786803200000,UCdani:Dani|s4,One,0,1,al0,~,UCdani:Dani|s5,Mi corazón,0,0,al2,1785334400000,UClilly goodman:Lilly Goodman|s6,One,240,0,~,1787580800000,UCeva:Eva;UChugo:Hugo|s7,Fuego (En Vivo),0,0,al3,1786284800000,UCdani:Dani|s8,Jesús te ama,180,1,al3,~,UCgala:Gala|s9,Mi corazón,0,0,al4,1789913600000,UCeva:Eva|s10,Heart of rock,180,0,~,1788358400000,UCgala:Gala;UClilly goodman:Lilly Goodman|s11,Mi corazón,0,0,~,~,UCbeto:Beto;UCbeto:Beto|s12,Amor eterno,0,1,~,1787321600000,UC2:Ana;UCdani:Dani|s13,Baila bachata,240,1,~,1782569600000,UCeva:Evas3,1783584800000,4275|s11,1783703600000,200387|s6,1788920000000,252342|s5,1785719600000,3362|s11,1784783600000,257229|s4,1787523200000,172393|s4,1789586000000,52906|s4,1782832400000,147221|s0,1787066000000,80173|s2,1788304400000,40820|s9,1785838400000,231104|s5,1786220000000,205832|s8,1786169600000,202014|s0,1783174400000,52689|s3,1787800400000,182967|s4,1784294000000,123461|s7,1788441200000,168762|s5,1786158800000,11857|s9,1786706000000,3343|s13,1789600400000,51621|s9,1786936400000,233236|s1,1786619600000,222223|s10,1787872400000,127460|s12,1782897200000,2890|s11,1788401600000,96397|s4,1786410800000,248400|s6,1785932000000,53938s6al0s11UCevas1,UCana,Ana,1787069600000,14446,180000|s3,UCcaro,Caro,1787872400000,26340,180000s4,UCdani,Dani,1786284800000|s3,~,Ana,1785219200000|s0,UCcaro,Caro,1788981200000|s12,UCcaro,Caro,1786202000000UCbeto,Beto,~~,Eva,1790000000000ana,Urbano latino|eva,Salsa y Tropical|caro,Dance1.1218350106652037|0.7560618012999641|1.3619966010348272|1.35|-1000000.0|0.5155328247542342|-1000000.0|1.0|1.506061801299964|0.9619966010348273|0.7560618012999641|0.7770485842980095|1.7364971476968845|1.3119966010348274|1.0101465517550392|0.7560618012999641|1.9500000000000002|1.0|1.0|0.5155328247542342|1.55|1.0|1.1560618012999642|1.55|0.7560618012999641|0.7770485842980095|1.3864971476968844|1.55|0.35888738237895207|1.246920078210755|0.10046048105090508|1.6046874074640138|1.6046874074640138|0.3815549803497488|1.2132428518106118|0.0|0.0|0.0|0.8272690320174718|0.0|0.0|0.5|0.0|0.0|0.0|0.5|0.0|0.0|0.5|0.0|0.5|0.0|0.5
+tieres0000MATCHen0urban0001
+context_languagees,1|en,0|es,0|en,1|~,0|es,0|es,1|~,11~,1,0
+few_known~|~
+family_hintsalsa~|rock|rock|latin
+circle_familiesfito|gala|marcos witt|ana
+cap_unproven3|~|2|1|~|001|3|4|5
+choose3|~|2|1|~|00|1|1|0|0|005
+weakest3|0|2|1|0|00|1|1|0|0|0200|1|2|3|4|5
+keep_style3|~|2|1|~|00|0|0|0|0|010|11|1201|3|4|5
+pattern_sharessalsa,0.6|cumbia,0.8|worship,0.35|bachata,0.25|corridos,0.65cumbia,0.30188679245283023|corridos,0.24528301886792456|salsa,0.22641509433962265|worship,0.1320754716981132|bachata,0.09433962264150944
+seed_lanessalsa,0.6|cumbia,0.8|worship,0.35|bachata,0.25|corridos,0.656cumbia|corridos|salsa|worship|cumbia|bachata
+patternsalsa,0.6|cumbia,0.8|worship,0.35|bachata,0.25|corridos,0.65worship,0,Caro|~,0,Beto|rock,0,Lilly Goodman|bachata,0,Caro|~,1,Caro|~,0,Marcos Witt|trap,0, ANA |balada,1,Hugo4|7|0|3|1|2|5|6
+inheritedcumbia|rock|~s6|s1|s1|s2s0|s7|s3|s8|s3s0,rock|s1,cumbia|s2,cumbia|s3,rock|s6,cumbia|s7,rock|s8,rock
+study_artistsCaro5Caro
+spaceana|beto|beto|fito|caro|beto|caro|dani|fito|fito|ana|beto0|1|3|4|2|7|6|5|8|10|11|9
+cap_artistana|beto|beto|fito|caro|beto|caro|dani|fito|fito|ana|beto0|1|2|3|4|6|7|8|10
+profilecaro,Alternative|gala,Christian & Gospel|eva,Hip-Hop/Rap|lilly goodman,Urbano latinoHeart of rock, ANA |Baila bachata,Hugo,Gala|Heart of rock,Beto|Baila bachata,Fito|Amor eterno,Fito|Perreo,Caro,Lilly Goodman|One,Caro,GalaFitoworship0|1|0|0.2857142857142857|0.0|alternative|1.0|ana|beto|caro|fito|gala|hugo|lilly goodman
+faith_vote0,0,1,~,~~1|0|0|0|~
+faith_circle1,1,1,1,~|1,0,~,1,0|1,0,0,1,1|0,~,~,1,~|1,1,~,0,~|1,1,0,0,~1
+seed_song_faith~|0|~10Jesús te amaBaila bachataBaila bachata,Urbano latino,2005-05-05|Amor eterno,Hip-Hop/Rap,2012-10-10Heart of rock~~|11,1
+joineds7,ana,salsa,latin,1,1bachata
+kept_seedss7,ana,salsa,latin,1,1bachata
+drift_seednow
+off_styles7,salsa,0bachatas7
+skipped_stylesalsabachata~
+hour_bucket70
+artist_firstbachata,0,0|salsa,0,0|salsa,1,1|salsa,1,1|cumbia,0,0|bachata,0,0|cumbia,1,1bachata0|5
+backingDios es buenoNoche de salsa0
+style_namedDios es buenoNoche de salsabachatasalsa
+momentCALM,1,6,1,1790000200000|~,1,8,1,1790000400000|FAST,1,21,0,1790000600000|~,1,13,1,1790000800000|FAST,0,8,1,1790001000000|~,1,9,1,1790004600000|CALM,0,9,1,1790004800000|CALM,1,9,0,1790008400000|CALM,1,7,1,1790008600000|~,1,19,0,1790008800000|FAST,1,17,0,1790009000000|CALM,1,9,0,1790009200000|~,1,1,1,1790009400000|CALM,1,3,1,1790009600000~|~|~|~|~|~|~|~|~|~|~|~|~|RELAX
+burst0,0,0,0|1,0,3000,0|1,0,10000,1|1,0,0,0|1,0,9999,0|0,0,10000,0|1,0,200000,0|1,0,29999,0|1,0,9999,0|1,0,10000,1|1,0,30000,0|1,0,30000,0|1,0,0,0|1,0,29999,0NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|BURST_SKIP,2|NORMAL,3|STOP,3|NORMAL,0|NORMAL,0|NORMAL,1|NORMAL,1|NORMAL,0|NORMAL,0|NORMAL,1
+energy~,eva|FAST,eva|CALM,~|CALM,dani|FAST,caro|CALM,beto|FAST,ana|FAST,ana|CALM,daniMarcos Witt|Lilly Goodman00|1|2|3|5|4|6|7|8
+tail63,1,0,0,2.75|4,1,0,0,2.151~
+pull_delta0.8|~1|50.0

@@ -339,7 +339,7 @@
 							/>
 						</span>
 					</button>
-					<!-- Dislike skips the track and drops it from the queue (see dropDisliked), which is
+					<!-- Dislike skips the track and drops it from the queue (Rust `set_rating`), which is
 					     the whole point of the request: no need to reopen the main window for it. -->
 					<button
 						class={artBtn}

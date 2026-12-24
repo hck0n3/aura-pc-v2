@@ -53,6 +53,9 @@ export interface SongItem {
 	queued_from?: string;
 	/** Appended by autoplay radio continuation — drives the queue's "Autoplay" divider + badge. */
 	autoplay?: boolean;
+	/** Woven in by the smart mix: a new song, not one of the list's. Its value is the title of the
+	 *  song of the list it goes with, or empty. */
+	suggested?: string;
 	/** YouTube flags the track explicit. Browse/search rows only: `/next` carries no badge, so a
 	 *  radio- or autoplay-appended track arrives without it. */
 	explicit?: boolean;
@@ -230,10 +233,14 @@ export const LOCAL_ARTIST_PREFIX = 'LOCALARTIST:';
 export const LOCAL_PLAYLIST_PREFIX = 'LOCALPLAYLIST:';
 export const isLocalPlaylist = (id: string | undefined | null): boolean =>
 	!!id && id.startsWith(LOCAL_PLAYLIST_PREFIX);
+/** A live radio station in the queue (mirrors `STATION_PREFIX` in live_radio.rs). */
+export const isStationId = (id: string | undefined | null): boolean =>
+	!!id && id.startsWith('RADIO:');
 /** Anything with no YouTube item behind it: nothing to share, no radio, no account to save it to. */
 export const isLocalId = (id: string | undefined | null): boolean =>
 	!!id &&
 	(id.startsWith(LOCAL_SONG_PREFIX) ||
+		isStationId(id) ||
 		id.startsWith(LOCAL_ALBUM_PREFIX) ||
 		id.startsWith(LOCAL_ARTIST_PREFIX) ||
 		id.startsWith(LOCAL_PLAYLIST_PREFIX));
@@ -995,23 +1002,56 @@ export const addLocalFolder = (path: string) => invoke<LocalLibrary>('add_local_
 export const removeLocalFolder = (path: string) =>
 	invoke<LocalLibrary>('remove_local_folder', { path });
 
-// --- blocked artists (blocked.rs, plan 046) ---------------------------------------------------
-/** One entry in the block list. `id` is the channel browseId when the blocked row linked one. */
-export interface BlockedArtist {
-	id?: string;
-	name: string;
+// --- not interested, less of this (state/likes.rs) ----------------------------------------------
+export type HiddenKind = 'song' | 'artist' | 'album' | 'playlist' | 'soft_song' | 'soft_artist';
+export interface HiddenName {
+	title: string;
+	subtitle?: string;
+	thumbnail?: string;
 }
-export const getBlockedArtists = () => invoke<BlockedArtist[]>('get_blocked_artists');
-/** Blocks the artist and returns the new list. Rust also drops them out of the live queue. */
+export interface HiddenItem {
+	kind: HiddenKind;
+	id: string;
+	/** Null when only the id is known. */
+	title: string | null;
+	subtitle: string | null;
+	thumbnail: string | null;
+}
+/** What a «Less of this» marked, for its undo. */
+export interface LessOf {
+	song: string | null;
+	artist: string | null;
+	artistName: string | null;
+}
+/** Why Aura put a song in the queue. */
+export interface QueueReason {
+	kind: 'chain_song' | 'chain_artist' | 'hour_artist' | 'liked_artist' | 'discover' | 'similar';
+	artist?: string;
+}
+export const hiddenItems = () => invoke<HiddenItem[]>('hidden_items');
+export const hideItem = (kind: 'album' | 'playlist', id: string, name: HiddenName) =>
+	invoke<void>('hide_item', { kind, id, name });
+export const unhideItem = (kind: HiddenKind, id: string) =>
+	invoke<void>('unhide_item', { kind, id });
+export const lessOfSong = (song: SongItem) => invoke<LessOf>('less_of_song', { song });
+export const likesOfArtist = (id: string | undefined, name: string) =>
+	invoke<number>('likes_of_artist', { id, name });
+/** Something done here that says the user likes a song without saying so. */
+export const noteSoftLike = (videoId: string, source: 'playlist' | 'download' | 'share' | 'lyrics') =>
+	invoke<void>('note_soft_like', { videoId, source }).catch(() => {});
+export const queueReasons = () => invoke<Record<string, QueueReason>>('queue_reasons');
+export const onHiddenChanged = (cb: () => void): Promise<UnlistenFn> =>
+	listen('hidden-changed', () => cb());
+
+/** Stops recommending the artist: out of the live queue, and their likes, saved albums and follow
+ *  taken away until it is undone (`unhideItem`). */
 export const blockArtist = (id: string | undefined, name: string) =>
-	invoke<BlockedArtist[]>('block_artist', { id, name });
-/** `key` is the entry's channel id when it has one, else its name. */
-export const unblockArtist = (key: string) => invoke<BlockedArtist[]>('unblock_artist', { key });
+	invoke<void>('block_artist', { id, name });
 
 // --- write actions (context/01 ✎) ----------------------------------------------------------
 /** Like, dislike, or clear the rating. YouTube's three states are mutually exclusive, so a dislike
  *  un-likes in the same call. */
-export const rate = (videoId: string, rating: Rating) => invoke<void>('rate', { videoId, rating });
+export const rate = (song: SongItem, rating: Rating) => invoke<void>('rate', { song, rating });
 /** What `addToPlaylist` rejects with when the playlist belongs to someone else. */
 export const PLAYLIST_NOT_EDITABLE = 'not_editable';
 /** `false` = the playlist already had this track, so YouTube added nothing. */
@@ -1047,8 +1087,8 @@ export const setPlaylistCover = (playlistId: string, path: string | null) =>
 	invoke<{ cover?: string; thumbnail?: string }>('set_playlist_cover', { playlistId, path });
 export const deletePlaylist = (playlistId: string) =>
 	invoke<void>('delete_playlist', { playlistId });
-export const subscribe = (channelId: string, subscribed: boolean) =>
-	invoke<void>('subscribe', { channelId, subscribed });
+export const subscribe = (channelId: string, subscribed: boolean, name?: string) =>
+	invoke<void>('subscribe', { channelId, subscribed, name });
 /** Add a song to Library ▸ Songs, or take it out. `token` is `SongItem.library.add_token` /
  *  `.remove_token`; YouTube mints them per row, so they come from the list the song was shown in. */
 export const setSongSaved = (token: string) => invoke<void>('set_song_saved', { token });
@@ -1436,3 +1476,361 @@ export const onMatugenThemeChanged = (cb: (css: string | null) => void): Promise
 	listen<string | null>('matugen-theme-changed', (event) => cb(event.payload));
 export const startMatugenWatcher = () => invoke<void>('start_matugen_watcher');
 export const stopMatugenWatcher = () => invoke<void>('stop_matugen_watcher');
+
+// --- License (license.rs) -------------------------------------------------------------------
+export type LicenseState =
+	| 'first_run'
+	| 'demo'
+	| 'demo_expired'
+	| 'active'
+	| 'expired'
+	| 'needs_connection'
+	| 'device_blocked';
+export interface LicenseSnapshot {
+	state: LicenseState;
+	/** Whether the app opens and plays. */
+	entitled: boolean;
+	demoDaysLeft: number;
+	/** Last four characters of the key this computer holds. The key itself never leaves Rust. */
+	keyHint: string | null;
+}
+/** What the server said about an activation. */
+export type LicenseStatus =
+	| 'active'
+	| 'ended'
+	| 'invalid_key'
+	| 'device_mismatch'
+	| 'email_mismatch'
+	| 'network_error';
+export interface LicenseLinkCode {
+	code: string;
+	/** The QR as an SVG path in a `qrSide` × `qrSide` viewBox, quiet zone included. */
+	qrPath: string;
+	qrSide: number;
+	ttlMs: number;
+}
+export interface LicenseLinkEvent {
+	code: string;
+	step: 'waiting' | 'disconnected' | 'expired' | 'used' | 'invalid' | 'received' | 'done';
+	/** The phone's model. */
+	from?: string;
+	/** Absent when the phone had no license to send. */
+	license?: LicenseStatus;
+	/** Absent when the phone sent no Google session. */
+	signedIn?: boolean;
+}
+export const licenseStatus = () => invoke<LicenseSnapshot>('license_status');
+/** Asks the server now. */
+export const licenseCheck = () => invoke<LicenseSnapshot>('license_check');
+/** `false` when the server could not be reached. */
+export const licenseStartDemo = () => invoke<boolean>('license_start_demo');
+/** An empty key retries the one Rust already holds (`keyHint`) with this email. */
+export const licenseActivate = (key: string, email: string) =>
+	invoke<LicenseStatus>('license_activate', { key, email });
+export const licenseLinkStart = () => invoke<LicenseLinkCode>('license_link_start');
+export const licenseLinkStop = () => invoke<void>('license_link_stop');
+export const onLicenseChanged = (cb: (s: LicenseSnapshot) => void): Promise<UnlistenFn> =>
+	listen<LicenseSnapshot>('license-changed', (e) => cb(e.payload));
+export const onLicenseLink = (cb: (e: LicenseLinkEvent) => void): Promise<UnlistenFn> =>
+	listen<LicenseLinkEvent>('license-link', (e) => cb(e.payload));
+
+// --- the user's other devices (devicesync/) ---
+
+export interface SyncDevice {
+	id: string;
+	name: string;
+	/** `phone`, `tablet`, `tv`, `pc`… whatever the device calls itself. */
+	kind: string;
+}
+export interface SyncTrack {
+	id: string;
+	t: string;
+	a: string;
+	c: string;
+}
+/** The device in charge, and what it plays. */
+export interface RemotePlayback {
+	deviceId: string;
+	deviceName: string;
+	items: SyncTrack[];
+	index: number;
+	/** Paused: where it stopped. Playing: `null`, and `startedAt` is when the song began (Unix ms). */
+	positionMs: number | null;
+	startedAt: number | null;
+	durationMs: number;
+	playing: boolean;
+	shuffle: boolean | null;
+	/** 0 to 1000. */
+	volume: number | null;
+}
+export interface LibrarySyncStatus {
+	state: 'off' | 'waiting' | 'syncing' | 'synced' | 'failed' | 'full' | 'outdated';
+	known: number;
+	pending: number;
+	/** Removals from other devices waiting for the user. */
+	held: number;
+	/** When it was last up to date, ms; 0 = not since the app started. */
+	at: number;
+}
+export interface DeviceSyncStatus {
+	library: LibrarySyncStatus | null;
+	connection: 'off' | 'connecting' | 'connected';
+	pairedBy: 'code' | 'license' | null;
+	deviceId: string;
+	deviceName: string;
+	code: string | null;
+	/** The pairing QR as an SVG path, and the side of its viewBox. */
+	qr: { path: string; side: number } | null;
+	devices: SyncDevice[];
+	remote: RemotePlayback | null;
+}
+export type SyncNotice =
+	| { kind: 'no_link' | 'not_connected' | 'take_refused' | 'nothing_playing' | 'local_file' }
+	| { kind: 'no_answer' | 'queue_not_sent'; device: string }
+	| { kind: 'queue_sent'; next: boolean };
+/** `Order` in devicesync/mod.rs. */
+export type SyncOrder =
+	| { kind: 'toggle' | 'next' | 'prev' }
+	| { kind: 'seek'; ms: number }
+	| { kind: 'shuffle'; on: boolean | null }
+	| { kind: 'volume'; level: number }
+	| { kind: 'play_item' | 'like' | 'dislike'; id: string };
+
+export const deviceSyncStatus = () => invoke<DeviceSyncStatus | null>('device_sync_status');
+/** Joins the devices that share a code (typed, or the link in a pairing QR). Empty leaves them. */
+export const deviceSyncSetCode = (code: string) => invoke<void>('device_sync_set_code', { code });
+export const deviceSyncNewCode = () => invoke<void>('device_sync_new_code');
+export const deviceSyncConfigure = (o: {
+	name?: string;
+	auto?: boolean;
+	handoff?: boolean;
+	library?: boolean;
+}) => invoke<void>('device_sync_configure', o);
+/** Answers the removals held back: apply them here, or give those things back to the others. */
+export const deviceSyncResolve = (apply: boolean) =>
+	invoke<void>('device_sync_resolve', { apply });
+/** Another device changed the playlists or the history here. */
+export const onPlaylistsSynced = (cb: () => void): Promise<UnlistenFn> =>
+	listen('playlists-synced', () => cb());
+export const deviceSyncControl = (order: SyncOrder) => invoke<void>('device_sync_control', { order });
+/** "Continue here". */
+export const deviceSyncTake = (device: string) => invoke<void>('device_sync_take', { device });
+/** Sends what plays here to another device. */
+export const deviceSyncSend = (device: string) => invoke<void>('device_sync_send', { device });
+export const onDeviceSync = (cb: (s: DeviceSyncStatus) => void): Promise<UnlistenFn> =>
+	listen<DeviceSyncStatus>('device-sync', (e) => cb(e.payload));
+export const onDeviceSyncNotice = (cb: (n: SyncNotice) => void): Promise<UnlistenFn> =>
+	listen<SyncNotice>('device-sync-notice', (e) => cb(e.payload));
+// --- discovering music (src-tauri/src/discover) ------------------------------------------------
+
+/** The songs of a list its shuffle already played in the current lap. */
+export const shuffleHeard = (sourceId: string, items: SongItem[]) =>
+	invoke<string[]>('shuffle_heard', { sourceId, items });
+export const restartShuffle = (sourceId: string, items: SongItem[]) =>
+	invoke<void>('restart_shuffle', { sourceId, items });
+/** A song counted as heard, or a lap started over, here or on another device. */
+export const onShuffleMemory = (cb: () => void): Promise<UnlistenFn> =>
+	listen('shuffle-memory-changed', () => cb());
+
+/** How many songs of the list and how many new ones the mix is made of. */
+export interface SmartMix {
+	own: number;
+	suggestions: number;
+}
+/** `items` is the whole list. With no suggestions nothing plays: the caller shuffles the list. */
+export const playSmartMix = (items: SongItem[], sourceId: string, sourceName?: string) =>
+	invoke<SmartMix>('play_smart_mix', { items, sourceId, sourceName });
+export const removeSuggestions = () => invoke<void>('remove_suggestions');
+/** The suggestion was added to the list: it is one of its songs now. */
+export const keepSuggestion = (videoId: string) => invoke<void>('keep_suggestion', { videoId });
+
+export interface Release {
+	id: string;
+	artistId: string;
+	artist: string;
+	title: string;
+	kind: 'single' | 'ep' | 'album';
+	/** `YYYY-MM-DD`; absent when only the year is known. */
+	date?: string | null;
+	albumId?: string | null;
+	thumbnail?: string | null;
+}
+export interface Radar {
+	out: Release[];
+	upcoming: Release[];
+	following: number;
+	refreshing: boolean;
+	/** Unix seconds. */
+	updatedAt?: number | null;
+}
+export const getRadar = () => invoke<Radar>('get_radar');
+export const refreshRadar = () => invoke<Radar>('refresh_radar');
+/** Tell the radar who is saved on this machine; the account's artists it reads itself. */
+export const followInRadar = (saved: { id: string; name: string }[]) =>
+	invoke<Radar>('follow_in_radar', { saved });
+export const onRadarChanged = (cb: () => void): Promise<UnlistenFn> =>
+	listen('radar-changed', () => cb());
+
+export interface Station {
+	id: string;
+	name: string;
+	url: string;
+	icon?: string | null;
+	country: string;
+	language: string;
+	tags: string[];
+	codec: string;
+	bitrate: number;
+	votes: number;
+	clicks: number;
+	works: boolean;
+}
+export type StationCategory = 'popular' | 'music' | 'rock' | 'jazz' | 'news' | 'worldwide';
+export interface StationPage {
+	stations: Station[];
+	next?: number | null;
+}
+export interface KeptStations {
+	favorites: Station[];
+	recent: Station[];
+}
+export const keptStations = () => invoke<KeptStations>('kept_stations');
+export const browseStations = (
+	category: StationCategory,
+	country: string | null,
+	language: string,
+	offset: number
+) => invoke<StationPage>('browse_stations', { category, country, language, offset });
+export const searchStations = (query: string, offset: number) =>
+	invoke<StationPage>('search_stations', { query, offset });
+/** Two-letter codes, the countries with most stations first. */
+export const stationCountries = () => invoke<string[]>('station_countries');
+export const playStation = (station: Station) => invoke<KeptStations>('play_station', { station });
+export const favoriteStation = (station: Station, on: boolean) =>
+	invoke<KeptStations>('favorite_station', { station, on });
+
+export interface RecognizedSong {
+	id: number;
+	/** Unix seconds. */
+	at: number;
+	title: string;
+	artist: string;
+	album?: string | null;
+	cover?: string | null;
+}
+export type Recognition =
+	| { kind: 'found'; song: RecognizedSong }
+	| { kind: 'unknown' | 'silent' | 'offline' };
+/** `sound`: base64 of 16-bit mono samples at 16 kHz. */
+export const recognizeSong = (sound: string) => invoke<Recognition>('recognize_song', { sound });
+export const findSong = (title: string, artist: string) =>
+	invoke<SongItem | null>('find_song', { title, artist });
+export const recognizedSongs = () => invoke<RecognizedSong[]>('recognized_songs');
+/** One, or all of them. */
+export const forgetRecognized = (id?: number) =>
+	invoke<RecognizedSong[]>('forget_recognized', { id });
+
+export interface PlaylistEditPlan {
+	/** Places in the list that was sent. */
+	remove: number[];
+	add: SongItem[];
+	skipped: number;
+}
+/** Rejects with `busy` (the AI can't be asked now) or `unclear` (it proposed nothing). */
+export const planPlaylistEdit = (songs: SongItem[], wish: string) =>
+	invoke<PlaylistEditPlan>('plan_playlist_edit', { songs, wish });
+
+export interface TasteArtist {
+	id?: string | null;
+	name: string;
+	pinned: boolean;
+	less: boolean;
+}
+export interface MyTaste {
+	artists: TasteArtist[];
+	styles: { name: string; percent: number }[];
+	day: { name: 'morning' | 'afternoon' | 'night' | 'late'; percent: number }[];
+	maxPins: number;
+}
+export type TasteCorrection = 'pin' | 'unpin' | 'less' | 'enough' | 'forget';
+export const myTaste = () => invoke<MyTaste>('my_taste');
+/** `null` when no more artists can be pinned. */
+export const correctTaste = (artist: TasteArtist, correction: TasteCorrection) =>
+	invoke<MyTaste | null>('correct_taste', { id: artist.id, name: artist.name, correction });
+// --- Ask for music -----------------------------------------------------------------------------
+
+/** Which songs a request may use: any, by artists you play, or new to you. */
+export type MusicFocus = 'all' | 'familiar' | 'discover';
+/** Why a song is there. */
+export type MusicReason = 'played' | 'knownArtist' | 'newToYou';
+
+export interface MusicUnderstood {
+	styles: string[];
+	excluded: string[];
+	live: 'live' | 'noLive' | null;
+	christian: boolean;
+	secular: boolean;
+	/** ISO 639-1. */
+	language: string | null;
+	years: [number, number] | null;
+	era: 'old' | 'new' | null;
+	best: boolean;
+	count: number | null;
+	likeArtist: string | null;
+}
+
+/** The latest request that found music. Field by field in `request/session.rs`. */
+export interface MusicFound {
+	title: string;
+	songs: SongItem[];
+	sourceId: string;
+	filling: boolean;
+	saved: boolean;
+	focus: MusicFocus;
+	relaxed: boolean;
+	chip: MusicFocus;
+	fixedFocus: boolean;
+	typed: string;
+	said: string;
+	understood: MusicUnderstood | null;
+	reasons: Record<string, MusicReason>;
+	oneArtist: boolean;
+	offersMood: boolean;
+	other:
+		| { kind: 'notAsked' | 'loading' | 'empty' }
+		| { kind: 'ready'; songs: SongItem[]; saved: boolean; sourceId: string };
+}
+
+export interface MusicRequest {
+	phase: { kind: 'idle' | 'empty' } | { kind: 'working'; done: number; total: number };
+	found: MusicFound | null;
+	history: string[];
+}
+
+export interface MusicSuggestion {
+	kind: 'artist' | 'song';
+	title: string;
+	artists: string;
+	thumbnail: string | null;
+	/** The request with this name written in it. */
+	text: string;
+}
+
+export const getMusicRequest = () => invoke<MusicRequest>('music_request');
+export const onMusicRequest = (cb: (r: MusicRequest) => void): Promise<UnlistenFn> =>
+	listen<MusicRequest>('music-request', (e) => cb(e.payload));
+/** Plays as soon as it finds music. */
+export const askForMusic = (text: string, focus: MusicFocus) =>
+	invoke<void>('ask_for_music', { text, focus });
+export const cancelMusicRequest = () => invoke<void>('cancel_music_request');
+/** Look for a second list for the request on screen. */
+export const otherMusicRequest = () => invoke<void>('other_music_request');
+export const saveMusicRequest = (other: boolean) => invoke<void>('save_music_request', { other });
+export const leaveOutOfMusicRequest = (videoId: string) =>
+	invoke<void>('leave_out_of_music_request', { videoId });
+export const dismissMusicRequest = () => invoke<void>('dismiss_music_request');
+/** Without `text`, the whole history. */
+export const forgetMusicRequest = (text?: string) =>
+	invoke<void>('forget_music_request', { text });
+export const suggestForMusicRequest = (text: string, picked: string) =>
+	invoke<MusicSuggestion[]>('suggest_for_music_request', { text, picked });

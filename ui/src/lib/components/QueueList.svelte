@@ -7,6 +7,7 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { ArrowTurnBackwardIcon, InfinityIcon } from '@hugeicons/core-free-icons';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import SuggestionMark from '$lib/components/discover/SuggestionMark.svelte';
 	import NowPlayingPill from '$lib/components/NowPlayingPill.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
@@ -23,6 +24,7 @@
 	import { rowScroller } from '$lib/rows.svelte';
 	import { dragScroll, QUEUE_ROW_MIME } from '$lib/dnd';
 	import { playback, prefs, setAutoplay, openAddToPlaylist } from '$lib/player.svelte';
+	import { reasonText } from '$lib/hidden.svelte';
 	import { appearance } from '$lib/theme.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
@@ -60,8 +62,21 @@
 		dropAt = null;
 	}
 
+	// Why Aura chose each of its songs. Asked again when the list changes: that is when it chose.
+	let reasons = $state.raw<Record<string, api.QueueReason>>({});
+	$effect(() => {
+		if (!playback.queue.items.some((i) => i.autoplay)) return;
+		api.queueReasons()
+			.then((r) => (reasons = r))
+			.catch(() => {});
+	});
+
 	// One list in play order, autoplay's continuation under its own divider (`queue.ts`).
 	const view = $derived(queueView(playback.queue));
+	/** The smart mix still has suggestions coming up. */
+	const suggestions = $derived(
+		playback.queue.items.some((s, i) => s.suggested != null && i > playback.queue.currentIndex)
+	);
 	// The tail of the queue, for the one drop position no row can mark from its own top edge.
 	const lastIndex = $derived((view.autoplay.at(-1) ?? view.rows.at(-1))?.i ?? -1);
 
@@ -291,7 +306,10 @@
 					removeLabel={t('player.remove_from_queue')}
 					playlistId={playback.queue.sourceId}
 					queueIndex={i}
+					trailing={item.suggested != null ? mark : undefined}
+					note={item.autoplay ? reasonText(reasons[item.video_id]) : undefined}
 				/>
+				{#snippet mark()}<SuggestionMark song={item} />{/snippet}
 			</div>
 		{/each}
 	</div>
@@ -330,7 +348,7 @@
 			<Switch size="sm" checked={playback.queue.autoplay ?? prefs.autoplay} onCheckedChange={setAutoplay} />
 		</label>
 	</div>
-	{#if playback.queue.prevTrack || view.queued}
+	{#if playback.queue.prevTrack || view.queued || suggestions}
 		<div class="flex shrink-0 items-center gap-2 px-2 pb-1">
 			<!-- Clicking a song throws the queue away, so the tracks that were actually just played
 			     are in the queue we kept. One line for the whole of it: they are not rows of this
@@ -349,12 +367,25 @@
 					<span class="truncate">{t('player.back_to', { title: playback.queue.prevTrack })}</span>
 				</Button>
 			{/if}
+			{#if suggestions}
+				<Button
+					variant="ghost"
+					size="xs"
+					class="ml-auto h-7 min-w-0 shrink cursor-pointer rounded-md px-2 text-muted-foreground hover:text-foreground"
+					onkeydown={(event) => {
+						if (event.key === ' ') event.stopPropagation();
+					}}
+					onclick={() => api.removeSuggestions()}
+				>
+					<span class="truncate">{t('discover.mix.remove_all')}</span>
+				</Button>
+			{/if}
 			{#if view.queued}
 				<!-- Only what was added by hand: Play next and Add to queue, not the playlist. -->
 				<Button
 					variant="ghost"
 					size="xs"
-					class="ml-auto h-7 shrink-0 cursor-pointer rounded-md px-2 text-muted-foreground hover:text-foreground"
+					class="{suggestions ? '' : 'ml-auto'} h-7 shrink-0 cursor-pointer rounded-md px-2 text-muted-foreground hover:text-foreground"
 					onkeydown={(event) => {
 						if (event.key === ' ') event.stopPropagation();
 					}}

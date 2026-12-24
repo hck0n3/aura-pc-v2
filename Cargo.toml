@@ -4,11 +4,13 @@ members = [
     "crates/innertube",
     "crates/player",
     "crates/karaoke",
+    "crates/license",
+    "crates/reco",
     "src-tauri",
 ]
 
 [workspace.package]
-version = "1.5.0-rc.2"
+version = "1.5.0-rc.3"
 edition = "2021"
 license = "GPL-3.0-or-later"
 authors = ["hck0n3"]

@@ -14,6 +14,7 @@
 		VolumeHighIcon,
 		VolumeMute02Icon,
 		FavouriteIcon,
+		ThumbsDownIcon,
 		Add01Icon,
 		InfinityIcon,
 		ArrowUp01Icon,
@@ -50,6 +51,7 @@
 	import TrackMenu from './TrackMenu.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import LiveBadge from './LiveBadge.svelte';
+	import DevicePicker from './DevicePicker.svelte';
 
 	let {
 		onToggleQueue,
@@ -259,6 +261,18 @@
 								class="h-4 w-4 {playback.rating === 'like' ? 'fill-current text-primary' : 'text-muted-foreground'}"
 							/>
 						</span>
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						class="hidden lg:inline-flex"
+						onclick={() => toggleNowPlayingRating('dislike')}
+						aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
+					>
+						<HugeiconsIcon
+							icon={ThumbsDownIcon}
+							class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current text-foreground' : 'text-muted-foreground'}"
+						/>
 					</Button>
 				{/if}
 				<Button
@@ -498,6 +512,7 @@
 					<HugeiconsIcon icon={Comment01Icon} class="h-5 w-5" />
 				</Button>
 			{/if}
+			<DevicePicker />
 			<Button
 				variant={queueOpen ? 'secondary' : 'ghost'}
 				size="icon-sm"

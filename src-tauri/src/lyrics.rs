@@ -310,7 +310,7 @@ async fn preview_as(
 /// `Ok(None)` for a local file: its duration came off the file itself, and YouTube has nothing for
 /// it. `Err` when `next()` failed, which is not the same as YouTube having no lyrics.
 async fn resolve(state: &AppState, req: &mut LyricsRequest) -> Result<Option<NextResult>, String> {
-    if crate::local::is_local_song(&req.video_id) {
+    if crate::local::off_youtube(&req.video_id) {
         return Ok(None);
     }
     let client = state.clients.get(innertube::METADATA_CLIENT).ok_or("no metadata client")?;
@@ -944,7 +944,7 @@ struct UnisonLyrics {
 /// file (no video id). A `v` miss is a 404 without trying song + artist (`routes/lyrics.ts`, despite
 /// its README), so asking both ways would cost a second request on every miss.
 async fn unison_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error> {
-    let q: Vec<(&str, String)> = if req.searched || crate::local::is_local_song(&req.video_id) {
+    let q: Vec<(&str, String)> = if req.searched || crate::local::off_youtube(&req.video_id) {
         let mut q = vec![("song", req.title.clone()), ("artist", req.artists.clone())];
         if let Some(d) = req.duration.filter(|d| *d > 0.0) {
             q.push(("duration", format!("{}", d.round() as i64)));

@@ -19,6 +19,8 @@ pub struct BlockList {
     ids: HashSet<String>,
     /// Normalized with [`norm`] on the way in, so lookups can be plain `contains`.
     names: HashSet<String>,
+    /// Songs, albums and playlists that are not to be recommended. See [`Self::recommends`].
+    items: HashSet<String>,
 }
 
 /// Trimmed and lowercased. Nothing cleverer: a fuzzy match here is a false positive on a real
@@ -42,6 +44,19 @@ impl BlockList {
         bl
     }
 
+    /// Leave these songs, albums and playlists out of what is recommended.
+    pub fn hiding(mut self, items: impl IntoIterator<Item = String>) -> Self {
+        self.items.extend(items);
+        self
+    }
+
+    /// Whether a card may be on Home. Everywhere else these are found as usual: an album hidden
+    /// from Home is still on its artist's page.
+    pub fn recommends(&self, c: &BrowseItem) -> bool {
+        !self.items.contains(&c.id) && !self.blocks_card(c)
+    }
+
+    /// No artist is blocked.
     pub fn is_empty(&self) -> bool {
         self.ids.is_empty() && self.names.is_empty()
     }
@@ -158,6 +173,15 @@ mod tests {
     fn a_name_matches_regardless_of_case_and_padding() {
         let bl = list(&[(None, "  FOO Bar ")]);
         assert!(bl.blocks_song(&song("v", "Foo Bar", vec![run("foo bar", None)])));
+    }
+
+    #[test]
+    fn a_hidden_album_is_only_left_out_of_home() {
+        let bl = BlockList::default().hiding(["MPRE1".to_owned()]);
+        let album = card("album", "MPRE1", "A", vec![]);
+        assert!(!bl.recommends(&album));
+        assert!(!bl.blocks_card(&album));
+        assert!(bl.recommends(&BrowseItem { id: "MPRE2".into(), ..album }));
     }
 
     #[test]
