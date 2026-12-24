@@ -54,6 +54,7 @@
 		recentItems
 	} from '$lib/personal';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptUntil } from '$lib/pagekeep';
 	import { podcasts, watchPodcasts } from '$lib/podcasts.svelte';
 	import { loadForYou, noteFeed } from '$lib/foryou.svelte';
 
@@ -285,8 +286,17 @@
 		}
 		loading = true;
 		error = null;
+		let shown = false;
 		try {
-			const fresh = await api.getHome(params ?? undefined);
+			const asked = api.getHome(params ?? undefined);
+			// The last feed seen, until this one is here.
+			const kept = await keptUntil(key, asked);
+			if (kept && selected === params) {
+				home = kept.data;
+				loading = false;
+				shown = true;
+			}
+			const fresh = await asked;
 			// A stale response from a chip the user already clicked away from must not win.
 			if (selected !== params) return;
 			home = fresh;
@@ -295,7 +305,7 @@
 			cater(fresh, params);
 			seekForgotten(params); // background: the feed is already on screen
 		} catch (e) {
-			if (!hit) error = String(e);
+			if (!shown && selected === params) error = String(e);
 		} finally {
 			loading = false;
 		}

@@ -17,8 +17,6 @@ use crate::youtube::Catalog;
 /// `AURA-LIST:<store id>`: `ap:<store>:pl.…` or `sp:…`.
 pub const PREFIX: &str = "AURA-LIST:";
 
-/// Tracks looked for at a time: about a screenful.
-const PAGE: usize = 20;
 const PARALLEL: usize = 6;
 /// Popular songs that are ranked (`ArtistPopularOrder.MAX_RANKED`).
 const MAX_RANKED: usize = 10;
@@ -159,15 +157,13 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     }
 
     /// The official song of a list's track. The outer `None`: YouTube Music did not answer.
-    async fn play(&self, track: &Track) -> Option<Option<SongItem>> {
+    pub(crate) async fn play(&self, track: &Track) -> Option<Option<SongItem>> {
         let by = track.artists.first().map_or("", String::as_str);
         self.song_for(track, &Artist::new("", by), false).await
     }
 
-    async fn list_tracks(&self, id: &str) -> Option<Vec<Track>> {
-        if let Some(t) = self.memory.tracks.get(id) {
-            return Some(t);
-        }
+    /// The tracks the store lists.
+    pub(crate) async fn list_tracks(&self, id: &str) -> Option<Vec<Track>> {
         let tracks = if let Some(rest) = id.strip_prefix(APPLE) {
             let (store, list) = rest.split_once(':')?;
             crate::apple::playlist_tracks(self.web, store, list).await?
@@ -175,43 +171,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             let list = id.strip_prefix(SPOTIFY)?;
             crate::spotify::playlist_tracks(self.web, &self.memory.token, list).await?
         };
-        if tracks.is_empty() {
-            return None;
-        }
-        self.memory.tracks.put(id, tracks.clone());
-        Some(tracks)
-    }
-
-    /// The songs of a list from track `at` on, and where the next page starts. Tracks YouTube Music
-    /// lacks are left out. `None` when the store or YouTube Music did not answer.
-    pub async fn list_page(&self, id: &str, at: usize) -> Option<(Vec<SongItem>, Option<usize>)> {
-        let tracks = self.list_tracks(id).await?;
-        let mut at = at;
-        loop {
-            let end = (at + PAGE).min(tracks.len());
-            let page = tracks.get(at..end).unwrap_or_default().to_vec();
-            let found: Vec<Option<Option<SongItem>>> = futures_util::stream::iter(page)
-                .map(|t| async move {
-                    match self.play(&t).await {
-                        None => self.play(&t).await,
-                        found => found,
-                    }
-                })
-                .buffered(PARALLEL)
-                .collect()
-                .await;
-            let unanswered = found.iter().any(Option::is_none);
-            let songs: Vec<SongItem> = found.into_iter().flatten().flatten().collect();
-            if songs.is_empty() && unanswered {
-                return None;
-            }
-            let next = (end < tracks.len()).then_some(end);
-            // An empty page would read as the end of the list.
-            match next {
-                Some(next) if songs.is_empty() => at = next,
-                _ => return Some((distinct(songs, |s| s.video_id.clone()), next)),
-            }
-        }
+        (!tracks.is_empty()).then_some(tracks)
     }
 
     /// The artist's songs a search finds and their own list (`listed`) leaves out.

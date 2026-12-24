@@ -232,7 +232,14 @@ impl AppState {
             else {
                 break;
             };
-            match crate::discography::continuation(self, client, token).await {
+            match crate::discography::continuation(
+                self,
+                client,
+                token,
+                ::discography::prepared::Wait::Page,
+            )
+            .await
+            {
                 Ok(page) if !page.items.is_empty() => {
                     items.extend(page.items);
                     *continuation = page.continuation;

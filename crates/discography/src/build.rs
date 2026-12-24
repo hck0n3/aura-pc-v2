@@ -66,6 +66,16 @@ fn best<'a>(track: &Track, found: &'a [SongItem], artist: &Artist) -> Option<&'a
     })
 }
 
+fn query(track: &Track, artist: &str) -> String {
+    let by = track.artists.first().map_or(artist, String::as_str);
+    format!("{by} {}", track.title)
+}
+
+/// What the song of `track` is remembered by.
+pub(crate) fn song_query(track: &Track, artist: &str, video: bool) -> String {
+    format!("{video}|{}|{}", query(track, artist), track.ms.unwrap_or(0))
+}
+
 impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     /// A store release's tracks. `Some(empty)` when the store has none, `None` when it did not
     /// answer.
@@ -110,13 +120,12 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         artist: &Artist,
         uploads: bool,
     ) -> Option<Option<SongItem>> {
-        let by = track.artists.first().map_or(artist.name.as_str(), String::as_str);
-        let query = format!("{by} {}", track.title);
+        let query = query(track, &artist.name);
         for video in [false, true] {
             if video && !uploads {
                 break;
             }
-            let key = format!("{video}|{query}|{}", track.ms.unwrap_or(0));
+            let key = song_query(track, &artist.name, video);
             let found = match self.memory.songs.get(&key) {
                 Some(known) => known,
                 None => {

@@ -1804,6 +1804,7 @@ pub fn run() {
             discography::complete_artist,
             discography::complete_guests,
             discography::complete_list,
+            discography::prepare_lists,
             discography::missing_songs,
             discography::stop_completing,
             discography::translate_about,

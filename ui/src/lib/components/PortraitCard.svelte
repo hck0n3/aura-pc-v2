@@ -9,7 +9,7 @@
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
-	import { openItem } from '$lib/browse';
+	import { openItem, opens } from '$lib/browse';
 	import PlaylistMenu from './PlaylistMenu.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 
@@ -33,6 +33,7 @@
 		tabindex="0"
 		draggable="true"
 		ondragstart={(e) => setDragItem(e, item)}
+		data-open={opens(item)}
 		onclick={() => openItem(item)}
 		onkeydown={(e) => {
 			if (e.target !== e.currentTarget) return;

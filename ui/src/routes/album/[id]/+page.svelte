@@ -53,6 +53,9 @@
         toggleSaved,
     } from "$lib/player.svelte";
     import { getCached, putCached } from "$lib/pagecache";
+    import { keptUntil } from "$lib/pagekeep";
+    import { openedFrom, take } from "$lib/ahead";
+    import TrackRowSkeleton from "$lib/components/TrackRowSkeleton.svelte";
     import { thumb } from "$lib/thumb";
     import { coverMissed } from "$lib/cover";
     import { anchorMenu, fitMenu, NO_ANCHOR, toBody } from "$lib/menu";
@@ -60,6 +63,8 @@
 
     let album = $state<AlbumPage | null>(null);
     let loading = $state(true);
+    // Headed by the card it was opened from while the songs come in.
+    let filling = $state(false);
     let error = $state<string | null>(null);
     let expanded = $state(false);
     // ⋯ options menu, `fixed` and anchored under the button so the header can't clip it.
@@ -87,7 +92,7 @@
     $effect(() => {
         facts = null;
         const title = album?.title;
-        if (!title || !lead || api.isLocalId(id)) return;
+        if (filling || !title || !lead || api.isLocalId(id)) return;
         let gone = false;
         api.albumFacts(lead, title, year)
             .then((f) => gone || (facts = f))
@@ -107,16 +112,32 @@
         const hit = getCached<AlbumPage>(key);
         if (hit) {
             album = hit;
-            loading = false;
+            loading = filling = false;
         } else {
-            loading = true;
-            album = null;
+            const card = openedFrom(aid);
+            loading = !card;
+            filling = !!card;
+            album = card && {
+                title: card.title,
+                thumbnail: card.thumbnail,
+                artistRuns: card.artistRuns,
+                items: [],
+                inLibrary: false,
+            };
         }
+        let shown = !!hit;
         error = null;
         expanded = false;
         query = "";
         try {
-            const fresh = await api.getAlbum(aid);
+            const asked = take(key, () => api.getAlbum(aid));
+            const kept = hit ? null : await keptUntil(key, asked);
+            if (kept && aid === id) {
+                album = kept.data;
+                loading = filling = false;
+                shown = true;
+            }
+            const fresh = await asked;
             if (aid !== id) return; // superseded by navigation — drop the stale response
             // YouTube took this album down and re-released it (#797): open the new one at its own
             // address, so saving, sharing and Recently played all get the id that still works.
@@ -129,9 +150,9 @@
             putCached(key, fresh);
         } catch (e) {
             if (aid !== id) return;
-            if (!hit) error = String(e);
+            if (!shown) error = String(e);
         } finally {
-            if (aid === id) loading = false;
+            if (aid === id) loading = filling = false;
         }
     }
 
@@ -368,7 +389,7 @@
                 {/if}
 
                 <!-- Controls -->
-                <div class="relative flex items-center gap-3">
+                <div class="relative flex items-center gap-3" inert={filling}>
                     <button
                         class="flex cursor-pointer items-center gap-2 rounded-full text-foreground bg-primary px-6 py-2.5 text-sm font-semibold transition hover:opacity-90 disabled:opacity-50"
                         onclick={() => playAll(null)}
@@ -555,6 +576,10 @@
                         />
                     {/each}
                 </div>
+            {:else if filling}
+                <div class="space-y-1" aria-busy="true">
+                    {#each Array(8) as _, i (i)}<TrackRowSkeleton hideThumb />{/each}
+                </div>
             {:else}
                 <p class="p-4 text-sm text-muted-foreground">
                     {query.trim()
@@ -563,7 +588,10 @@
                 </p>
             {/if}
         </div>
-        <AlbumPanel {id} {album} {genre} released={facts?.released} />
+        <!-- Counts of songs, and a search by year: both wait for them. -->
+        {#if !filling}
+            <AlbumPanel {id} {album} {genre} released={facts?.released} />
+        {/if}
     </div>
 
     <!-- Other versions of this release, and what sits near it. Ruled off from the tracks so the

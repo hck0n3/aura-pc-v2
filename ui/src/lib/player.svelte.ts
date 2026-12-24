@@ -16,6 +16,8 @@ import type {
 } from './api';
 import { askDislike, isHidden, loadHidden, noticeText } from './hidden.svelte';
 import { clearCached, invalidateCached, LIBRARY_SONGS_KEY } from './pagecache';
+import { forgetPages } from './pagekeep';
+import { forgetAhead } from './ahead';
 import * as pl from './personal';
 import type { Personal } from './personal';
 import { appearance } from './theme.svelte';
@@ -1647,6 +1649,7 @@ export const ui = $state({
  */
 export function refreshView() {
 	clearCached();
+	forgetAhead();
 	ui.epoch++;
 }
 
@@ -2200,6 +2203,8 @@ export function initApp(mini = false): () => void {
 				ui.channelIdentities = [];
 			}
 			clearCached();
+			forgetPages();
+			forgetAhead();
 			auth.epoch++;
 		}),
 		api.onAccountSelectionRequired(() => openChannelPicker(true)),

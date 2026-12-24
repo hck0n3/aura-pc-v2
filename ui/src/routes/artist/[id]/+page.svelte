@@ -39,6 +39,8 @@
 		toggleSaved
 	} from '$lib/player.svelte';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptUntil } from '$lib/pagekeep';
+	import { take } from '$lib/ahead';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
 	import { askHideArtist, isHidden, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
@@ -86,8 +88,17 @@
 		appearsOn = shown;
 		found = getCached<Discography>(`discography:${cid}`);
 		foundAll = false;
+		let old = !!hit;
 		try {
-			const fresh = await api.getArtist(cid);
+			const asked = take(key, () => api.getArtist(cid));
+			const kept = hit ? null : await keptUntil(key, asked);
+			if (kept && cid === id) {
+				artist = kept.data;
+				subscribed = kept.data.subscribed;
+				loading = false;
+				old = true;
+			}
+			const fresh = await asked;
 			if (cid !== id) return; // superseded by navigation — drop the stale response
 			artist = fresh;
 			subscribed = fresh.subscribed;
@@ -97,7 +108,7 @@
 			if (cid === id && !left) complete(cid);
 		} catch (e) {
 			if (cid !== id) return;
-			if (!hit) error = String(e);
+			if (!old) error = String(e);
 		} finally {
 			if (cid === id) loading = false;
 		}
@@ -136,7 +147,14 @@
 		completions.push(run);
 		// A failure leaves the page as YouTube Music has it.
 		await run.done.catch(() => {});
-		if (cid === id) foundAll = true;
+		if (cid !== id || left) return;
+		foundAll = true;
+		// Last, so nothing on the page waits for it: the first songs of the stores' lists, to open at once.
+		const lists = sections.flatMap((s) => s.items.map((i) => i.id)).filter(api.isStoreList);
+		if (!lists.length) return;
+		const preparing = api.prepareLists([...new Set(lists)]);
+		completions.push(preparing);
+		preparing.done.catch(() => {});
 	}
 
 	function moreGuests() {
