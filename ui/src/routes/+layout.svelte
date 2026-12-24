@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { pageTop, topMark } from '$lib/topglass.svelte';
 	import './layout.css';
 	import favicon from '$lib/assets/favicon.png';
 	import { ModeWatcher, mode } from 'mode-watcher';
@@ -67,6 +68,7 @@
 	import { auth, initApp, np, pageCover, playback, prefs, toast, ui } from '$lib/player.svelte';
 	import { diagnostics, isLocalId, noteSoftLike } from '$lib/api';
 	import { copyText } from '$lib/clipboard';
+	import { rescueCovers } from '$lib/coverrescue';
 	import { video } from '$lib/video.svelte';
 	import { initWin, windowCorners } from '$lib/win.svelte';
 	import { initZoom } from '$lib/zoom.svelte';
@@ -235,6 +237,7 @@
 	// The custom app icon (#173) is a file on disk, so the titlebar has to ask Rust for it.
 	if (browser) loadAppIcon();
 
+	onMount(rescueCovers);
 	// Wire the Tauri event bridge once for the whole app; teardown on destroy. Check for an update
 	// on every app open (silent unless one exists).
 	onMount(() => {
@@ -311,7 +314,7 @@
 	<div
 		data-app-shell
 		data-video-hole={video.hole ? '' : undefined}
-		data-bleed={page.url.pathname === '/' ? '' : undefined}
+		data-scrolled={pageTop.scrolled ? '' : undefined}
 		data-has-bar={playback.now ? '' : undefined}
 		data-rail-wide={ui.sidebarCollapsed ? undefined : ''}
 		class="relative flex h-screen flex-col overflow-hidden text-foreground [--rail:4rem] {ui.sidebarCollapsed
@@ -352,6 +355,7 @@
 				bind:this={scroller}
 				{@attach dragScroll}
 			>
+				<div class="top-mark" {@attach topMark}></div>
 				<!-- Remount the current page on sign-in/out so it refetches with the new account, and on
 				     a refresh (titlebar button / F5), which drops the browse cache first. -->
 				{#key `${auth.epoch}:${ui.epoch}`}

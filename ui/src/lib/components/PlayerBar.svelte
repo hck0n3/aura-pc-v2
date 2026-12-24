@@ -316,7 +316,7 @@
 	</div>
 
 	<!-- Transport -->
-	<div class="flex flex-[1.5] flex-col items-center gap-1">
+	<div data-player-transport class="flex flex-[1.5] flex-col items-center gap-1">
 		<div class="flex items-center gap-1">
 			{#if episode}
 				<SpeedPicker

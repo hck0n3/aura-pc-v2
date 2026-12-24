@@ -4,12 +4,14 @@
 	// Deliberately not YouTube Music's flat table: the day is the thing you actually navigate by, so
 	// each bucket keeps a sticky heading with its own count and the rows sit under it as ordinary
 	// TrackRows. One queue is built from every bucket at once, so Play all runs the whole history.
+	import { pinned } from '$lib/topglass.svelte';
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { HistoryIcon, PlayIcon, ShuffleIcon } from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import TrackFilter, { filterTracks } from '$lib/components/TrackFilter.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import TrackColumns, { ListColumns } from '$lib/components/TrackColumns.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import * as api from '$lib/api';
@@ -17,6 +19,7 @@
 	import { getCached, putCached } from '$lib/pagecache';
 	import { thumb } from '$lib/thumb';
 	import { auth, openAddToPlaylist, openPlayer, playback } from '$lib/player.svelte';
+	import { isGuest } from '$lib/guest';
 	import { t } from '$lib/i18n.svelte';
 
 	const KEY = 'history';
@@ -109,6 +112,8 @@
 		openPlayer();
 		api.playPlaylist(flat, start, undefined, t('history.title'), shuffle);
 	}
+
+	const cols = new ListColumns(() => flat);
 </script>
 
 <div class="p-6">
@@ -186,12 +191,14 @@
 		</div>
 
 		{#if visible.length}
-			<div class="content-in">
+			<div class="content-in" bind:clientWidth={cols.px}>
+				<TrackColumns available={cols.available} columns={cols.shown} numbered={false} sticky={false} />
 				{#each visible as group (group.title)}
 					<!-- Sticky per bucket, so the day you are reading stays named while you scroll it. The
 					     blur is what keeps the rows legible as they pass underneath. -->
 					<h2
-						class="sticky top-0 z-10 mb-1 flex items-baseline gap-3 bg-background/85 py-2 backdrop-blur"
+						{@attach pinned}
+						class="top-glass top-glass-slim sticky top-0 z-10 mb-1 flex items-baseline gap-3 py-2"
 					>
 						<span class="font-heading text-lg font-bold tracking-tight">{group.title}</span>
 						<span class="h-px flex-1 bg-border"></span>
@@ -204,6 +211,7 @@
 						<TrackRow
 							{song}
 							lazy
+							columns={cols.shown}
 							active={song.video_id === nowId}
 							onplay={() => play(flat.indexOf(song))}
 							onAdd={() => openAddToPlaylist(song)}
@@ -218,7 +226,9 @@
 					? t('common.no_matches')
 					: auth.account?.signedIn
 						? t('history.empty')
-						: t('history.signed_out')}
+						: isGuest
+							? t('guest.not_available')
+							: t('history.signed_out')}
 			</p>
 		{/if}
 	{/if}

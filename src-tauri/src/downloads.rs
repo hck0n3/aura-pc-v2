@@ -54,6 +54,7 @@ pub const SCHEMA: &str = r#"
         bytes      INTEGER NOT NULL DEFAULT 0,
         error      TEXT,
         added_at   INTEGER NOT NULL,
+        borrowed   INTEGER NOT NULL DEFAULT 0,
         UNIQUE (video_id, kind)
     );
     CREATE TABLE IF NOT EXISTS auto_download_playlists (id TEXT PRIMARY KEY);
@@ -108,6 +109,8 @@ pub struct Download {
     #[serde(skip)]
     with_video: bool,
     pub bytes: i64,
+    /// The owner's file, lent to a guest: theirs to play, not to delete. See [`Db::lend_downloads`].
+    pub borrowed: bool,
     /// A code the UI words: see [`Fail`].
     pub error: Option<String>,
     pub added_at: i64,
@@ -163,8 +166,8 @@ impl From<std::io::Error> for Fail {
 
 // --- the table ----------------------------------------------------------------------------------
 
-const COLUMNS: &str =
-    "seq, video_id, kind, status, song_json, path, video_path, with_video, bytes, error, added_at";
+const COLUMNS: &str = "seq, video_id, kind, status, song_json, path, video_path, with_video, bytes,
+    error, added_at, borrowed";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Option<Download>> {
     // A row whose song no longer parses (a `SongItem` shape change) is skipped, not fatal.
@@ -181,6 +184,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Option<Download>> {
         bytes: r.get(8)?,
         error: r.get(9)?,
         added_at: r.get(10)?,
+        borrowed: r.get(11)?,
         progress: 0,
     }))
 }
@@ -253,7 +257,7 @@ impl Db {
         self.conn()
             .execute(
                 "UPDATE downloads SET status = 'done', error = NULL, path = ?2, video_path = ?3,
-                    loudness = ?4, bytes = ?5 WHERE seq = ?1",
+                    loudness = ?4, bytes = ?5, borrowed = 0 WHERE seq = ?1",
                 params![seq, made.path, made.video_path, made.loudness, made.bytes as i64],
             )
             .is_ok_and(|n| n > 0)
@@ -280,6 +284,56 @@ impl Db {
 
     fn forget_download(&self, seq: i64) {
         let _ = self.conn().execute("DELETE FROM downloads WHERE seq = ?1", [seq]);
+    }
+
+    /// Let a guest's fresh database play what is downloaded here. It gets the rows and not the
+    /// files, which stay where they are and are only ever read.
+    pub fn lend_downloads(&self, guest: &Db) -> rusqlite::Result<()> {
+        let mut to = guest.conn();
+        let to = to.transaction()?;
+        for d in self.downloads().into_iter().rev().filter(|d| d.status == "done") {
+            // What the song is, and nothing of the owner's: their rating, the playlist it came from,
+            // the tokens that change their library.
+            let song = SongItem {
+                video_id: d.song.video_id,
+                title: d.song.title,
+                artists: d.song.artists,
+                artist_id: d.song.artist_id,
+                artist_runs: d.song.artist_runs,
+                album: d.song.album,
+                album_id: d.song.album_id,
+                year: d.song.year,
+                duration: d.song.duration,
+                thumbnail: d.song.thumbnail,
+                is_video: d.song.is_video,
+                is_episode: d.song.is_episode,
+                counterpart: d.song.counterpart,
+                counterpart_thumbnail: d.song.counterpart_thumbnail,
+                counterpart_segments: d.song.counterpart_segments,
+                is_upload: d.song.is_upload,
+                explicit: d.song.explicit,
+                ..Default::default()
+            };
+            let Ok(json) = serde_json::to_string(&song) else { continue };
+            let loudness = self.download_loudness(&d.video_id).filter(|_| d.kind == Kind::Offline);
+            to.execute(
+                "INSERT INTO downloads (video_id, kind, status, song_json, with_video, path,
+                    video_path, loudness, bytes, added_at, borrowed)
+                 VALUES (?1, ?2, 'done', ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1)",
+                params![
+                    d.video_id,
+                    d.kind.key(),
+                    json,
+                    d.with_video,
+                    d.path,
+                    d.video_path,
+                    loudness,
+                    d.bytes,
+                    d.added_at
+                ],
+            )?;
+        }
+        to.commit()
     }
 
     pub fn auto_download_playlists(&self) -> Vec<String> {
@@ -1121,15 +1175,26 @@ pub async fn downloads_add(
     Ok(add(&state, songs, kind, with_video.unwrap_or(false)))
 }
 
+/// The files a removal deletes, or `None` for a download that is not this profile's to remove. One
+/// lent to a guest that would not play can leave their list, and its file still stays.
+fn deletable(d: &Download) -> Option<Vec<&String>> {
+    match d.borrowed {
+        true if d.status == "done" => None,
+        true => Some(Vec::new()),
+        false => Some([&d.path, &d.video_path].into_iter().flatten().collect()),
+    }
+}
+
 /// Cancel what is on its way and delete what is done, the exported file included.
 #[tauri::command]
 pub async fn downloads_remove(state: St<'_>, targets: Vec<Target>) -> Result<(), String> {
     for t in &targets {
         let Some(d) = state.db.download(&t.video_id, t.kind) else { continue };
+        let Some(files) = deletable(&d) else { continue };
         if let Some(job) = downloads().and_then(|m| m.jobs.lock().unwrap().get(&d.seq).cloned()) {
             job.cancel.store(true, Ordering::Relaxed);
         }
-        for path in [&d.path, &d.video_path].into_iter().flatten() {
+        for path in files {
             match std::fs::remove_file(path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                     changed(&state);
@@ -1300,6 +1365,47 @@ mod tests {
         assert!(db.finish_download(d.seq, &made(&file)));
         std::fs::remove_file(&file).unwrap();
         assert!(offline_copy(&db, "a").is_none(), "deleted by the user");
+    }
+
+    #[test]
+    fn a_guest_plays_the_owners_files_and_can_never_delete_them() {
+        let (owner, guest) = (db(), db());
+        let file = std::env::temp_dir().join(format!("aura-lent-{}.audio", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        let liked = SongItem {
+            rating: Some(innertube::Rating::Like),
+            added_by: Some("Owner".into()),
+            ..song("a")
+        };
+        for (s, kind) in [(&liked, Kind::Offline), (&song("a"), Kind::Mp3)] {
+            owner.queue_download(s, kind, false);
+            let lane = if kind == Kind::Offline { Lane::Offline } else { Lane::Export };
+            let seq = owner.claim_download(lane).unwrap().seq;
+            assert!(owner.finish_download(seq, &made(&file)));
+        }
+        owner.queue_download(&song("b"), Kind::Offline, false);
+        owner.lend_downloads(&guest).unwrap();
+
+        assert_eq!(guest.downloads().len(), 2, "not the one still on its way");
+        assert_eq!(offline_copy(&guest, "a").unwrap().loudness_db, Some(-3.5));
+        assert!(exported_copy(&guest, "a").is_some());
+        let lent = guest.download("a", Kind::Offline).unwrap();
+        assert_eq!((lent.song.rating, lent.song.added_by.as_deref()), (None, None));
+        assert!(deletable(&lent).is_none());
+
+        // One that would not play, waiting to be downloaded again: still the owner's file.
+        guest.distrust_offline_copy("a");
+        guest.requeue_download(Some(lent.seq));
+        let again = guest.claim_download(Lane::Offline).unwrap();
+        assert_eq!(deletable(&again), Some(vec![]));
+        // Until it is, and then the new file is the guest's.
+        assert!(guest.finish_download(again.seq, &made(Path::new("/guest/a.audio"))));
+        let theirs = guest.download("a", Kind::Offline).unwrap();
+        assert_eq!(deletable(&theirs), Some(vec![&"/guest/a.audio".to_owned()]));
+
+        assert!(offline_copy(&owner, "a").is_some());
+        assert!(!owner.download("a", Kind::Offline).unwrap().borrowed);
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]

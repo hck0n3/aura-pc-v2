@@ -17,6 +17,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import TrackFilter, { filterTracks } from './TrackFilter.svelte';
 	import TrackRow from './TrackRow.svelte';
+	import TrackColumns, { ListColumns } from './TrackColumns.svelte';
 	import TrackRowSkeleton from './TrackRowSkeleton.svelte';
 	import ErrorState from './ErrorState.svelte';
 	import * as api from '$lib/api';
@@ -227,6 +228,9 @@
 		openPlayer();
 		api.playPlaylist(songs, start, undefined, SOURCE, shuffle, token);
 	}
+
+	// Not #each's slice: what the columns can say is a matter of the whole list.
+	const cols = new ListColumns(() => shownSongs);
 </script>
 
 {#if loading}
@@ -297,7 +301,8 @@
 	</div>
 
 	{#if shownSongs.length}
-		<div class="content-in">
+		<div class="content-in" bind:clientWidth={cols.px}>
+			<TrackColumns available={cols.available} columns={cols.shown} sticky={!limit} />
 			<!-- Keyed on the id *and* the position: nothing stops the same song sitting in a library
 			     twice, and a repeated key is a crash. -->
 			{#each shownSongs.slice(0, limit ?? shown) as song, i (song.video_id + i)}
@@ -305,6 +310,7 @@
 					{song}
 					index={i}
 					lazy
+					columns={cols.shown}
 					active={song.video_id === nowId}
 					inLibraryList={!uploads}
 					onplay={() => play(songs.indexOf(song))}

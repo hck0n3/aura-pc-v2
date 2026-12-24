@@ -107,3 +107,9 @@ and from what YouTube itself marks as AI on each artist's page:
 - AppImage: the packages of Ubuntu 24.04, whose source is at
   [packages.ubuntu.com](https://packages.ubuntu.com/source/noble/mpv). The deb and the rpm carry no copy: they
   use the system's.
+
+## DJ mix (Settings → Playback → DJ transition)
+
+- The filter sweep follows `CrossfadeDjSweep.kt` from Aura for Android, adapted from
+  [maxrave-dev/core](https://github.com/maxrave-dev/core) (GPL-3.0).
+- The room of the reverb exit uses the tunings of Freeverb by Jezar at Dreampoint (public domain).

@@ -1,0 +1,344 @@
+//! What a song's own sound says about where and how to mix it. Port of `DjAudioProbe.kt`,
+//! `DjEdgeAnalysis.kt` and `FadeOutTracker.kt` from Aura for Android, which measure while a song
+//! plays; here its two ends are read apart from the player, so the first mix already knows them.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+
+use super::beats::{self, Beat};
+
+const HOP_SECS: f64 = 0.01;
+const INTRO_SECS: f64 = 30.0;
+const END_SECS: f64 = 60.0;
+/// About -72 dBFS: below it a sample is digital silence or dither, never music.
+const DIGITAL_SILENCE: f64 = 8.0 / 32_768.0;
+const BEAT_BAND_HZ: f64 = 150.0;
+const FLOOR_DB: f32 = -100.0;
+const SILENCE_DB: f32 = -70.0;
+const BODY_PERCENTILE: f64 = 0.8;
+const TAIL_BELOW_BODY_DB: f32 = 30.0;
+const MIN_AUDIBLE_HOPS: usize = 500;
+
+/// Milliseconds and beats per minute. `None` is not measured, or not there.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Facts {
+    /// Digital silence before the first sound.
+    pub lead_ms: Option<f64>,
+    /// From the last of the music to the end of the file.
+    pub tail_ms: Option<f64>,
+    /// It stops dead, instead of fading or ringing out.
+    pub hard_ending: bool,
+    /// How long before the end of the file a mastered fade-out is under way.
+    pub fade_out_ms: Option<f64>,
+    pub intro: Option<Grid>,
+    pub ending: Option<Grid>,
+}
+
+/// A steady beat: one falls at `beat_ms`, after the start of the song for its intro and before the
+/// end of the file for its ending. With `bar`, that beat is the first of a bar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grid {
+    pub bpm: f64,
+    pub beat_ms: f64,
+    pub bar: bool,
+}
+
+impl Facts {
+    /// One line for the app to keep.
+    pub fn encode(&self) -> String {
+        let num = |v: Option<f64>| v.map_or("-".to_owned(), |v| format!("{v:.1}"));
+        let grid = |g: Option<Grid>| {
+            g.map_or("-".to_owned(), |g| {
+                format!("{:.3}/{:.1}/{}", g.bpm, g.beat_ms, u8::from(g.bar))
+            })
+        };
+        [
+            "1".to_owned(),
+            num(self.lead_ms),
+            num(self.tail_ms),
+            u8::from(self.hard_ending).to_string(),
+            num(self.fade_out_ms),
+            grid(self.intro),
+            grid(self.ending),
+        ]
+        .join(",")
+    }
+
+    pub fn decode(row: &str) -> Option<Self> {
+        let parts: Vec<&str> = row.split(',').collect();
+        let [version, lead, tail, hard, fade, intro, ending] = parts[..] else { return None };
+        let num = |v: &str| v.parse::<f64>().ok().filter(|v| v.is_finite());
+        let grid = |v: &str| {
+            let mut g = v.split('/');
+            let (bpm, beat_ms) = (num(g.next()?)?, num(g.next()?)?);
+            (bpm > 0.0).then_some(Grid { bpm, beat_ms, bar: g.next() == Some("1") })
+        };
+        (version == "1").then(|| Self {
+            lead_ms: num(lead),
+            tail_ms: num(tail),
+            hard_ending: hard == "1",
+            fade_out_ms: num(fade),
+            intro: grid(intro),
+            ending: grid(ending),
+        })
+    }
+}
+
+/// Read both ends of a song and measure them. Blocks for as long as the download of a minute and a
+/// half of audio takes; what is playing is not touched. `scratch` is written and removed again.
+pub fn measure(
+    url: &str,
+    headers: &HashMap<String, String>,
+    scratch: &Path,
+    cancel: &AtomicBool,
+) -> anyhow::Result<Facts> {
+    let edge = |secs, from_end| crate::decode_edge(url, scratch, headers, cancel, secs, from_end);
+    let intro = edge(INTRO_SECS, false)?;
+    let ending = edge(END_SECS, true)?;
+    Ok(of_samples(&intro, &ending, f64::from(crate::EDGE_RATE)))
+}
+
+fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
+    let start = Hops::of(intro, rate);
+    let end = Hops::of(ending, rate);
+    let lead = intro.iter().position(|s| f64::from(*s).abs() / 32_768.0 > DIGITAL_SILENCE);
+    let hops_ms = end.level.len() as f64 * end.hop_ms;
+    let rest_ms = ending.len() as f64 * 1000.0 / rate - hops_ms;
+    let body = body_db(&end.level);
+    Facts {
+        lead_ms: lead.map(|n| n as f64 * 1000.0 / rate),
+        tail_ms: body.map(|b| tail_hops(&end.level, b) as f64 * end.hop_ms + rest_ms),
+        hard_ending: body.is_some_and(|b| hard_ending(&end.level, b)),
+        fade_out_ms: fade_out(&end.level).map(|hop| hops_ms - hop as f64 * end.hop_ms + rest_ms),
+        intro: beats::analyse(&start.bass, start.hop_ms).map(|b| Grid {
+            bpm: b.bpm,
+            beat_ms: b.first_beat_ms,
+            bar: b.bar,
+        }),
+        ending: beats::analyse(&end.bass, end.hop_ms).map(|b| Grid {
+            bpm: b.bpm,
+            beat_ms: last_beat_before_end(&b, hops_ms, rest_ms),
+            bar: b.bar,
+        }),
+    }
+}
+
+fn last_beat_before_end(beat: &Beat, hops_ms: f64, rest_ms: f64) -> f64 {
+    let step = 60_000.0 / beat.bpm * if beat.bar { 4.0 } else { 1.0 };
+    let last = beat.first_beat_ms + ((hops_ms - beat.first_beat_ms) / step).floor() * step;
+    hops_ms + rest_ms - last
+}
+
+/// The level and the bass level of every hundredth of a second, in dBFS.
+struct Hops {
+    level: Vec<f32>,
+    bass: Vec<f32>,
+    hop_ms: f64,
+}
+
+impl Hops {
+    fn of(samples: &[i16], rate: f64) -> Self {
+        let size = ((rate * HOP_SECS) as usize).max(1);
+        let k = 1.0 - (-std::f64::consts::TAU * BEAT_BAND_HZ / rate).exp();
+        let db = |energy: f64| {
+            let mean = energy / size as f64;
+            if mean > 1e-10 {
+                (10.0 * mean.log10()) as f32
+            } else {
+                FLOOR_DB
+            }
+        };
+        let mut low = 0.0;
+        let (mut level, mut bass) = (Vec::new(), Vec::new());
+        for hop in samples.chunks_exact(size) {
+            let (mut all, mut deep) = (0.0, 0.0);
+            for s in hop {
+                let x = f64::from(*s) / 32_768.0;
+                low += k * (x - low);
+                all += x * x;
+                deep += low * low;
+            }
+            level.push(db(all));
+            bass.push(db(deep));
+        }
+        Self { level, bass, hop_ms: size as f64 * 1000.0 / rate }
+    }
+}
+
+/// The level the song holds most of the time.
+fn body_db(levels: &[f32]) -> Option<f32> {
+    let mut bins = [0usize; 100];
+    let mut audible = 0;
+    for db in levels.iter().filter(|db| **db > SILENCE_DB) {
+        bins[((db - FLOOR_DB) as usize).min(99)] += 1;
+        audible += 1;
+    }
+    if audible < MIN_AUDIBLE_HOPS {
+        return None;
+    }
+    let rank = (audible as f64 * BODY_PERCENTILE) as usize;
+    let mut seen = 0;
+    bins.iter()
+        .position(|n| {
+            seen += n;
+            seen > rank
+        })
+        .map(|bin| FLOOR_DB + bin as f32 + 0.5)
+}
+
+/// Hops after the last one that is still music.
+fn tail_hops(levels: &[f32], body: f32) -> usize {
+    levels.iter().rev().position(|db| *db > body - TAIL_BELOW_BODY_DB).unwrap_or(0)
+}
+
+/// Still at full strength in its last second, and gone within 600 ms.
+fn hard_ending(levels: &[f32], body: f32) -> bool {
+    const WINDOW: usize = 100;
+    let last = |floor: f32| levels.iter().rposition(|db| *db > floor);
+    let Some(loud) = last(body - 6.0).filter(|i| *i >= WINDOW) else { return false };
+    let audible = last(body - TAIL_BELOW_BODY_DB).unwrap_or(loud);
+    let full = levels[loud + 1 - WINDOW..=loud].iter().filter(|db| **db >= body - 12.0).count();
+    audible - loud <= 60 && full >= 80
+}
+
+/// The hop at which the song is heard to be on its way out: a full arrangement whose level slides
+/// down steadily and keeps its beat, to the end. A decaying last chord or a soft farewell is not
+/// one, and a dip the music comes back from is not either.
+fn fade_out(levels: &[f32]) -> Option<usize> {
+    const BLOCK: usize = 10;
+    const HISTORY: usize = 9;
+    const FALL: usize = 4;
+    const AUDIBLE_DB: f32 = -60.0;
+    const MIN_FALL_DB: f32 = 3.0;
+    let power = |db: &f32| 10f64.powf(f64::from(*db) / 10.0);
+    let blocks: Vec<f32> = levels
+        .chunks_exact(BLOCK)
+        .map(|b| (10.0 * (b.iter().map(power).sum::<f64>() / BLOCK as f64).log10()) as f32)
+        .collect();
+    // One second each: its level, and how many of its blocks rose clearly over the one before.
+    let segments: Vec<(f32, usize)> = (0..blocks.len() / BLOCK)
+        .map(|s| {
+            let at = s * BLOCK;
+            let rises =
+                (at.max(1)..at + BLOCK).filter(|i| blocks[*i] - blocks[i - 1] >= 1.5).count();
+            (blocks[at..at + BLOCK].iter().sum::<f32>() / BLOCK as f32, rises)
+        })
+        .collect();
+    let mut reference: Option<f32> = None;
+    let mut heard = 0;
+    let mut episode: Option<(usize, f32)> = None;
+    for (i, (level, _)) in segments.iter().enumerate() {
+        let level = *level;
+        if level >= AUDIBLE_DB {
+            match &mut reference {
+                None => (reference, heard) = (Some(level), 1),
+                Some(r) if level >= *r - 6.0 => {
+                    *r += (level - *r) * 0.1;
+                    heard += 1;
+                }
+                Some(_) => {}
+            }
+        }
+        if let Some((_, lowest)) = &mut episode {
+            *lowest = lowest.min(level);
+            let settled = level >= AUDIBLE_DB && segments[i - FALL].0 - level < MIN_FALL_DB;
+            if level - *lowest >= 4.0 || settled {
+                episode = None;
+            }
+            continue;
+        }
+        let Some(reference) = reference.filter(|_| i + 1 >= HISTORY && heard >= 10) else {
+            continue;
+        };
+        let full_before =
+            segments[i + 1 - HISTORY..=i - FALL].iter().any(|s| s.0 >= reference - 3.0);
+        let fall = &segments[i - FALL..=i];
+        let steps: Vec<f32> = fall.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        let fading = level >= AUDIBLE_DB
+            && level <= reference - 6.0
+            && full_before
+            && fall[0].0 - level >= MIN_FALL_DB
+            && steps.iter().all(|s| (-12.0..=1.0).contains(s))
+            && steps.iter().filter(|s| **s <= -0.5).count() >= 3
+            && fall[1..].iter().map(|s| s.1).sum::<usize>() >= 4;
+        if fading {
+            episode = Some((i, level));
+        }
+    }
+    episode.map(|(segment, _)| (segment + 1) * BLOCK * BLOCK)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: f64 = 11_025.0;
+
+    /// A drum over a pad, `gain` of the time in seconds.
+    fn song(secs: f64, bpm: f64, gain: impl Fn(f64) -> f64) -> Vec<i16> {
+        (0..(secs * RATE) as usize)
+            .map(|i| {
+                let t = i as f64 / RATE;
+                let since = t % (60.0 / bpm);
+                let one = if ((t * bpm / 60.0) as usize) % 4 == 0 { 1.0 } else { 0.7 };
+                let hit =
+                    (since * 60.0 * std::f64::consts::TAU).sin() * (-since * 18.0).exp() * one;
+                let pad = (t * 440.0 * std::f64::consts::TAU).sin() * 0.15;
+                ((hit * 0.6 + pad) * gain(t) * 32_000.0) as i16
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_song_that_stops_dead_has_a_hard_ending_and_no_tail() {
+        let intro = song(30.0, 120.0, |t| if t < 1.5 { 0.0 } else { 1.0 });
+        let facts = of_samples(&intro, &song(60.0, 120.0, |_| 1.0), RATE);
+        assert!((facts.lead_ms.unwrap() - 1500.0).abs() < 5.0, "{facts:?}");
+        assert!(facts.hard_ending && facts.tail_ms.unwrap() < 50.0, "{facts:?}");
+        assert_eq!(facts.fade_out_ms, None);
+        let ending = facts.ending.unwrap();
+        assert!((ending.bpm - 120.0).abs() < 0.2 && ending.bar, "{ending:?}");
+        // Beats fall on the half seconds of a 60 s stretch: the last bar began 2 s before its end.
+        let off = (ending.beat_ms + 1000.0) % 2000.0 - 1000.0;
+        assert!(off.abs() < 25.0, "{ending:?}");
+    }
+
+    #[test]
+    fn silence_after_the_music_is_the_tail() {
+        let facts = of_samples(&[], &song(60.0, 100.0, |t| f64::from(t < 52.0)), RATE);
+        assert!((facts.tail_ms.unwrap() - 8000.0).abs() < 400.0, "{facts:?}");
+        assert!(facts.intro.is_none() && facts.lead_ms.is_none());
+    }
+
+    #[test]
+    fn a_mastered_fade_is_told_from_a_ringing_chord() {
+        let fading = song(60.0, 120.0, |t| 10f64.powf(-(t - 45.0).max(0.0) * 2.0 / 20.0));
+        let facts = of_samples(&[], &fading, RATE);
+        assert!((5_000.0..14_000.0).contains(&facts.fade_out_ms.unwrap()), "{facts:?}");
+        assert!(!facts.hard_ending);
+        let chord: Vec<i16> = (0..(60.0 * RATE) as usize)
+            .map(|i| {
+                let t = i as f64 / RATE;
+                let gain = (-(t - 45.0).max(0.0) * 0.25).exp();
+                ((t * 440.0 * std::f64::consts::TAU).sin() * gain * 20_000.0) as i16
+            })
+            .collect();
+        assert_eq!(of_samples(&[], &chord, RATE).fade_out_ms, None);
+    }
+
+    #[test]
+    fn facts_survive_being_kept() {
+        let grid = Grid { bpm: 96.125, beat_ms: 411.5, bar: true };
+        let facts = Facts {
+            lead_ms: Some(320.0),
+            tail_ms: None,
+            hard_ending: true,
+            fade_out_ms: Some(9000.0),
+            intro: Some(grid),
+            ending: None,
+        };
+        assert_eq!(Facts::decode(&facts.encode()), Some(facts));
+        assert_eq!(Facts::decode("nonsense"), None);
+    }
+}

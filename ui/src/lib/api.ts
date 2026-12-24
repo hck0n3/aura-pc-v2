@@ -1070,6 +1070,8 @@ export interface Download extends DownloadTarget {
 	song: SongItem;
 	path?: string | null;
 	bytes: number;
+	/** The owner's, lent to a guest: it plays, but isn't theirs to delete. */
+	borrowed: boolean;
 	/** Why it failed, as a code: `failureReason` words it. */
 	error?: string | null;
 	addedAt: number;
@@ -1098,6 +1100,15 @@ export const setAutoDownloadPlaylist = (id: string, on: boolean) =>
 	invoke<void>('set_auto_download_playlist', { id, on });
 
 export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id });
+/** By the name asked for. Absent: not known yet. Empty: iTunes has none. */
+export const artistGenres = (names: string[]) =>
+	invoke<Record<string, string>>('artist_genres', { names });
+/** By album id. Absent: its page didn't load. Empty: it says none, or is a compilation. */
+export const albumYears = (albums: { id: string; title?: string }[]) =>
+	invoke<Record<string, string>>('album_years', { albums });
+/** What iTunes says about this very album. `released` is `YYYY-MM-DD`. */
+export const albumFacts = (artist: string, title: string, year?: string) =>
+	invoke<{ genre: string | null; released: string | null }>('album_facts', { artist, title, year });
 export const getArtist = (id: string) => invoke<ArtistPage>('get_artist', { id });
 /** Other artists' releases this one is featured on (#456). `songsId` is the page's `topSongsId`. */
 export const getArtistAppearsOn = (id: string, songsId: string) =>
@@ -1443,6 +1454,8 @@ function cloudText(msg: string): string {
 			return t('cloud.errors.offline');
 		case 'This song from your cloud could not be opened.':
 			return t('cloud.play_failed');
+		case 'YouTube would not serve this song without an account, and guest mode has none.':
+			return t('guest.needs_account');
 	}
 	const gone = /^(.*) is no longer in your cloud$/.exec(msg);
 	return gone ? t('cloud.song_gone', { title: gone[1] }) : msg;
@@ -1470,6 +1483,9 @@ export interface BackupStatus {
 }
 export const backupSave = (path: string, web: Web) =>
 	invoke<BackupSummary>('backup_save', { path, web });
+/** `web`: all of localStorage, set aside for when the owner comes back. */
+export const switchGuestMode = (guest: boolean, web: Web) =>
+	invoke<void>('switch_guest_mode', { guest, web });
 export const backupInspect = (path: string) => invoke<BackupSummary>('backup_inspect', { path });
 /** `keys`: every entry a restore owns; the ones missing from `entries` go back to their default. */
 export const backupRestore = (path: string, web: Web) =>
@@ -2353,3 +2369,5 @@ export const finishDictation = (id: number) => invoke<void>('dictation_finish', 
 export const stopDictation = (id: number) => invoke<void>('dictation_stop', { id });
 export const onHeard = (cb: (h: Heard) => void): Promise<UnlistenFn> =>
 	listen<Heard>('dictation', (e) => cb(e.payload));
+/** A picture the webview could not load, fetched by the app instead. */
+export const fetchCover = (url: string) => invoke<ArrayBuffer>('fetch_cover', { url });
