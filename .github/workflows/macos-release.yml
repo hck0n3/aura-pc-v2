@@ -579,6 +579,13 @@ jobs:
           echo "DMG=$DMG" >> "$GITHUB_ENV"
           echo "dmg: $(du -h "$DMG" | cut -f1)"
 
+      # GPL-3.0 §6: whoever gets the binaries gets the source they were built from, in the same place.
+      # On a release the Linux leg attaches it.
+      - name: Pack the source to go with the download
+        if: ${{ inputs.dry_run }}
+        shell: bash
+        run: scripts/source-archive.sh target/release/bundle/source
+
       - name: Dry run, built and verified, attaching nothing
         if: ${{ inputs.dry_run }}
         run: echo "dry_run - every build step and guard passed; release assets left untouched."
@@ -594,6 +601,7 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/macos/*.app.tar.gz
             target/release/bundle/macos/*.app.tar.gz.sig
+            target/release/bundle/source/*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -732,7 +740,7 @@ jobs:
           #
           # The updater resolves through /releases/latest/download/latest.json, so whatever is
           # Latest is what every installed client reads. This block runs identically at the end of
-          # all three release workflows, and only the leg that finds all three keys present flips
+          # all three release workflows, and only the leg that finds every required key present flips
           # the flag. Which leg that is depends on who finishes last, and it does not matter.
           #
           # Linux used to own this flip and checked only for its own key, which promoted incomplete
@@ -762,10 +770,14 @@ jobs:
           # signature: after 1.2.0's Windows installer was swapped (#436), the stale copy failed every
           # beta install's signature check. The pointer never moves backwards here, so a re-dispatch
           # against an old tag cannot roll the beta channel back; that is done by hand (RELEASING.md §8).
-          REQUIRED_PLATFORMS='["darwin-aarch64","linux-x86_64","windows-x86_64"]'
+          #
+          # macOS is not launched yet (it waits for an Apple developer account), so a release is
+          # complete without it. Add "darwin-aarch64" back here the day it ships, together with
+          # MACOS in scripts/release.sh.
+          REQUIRED_PLATFORMS='["linux-x86_64","windows-x86_64"]'
           retry 3 fetch_manifest final
           HAVE="$(jq -c '.platforms | keys' final/latest.json)"
-          if [ "$HAVE" != "$REQUIRED_PLATFORMS" ]; then
+          if ! jq -ne --argjson have "$HAVE" --argjson need "$REQUIRED_PLATFORMS" '$need - $have == []' > /dev/null; then
             echo "::notice::not promoting yet, latest.json carries $HAVE and needs $REQUIRED_PLATFORMS"
             exit 0
           fi
@@ -773,7 +785,7 @@ jobs:
             echo "$TAG is a release candidate: never Latest, beta channel only"
           else
             retry 3 gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
-            echo "All three platforms present, marked $TAG as Latest: $HAVE"
+            echo "Every platform present, marked $TAG as Latest: $HAVE"
           fi
 
           # semver_gt A B: A ranks above B. x.y.z numerically, then a release above its own

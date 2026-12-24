@@ -39,6 +39,11 @@
     "active": true,
     "category": "Music",
     "publisher": "hck0n3",
+    "license": "GPL-3.0-or-later",
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
+    },
     "copyright": "Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0",
     "targets": ["deb", "rpm", "appimage"],
     "createUpdaterArtifacts": true,

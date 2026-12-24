@@ -3,8 +3,8 @@
 **Reproductor de escritorio para YouTube Music. Rust + Tauri, sin anuncios, sin Electron.**
 
 Aura habla directamente con la API interna de YouTube y reproduce el audio con libmpv: sin un
-navegador empaquetado, sin servidor propio y sin anuncios en el audio. Funciona en Windows, Linux y
-macOS.
+navegador empaquetado, sin servidor propio y sin anuncios en el audio. Funciona en Windows y Linux; la
+versión de macOS llegará más adelante.
 
 Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 
@@ -53,6 +53,18 @@ Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 - Material You, o los colores de tu fondo de pantalla con Matugen, wallust o pywal
 - Ícono de la app personalizable
 - Veintiséis idiomas
+
+---
+
+## Código fuente
+
+Aura es software libre. Cada descarga lleva al lado el código con el que se hizo:
+
+- En la página de cada versión, el archivo `aura_<versión>_source.tar.gz`.
+- Dentro de la app, en Ajustes, Acerca de, el enlace "Código fuente" abre el código exacto de la
+  versión instalada.
+
+Puedes verlo, modificarlo y compartirlo según la [GPL-3.0](LICENSE).
 
 ---
 

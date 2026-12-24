@@ -1005,6 +1005,9 @@
 			"other_hint": "Logs, artwork from your local files, and small files Aura needs to play songs."
 		},
 		"about": {
+			"source": "Source code",
+			"source_hint": "Aura is free software: you can get its source code, change it and share it under that license.",
+			"notices": "Third-party licenses",
 			"description": "A beautiful, fast, and lightweight desktop music player powered by Tauri and Svelte.",
 			"version": "Version {version}",
 			"check_updates": "Check for updates",

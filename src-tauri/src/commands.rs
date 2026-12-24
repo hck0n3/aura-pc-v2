@@ -3661,6 +3661,13 @@ pub async fn open_external(url: String) -> Result<(), String> {
     crate::lastfm::open_browser(&url)
 }
 
+/// Where the source of this very build is, for Settings ▸ About (GPL-3.0 §6).
+#[tauri::command]
+pub fn source_url() -> String {
+    const REPO: &str = "https://github.com/hck0n3/aura-pc-v2";
+    option_env!("AURA_SOURCE_COMMIT").map_or(REPO.into(), |c| format!("{REPO}/tree/{c}"))
+}
+
 /// Real quit from the UI (Ctrl+Q / Cmd+Q). Positions are saved by the Exit handler in lib.rs.
 #[tauri::command]
 pub fn quit_app(app: tauri::AppHandle) {

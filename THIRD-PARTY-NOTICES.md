@@ -95,3 +95,15 @@ and from what YouTube itself marks as AI on each artist's page:
 - [CennoxX/spotify-ai-blocker](https://github.com/CennoxX/spotify-ai-blocker), Copyright (c) 2026
   CennoxX, MIT. It includes entries of [loved.music](https://loved.music) (CC BY 4.0) and of
   eye-wave/spotify-ai-blocklist (GPL-3.0).
+
+## libmpv and FFmpeg (playing music)
+
+- [mpv](https://mpv.io) (GPL-2.0-or-later in these builds) with [FFmpeg](https://ffmpeg.org) and the
+  libraries they are built with, unmodified, each under its own GPL-compatible license.
+- Windows installer: `libmpv-2.dll` from shinchiro's 2026-06-10 build, mpv v0.41.0-744 at commit
+  [304426c39](https://github.com/mpv-player/mpv/commit/304426c39). Its build scripts, which name the source
+  of every library in it, are at
+  [mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake).
+- AppImage: the packages of Ubuntu 24.04, whose source is at
+  [packages.ubuntu.com](https://packages.ubuntu.com/source/noble/mpv). The deb and the rpm carry no copy: they
+  use the system's.

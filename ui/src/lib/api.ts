@@ -652,6 +652,8 @@ export const checkBetaUpdate = () =>
 	);
 /** Open an http(s) link in the real browser, never in the webview itself. */
 export const openExternal = (url: string) => invoke<void>('open_external', { url });
+/** The source of this very build. */
+export const sourceUrl = () => invoke<string>('source_url');
 /** Real quit (not close-to-tray). Same path as the tray's Quit item. */
 export const quitApp = () => invoke<void>('quit_app');
 

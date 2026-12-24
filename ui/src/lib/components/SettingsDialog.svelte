@@ -100,6 +100,12 @@
 	let clearing = $state(false);
 	let version = $state('');
 	getVersion().then((v) => (version = v));
+
+	const openSource = async (file?: string) => {
+		const url = await api.sourceUrl();
+		const at = url.includes('/tree/') ? url : `${url}/tree/main`;
+		await api.openExternal(file ? `${at}/${file}` : url);
+	};
 	// Release candidates ship only what the updater installs, so an .rpm, .deb or AUR install has
 	// nothing to take from the beta channel. Shown in dev, which is never the AppImage either.
 	let betaAvailable = $state(import.meta.env.DEV);
@@ -1332,6 +1338,20 @@
 									class="cursor-pointer underline underline-offset-2 hover:text-foreground"
 									onclick={() => api.openExternal('https://www.gnu.org/licenses/gpl-3.0.html')}
 								>GPL-3.0</button>
+							</p>
+							<p class="mt-2 max-w-prose text-xs leading-relaxed text-muted-foreground">
+								{t('settings.about.source_hint')}
+								<button
+									type="button"
+									class="cursor-pointer underline underline-offset-2 hover:text-foreground"
+									onclick={() => openSource()}
+								>{t('settings.about.source')}</button>
+								·
+								<button
+									type="button"
+									class="cursor-pointer underline underline-offset-2 hover:text-foreground"
+									onclick={() => openSource('THIRD-PARTY-NOTICES.md')}
+								>{t('settings.about.notices')}</button>
 							</p>
 						</div>
 

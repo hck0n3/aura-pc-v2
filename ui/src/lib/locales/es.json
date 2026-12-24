@@ -613,6 +613,9 @@
 			"other_hint": "Registros, carátulas de tus archivos locales y archivos pequeños que Aura necesita para reproducir canciones."
 		},
 		"about": {
+			"source": "Código fuente",
+			"source_hint": "Aura es software libre: puedes obtener su código, modificarlo y compartirlo con esa misma licencia.",
+			"notices": "Licencias de terceros",
 			"description": "Un reproductor de música de escritorio hermoso, rápido y ligero, impulsado por Tauri y Svelte.",
 			"version": "Versión {version}",
 			"check_updates": "Buscar actualizaciones",
