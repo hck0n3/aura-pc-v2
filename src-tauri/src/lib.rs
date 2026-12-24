@@ -40,6 +40,7 @@ mod state;
 mod stats;
 #[cfg(target_os = "windows")]
 mod taskbar;
+mod taste;
 mod tray;
 mod videoproxy;
 mod watchtime;

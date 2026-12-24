@@ -33,6 +33,7 @@ pub mod context_lane;
 pub mod context_pattern;
 pub mod context_profile;
 pub mod dislikes;
+pub mod exact_style;
 pub mod hour_taste;
 pub mod on_repeat;
 pub mod queue_model;
