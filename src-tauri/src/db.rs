@@ -1,16 +1,24 @@
 //! Local SQLite state. context/11 §state. `rusqlite` (bundled) behind a Mutex — one file, low
 //! write volume, no async pool needed (plan decision).
 
+mod discover;
+
 use std::sync::Mutex;
 
+use aura_reco::types::Prefs;
 use md5::{Digest, Md5};
 use rusqlite::{Connection, OptionalExtension};
+
+pub use discover::ShuffleLap;
 
 /// Clearing the lyrics cache spares songs whose source was picked by hand in the lyrics footer (or
 /// their timing nudged): those are the user's choices, not a cache.
 // ponytail: the pin lives in the lyrics JSON rather than a column, it is read nowhere else.
 const CLEAR_LYRICS: &str =
     "DELETE FROM lyrics_cache WHERE lyrics IS NULL OR json_extract(lyrics, '$.pinned') IS NOT 1";
+
+/// Held while a recommendation memory is read, changed and written back.
+static RECO_EDIT: Mutex<()> = Mutex::new(());
 
 pub struct Db(Mutex<Connection>);
 
@@ -300,14 +308,30 @@ impl Db {
                 manual          INTEGER NOT NULL DEFAULT 0,
                 updated_at      INTEGER NOT NULL
             );
+            -- The recommendation engine's memories (crates/reco), one `name` each, in the text
+            -- format Aura for Android keeps them in.
+            CREATE TABLE IF NOT EXISTS reco_store (
+                name  TEXT NOT NULL,
+                key   TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY (name, key)
+            ) WITHOUT ROWID;
+            -- The songs liked in Aura, signed in or not. `song_json` is the queue's `SongItem`.
+            CREATE TABLE IF NOT EXISTS liked_songs (
+                video_id  TEXT PRIMARY KEY,
+                song_json TEXT NOT NULL,
+                liked_at  INTEGER NOT NULL
+            );
             "#,
         )?;
+        conn.execute_batch(discover::SCHEMA)?;
         // Migrate pre-Phase-4 DBs that predate the loudness_db column. Errors ("duplicate column")
         // on fresh DBs are expected and ignored — the cache is disposable anyway.
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN loudness_db REAL", []);
         // Same for the AlbumArtist tag, which older scans read but never stored. The SCAN_VERSION
         // bump in local.rs is what refills it; this only makes the column exist.
         let _ = conn.execute("ALTER TABLE local_tracks ADD COLUMN album_artist TEXT", []);
+        let _ = conn.execute_batch(crate::devicesync::library::SCHEMA);
         // Older rows get pos = id so their relative order remains unchanged after adding position ordering.
         let _ = conn.execute("ALTER TABLE local_playlist_tracks ADD COLUMN pos INTEGER", []);
         let _ = conn.execute("UPDATE local_playlist_tracks SET pos = id WHERE pos IS NULL", []);
@@ -543,9 +567,77 @@ impl Db {
             .unwrap_or_default()
     }
 
+    /// The connection, for a module that keeps tables of its own (devicesync/library.rs).
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.0.lock().unwrap()
+    }
+
     pub fn delete_setting(&self, key: &str) {
         let conn = self.0.lock().unwrap();
         let _ = conn.execute("DELETE FROM settings WHERE key = ?1", [key]);
+    }
+
+    // --- recommendation memories ------------------------------------------------------------
+
+    pub fn reco(&self, name: &str) -> Prefs {
+        let conn = self.0.lock().unwrap();
+        all(&conn, "SELECT key, value FROM reco_store WHERE name = ?1", [name], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .into_iter()
+        .collect()
+    }
+
+    pub fn reco_get(&self, name: &str, key: &str) -> Option<String> {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT value FROM reco_store WHERE name = ?1 AND key = ?2";
+        conn.query_row(sql, [name, key], |r| r.get(0)).ok()
+    }
+
+    pub fn reco_put(&self, name: &str, rows: &[(String, String)]) {
+        self.reco_write(name, rows, &[]);
+    }
+
+    pub fn reco_clear(&self, name: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute("DELETE FROM reco_store WHERE name = ?1", [name]);
+    }
+
+    /// Change a whole memory: `edit` gets it, and only what it changed is written.
+    pub fn reco_edit<T>(&self, name: &str, edit: impl FnOnce(&mut Prefs) -> T) -> T {
+        let _one_at_a_time = RECO_EDIT.lock().unwrap_or_else(|e| e.into_inner());
+        let before = self.reco(name);
+        let mut after = before.clone();
+        let out = edit(&mut after);
+        let gone: Vec<String> =
+            before.keys().filter(|k| !after.contains_key(*k)).cloned().collect();
+        let rows: Vec<_> = after.into_iter().filter(|(k, v)| before.get(k) != Some(v)).collect();
+        self.reco_write(name, &rows, &gone);
+        out
+    }
+
+    fn reco_write(&self, name: &str, rows: &[(String, String)], gone: &[String]) {
+        if rows.is_empty() && gone.is_empty() {
+            return;
+        }
+        let conn = self.0.lock().unwrap();
+        let write = || -> rusqlite::Result<()> {
+            let tx = conn.unchecked_transaction()?;
+            for (key, value) in rows {
+                tx.execute(
+                    "INSERT INTO reco_store(name, key, value) VALUES(?1, ?2, ?3)
+                     ON CONFLICT(name, key) DO UPDATE SET value = excluded.value",
+                    [name, key, value],
+                )?;
+            }
+            for key in gone {
+                tx.execute("DELETE FROM reco_store WHERE name = ?1 AND key = ?2", [name, key])?;
+            }
+            tx.commit()
+        };
+        if let Err(e) = write() {
+            tracing::warn!(error = %e, name, "saving a recommendation memory failed");
+        }
     }
 
     /// Persist the canonical selected identity and its two legacy projections atomically. Older
@@ -993,6 +1085,7 @@ impl Db {
         now: i64,
         secs: i64,
     ) -> Option<i64> {
+        crate::devicesync::library_changed();
         let conn = self.0.lock().unwrap();
         let _ = conn.execute(
             "INSERT INTO listen_songs(video_id, song_json) VALUES(?1, ?2)
@@ -1010,6 +1103,66 @@ impl Db {
     pub fn set_listen_secs(&self, id: i64, secs: i64) {
         let conn = self.0.lock().unwrap();
         let _ = conn.execute("UPDATE listens SET secs = ?2 WHERE id = ?1", [id, secs]);
+    }
+
+    /// `(video_id, played_at, secs)`, newest first.
+    pub fn recent_listens(&self, limit: usize) -> Vec<(String, i64, i64)> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT video_id, played_at, secs FROM listens ORDER BY played_at DESC, id DESC LIMIT ?1",
+            [limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+
+    /// The `SongItem` a play was recorded with.
+    pub fn listened_song(&self, video_id: &str) -> Option<String> {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT song_json FROM listen_songs WHERE video_id = ?1";
+        conn.query_row(sql, [video_id], |r| r.get(0)).ok()
+    }
+
+    /// This computer's distance from UTC right now, as SQLite sees it (the stats page's clock).
+    pub fn local_offset_secs(&self) -> i64 {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT CAST(strftime('%s', 'now', 'localtime') AS INTEGER)
+                   - CAST(strftime('%s', 'now') AS INTEGER)";
+        conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0)
+    }
+
+    // --- likes ----------------------------------------------------------------------------------
+
+    /// `(song_json, liked_at)`, newest first.
+    pub fn liked_songs(&self) -> Vec<(String, i64)> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT song_json, liked_at FROM liked_songs ORDER BY liked_at DESC",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    pub fn liked_ids(&self) -> std::collections::HashSet<String> {
+        let conn = self.0.lock().unwrap();
+        all(&conn, "SELECT video_id FROM liked_songs", [], |r| r.get(0)).into_iter().collect()
+    }
+
+    /// Like a song (its `SongItem` and when), or take the like away.
+    pub fn set_liked(&self, video_id: &str, like: Option<(&str, i64)>) {
+        crate::devicesync::library_changed();
+        let conn = self.0.lock().unwrap();
+        let done = match like {
+            Some((json, at)) => conn.execute(
+                "INSERT INTO liked_songs(video_id, song_json, liked_at) VALUES(?1, ?2, ?3)
+                 ON CONFLICT(video_id) DO UPDATE SET song_json = excluded.song_json,
+                 liked_at = excluded.liked_at",
+                rusqlite::params![video_id, json, at],
+            ),
+            None => conn.execute("DELETE FROM liked_songs WHERE video_id = ?1", [video_id]),
+        };
+        if let Err(e) = done {
+            tracing::warn!(error = %e, "saving a like failed");
+        }
     }
 
     /// "Clear listening history" on the stats page. On Repeat empties with it: same rows.
@@ -1397,6 +1550,7 @@ impl Db {
     // happened: a playlist edit that silently did nothing is a lost edit.
 
     pub fn create_local_playlist(&self, title: &str, now: i64) -> rusqlite::Result<i64> {
+        crate::devicesync::library_changed();
         let conn = self.0.lock().unwrap();
         conn.execute(
             "INSERT INTO local_playlists(title, created_at, updated_at) VALUES(?1, ?2, ?2)",
@@ -1482,6 +1636,7 @@ impl Db {
         songs: &[(String, String)],
         now: i64,
     ) -> rusqlite::Result<Vec<bool>> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let exists: bool =
@@ -1517,6 +1672,7 @@ impl Db {
         before: Option<i64>,
         now: i64,
     ) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let mut ids = {
@@ -1564,6 +1720,7 @@ impl Db {
 
     /// Put the playlist's rows in this order (row ids). Scoped to the playlist like the removal.
     pub fn order_local_playlist(&self, id: i64, rows: &[i64], now: i64) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         for (pos, row) in rows.iter().enumerate() {
@@ -1584,6 +1741,7 @@ impl Db {
         rows: &[i64],
         now: i64,
     ) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         for row in rows {
@@ -1605,6 +1763,7 @@ impl Db {
         description: Option<&str>,
         now: i64,
     ) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let conn = self.0.lock().unwrap();
         let n = conn.execute(
             "UPDATE local_playlists SET title = COALESCE(?1, title),
@@ -1618,6 +1777,7 @@ impl Db {
     }
 
     pub fn delete_local_playlist(&self, id: i64) -> rusqlite::Result<()> {
+        crate::devicesync::library_changed();
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM local_playlist_tracks WHERE playlist_id = ?1", [id])?;

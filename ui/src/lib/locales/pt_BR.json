@@ -165,10 +165,7 @@
 		"this_computer": "Este computador",
 		"karaoke": "Karaokê: remover vocais",
 		"live": "Ao vivo",
-		"shuffle_hint": "Essas músicas em ordem aleatória",
-		"dynamic_shuffle": "Ordem aleatória inteligente",
-		"dynamic_shuffle_hint": "Misturado com músicas que você pode gostar",
-		"suggested": "Sugerida pela ordem aleatória inteligente"
+		"shuffle_hint": "Essas músicas em ordem aleatória"
 	},
 	"home": {
 		"good_morning": "Bom dia",

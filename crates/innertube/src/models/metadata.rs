@@ -89,6 +89,11 @@ pub struct SongItem {
     /// 15-second skips (#500). Set by the episode rows and by `/player`'s `musicVideoType`.
     #[serde(default)]
     pub is_episode: bool,
+    /// Woven into the queue by a smart mix, not a song of the list that is playing: the title of
+    /// the list's song it is related to, or empty when that isn't known. Pure queue metadata,
+    /// never parsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<String>,
     /// The same song's other version: the music video for an audio track, or the audio track for
     /// a video. What the player's Song/Video switch swaps to (#442). Known only where YouTube
     /// pairs them: an album row we swapped to its audio id, and the wrapper rows of a signed-in
@@ -661,6 +666,7 @@ pub(crate) fn parse_list_item(node: &Value) -> Option<SongItem> {
         counterpart_segments: Vec::new(),
         is_upload: is_upload_row(node),
         is_episode: is_episode_row(node),
+        suggested: None,
         explicit: is_explicit(node),
         library: library_toggle(node),
     })
@@ -697,6 +703,7 @@ pub(crate) fn parse_episode_item(node: &Value) -> Option<SongItem> {
         // otherwise drop. Video mode still reads the player response, so video podcasts keep it.
         is_video: false,
         is_episode: true,
+        suggested: None,
         library: library_toggle(node),
         ..Default::default()
     })
@@ -1054,6 +1061,7 @@ fn parse_panel_video(node: &Value) -> Option<SongItem> {
         counterpart_segments: Vec::new(),
         is_upload: is_upload_row(node),
         is_episode: is_episode_row(node),
+        suggested: None,
         // Queue-panel rows carry no badges today; asking anyway costs a map lookup and picks the
         // flag up for free if YouTube ever adds one.
         explicit: is_explicit(node),

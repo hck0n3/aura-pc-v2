@@ -643,7 +643,9 @@ impl Player {
         // A broadcast always starts at its live edge: a resume point is a track position, and as
         // an offset into the DVR window it lands hours behind (#424).
         let start = start.filter(|_| !live);
-        let hls = if live { &HLS_FILE_OPTS[..] } else { hls_opts(url) };
+        // A radio station is live too, but mostly one endless file, which wants a file's reconnects.
+        let broadcast = live && url.contains(".googlevideo.com/");
+        let hls = if broadcast { &HLS_FILE_OPTS[..] } else { hls_opts(url) };
         let opts: Vec<&str> = file_opts.iter().chain(hls).copied().collect();
         let args = loadfile_args(url, start, &opts, loadfile_has_index(self.mpv()));
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();

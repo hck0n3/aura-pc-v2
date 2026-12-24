@@ -50,6 +50,7 @@
 	import TrackMenu from './TrackMenu.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import LiveBadge from './LiveBadge.svelte';
+	import DevicePicker from './DevicePicker.svelte';
 
 	let {
 		onToggleQueue,
@@ -498,6 +499,7 @@
 					<HugeiconsIcon icon={Comment01Icon} class="h-5 w-5" />
 				</Button>
 			{/if}
+			<DevicePicker />
 			<Button
 				variant={queueOpen ? 'secondary' : 'ghost'}
 				size="icon-sm"

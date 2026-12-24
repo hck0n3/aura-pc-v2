@@ -165,10 +165,7 @@
 		"link_playing_on": "{name} cihazında çalıyor",
 		"link_paused_on": "{name} cihazında duraklatıldı",
 		"link_continue_here": "Burada devam et",
-		"dynamic_shuffle": "Dinamik karıştırma",
-		"suggested": "Dinamik karıştırma tarafondan önerildi",
-		"shuffle_hint": "Bu şarkılar rastgele sırayla",
-		"dynamic_shuffle_hint": "Hoşunuza gidebilecek şarkılarla birlikte karıştırma"
+		"shuffle_hint": "Bu şarkılar rastgele sırayla"
 	},
 	"home": {
 		"good_morning": "Günaydın",

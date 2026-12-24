@@ -188,10 +188,7 @@
 		"skip_forward": "{seconds}초 앞으로",
 		"speed": "재생 속도",
 		"scroll_to_end": "맨 아래로 스크롤",
-		"shuffle_hint": "이 곡들을 무작위 순서로 재생합니다",
-		"dynamic_shuffle": "다이내믹 셔플",
-		"dynamic_shuffle_hint": "좋아할 만한 추천곡을 함께 섞어 재생합니다",
-		"suggested": "다이내믹 셔플 추천곡"
+		"shuffle_hint": "이 곡들을 무작위 순서로 재생합니다"
 	},
 	"home": {
 		"good_morning": "즐거운 아침이에요",

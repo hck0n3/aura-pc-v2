@@ -220,8 +220,8 @@ pub fn execute_action(app: &AppHandle, action: HotkeyAction) {
             HotkeyAction::PrevTrack => {
                 state.prev_in_queue().await;
             }
-            HotkeyAction::VolumeUp => change_volume(&state, &app, |v| v + 5),
-            HotkeyAction::VolumeDown => change_volume(&state, &app, |v| v - 5),
+            HotkeyAction::VolumeUp => step_volume(&state, &app, 5),
+            HotkeyAction::VolumeDown => step_volume(&state, &app, -5),
             HotkeyAction::MuteToggle => change_volume(&state, &app, |v| {
                 if v > 0 {
                     LAST_NONZERO_VOLUME.store(v, Ordering::Relaxed);
@@ -231,12 +231,10 @@ pub fn execute_action(app: &AppHandle, action: HotkeyAction) {
                 }
             }),
             HotkeyAction::SeekForward => {
-                let pos = state.current_position();
-                let _ = state.user_seek((pos + 10.0).max(0.0)).await;
+                state.seek_by(10.0).await;
             }
             HotkeyAction::SeekBackward => {
-                let pos = state.current_position();
-                let _ = state.user_seek((pos - 10.0).max(0.0)).await;
+                state.seek_by(-10.0).await;
             }
             HotkeyAction::ToggleShuffle => {
                 state.toggle_shuffle().await;
@@ -511,6 +509,14 @@ async fn find_set_video_id(
         token = more.continuation;
     }
     Ok(None)
+}
+
+/// Louder or quieter, on whichever device is in charge.
+fn step_volume(state: &AppState, app: &AppHandle, by: i64) {
+    let order = crate::devicesync::Order::VolumeBy { delta: by * 10 };
+    if !crate::devicesync::redirect(order) {
+        change_volume(state, app, |v| v + by);
+    }
 }
 
 /// Read, change, set, persist and echo the volume, the same as a slider commit. Serialized: each

@@ -1,0 +1,24 @@
+package iad1tya.echo.music.models
+import com.music.innertube.models.*
+data class MediaMetadata(val id: String, val title: String, val artists: List<Artist>, val duration: Int = 0, val album: Album? = null) {
+  data class Artist(val id: String?, val name: String); data class Album(val id: String, val title: String) }
+//--
+package com.music.innertube.models
+data class Artist(val name: String, val id: String?)
+data class SongItem(val id: String, val title: String, val artists: List<Artist>)
+//--
+package android.content
+interface SharedPreferences { val all: Map<String, *>; fun edit(): Editor; fun getString(a: String, b: String?): String?; fun getBoolean(a:String,b:Boolean):Boolean; fun getInt(a:String,b:Int):Int; fun getLong(a:String,b:Long):Long; fun contains(a:String):Boolean
+ interface Editor { fun putString(a:String,b:String?):Editor; fun putBoolean(a:String,b:Boolean):Editor; fun putInt(a:String,b:Int):Editor; fun putLong(a:String,b:Long):Editor; fun remove(a:String):Editor; fun clear():Editor; fun apply(); fun commit():Boolean } }
+abstract class Context { abstract fun getSharedPreferences(a:String,b:Int):SharedPreferences; companion object { const val MODE_PRIVATE = 0 } }
+//--
+package iad1tya.echo.music.reco
+import android.content.Context
+object GenreCache { suspend fun enrich(c: Context, n: List<String>, onlyWifi: Boolean) {}; fun snapshot(c: Context): Map<String,String> = emptyMap() }
+object ArtistTagStyles { suspend fun enrich(c: Context, n: List<String>, onlyWifi: Boolean = true) {}; fun snapshot(c: Context): Map<String,String> = emptyMap() }
+//--
+package iad1tya.echo.music.utils
+object GuestProfile { fun prefsName(a:String)=a }
+//--
+package timber.log
+object Timber { fun tag(s:String)=this; fun i(vararg a:Any?){}; fun d(vararg a:Any?){}; fun w(vararg a:Any?){} }

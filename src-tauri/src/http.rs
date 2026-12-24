@@ -100,8 +100,14 @@ pub fn client() -> &'static reqwest::Client {
     })
 }
 
-/// A client on the user's proxy, for the one kind of caller [`client`] can't serve: redirects are
-/// decided per client, and the Amazon Music import must not follow any.
+/// [`client`] held to HTTP/1.1, for the one WebSocket this app opens (license.rs): over HTTP/2 the
+/// upgrade does not exist. Built on use, since it lives as long as a QR on screen.
+pub fn upgrade_client() -> reqwest::Client {
+    builder().http1_only().build().unwrap_or_default()
+}
+
+/// A client on the user's proxy, for the callers [`client`] can't serve: redirects are decided per
+/// client, and the Amazon Music import must not follow any.
 pub fn builder() -> reqwest::ClientBuilder {
     let mut b = reqwest::Client::builder();
     if let Some(p) = PROXY.get() {

@@ -188,10 +188,7 @@
 		"this_computer": "此裝置",
 		"live": "Live",
 		"shuffle_hint": "以隨機順序播放這些歌曲",
-		"dynamic_shuffle": "動態隨機播放",
-		"dynamic_shuffle_hint": "穿插您可能會喜歡的歌曲",
-		"karaoke": "卡拉 OK：去除人聲",
-		"suggested": "由動態隨機播放推薦"
+		"karaoke": "卡拉 OK：去除人聲"
 	},
 	"home": {
 		"good_morning": "讓今天從旋律開始",

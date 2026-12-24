@@ -328,10 +328,7 @@
 		"pin_to_top": "Fixar no topo",
 		"unpin": "Desafixar",
 		"scroll_to_end": "Deslocar para o fundo",
-		"shuffle_hint": "Estas músicas por ordem aleatória",
-		"dynamic_shuffle": "Aleatório dinâmico",
-		"dynamic_shuffle_hint": "Misturado com músicas de que podes gostar",
-		"suggested": "Sugerida pelo aleatório dinâmico"
+		"shuffle_hint": "Estas músicas por ordem aleatória"
 	},
 	"home": {
 		"good_morning": "Bom dia",

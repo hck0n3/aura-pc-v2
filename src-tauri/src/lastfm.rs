@@ -334,7 +334,12 @@ impl From<&SongItem> for Track {
         Track {
             video_id: item.video_id.clone(),
             title: item.title.clone(),
-            artists: item.artists.clone(),
+            // A station's row has a country where the artist goes: nothing to scrobble.
+            artists: if crate::discover::live_radio::is_station(&item.video_id) {
+                crate::local::UNKNOWN_ARTIST.to_owned()
+            } else {
+                item.artists.clone()
+            },
             album: item.album.clone(),
             is_video: item.is_video,
             artist_runs: item.artist_runs.clone(),

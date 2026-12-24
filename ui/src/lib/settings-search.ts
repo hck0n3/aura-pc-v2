@@ -15,6 +15,7 @@ export type SettingsTab =
 	| 'playback'
 	| 'hotkeys'
 	| 'scrobbling'
+	| 'devices'
 	| 'data'
 	| 'about';
 
@@ -38,9 +39,11 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	['playback', null, [['settings.tabs.playback', 'settings.tabs.playback_hint']]],
 	['hotkeys', null, [['settings.tabs.hotkeys', 'settings.tabs.hotkeys_hint']]],
 	['scrobbling', null, [['settings.tabs.scrobbling', 'settings.tabs.scrobbling_hint']]],
+	['devices', null, [['settings.tabs.devices', 'settings.tabs.devices_hint']]],
 	['data', null, [['settings.tabs.data', 'settings.tabs.data_hint']]],
 	['about', null, [['settings.tabs.about', 'settings.tabs.about_hint']]],
 
+	['general', 'settings.sections.license', [['settings.general.license']]],
 	['general', 'settings.sections.language', [['settings.general.language', 'settings.general.language_hint']]],
 	['general', 'settings.sections.activity', [['player.history', 'settings.playback.play_history_hint']]],
 	[
@@ -233,6 +236,26 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	],
 
 	['data', 'settings.sections.network', [['settings.general.proxy', 'settings.general.proxy_hint']]],
+	[
+		'devices',
+		'settings.sections.devices',
+		[
+			['settings.devices.status'],
+			['settings.devices.auto', 'settings.devices.auto_hint'],
+			['settings.devices.handoff', 'settings.devices.handoff_hint'],
+			['settings.devices.library', 'settings.devices.library_hint'],
+			['settings.devices.name', 'settings.devices.name_hint']
+		]
+	],
+	[
+		'devices',
+		'settings.sections.pair_code',
+		[
+			['settings.devices.code', 'settings.devices.code_hint'],
+			['settings.devices.code_join', 'settings.devices.code_join_hint']
+		]
+	],
+
 	[
 		'data',
 		'settings.sections.backup',

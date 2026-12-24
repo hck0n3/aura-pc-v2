@@ -165,10 +165,7 @@
 		"link_continue_here": "Continuer ici",
 		"this_computer": "Cet ordinateur",
 		"shuffle_hint": "Ces morceaux dans un ordre aléatoire",
-		"dynamic_shuffle": "Lecture aléatoire dynamique",
-		"dynamic_shuffle_hint": "Mélangé avec des morceaux susceptibles de vous plaire",
-		"karaoke": "Karaoké : supprimer les voix",
-		"suggested": "Suggéré par la lecture aléatoire dynamique"
+		"karaoke": "Karaoké : supprimer les voix"
 	},
 	"home": {
 		"good_morning": "Bonjour",

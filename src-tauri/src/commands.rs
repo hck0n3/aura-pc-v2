@@ -18,6 +18,48 @@ use crate::state::{
 };
 
 type St<'a> = State<'a, Arc<AppState>>;
+type Lic<'a> = State<'a, Arc<crate::license::License>>;
+
+// --- license (license.rs) -------------------------------------------------------------------
+
+/// The license as last decided, without asking the server.
+#[tauri::command]
+pub fn license_status(license: Lic<'_>) -> crate::license::Snapshot {
+    license.snapshot()
+}
+
+/// Ask the server now ("Retry", "I already paid").
+#[tauri::command]
+pub async fn license_check(license: Lic<'_>) -> Result<crate::license::Snapshot, String> {
+    Ok(license.check().await)
+}
+
+/// `false` when the server could not be reached.
+#[tauri::command]
+pub async fn license_start_demo(license: Lic<'_>) -> Result<bool, String> {
+    Ok(license.start_demo().await)
+}
+
+/// An empty `key` retries the one a phone sent or the one stored, with this email.
+#[tauri::command]
+pub async fn license_activate(
+    license: Lic<'_>,
+    key: String,
+    email: String,
+) -> Result<license::backend::Status, String> {
+    Ok(license.activate(&key, &email).await)
+}
+
+/// A new code for the phone to scan. What happens to it arrives as `license-link` events.
+#[tauri::command]
+pub async fn license_link_start(license: Lic<'_>) -> Result<crate::license::LinkCode, String> {
+    license.start_link().ok_or_else(|| "qr".into())
+}
+
+#[tauri::command]
+pub fn license_link_stop(license: Lic<'_>) {
+    license.stop_link();
+}
 
 /// `record_history`: true only for a query the user submitted. A typeahead preview passes false and
 /// goes out unauthenticated, so half-typed prefixes never reach the account's search history (#203).
@@ -92,6 +134,7 @@ pub async fn play(state: St<'_>, item: SongItem) -> Result<(), String> {
 #[tauri::command]
 pub async fn play_index(state: St<'_>, index: usize, start: Option<f64>) -> Result<(), String> {
     let state = state.inner().clone();
+    crate::devicesync::note_user_start();
     state.play_index_at(index, start).await;
     Ok(())
 }
@@ -172,6 +215,7 @@ pub async fn prev_track(state: St<'_>) -> Result<(), String> {
 /// point of the line, so it doesn't rewind first.
 #[tauri::command]
 pub async fn back_to_previous(state: St<'_>) -> Result<(), String> {
+    crate::devicesync::note_user_start();
     state.inner().clone().restore_prev_context().await;
     Ok(())
 }
@@ -210,6 +254,10 @@ pub async fn seek(state: St<'_>, position: f64) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn set_volume(state: St<'_>, volume: i64) -> Result<(), String> {
+    use crate::devicesync::{redirect, Order};
+    if redirect(Order::Volume { level: volume * 10 }) {
+        return Ok(());
+    }
     state.player.set_volume(volume).map_err(|e| e.to_string())?;
     if volume > 0 {
         crate::hotkeys::LAST_NONZERO_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
@@ -279,7 +327,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 32] = [
+pub(crate) const UI_SETTINGS: [&str; 33] = [
     "volume",
     "proxy",
     "quality",
@@ -312,6 +360,7 @@ pub(crate) const UI_SETTINGS: [&str; 32] = [
     "crossfade",
     "crossfade_secs",
     "locale",
+    "radar_notifications",
 ];
 
 /// Resolve the music video for `video_id` and hand back a `auravideo://` URL the player view
@@ -324,7 +373,7 @@ pub async fn video_stream(
     video_id: String,
     max_height: i32,
 ) -> Result<Option<String>, String> {
-    if crate::local::is_local_song(&video_id) {
+    if crate::local::off_youtube(&video_id) {
         return Ok(None);
     }
     // Already resolved and still live: the loopback URL is a pure function of the videoId, so
@@ -1350,8 +1399,7 @@ pub async fn get_library(state: St<'_>) -> Result<Vec<BrowseItem>, String> {
     }
     // The playlists on this machine next, signed in or not: they belong to no account.
     let at = usize::from(items.first().is_some_and(|i| i.id == ON_REPEAT_ID));
-    let local: Vec<BrowseItem> =
-        state.db.local_playlists().iter().map(|p| local_playlist_card(&state, p)).collect();
+    let local = local_playlist_cards(&state);
     items.splice(at..at, local);
     // A card has nowhere to put two images, so a custom cover simply is the artwork here.
     for item in &mut items {
@@ -2083,6 +2131,20 @@ pub async fn add_to_playlist(
     // Also on `false`: YouTube refusing a duplicate means the playlist holds the track, which is
     // exactly what the index should say. A stale index is how it got asked in the first place.
     state.db.add_playlist_track(&playlist_id, &video_id);
+    if let Some(copy) = state.db.synced_copy(&playlist_id) {
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(client) = metadata_client(&state) else { return };
+            let Ok(next) = state.it.next(client, Some(&video_id), None).await else { return };
+            let Some(song) = next.items.into_iter().find(|i| i.video_id == video_id) else {
+                return;
+            };
+            if let Ok(json) = serde_json::to_string(&song) {
+                let now = crate::db::now_secs();
+                let _ = state.db.add_local_playlist_tracks(copy, &[(video_id, json)], now);
+            }
+        });
+    }
     Ok(added)
 }
 
@@ -2104,6 +2166,7 @@ pub async fn remove_from_playlist(
         .await
         .map_err(|e| e.to_string())?;
     state.db.remove_playlist_track(&playlist_id, &video_id);
+    remove_from_synced_copy(&state, &playlist_id, &[&video_id]);
     Ok(())
 }
 
@@ -2133,7 +2196,26 @@ pub async fn remove_many_from_playlist(
     for (video_id, _) in &tracks {
         state.db.remove_playlist_track(&playlist_id, video_id);
     }
+    let gone: Vec<&str> = tracks.iter().map(|(video_id, _)| video_id.as_str()).collect();
+    remove_from_synced_copy(&state, &playlist_id, &gone);
     Ok(())
+}
+
+/// The user's other devices learn about an edit to a YouTube playlist from the copy kept here
+/// (devicesync/library.rs).
+fn remove_from_synced_copy(state: &Arc<AppState>, playlist_id: &str, video_ids: &[&str]) {
+    let Some(copy) = state.db.synced_copy(playlist_id) else { return };
+    let rows: Vec<i64> = state
+        .db
+        .local_playlist_tracks(copy)
+        .into_iter()
+        .filter(|(_, json, _)| {
+            serde_json::from_str::<SongItem>(json)
+                .is_ok_and(|s| video_ids.contains(&s.video_id.as_str()))
+        })
+        .map(|(row, ..)| row)
+        .collect();
+    let _ = state.db.remove_local_playlist_tracks(copy, &rows, crate::db::now_secs());
 }
 
 /// Move a track within a playlist. `before_set_video_id` None = move to the end;
@@ -2331,6 +2413,9 @@ pub async fn edit_playlist_details(
     // A private playlist takes no collaborators.
     if privacy.as_deref() == Some("PRIVATE") {
         state.db.delete_setting(&collab_key(&playlist_id));
+    }
+    if let (Some(copy), Some(name)) = (state.db.synced_copy(&playlist_id), name.as_deref()) {
+        let _ = state.db.edit_local_playlist(copy, Some(name), None, crate::db::now_secs());
     }
     Ok(())
 }
@@ -2539,6 +2624,9 @@ pub async fn delete_playlist(state: St<'_>, playlist_id: String) -> Result<(), S
     }
     let client = editable_playlist(&state, &playlist_id)?;
     state.it.delete_playlist(client, &playlist_id).await.map_err(|e| e.to_string())?;
+    if let Some(copy) = state.db.synced_copy(&playlist_id) {
+        let _ = state.db.delete_local_playlist(copy);
+    }
     state.db.forget_playlist(&playlist_id);
     state.db.delete_setting(&collab_key(&playlist_id));
     crate::import::forget_source(&state, &playlist_id);
@@ -2591,6 +2679,18 @@ fn local_playlist_card(state: &Arc<AppState>, p: &crate::db::LocalPlaylist) -> B
     }
 }
 
+/// Without the ones that are copies of a playlist the signed-in account already lists: those exist so
+/// the user's other devices can be told about them (devicesync/library.rs).
+fn local_playlist_cards(state: &Arc<AppState>) -> Vec<BrowseItem> {
+    let twice = if state.it.is_logged_in() {
+        state.db.synced_duplicates()
+    } else {
+        std::collections::HashSet::new()
+    };
+    let own = state.db.local_playlists();
+    own.iter().filter(|p| !twice.contains(&p.id)).map(|p| local_playlist_card(state, p)).collect()
+}
+
 fn local_playlist_page(state: &Arc<AppState>, id: &str) -> Result<PlaylistPage, String> {
     let key = local_key(id)?;
     let p = state.db.local_playlist(key).ok_or(GONE)?;
@@ -2640,7 +2740,7 @@ fn remove_local_rows(state: &Arc<AppState>, playlist_id: &str, rows: &[i64]) -> 
 /// library can't be fetched, since these need no network.
 #[tauri::command]
 pub async fn local_playlists(state: St<'_>) -> Result<Vec<BrowseItem>, String> {
-    Ok(state.db.local_playlists().iter().map(|p| local_playlist_card(&state, p)).collect())
+    Ok(local_playlist_cards(&state))
 }
 
 /// Add tracks to a playlist on this machine, answering per track whether it went in (`false`: it
@@ -3958,4 +4058,81 @@ mod tests {
         let json: SongItem = serde_json::from_str(&moves[0].2).unwrap();
         assert_eq!(json, tracks[0], "the new track is what the history shows from now on");
     }
+}
+
+// --- the user's other devices (devicesync) --------------------------------------------------
+
+/// The link, the devices in the room and the one in charge; `null` until the first look.
+#[tauri::command]
+pub fn device_sync_status() -> serde_json::Value {
+    crate::devicesync::status()
+}
+
+/// Join the devices that share `code` (typed, or the link inside a pairing QR). Empty leaves them.
+#[tauri::command]
+pub fn device_sync_set_code(state: St<'_>, code: String) -> Result<(), String> {
+    use crate::devicesync::{code as sync_code, host};
+    if code.trim().is_empty() {
+        state.db.delete_setting(host::CODE);
+    } else {
+        let code = sync_code::normalize(&code).ok_or("invalid code")?;
+        state.db.set_setting(host::CODE, &code);
+    }
+    crate::devicesync::refresh();
+    Ok(())
+}
+
+/// Start a group of its own, for the other devices to join.
+#[tauri::command]
+pub fn device_sync_new_code(state: St<'_>) {
+    use crate::devicesync::{code as sync_code, host};
+    state.db.set_setting(host::CODE, &sync_code::generate());
+    crate::devicesync::refresh();
+}
+
+/// The pairing's settings. A field left out stays as it is; an empty name goes back to the
+/// computer's own.
+#[tauri::command]
+pub fn device_sync_configure(
+    state: St<'_>,
+    name: Option<String>,
+    auto: Option<bool>,
+    handoff: Option<bool>,
+    library: Option<bool>,
+) {
+    use crate::devicesync::host;
+    if let Some(name) = name {
+        state.db.set_setting(host::NAME, name.trim());
+    }
+    for (key, on) in [(host::AUTO, auto), (host::HANDOFF, handoff), (host::LIBRARY, library)] {
+        if let Some(on) = on {
+            state.db.set_setting(key, if on { "true" } else { "false" });
+        }
+    }
+    crate::devicesync::refresh();
+}
+
+/// The answer to the removals from other devices that were held back: apply them here, or keep what is
+/// here and give it back to the others.
+#[tauri::command]
+pub fn device_sync_resolve(apply: bool) {
+    crate::devicesync::resolve_held(apply);
+}
+
+/// An order for the device in charge, from its bar.
+#[tauri::command]
+pub fn device_sync_control(order: crate::devicesync::Order) {
+    crate::devicesync::redirect(order);
+}
+
+/// "Continue here": bring over what `device` plays.
+#[tauri::command]
+pub fn device_sync_take(device: String) {
+    crate::devicesync::take_from(device);
+}
+
+/// Send what plays here to `device`.
+#[tauri::command]
+pub fn device_sync_send(device: String) {
+    crate::devicesync::send_to(device);
 }

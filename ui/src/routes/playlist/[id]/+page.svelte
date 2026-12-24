@@ -6,8 +6,10 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
+		AiMagicIcon,
 		PlayIcon,
 		ShuffleIcon,
+		SparklesIcon,
 		PencilEdit02Icon,
 		Delete02Icon,
 		MoreVerticalIcon,
@@ -40,6 +42,8 @@
 	import TrackSelectButton from '$lib/components/TrackSelectButton.svelte';
 	import { trackSelection } from '$lib/selection.svelte';
 	import { subtitleCount, withSubtitleCount } from '$lib/trackcount';
+	import AiEditDialog from '$lib/components/discover/AiEditDialog.svelte';
+	import ShuffleCount from '$lib/components/discover/ShuffleCount.svelte';
 	import EditPlaylistDialog from '$lib/components/EditPlaylistDialog.svelte';
 	import TrackFilter, { filterTracks } from '$lib/components/TrackFilter.svelte';
 	import PlaylistSuggestions from '$lib/components/PlaylistSuggestions.svelte';
@@ -70,6 +74,7 @@
 	} from '$lib/sort';
 	import {
 		addPick,
+		addSongsToPlaylist,
 		addToLibrary,
 		auth,
 		library,
@@ -83,6 +88,7 @@
 		openAddManyToPlaylist,
 		openShare,
 		playFrom,
+		playSmartMix,
 		startRadio,
 		toast,
 		toggleSaved,
@@ -1059,6 +1065,34 @@
 		playFrom(asItem(), pl.items, null, isOnRepeat ? undefined : id, true, pl.continuation);
 	}
 
+	let mixing = $state(false);
+	/** The smart mix picks from the songs of the whole list, so all of them have to be here. */
+	async function smartMix() {
+		if (mixing || !pl?.items.length) return;
+		mixing = true;
+		try {
+			const pid = id;
+			await loadAll();
+			if (pl && pid === id) await playSmartMix(asItem(), pl.items, id);
+		} finally {
+			mixing = false;
+		}
+	}
+
+	let aiEditing = $state(false);
+	/** Every song, each with what it takes to remove it. */
+	async function wholeList(): Promise<SongItem[]> {
+		if (!(await loadAll())) throw t('toasts.could_not_load_playlist');
+		return pl?.items ?? [];
+	}
+	/** Removes first: that is one write, and when it fails nothing has changed. */
+	async function applyAiEdit(remove: SongItem[], add: SongItem[]): Promise<boolean> {
+		const target = asItem();
+		if (remove.length && !(await removeRows(remove))) return false;
+		if (add.length) await addSongsToPlaylist(target, add);
+		return true;
+	}
+
 	function openMenu(e: MouseEvent) {
 		anchor = anchorMenu(e);
 		menuOpen = true;
@@ -1147,9 +1181,13 @@
 	/** The bulk bar's Remove. One request for a normal playlist; Liked Music has only per-song
 	 *  unrate, so that one loops and keeps whichever rows failed. */
 	async function removeSelected(tracks: SongItem[]) {
-		if (!pl) return;
+		await removeRows(tracks);
+	}
+	/** Answers whether they are gone. */
+	async function removeRows(tracks: SongItem[]): Promise<boolean> {
+		if (!pl) return false;
 		const targets = tracks.filter((t) => isLiked || t.set_video_id);
-		if (!targets.length) return;
+		if (!targets.length) return false;
 		const prev = pl.items;
 		const idOf = (row: SongItem) => (isLiked ? row.video_id : row.set_video_id) ?? '';
 		const gone = new Set(targets.map(idOf));
@@ -1183,10 +1221,12 @@
 				pl = { ...pl, items: prev.filter((row) => !gone.has(idOf(row)) || failed.has(idOf(row))) };
 			cacheAfterRemoval();
 			selection.clear();
+			return true;
 		} catch (e) {
 			pl = { ...pl, items: prev }; // revert
 			cacheCurrent();
 			toast.error(String(e));
+			return false;
 		}
 	}
 
@@ -1299,6 +1339,15 @@
 						{pl.title ?? t('common.playlist_singular')}
 					</h1>
 					{#if subtitle}<p class="mt-2 text-sm text-muted-foreground">{subtitle}</p>{/if}
+					{#if !isOnRepeat && (!pl.continuation || headerCount)}
+						<div class="mt-1.5">
+							<ShuffleCount
+								sourceId={id}
+								items={pl.items}
+								total={pl.continuation ? headerCount : undefined}
+							/>
+						</div>
+					{/if}
 					{#if pl.description}
 						<!-- Two lines, then More/Less, same as the album page. -->
 						<div class="mt-2 max-w-2xl">
@@ -1340,6 +1389,22 @@
 							>
 								<HugeiconsIcon icon={ShuffleIcon} class="h-5 w-5" />
 							</Button>
+							{#if !isOnRepeat}
+								<Button
+									variant="ghost"
+									size="icon"
+									class="-ml-2 text-muted-foreground"
+									aria-label={t('discover.mix.name')}
+									title="{t('discover.mix.name')}: {t('discover.mix.desc')}"
+									onclick={smartMix}
+									disabled={!pl.items.length || mixing}
+								>
+									<HugeiconsIcon
+										icon={SparklesIcon}
+										class="h-5 w-5 {mixing ? 'animate-pulse' : ''}"
+									/>
+								</Button>
+							{/if}
 							<Button
 								variant="ghost"
 								size="icon"
@@ -1654,6 +1719,13 @@
 				<HugeiconsIcon icon={PencilEdit02Icon} class="h-4 w-4" /> {t('player.edit_playlist')}
 			</button>
 			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10 disabled:opacity-50"
+				disabled={!pl?.items.length}
+				onclick={() => run(() => (aiEditing = true))}
+			>
+				<HugeiconsIcon icon={AiMagicIcon} class="h-4 w-4" /> {t('discover.ai.name')}
+			</button>
+			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-destructive/10"
 				onclick={() => run(() => (confirmingDelete = true))}
 			>
@@ -1675,6 +1747,7 @@
 		fallback={pl?.thumbnail}
 		onchange={applyEdit}
 	/>
+	<AiEditDialog bind:open={aiEditing} songs={wholeList} apply={applyAiEdit} />
 {/if}
 
 {#if editable}

@@ -1,0 +1,15 @@
+[package]
+name = "aura-reco"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "El criterio musical de Aura: estilos, gusto y peticiones. Puro: sin red, sin disco y sin reloj"
+
+[dependencies]
+# Android's patterns use lookarounds, which `regex` does not have.
+fancy-regex = "0.14"
+indexmap = "2"
+rand = "0.8"
+serde = { workspace = true }
+serde_json = { workspace = true }
+unicode-normalization = "0.1"

@@ -214,10 +214,7 @@
 		"skip_back": "Quay lại {seconds} giây",
 		"skip_forward": "Tua {seconds} giây",
 		"live": "Phát trực tuyến",
-		"shuffle_hint": "Phát các bài này theo thứ tự ngẫu nhiên",
-		"dynamic_shuffle": "Trộn bài thông minh",
-		"dynamic_shuffle_hint": "Kết hợp với những bài bạn có thể thích",
-		"suggested": "Do trộn bài thông minh đề xuất"
+		"shuffle_hint": "Phát các bài này theo thứ tự ngẫu nhiên"
 	},
 	"home": {
 		"good_morning": "Chào buổi sáng",

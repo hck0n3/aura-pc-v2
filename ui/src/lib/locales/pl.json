@@ -188,10 +188,7 @@
 		"skip_back": "Cofnij o {seconds} sekund",
 		"skip_forward": "Przewiń o {seconds} sekund",
 		"speed": "Prędkość odtwarzania",
-		"shuffle_hint": "Te piosenki w losowej kolejności",
-		"dynamic_shuffle": "Dynamiczne odtwarzanie losowe",
-		"dynamic_shuffle_hint": "Miksowane z piosenkami które mogą ci się podobać",
-		"suggested": "Zasugerowane przez dynamiczne losowe odtwarzanie"
+		"shuffle_hint": "Te piosenki w losowej kolejności"
 	},
 	"home": {
 		"good_morning": "Dzień dobry",
