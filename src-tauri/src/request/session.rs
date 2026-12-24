@@ -3,6 +3,7 @@
 //! `MusicRequestViewModel` in Aura for Android.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
@@ -13,9 +14,11 @@ use aura_reco::request::song::{Artist, Song};
 use aura_reco::request::understood::Understood;
 use aura_reco::request::{intent, live, personal, refine, type_ahead, words};
 use aura_reco::style_continuity::Target;
+use futures_util::FutureExt;
 use innertube::{BrowseItem, SongItem};
 use serde::Serialize;
 use tauri::Emitter;
+use tokio::time::{timeout, Duration};
 
 use super::listener::{Taste, Who};
 use super::produce::{artist_songs, more_like, produce, recents, Ctx, Produced};
@@ -27,6 +30,8 @@ use crate::state::AppState;
 
 /// Sent with the whole [`View`] on every change.
 const EVENT: &str = "music-request";
+/// Longer than every step of a search together.
+const LONGEST: Duration = Duration::from_secs(60);
 const FIRST_SONGS: usize = 8;
 const SONGS: usize = 25;
 const MAX_HISTORY: usize = 6;
@@ -47,6 +52,8 @@ pub enum Phase {
     Working { done: usize, total: usize },
     /// Nothing answered the request.
     Empty,
+    /// YouTube Music did not answer.
+    Unreachable,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -242,8 +249,21 @@ pub async fn ask(state: &Arc<AppState>, said: &str, chip: Focus) {
     let turn = asked.turn;
     let me = state.clone();
     let task = tauri::async_runtime::spawn(async move {
-        if search(&me, &asked).await.is_none() {
-            stop(&me, Some(asked.turn), Phase::Empty);
+        // The page waits for this to end, so it always does: late, or with a bug, too.
+        let looking = AssertUnwindSafe(search(&me, &asked)).catch_unwind();
+        let ended = match timeout(LONGEST, looking).await {
+            Ok(Ok(ended)) => ended,
+            Ok(Err(_)) => {
+                tracing::error!("request: the search broke");
+                Err(Phase::Empty)
+            }
+            Err(_) => {
+                tracing::warn!("request: the search took too long");
+                Err(Phase::Unreachable)
+            }
+        };
+        if let Err(why) = ended {
+            stop(&me, Some(asked.turn), why);
         }
     });
     let mut run = run();
@@ -258,7 +278,8 @@ pub async fn ask(state: &Arc<AppState>, said: &str, chip: Focus) {
 fn stop(state: &AppState, turn: Option<u64>, phase: Phase) {
     {
         let mut run = run();
-        if turn.is_some_and(|t| t != run.turn) {
+        let working = matches!(run.view.phase, Phase::Working { .. });
+        if turn.is_some_and(|t| t != run.turn || !working) {
             return;
         }
         run.turn += 1;
@@ -277,8 +298,8 @@ pub fn cancel(state: &AppState) {
     stop(state, None, Phase::Idle);
 }
 
-/// `None` when nothing answers the request.
-async fn search(state: &Arc<AppState>, asked: &Asked) -> Option<()> {
+/// The error is the phase that tells why there is no music.
+async fn search(state: &Arc<AppState>, asked: &Asked) -> Result<(), Phase> {
     let prompt = words::normalize(&asked.typed, asked.year);
     let personal = personal::parse(&prompt, asked.year);
     let focus = match personal {
@@ -287,7 +308,8 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Option<()> {
         None => asked.chip,
     };
     let db = state.db.clone();
-    let who = tokio::task::spawn_blocking(move || Who::read(&db, focus)).await.ok()?;
+    let who = tokio::task::spawn_blocking(move || Who::read(&db, focus)).await;
+    let who = who.map_err(|_| Phase::Empty)?;
     let intent = intent::parse(&prompt, asked.year);
     let total = intent.count.map_or(SONGS, |n| n.clamp(5, 100) as usize);
     let mut request = Request {
@@ -315,7 +337,12 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Option<()> {
         }
         tell(state);
     };
-    let found = produce(&request.ctx(&on_found), &request.prompt, count, None, None).await?;
+    let found = produce(&request.ctx(&on_found), &request.prompt, count, None, None).await;
+    let Some(found) = found else {
+        let unreachable = request.youtube.unreachable();
+        tracing::warn!(unreachable, "request: no music");
+        return Err(if unreachable { Phase::Unreachable } else { Phase::Empty });
+    };
     let Produced { name, songs: mut pool, karaoke, lock, discover_seed, .. } = found;
     request.lock = lock;
     request.seed = discover_seed;
@@ -362,7 +389,7 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Option<()> {
     {
         let mut run = run();
         if run.turn != asked.turn {
-            return Some(());
+            return Ok(());
         }
         run.view.phase = Phase::Idle;
         run.view.found = Some(found);
@@ -395,7 +422,7 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Option<()> {
             update(&me, &request.source_id, |f| f.filling = false);
         });
     }
-    Some(())
+    Ok(())
 }
 
 /// What the queue goes on with after these songs.

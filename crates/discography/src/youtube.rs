@@ -18,6 +18,11 @@ pub trait Catalog: Send + Sync {
     fn albums(&self, query: &str) -> impl Future<Output = Option<Vec<Item>>> + Send;
     fn playlists(&self, query: &str) -> impl Future<Output = Option<Vec<Item>>> + Send;
     fn songs(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
+    /// The songs the search box offers for `query`: a few, without how long they are, but five times
+    /// sooner than [`Self::songs`], and YouTube does not limit them as it does searches.
+    fn suggested(&self, _query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send {
+        async { None }
+    }
     /// More of the same search than [`Self::songs`] reads.
     fn many_songs(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
     fn videos(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
@@ -54,6 +59,11 @@ impl Catalog for YouTube<'_> {
 
     async fn songs(&self, query: &str) -> Option<Vec<SongItem>> {
         Some(self.it.search_songs(self.client, query, false).await.ok()?.items)
+    }
+
+    async fn suggested(&self, query: &str) -> Option<Vec<SongItem>> {
+        let found = self.it.search_suggestions(self.client, query).await.ok()?;
+        Some(found.items.into_iter().filter(|b| b.kind == "song").map(offered).collect())
     }
 
     async fn many_songs(&self, query: &str) -> Option<Vec<SongItem>> {
@@ -100,5 +110,21 @@ impl Catalog for YouTube<'_> {
     async fn grid(&self, id: &str, params: Option<&str>) -> Option<Vec<Item>> {
         let found = self.it.browse_grid(self.client, id, params).await.ok()?;
         Some(found.iter().map(Item::card).collect())
+    }
+}
+
+fn offered(b: innertube::BrowseItem) -> SongItem {
+    SongItem {
+        video_id: b.id,
+        title: b.title,
+        artists: b.subtitle.unwrap_or_default(),
+        artist_id: b.artist_runs.iter().find_map(|r| r.id.clone()),
+        artist_runs: b.artist_runs,
+        album_id: b.album_id,
+        thumbnail: b.thumbnail,
+        duration: b.duration,
+        explicit: b.explicit,
+        is_video: b.is_video,
+        ..SongItem::default()
     }
 }

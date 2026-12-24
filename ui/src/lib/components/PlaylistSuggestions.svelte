@@ -7,6 +7,7 @@
 	import {
 		ArrowDown01Icon,
 		ArrowUp01Icon,
+		Cancel01Icon,
 		LayerAddIcon,
 		PlusSignIcon,
 		Refresh01Icon,
@@ -181,6 +182,33 @@
 		if (!items.includes(song)) items = [...items.slice(0, at), song, ...items.slice(at)];
 	}
 
+	// Turned down for this list, and kept so on this computer. Undo puts it back where it was.
+	function reject(song: SongItem) {
+		const at = items.indexOf(song);
+		items = items.filter((s) => s !== song);
+		const next = pool.shift();
+		if (next) items = [...items, next];
+		const told = api.suggestionRejected(playlistId, song.video_id).catch(() => {});
+		toast.info(t('library.suggestion_rejected'), {
+			label: t('hidden.undo'),
+			run: () => {
+				told.then(() => api.suggestionForgiven(playlistId, song.video_id)).catch(() => {});
+				if (!items.includes(song)) items = [...items.slice(0, at), song, ...items.slice(at)];
+			}
+		});
+		if (!items.length) load();
+	}
+
+	// What was really on screen, not what was only fetched: another day it goes after the rest.
+	const told = new Set<string>();
+	$effect(() => {
+		if (hidden || !(open || (inline && shelfInView))) return;
+		const fresh = items.map((s) => s.video_id).filter((id) => !told.has(id));
+		if (!fresh.length) return;
+		for (const id of fresh) told.add(id);
+		api.suggestionsSeen(playlistId, fresh).catch(() => {});
+	});
+
 	// A batch plays as a queue of its own, so you can listen down the shelf and pick as you go.
 	function play(i: number) {
 		api.playPlaylist(items, i, undefined, t('library.suggestions')).catch((e) => toast.error(String(e)));
@@ -297,6 +325,18 @@
 									<span class="[text-box:trim-both_cap_alphabetic]">
 										{added ? t('library.suggestion_added') : t('common.add')}
 									</span>
+								</button>
+								<button
+									class="ml-1 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+									title={t('library.suggestion_reject', { title: song.title })}
+									aria-label={t('library.suggestion_reject', { title: song.title })}
+									disabled={added}
+									onclick={(e) => {
+										e.stopPropagation();
+										reject(song);
+									}}
+								>
+									<HugeiconsIcon icon={Cancel01Icon} class="h-3.5 w-3.5" />
 								</button>
 							{/snippet}
 						</TrackRow>

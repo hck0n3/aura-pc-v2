@@ -66,10 +66,22 @@ const remember = (key: string, value: unknown) =>
 /** The feed as it grows. Quick picks and the account's mixes can come a page or two in. */
 export function noteFeed(sections: HomeSection[]): void {
 	const quick = sections.find((s) => s.kind === 'quick_picks');
-	const songs = dedupe((quick?.items ?? []).filter((i) => i.kind === 'song').map(asSong));
-	if (songs.length) forYou.quick = songs;
+	const found = (quick?.items ?? []).filter((i) => i.kind === 'song');
+	const ids = found.map((i) => i.id).join();
+	if (found.length && ids !== quickFrom) {
+		quickFrom = ids;
+		// In the listener's own order; as YouTube sent them if that can't be had.
+		api
+			.homeRanked(found)
+			.catch(() => found)
+			.then((ranked) => {
+				if (quickFrom === ids) forYou.quick = dedupe((ranked.length ? ranked : found).map(asSong));
+			});
+	}
 	mixes = findMixes(sections.flatMap((s) => s.items));
 }
+/** The shelf `forYou.quick` was made from, so a growing feed doesn't shuffle it again. */
+let quickFrom = '';
 let mixes: ReturnType<typeof findMixes> = {};
 
 async function loadHero(): Promise<void> {

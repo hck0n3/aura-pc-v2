@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use crate::item::Item;
 use crate::itunes::Hit;
 use crate::page::Extras;
+use crate::prepared::Searches;
 use crate::quality::Quality;
 use crate::release::{Release, Track};
 use crate::spotify::{Info, Token};
@@ -34,6 +35,10 @@ impl<T: Clone> Memo<T> {
             map.clear();
         }
         map.insert(key.to_owned(), value);
+    }
+
+    pub fn forget(&self, key: &str) {
+        self.map().remove(key);
     }
 }
 
@@ -78,6 +83,13 @@ pub struct Memory {
     pub matches: Memo<Option<Item>>,
     /// The song each built track plays.
     pub songs: Memo<Option<innertube::SongItem>>,
+    /// The tracks of the stores' lists, and when the store said them.
+    pub lists: Memo<(u64, Vec<Track>)>,
+    /// Lists whose file on disk is newer than what is here.
+    pub renewed: Memo<bool>,
+    pub searches: Searches,
+    /// Tracks taken for missing while searches were refused, so not to be kept as such.
+    pub unsure: Memo<bool>,
     /// Texts translated for the user, by language and text.
     pub translations: Memo<Option<crate::about::Translation>>,
     pub token: Token,
@@ -99,7 +111,11 @@ impl Default for Memory {
             tracks: Memo::new(500),
             cards: Memo::new(5_000),
             matches: Memo::new(3_000),
-            songs: Memo::new(3_000),
+            songs: Memo::new(8_000),
+            lists: Memo::new(100),
+            renewed: Memo::new(200),
+            searches: Searches::default(),
+            unsure: Memo::new(8_000),
             translations: Memo::new(100),
             token: Token::default(),
             itunes: tokio::sync::Mutex::new(None),

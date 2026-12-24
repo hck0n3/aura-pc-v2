@@ -6,6 +6,7 @@
 	import * as api from '$lib/api';
 	import type { BrowseItem, Completion } from '$lib/api';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptUntil } from '$lib/pagekeep';
 	import { reveal } from '$lib/reveal.svelte';
 	import { t } from '$lib/i18n.svelte';
 
@@ -35,11 +36,19 @@
 			rv.reset();
 		}
 		error = null;
+		let shown = !!hit;
 		try {
-			const fresh = await api.getBrowseGrid(browseId, p);
+			const asked = api.getBrowseGrid(browseId, p);
+			const kept = hit ? null : await keptUntil(key, asked);
+			if (kept && browseId === id && p === params) {
+				items = kept.data;
+				loading = false;
+				shown = true;
+			}
+			const fresh = await asked;
 			if (browseId !== id || p !== params) return; // superseded by navigation
 			// A completed list stays up until the next completion has its say, not cut back meanwhile.
-			if (!hit || !artist) {
+			if (!shown || !artist) {
 				items = fresh;
 				rv.reset();
 				putCached(key, fresh);
@@ -55,7 +64,7 @@
 			}
 		} catch (e) {
 			if (browseId !== id || p !== params) return;
-			if (!hit) error = String(e);
+			if (!shown) error = String(e);
 		} finally {
 			if (browseId === id && p === params) loading = false;
 		}

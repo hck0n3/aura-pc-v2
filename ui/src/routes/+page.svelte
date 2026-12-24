@@ -6,6 +6,7 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		ArrowUpBigIcon,
+		Calendar03Icon,
 		DashboardSquareEditIcon,
 		HistoryIcon,
 		IterationCcwIcon,
@@ -29,6 +30,8 @@
 	import ForgottenFavourites from '$lib/components/ForgottenFavourites.svelte';
 	import FamiliarArtists from '$lib/components/FamiliarArtists.svelte';
 	import PodcastRail from '$lib/components/PodcastRail.svelte';
+	import TasteInvite from '$lib/components/TasteInvite.svelte';
+	import DayMixes from '$lib/components/DayMixes.svelte';
 	import LiveNow from '$lib/components/LiveNow.svelte';
 	import HomeLayoutDialog from '$lib/components/HomeLayoutDialog.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
@@ -54,8 +57,19 @@
 		recentItems
 	} from '$lib/personal';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptUntil } from '$lib/pagekeep';
 	import { podcasts, watchPodcasts } from '$lib/podcasts.svelte';
-	import { loadForYou, noteFeed } from '$lib/foryou.svelte';
+	import { forYou, loadForYou, noteFeed } from '$lib/foryou.svelte';
+	import { epochDay } from '$lib/homehero';
+	import { isSmartKey, rotate, SMART_BLOCKS, type SmartKey } from '$lib/smarthome';
+	import {
+		loadSmartHome,
+		noteShown,
+		ownForgotten,
+		shelfTitle,
+		shelvesOf,
+		smartTitle
+	} from '$lib/smarthome.svelte';
 
 	const FORGOTTEN_KEY = 'home:forgotten';
 
@@ -130,16 +144,32 @@
 	let editing = $state(false);
 	const hidden = $derived(hiddenSections(personal));
 	/** Ours above the feed, in the order they sit on a home nobody has arranged. */
-	const local = $derived<Block[]>([
+	const smart = (key: SmartKey): Block => ({ id: key, key, title: smartTitle(key) });
+	const today = epochDay();
+	const ours = $derived<Block[]>([
 		{ id: PICKS, key: PICKS, title: t('home.top_picks') },
 		{ id: SHORTCUTS, key: SHORTCUTS, title: t('home.shortcuts') },
 		{ id: RECENT, key: RECENT, title: t('home.jump_back_in') },
+		smart('@mixes'),
+		smart('@seasonal'),
+		smart('@day_mix'),
+		smart('@weekly'),
+		smart('@daily'),
 		{ id: FAMILIAR, key: FAMILIAR, title: t('home.familiar_artists') },
+		smart('@on_repeat'),
+		smart('@style_mix'),
 		{ id: PODCASTS, key: PODCASTS, title: t('podcasts.yours') },
+		smart('@one_year_ago'),
+		smart('@last_year'),
 		{ id: FORGOTTEN, key: FORGOTTEN, title: t('home.forgotten_favourites') }
 	]);
+	/** Some trade places every day, as on Android; an arrangement of the user's own goes over it. */
+	const local = $derived(rotate(ours, today));
 	/** Below the feed until the user moves it. */
-	const live = $derived<Block>({ id: LIVE, key: LIVE, title: t('home.live_now') });
+	const foot = $derived<Block[]>([
+		smart('@similar'),
+		{ id: LIVE, key: LIVE, title: t('home.live_now') }
+	]);
 	/**
 	 * Every section home can show, in the user's order, hidden ones included. Shelves are keyed on
 	 * their kind, the same in every language, but rendered under a positional id, because a feed
@@ -156,7 +186,7 @@
 			title: s.kind === 'quick_picks' && !selected ? t('home.kinds.quick_picks') : s.title,
 			shelf: s
 		}));
-		return selected ? shelves : arrangeSections([...local, ...shelves, live], personal);
+		return selected ? shelves : arrangeSections([...local, ...shelves, ...foot], personal);
 	});
 	// "Destacados para ti" ends with a card per quick pick, so their own shelf would list the same
 	// songs again right under it. It is back the moment the section is switched off.
@@ -179,7 +209,7 @@
 		for (const b of local) rows.set(b.key, b);
 		for (const k of HOME_KINDS) rows.set(k, { key: k, title: t(`home.kinds.${k}`) });
 		if (!selected) for (const b of blocks) if (!rows.has(b.key)) rows.set(b.key, b);
-		rows.set(LIVE, live); // last, unless the loop above already placed it
+		for (const b of foot) rows.set(b.key, b); // last, unless the loop above already placed them
 		return arrangeSections([...rows.values()], personal);
 	});
 
@@ -221,6 +251,7 @@
 			PODCASTS,
 			LIVE,
 			FORGOTTEN,
+			...Object.keys(SMART_BLOCKS),
 			...feed.map((s) => s.kind)
 		]);
 		let deepest = -1;
@@ -285,8 +316,17 @@
 		}
 		loading = true;
 		error = null;
+		let shown = false;
 		try {
-			const fresh = await api.getHome(params ?? undefined);
+			const asked = api.getHome(params ?? undefined);
+			// The last feed seen, until this one is here.
+			const kept = await keptUntil(key, asked);
+			if (kept && selected === params) {
+				home = kept.data;
+				loading = false;
+				shown = true;
+			}
+			const fresh = await asked;
 			// A stale response from a chip the user already clicked away from must not win.
 			if (selected !== params) return;
 			home = fresh;
@@ -295,7 +335,7 @@
 			cater(fresh, params);
 			seekForgotten(params); // background: the feed is already on screen
 		} catch (e) {
-			if (!hit) error = String(e);
+			if (!shown && selected === params) error = String(e);
 		} finally {
 			loading = false;
 		}
@@ -395,6 +435,15 @@
 	onMount(() => load(null));
 	onMount(watchPodcasts);
 	onMount(loadForYou);
+	onMount(() => loadSmartHome(hidden));
+	// Hidden or no longer hidden from any menu: the shelves are read again without it.
+	onMount(() => {
+		const off = api.onHiddenChanged(() => loadSmartHome(hidden));
+		return () => off.then((stop) => stop());
+	});
+	$effect(() => {
+		if (forYou.quick.length && !hidden.has(PICKS)) untrack(noteShown);
+	});
 	$effect(() => {
 		const sections = !selected && home?.sections;
 		if (sections && sections.length) untrack(() => noteFeed(sections));
@@ -410,8 +459,9 @@
 	// than once per visit: sitting on home through your fifth song should be enough to see the tile.
 	// The check is a local SQLite read, and `seedPick` is what actually decides.
 	$effect(() => {
-		playback.now?.videoId;
+		const id = playback.now?.videoId;
 		seedOnRepeatPick();
+		if (id) api.homeTapped(id).catch(() => {});
 	});
 </script>
 
@@ -521,6 +571,7 @@
 		     Space is the only thing between sections, no rules (#319), so it has to be generous:
 		     any closer than gap-12 and a heading reads as the caption of the row above it. -->
 		<div class="content-in flex flex-col gap-12">
+			{#if !selected}<TasteInvite />{/if}
 			{#each visible as block (block.id)}
 				{#if block.shelf}
 					<Shelf
@@ -551,6 +602,18 @@
 					{/if}
 				{:else if block.key === LIVE}
 					<LiveNow />
+				{:else if block.key === '@mixes'}
+					{@const mixes = shelvesOf(block.key)}
+					{#if mixes.length}<DayMixes {mixes} />{/if}
+				{:else if isSmartKey(block.key)}
+					{#each shelvesOf(block.key) as shelf (`${shelf.id}:${shelf.name}`)}
+						<Shelf
+							title={shelfTitle(shelf)}
+							items={shelf.items}
+							size={personal.home.cards}
+							icon={shelf.id === 'seasonal' ? Calendar03Icon : undefined}
+						/>
+					{/each}
 				{:else if forgotten}
 					<ForgottenFavourites
 						section={forgotten}
@@ -567,6 +630,9 @@
 							{/each}
 						</div>
 					</div>
+				{:else}
+					{@const own = ownForgotten()}
+					{#if own}<ForgottenFavourites section={{ title: shelfTitle(own), items: own.items }} />{/if}
 				{/if}
 			{/each}
 			{#if !selected && !visible.length && home?.sections.length && !loading && !loadingMore && !seeking}

@@ -1,5 +1,6 @@
 //! App state: transport, player, db, and the queue/playback manager. context/11.
 
+mod artist_mix;
 mod dj;
 mod endless;
 pub mod likes;
@@ -2047,6 +2048,7 @@ impl AppState {
         // Resolve the seed to (videoId?, radio playlist id). Album and artist need a page fetch:
         // an album's radio keys off its audio playlist, not its `MPRE…` browseId, and an artist
         // radio id is server-supplied.
+        let mut artist = None;
         let (video_id, playlist_id) = match kind {
             "song" => (Some(id.to_owned()), format!("RDAMVM{id}")),
             "playlist" => (None, radio_seed_for(Some(id.to_owned())).unwrap()),
@@ -2057,8 +2059,11 @@ impl AppState {
             }
             "artist" => {
                 let page = self.it.artist(client, id).await.map_err(|e| e.to_string())?;
-                match page.radio_playlist_id {
-                    Some(pl) => (None, pl),
+                match page.radio_playlist_id.clone() {
+                    Some(pl) => {
+                        artist = Some(page);
+                        (None, pl)
+                    }
                     // No radio button on the header: fall back to a radio on this artist's most
                     // played track, which is roughly what that button seeds anyway.
                     None => {
@@ -2114,6 +2119,9 @@ impl AppState {
 
         // A radio with no seed song (artist, album, playlist) is reordered whole.
         self.freshen_radio(&mut radio.items);
+        if let Some(page) = artist {
+            radio.items = self.artist_mix(&page, radio.items).await;
+        }
         let first = crate::taste::song_of(&radio.items[0]);
         let items = self.smart.without_ai(&first, radio.items).await;
         let seed = Some(radio.playlist.clone());
@@ -2237,7 +2245,14 @@ impl AppState {
         // `webview.eval` if each one is announced. The final state is emitted after the loop.
         let mut last_emit: Option<std::time::Instant> = None;
         for _ in 0..MAX_PAGES {
-            let page = match crate::discography::continuation(self, client, &token).await {
+            let page = match crate::discography::continuation(
+                self,
+                client,
+                &token,
+                ::discography::prepared::Wait::Page,
+            )
+            .await
+            {
                 Ok(page) => page,
                 // A page that fails ends the walk — better a short queue than a stalled one.
                 Err(e) => {

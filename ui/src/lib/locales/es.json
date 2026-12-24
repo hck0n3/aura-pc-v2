@@ -176,6 +176,51 @@
 		"shuffle_hint": "Estas canciones en orden aleatorio"
 	},
 	"home": {
+		"smart": {
+			"mixes": "Mixes diarios",
+			"daily_mix": "Mix diario {name}",
+			"seasonal": "Para esta época del año",
+			"day_mix": "Mix del día",
+			"weekly": "Descubrimiento semanal",
+			"daily": "Recomendado para ti",
+			"on_repeat": "En repetición",
+			"style_mix": "Mix de tu estilo",
+			"style_mix_of": "Tu mix de {name}",
+			"one_year_ago": "Hace un año escuchabas",
+			"last_year": "Tus favoritas del año pasado",
+			"last_year_of": "Tus favoritas de {name}",
+			"similar": "Similar a lo que escuchas",
+			"similar_to": "Similar a {name}",
+			"taste_mix": "Mezcla de tu gusto",
+			"taste_mix_note": "Tus canciones",
+			"taste_mix_short": "Escucha unas canciones más y esta mezcla tendrá con qué empezar.",
+			"praise": "alabanza",
+			"calm": "{name} en calma",
+			"named": "{day}: {music}"
+		},
+		"seasons": {
+			"new_year": "Para recibir el Año Nuevo",
+			"winter": "Música para el invierno",
+			"valentine": "Para San Valentín",
+			"holy_week": "Para Semana Santa",
+			"spring": "Música para la primavera",
+			"mothers_day": "Para el Día de las Madres",
+			"summer": "Música para el verano",
+			"autumn": "Música para el otoño",
+			"christmas": "Para esta Navidad"
+		},
+		"day_parts": {
+			"morning": "{day} por la mañana",
+			"afternoon": "{day} por la tarde",
+			"night": "{day} por la noche",
+			"late_night": "{day} de madrugada"
+		},
+		"part_mixes": {
+			"morning": "Mix de la mañana",
+			"afternoon": "Mix de la tarde",
+			"night": "Mix de la noche",
+			"late_night": "Mix de la noche"
+		},
 		"today_title": "Tu sonido de hoy",
 		"starts_with": "Empieza con",
 		"top_picks": "Destacados para ti",
@@ -285,6 +330,8 @@
 		"about_songs": "{name} es un artista musical. Canciones populares: {songs}."
 	},
 	"library": {
+		"suggestion_reject": "No sugerir {title} para esta lista",
+		"suggestion_rejected": "Ya no se sugerirá para esta lista",
 		"title": "Biblioteca",
 		"songs_tab": "Canciones",
 		"playlists_tab": "Playlists",
@@ -327,6 +374,7 @@
 		"no_artists": "Todavía no hay artistas. Aparecerán cuando guardes sus canciones o álbumes.",
 		"on_repeat": "En repetición",
 		"on_repeat_subtitle": "{count} canciones que más has escuchado este mes",
+		"on_repeat_tile": "Lo que más escuchas",
 		"songs_count": "{count} canciones",
 		"delete_playlist_desc": "\"{title}\" sera eliminado de tu cuenta de YouTube Music. Esto no puede deshacerse.",
 		"delete_playlist_desc_local": "\"{title}\" sera eliminado de este dispositivo. Esto no puede deshacerse.",
@@ -769,6 +817,10 @@
 			"lb_open_profile": "Abre tu perfil de ListenBrainz",
 			"lb_disconnected": "Conecta tu cuenta de ListenBrainz para enviarle lo que escuchas.",
 			"lb_validating": "Verificando ese token con ListenBrainz.",
+			"lb_taste": "Mejorar recomendaciones con ListenBrainz",
+			"lb_taste_hint": "Usa tus artistas más escuchados y tus canciones favoritas de ListenBrainz para afinar tus recomendaciones. Lo que escuchas en Aura siempre cuenta más.",
+			"lb_taste_unread": "Aún no se ha leído. Se lee al activarlo y una vez al día.",
+			"lb_taste_read": "Última lectura: {date}. {count} artistas en uso.",
 			"lb_token_hint": "Pega tu token de usuario aquí. Puedes copiarlo desde la pagina de ajustes de ListenBrainz.",
 			"lb_open_settings": "Abrir los ajustes de ListenBrainz",
 			"lb_token_placeholder": "Token de usuario de ListenBrainz",
@@ -1261,7 +1313,8 @@
 		"unreachable": "No se pudo conectar con YouTube Music. Comprueba tu conexión.",
 		"offline_title": "Sin conexión",
 		"offline_body": "Aura no pudo conectarse a YouTube Music. Comprueba tu conexión a internet e intenta de nuevo.",
-		"generic_title": "Algo salió mal"
+		"generic_title": "Algo salió mal",
+		"needs_account": "YouTube pide una cuenta para reproducir en esta conexión. Inicia sesión con Google desde el menú de cuenta, arriba."
 	},
 	"search": {
 		"recent": "Búsquedas recientes",
@@ -1990,6 +2043,44 @@
 		"copied": "Código copiado."
 	},
 	"discover": {
+		"genres": {
+			"pop": "Pop",
+			"rock": "Rock",
+			"hip_hop": "Hip-Hop / Rap",
+			"rnb": "R&B",
+			"electronic": "Electrónica",
+			"reggaeton": "Reggaetón",
+			"latin": "Latina",
+			"trap": "Trap",
+			"kpop": "K-Pop",
+			"indie": "Indie",
+			"jazz": "Jazz",
+			"classical": "Clásica",
+			"country": "Country",
+			"metal": "Metal",
+			"christian": "Cristiana / Gospel",
+			"salsa": "Salsa",
+			"bachata": "Bachata",
+			"banda": "Banda / Regional",
+			"blues": "Blues",
+			"folk": "Folk",
+			"punk": "Punk",
+			"soul": "Soul",
+			"funk": "Funk",
+			"lofi": "Lo-fi"
+		},
+		"liked": {
+			"title": "¿Qué música te gusta?",
+			"hint": "Opcional. Le da a Aura por dónde empezar, y lo que escuchas siempre cuenta más.",
+			"artists": "Artistas que te pueden gustar",
+			"follow": "Seguir a {count}",
+			"done": "Listo. Aura ya lo toma en cuenta.",
+			"failed": "No se pudieron buscar artistas. Prueba otra vez en un momento.",
+			"home_title": "Dile a Aura qué te gusta",
+			"home_note": "Elige unos géneros y artistas, y tus recomendaciones empiezan por ahí.",
+			"home_go": "Elegir",
+			"home_later": "Ahora no"
+		},
 		"title": "Descubrir",
 		"tabs": {
 			"releases": "Novedades",
@@ -2007,6 +2098,7 @@
 			"count_hint": "El aleatorio no repite una canción hasta que hayan sonado todas"
 		},
 		"mix": {
+			"remove_one": "Quitar sugerencia",
 			"name": "Mezcla inteligente",
 			"desc": "Aleatorio con canciones nuevas que encajan con esta lista",
 			"making": "Buscando canciones que encajen…",
@@ -2334,6 +2426,7 @@
 		"label": "Pedir música",
 		"hint": "Algo tranquilo para estudiar…",
 		"empty": "No encontré nada para eso. Prueba describiéndolo de otra forma.",
+		"unreachable": "YouTube Music no respondió. Inténtalo de nuevo en un momento.",
 		"card_subtitle": "Describe un momento y empieza a sonar",
 		"working": "Buscando música…",
 		"working_count": "{done} de {total} listas",

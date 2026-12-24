@@ -59,6 +59,9 @@
 	import { dragScroll, PLAYLIST_ROW_MIME } from '$lib/dnd';
 	import { canDropAt, reorder, successorId } from '$lib/reorder';
 	import { getCached, putCached, invalidateCachedPrefix } from '$lib/pagecache';
+	import { keptUntil, WHOLE_FOR_MS } from '$lib/pagekeep';
+	import { openedFrom, take } from '$lib/ahead';
+	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
 	import { appearance } from '$lib/theme.svelte';
@@ -116,6 +119,8 @@
 	// mutates `pl` in place. Keep it that way, or the page stops updating.
 	let pl = $state.raw<PlaylistPage | null>(null);
 	let loading = $state(true);
+	// Headed by the card it was opened from while the songs come in.
+	let arriving = $state(false);
 	let error = $state<string | null>(null);
 	let loadingMore = $state(false);
 	let moreError = $state(false);
@@ -590,16 +595,40 @@
 			bgImage = pickCover(hit.items);
 			loading = false;
 		} else {
-			loading = true;
-			pl = null;
+			const card = openedFrom(pid);
+			loading = !card;
+			pl = card && {
+				title: card.title,
+				subtitle: card.subtitle,
+				thumbnail: card.thumbnail,
+				items: [],
+				owned: false,
+				collaborative: false,
+				contributor: false
+			};
 			bgImage = null;
 		}
+		arriving = !hit && !!pl;
+		let shown = !!hit;
+		// Rows past the first page are still the list's when that page is: a list kept on disk has
+		// them only when it was read whole, not long ago.
+		let whole = !!hit;
 		error = null;
 		const [askedSort, askedDesc] = [sort, desc];
 		try {
 			// Nothing saved means asking for no order at all: what comes back is the order the
 			// account already has this list in, which is the one YouTube Music would show.
-			const fresh = await api.getPlaylist(pid, saved ? fetchSort(sort) : undefined, desc);
+			const ask = () => api.getPlaylist(pid, saved ? fetchSort(sort) : undefined, desc);
+			const asked = saved ? ask() : take(key, ask);
+			const kept = hit ? null : await keptUntil(key, asked);
+			if (kept && pid === id && sort === askedSort && desc === askedDesc) {
+				pl = kept.data;
+				bgImage = pickCover(kept.data.items);
+				loading = arriving = false;
+				shown = true;
+				whole = !kept.part && Date.now() - kept.at < WHOLE_FOR_MS;
+			}
+			const fresh = await asked;
 			// Superseded by navigation, or by a sort picked off the cached rows while this was in
 			// the air — either way `fetchSorted` owns the page now, so drop this response.
 			if (pid !== id || sort !== askedSort || desc !== askedDesc) return;
@@ -609,18 +638,19 @@
 			// ponytail: an edit made elsewhere that leaves page 1 and the count alone (one track
 			// swapped for another deep in the list) shows only once the cache entry expires.
 			const next =
-				pl && sameRows(pl, fresh)
+				pl && whole && sameRows(pl, fresh) && pl.items.length >= fresh.items.length
 					? { ...fresh, items: pl.items, continuation: pl.continuation }
 					: fresh;
 			pl = next;
 			if (!saved) sort = fresh.sortMenu?.selected ?? 'default';
-			bgImage = pickCover(fresh.items);
+			// The backdrop on screen stays: it is picked at random.
+			if (!shown || !bgImage) bgImage = pickCover(fresh.items);
 			putCached(key, next);
 		} catch (e) {
 			if (pid !== id) return;
-			if (!hit) error = String(e);
+			if (!shown) error = String(e);
 		} finally {
-			if (pid === id) loading = false;
+			if (pid === id) loading = arriving = false;
 		}
 	}
 
@@ -781,7 +811,7 @@
 	// Keep the page cache in step with optimistic mutations so a revisit within the TTL never
 	// resurrects pre-mutation data (the optimistic-UI contract). context: plans/007.
 	function cacheCurrent() {
-		if (pl && loadedKey) putCached(loadedKey, pl);
+		if (pl && loadedKey && !arriving) putCached(loadedKey, pl);
 	}
 
 	// Same, for a write that removed rows: the entries for every *other* order this playlist was
@@ -1392,7 +1422,7 @@
 							{/if}
 						</div>
 					{/if}
-					<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+					<div class="mt-4 flex flex-wrap items-center justify-between gap-2" inert={arriving}>
 						<div class="flex items-center gap-2">
 							<Button
 								class="gap-2"
@@ -1561,6 +1591,10 @@
 								</div>
 							{/each}
 						</div>
+					</div>
+				{:else if arriving}
+					<div class="space-y-1" aria-busy="true">
+						{#each Array(8) as _, i (i)}<TrackRowSkeleton />{/each}
 					</div>
 				{:else if filtering}
 					<p class="p-4 text-sm text-muted-foreground">

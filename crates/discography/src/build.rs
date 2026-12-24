@@ -35,7 +35,7 @@ pub fn card(r: &Release, artist: &Artist) -> Item {
 
 /// `song` is the store's `track`: the same title, version and liveness, by one of its artists, and
 /// as long.
-fn is_track(track: &Track, song: &SongItem, artist: &Artist) -> bool {
+pub(crate) fn is_track(track: &Track, song: &SongItem, artist: &Artist) -> bool {
     let key = album_key(&track.title);
     let versions = |t: &str| store_version(t);
     let names: std::collections::BTreeSet<String> = track
@@ -64,6 +64,16 @@ fn best<'a>(track: &Track, found: &'a [SongItem], artist: &Artist) -> Option<&'a
             .zip(seconds(s.duration.as_deref()))
             .map_or(u64::MAX, |(ms, s)| ms.abs_diff(u64::from(s) * 1000) / 2_000)
     })
+}
+
+fn query(track: &Track, artist: &str) -> String {
+    let by = track.artists.first().map_or(artist, String::as_str);
+    format!("{by} {}", track.title)
+}
+
+/// What the song of `track` is remembered by.
+pub(crate) fn song_query(track: &Track, artist: &str, video: bool) -> String {
+    format!("{video}|{}|{}", query(track, artist), track.ms.unwrap_or(0))
 }
 
 impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
@@ -110,13 +120,12 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         artist: &Artist,
         uploads: bool,
     ) -> Option<Option<SongItem>> {
-        let by = track.artists.first().map_or(artist.name.as_str(), String::as_str);
-        let query = format!("{by} {}", track.title);
+        let query = query(track, &artist.name);
         for video in [false, true] {
             if video && !uploads {
                 break;
             }
-            let key = format!("{video}|{query}|{}", track.ms.unwrap_or(0));
+            let key = song_query(track, &artist.name, video);
             let found = match self.memory.songs.get(&key) {
                 Some(known) => known,
                 None => {

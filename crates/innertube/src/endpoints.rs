@@ -97,6 +97,7 @@ impl InnerTube {
         params: Option<&str>,
         record_history: bool,
     ) -> Result<serde_json::Value, Error> {
+        let record_history = record_history || self.searches_as_account();
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct SearchBody {

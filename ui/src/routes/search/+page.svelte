@@ -9,7 +9,7 @@
 
 <script lang="ts">
 	import { pinned } from '$lib/topglass.svelte';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -44,6 +44,7 @@
 	import * as api from '$lib/api';
 	import type { BrowseItem, Mood, MoodSection, PodcastShow, SearchResults, SongItem } from '$lib/api';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptPage } from '$lib/pagekeep';
 	import {
 		auth,
 		clearSearches,
@@ -54,7 +55,7 @@
 		playSong,
 		playback
 	} from '$lib/player.svelte';
-	import { asSong } from '$lib/browse';
+	import { asSong, learnFromSearch, songCard } from '$lib/browse';
 	import { appIcon } from '$lib/appicon.svelte';
 	import { thumb } from '$lib/thumb';
 	import { currentLocale, t } from '$lib/i18n.svelte';
@@ -82,6 +83,11 @@
 	let searching = $state(false);
 	let error = $state<string | null>(null);
 	let cat = $state<Cat>(lastCat);
+
+	// The searches from before the search learnt from them; Rust takes them once.
+	onMount(() => {
+		api.searchSeed(personal.searches.map((s) => [s.q, s.at_ms])).catch(() => {});
+	});
 
 	// The query of the most recent runSearch call, so an older in-flight one can't clobber it.
 	let latest = '';
@@ -251,13 +257,14 @@
 		if (res || searching || moods || moodsAsked) return;
 		moodsAsked = true;
 		const key = moodsKey();
+		keptPage<MoodSection[]>(key).then((kept) => (moods ??= kept?.data ?? null));
 		api
 			.getMoods()
 			.then((m) => {
 				moods = m;
 				putCached(key, m);
 			})
-			.catch(() => (moods = [])); // the tiles just don't show; recent searches still do
+			.catch(() => (moods ??= [])); // the tiles just don't show; recent searches still do
 	});
 
 	// Which section is which, by position: the titles are in the user's language, and "For you"
@@ -387,7 +394,10 @@
 				selectionKey={sel.visibleKeys[i]}
 				columns={cols.shown}
 				active={playback.now?.videoId === song.video_id}
-				onplay={() => playSong(song)}
+				onplay={() => {
+					learnFromSearch(songCard(song));
+					playSong(song);
+				}}
 				onAdd={() => openAddToPlaylist(song)}
 			/>
 		{:else}

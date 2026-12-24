@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use innertube::models::browse::ArtistPage;
 use innertube::{Section, SongItem};
 use rand::seq::SliceRandom;
 use serde::Serialize;
@@ -104,11 +105,15 @@ fn discover(radio: Vec<SongItem>, heard: &HashSet<String>, artist_id: &str) -> V
     }
 }
 
-async fn radio(state: &Arc<AppState>, artist_id: &str) -> Result<Vec<SongItem>, String> {
+async fn radio(
+    state: &Arc<AppState>,
+    artist_id: &str,
+) -> Result<(ArtistPage, Vec<SongItem>), String> {
     let client = state.clients.get(innertube::METADATA_CLIENT).ok_or("no metadata client")?;
     let page = state.it.artist(client, artist_id).await.map_err(|e| e.to_string())?;
-    let radio = page.radio_playlist_id.ok_or("This artist has no radio.")?;
-    Ok(state.fetch_radio(None, &radio).await?.items)
+    let radio = page.radio_playlist_id.clone().ok_or("This artist has no radio.")?;
+    let songs = state.fetch_radio(None, &radio).await?.items;
+    Ok((page, songs))
 }
 
 /// The songs of "X y artistas similares". Answered rather than played, like the station below, so
@@ -118,7 +123,8 @@ pub async fn artist_radio(
     state: State<'_, Arc<AppState>>,
     artist_id: String,
 ) -> Result<Vec<SongItem>, String> {
-    radio(&state, &artist_id).await
+    let (page, songs) = radio(&state, &artist_id).await?;
+    Ok(state.artist_mix(&page, songs).await)
 }
 
 /// The songs of "Estación de descubrimiento": a top artist's radio, new to this listener.
@@ -127,7 +133,7 @@ pub async fn discovery_station(
     state: State<'_, Arc<AppState>>,
     artist_id: String,
 ) -> Result<Vec<SongItem>, String> {
-    let songs = radio(&state, &artist_id).await?;
+    let (_, songs) = radio(&state, &artist_id).await?;
     let heard = state.db.last_played(0).into_iter().map(|(id, _)| id).collect();
     let mut songs = discover(songs, &heard, &artist_id);
     songs.shuffle(&mut rand::thread_rng());

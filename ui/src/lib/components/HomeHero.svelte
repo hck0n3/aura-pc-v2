@@ -3,11 +3,12 @@
 	// The same section as Aura Android's (`AuraHomeHero.kt`). Without anybody to show it falls back a
 	// step at a time: the first quick pick's cover, then a plain greeting over an accent wash.
 	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
-	import { ChampionIcon, Download04Icon, FavouriteIcon } from '@hugeicons/core-free-icons';
+	import { ChampionIcon, Download04Icon, FavouriteIcon, ShuffleIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import RequestTile from '$lib/components/RequestTile.svelte';
 	import { forYou, playToday } from '$lib/foryou.svelte';
 	import { scallop } from '$lib/homehero';
+	import { playTasteMix, smartHome } from '$lib/smarthome.svelte';
 	import { auth, library, personal } from '$lib/player.svelte';
 	import { thumb, wideThumb } from '$lib/thumb';
 	import { t, type TranslationKey } from '$lib/i18n.svelte';
@@ -187,6 +188,20 @@
 						</span>
 					</a>
 				{/each}
+				{#if forYou.taste.length}
+					<button
+						onclick={playTasteMix}
+						disabled={smartHome.mixing}
+						class="flex w-52 cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-left text-white transition-[filter] hover:brightness-110 disabled:cursor-default disabled:opacity-60"
+						style="background:linear-gradient(135deg, #9B6BFF, #5A2BB8)"
+					>
+						<HugeiconsIcon icon={ShuffleIcon} class="h-5 w-5 shrink-0" />
+						<span class="min-w-0">
+							<span class="block truncate text-sm font-bold">{t('home.smart.taste_mix')}</span>
+							<span class="block truncate text-xs text-white/85">{t('home.smart.taste_mix_note')}</span>
+						</span>
+					</button>
+				{/if}
 			</div>
 		{/if}
 	</div>

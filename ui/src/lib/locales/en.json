@@ -228,7 +228,8 @@
 		"unreachable": "Can't reach YouTube Music. Check your connection.",
 		"offline_title": "No connection",
 		"offline_body": "Aura can't reach YouTube Music. Check your internet connection, then try again.",
-		"generic_title": "Something went wrong"
+		"generic_title": "Something went wrong",
+		"needs_account": "YouTube is asking for an account to play on this connection. Sign in with Google from the account menu, at the top."
 	},
 	"nav": {
 		"home": "Home",
@@ -338,6 +339,51 @@
 		"scroll_to_end": "Scroll to bottom"
 	},
 	"home": {
+		"smart": {
+			"mixes": "Daily mixes",
+			"daily_mix": "Daily mix {name}",
+			"seasonal": "For this time of year",
+			"day_mix": "Mix of the day",
+			"weekly": "Weekly discovery",
+			"daily": "Recommended for you",
+			"on_repeat": "On repeat",
+			"style_mix": "Mix of your style",
+			"style_mix_of": "Your {name} mix",
+			"one_year_ago": "A year ago you were listening to",
+			"last_year": "Your favourites of last year",
+			"last_year_of": "Your favourites of {name}",
+			"similar": "Similar to what you play",
+			"similar_to": "Similar to {name}",
+			"taste_mix": "Mix of your taste",
+			"taste_mix_note": "Your songs",
+			"taste_mix_short": "Listen to a few more songs and this mix will have enough to start.",
+			"praise": "praise",
+			"calm": "calm {name}",
+			"named": "{day}: {music}"
+		},
+		"seasons": {
+			"new_year": "Ring in the New Year",
+			"winter": "Music for winter",
+			"valentine": "For Valentine's Day",
+			"holy_week": "For Easter week",
+			"spring": "Music for spring",
+			"mothers_day": "For Mother's Day",
+			"summer": "Music for summer",
+			"autumn": "Music for autumn",
+			"christmas": "For Christmas"
+		},
+		"day_parts": {
+			"morning": "{day} morning",
+			"afternoon": "{day} afternoon",
+			"night": "{day} night",
+			"late_night": "{day} late night"
+		},
+		"part_mixes": {
+			"morning": "Morning mix",
+			"afternoon": "Afternoon mix",
+			"night": "Night mix",
+			"late_night": "Night mix"
+		},
 		"today_title": "Your sound today",
 		"starts_with": "Starts with",
 		"top_picks": "Top Picks for You",
@@ -620,6 +666,8 @@
 		"about_songs": "{name} is a music artist. Popular songs: {songs}."
 	},
 	"library": {
+		"suggestion_reject": "Don't suggest {title} for this playlist",
+		"suggestion_rejected": "It won't be suggested for this playlist again",
 		"title": "Library",
 		"songs_tab": "Songs",
 		"playlists_tab": "Playlists",
@@ -666,6 +714,7 @@
 		"no_subscriptions": "No subscriptions yet. Subscribe to an artist from their page to keep them here.",
 		"on_repeat": "On Repeat",
 		"on_repeat_subtitle": "{count} songs you've played most this month",
+		"on_repeat_tile": "Your most played",
 		"songs_count": "{count} songs",
 		"songs_count_one": "1 song",
 		"on_this_device": "On this device",
@@ -1111,6 +1160,10 @@
 			"lb_open_profile": "Open your ListenBrainz profile",
 			"lb_disconnected": "Connect your ListenBrainz account to send it what you play.",
 			"lb_validating": "Checking that token with ListenBrainz.",
+			"lb_taste": "Improve recommendations with ListenBrainz",
+			"lb_taste_hint": "Uses your ListenBrainz top artists and loved songs to fine-tune your recommendations. What you play in Aura always comes first.",
+			"lb_taste_unread": "Not read yet. It is read when you turn it on and once a day.",
+			"lb_taste_read": "Last read: {date}. {count} artists in use.",
 			"lb_token_hint": "Paste your user token here. You can copy it from your ListenBrainz settings page.",
 			"lb_open_settings": "Open ListenBrainz settings",
 			"lb_token_placeholder": "ListenBrainz user token",
@@ -1989,6 +2042,44 @@
 		"copied": "Code copied."
 	},
 	"discover": {
+		"genres": {
+			"pop": "Pop",
+			"rock": "Rock",
+			"hip_hop": "Hip-hop / Rap",
+			"rnb": "R&B",
+			"electronic": "Electronic",
+			"reggaeton": "Reggaeton",
+			"latin": "Latin",
+			"trap": "Trap",
+			"kpop": "K-pop",
+			"indie": "Indie",
+			"jazz": "Jazz",
+			"classical": "Classical",
+			"country": "Country",
+			"metal": "Metal",
+			"christian": "Christian / Gospel",
+			"salsa": "Salsa",
+			"bachata": "Bachata",
+			"banda": "Banda / Regional",
+			"blues": "Blues",
+			"folk": "Folk",
+			"punk": "Punk",
+			"soul": "Soul",
+			"funk": "Funk",
+			"lofi": "Lo-fi"
+		},
+		"liked": {
+			"title": "What music do you like?",
+			"hint": "Optional. It gives Aura a start, and what you play always counts more.",
+			"artists": "Artists you may like",
+			"follow": "Follow {count}",
+			"done": "Done. Aura already takes it into account.",
+			"failed": "Couldn't look for artists. Try again in a moment.",
+			"home_title": "Tell Aura what you like",
+			"home_note": "Pick a few genres and artists and your recommendations start with them.",
+			"home_go": "Choose",
+			"home_later": "Not now"
+		},
 		"title": "Discover",
 		"tabs": {
 			"releases": "New releases",
@@ -2006,6 +2097,7 @@
 			"count_hint": "Shuffle doesn't repeat a song until all of them have played"
 		},
 		"mix": {
+			"remove_one": "Remove suggestion",
 			"name": "Smart mix",
 			"desc": "Shuffle with new songs that fit this list",
 			"making": "Looking for songs that fit…",
@@ -2333,6 +2425,7 @@
 		"label": "Ask for music",
 		"hint": "Something calm to study to…",
 		"empty": "Nothing came up for that. Try describing it another way.",
+		"unreachable": "YouTube Music did not answer. Try again in a moment.",
 		"card_subtitle": "Describe a moment and it starts playing",
 		"working": "Looking for music…",
 		"working_count": "{done} of {total} ready",

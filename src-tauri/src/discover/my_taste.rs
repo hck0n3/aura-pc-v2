@@ -222,7 +222,12 @@ pub fn correct(db: &Db, id: Option<&str>, name: &str, correction: Correction) ->
             soften(db, id, name, true);
         }
         Correction::Enough => soften(db, id, name, false),
-        Correction::Forget => taste::set_edits(db, &edits.forgot(id, name, now)),
+        Correction::Forget => {
+            taste::set_edits(db, &edits.forgot(id, name, now));
+            db.reco_edit(crate::search_memory::STORE, |rows| {
+                aura_reco::search_memory::forget_artist(rows, name);
+            });
+        }
     }
     true
 }

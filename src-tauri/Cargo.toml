@@ -96,6 +96,7 @@ sys-locale = "0.3"
 [dev-dependencies]
 # Mock runtime for the IPC guard test (lib.rs `only_ui`).
 tauri = { version = "2", features = ["test"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 # Letting a song notification show while Aura is frontmost (notify.rs, #94). Same objc2 that
 # mac-notification-sys and tao already pull in.
@@ -121,6 +122,8 @@ windows = { version = "0.61", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+# The microphone's permission (lib.rs `allow_microphone`). Must track wry's version.
+webview2-com = "0.38"
 # The login entry's registry values (`autostart_entry_lost`). The version auto-launch already uses.
 winreg = "0.10"
 

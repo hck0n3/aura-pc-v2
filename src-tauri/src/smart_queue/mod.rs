@@ -9,6 +9,7 @@
 
 mod dj;
 mod gate;
+pub mod home;
 mod hunt;
 mod learn;
 mod own;

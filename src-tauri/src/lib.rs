@@ -33,7 +33,9 @@ mod karaoke_model;
 mod karaoke_runtime;
 mod lastfm;
 mod license;
+mod liked_genres;
 mod listenbrainz;
+mod listenbrainz_taste;
 mod local;
 mod lyrics;
 mod matugen;
@@ -52,8 +54,10 @@ mod potoken;
 mod preview;
 mod request;
 mod romanize;
+mod search_memory;
 mod session;
 mod sleep;
+mod smart_home;
 mod smart_queue;
 mod song_facts;
 mod sources;
@@ -61,6 +65,7 @@ mod sponsorblock;
 mod spotify;
 mod state;
 mod stats;
+mod suggestion_memory;
 #[cfg(target_os = "windows")]
 mod taskbar;
 mod taste;
@@ -781,6 +786,45 @@ fn webview2_failed() -> ! {
     fatal("the main window's WebView2 did not start", "see the WebView2 error above")
 }
 
+/// The webview's own question, "http://tauri.localhost wants to use your microphones", is in the
+/// language of Windows, and answering "Block" once is for ever: there is nowhere in the app to take
+/// it back. The page only opens the microphone when its button is pressed, and Windows' privacy
+/// settings still rule over it.
+#[cfg(windows)]
+fn allow_microphone(win: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Profile4, ICoreWebView2_13, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+    };
+    use webview2_com::SetPermissionStateCompletedHandler;
+    use windows::core::{Interface, HSTRING};
+    let Some(origin) = win.url().ok().map(|u| u.origin().ascii_serialization()) else { return };
+    let set = move |wv: tauri::webview::PlatformWebview| -> windows::core::Result<()> {
+        let done = SetPermissionStateCompletedHandler::create(Box::new(|result| {
+            if let Err(e) = result {
+                tracing::warn!(error = %e, "could not allow the microphone");
+            }
+            Ok(())
+        }));
+        // SAFETY: COM calls on the webview's own thread, where `with_webview` runs this.
+        unsafe {
+            let profile = wv.controller().CoreWebView2()?.cast::<ICoreWebView2_13>()?.Profile()?;
+            profile.cast::<ICoreWebView2Profile4>()?.SetPermissionState(
+                COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+                &HSTRING::from(origin),
+                COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                &done,
+            )
+        }
+    };
+    // An older WebView2 goes on asking.
+    let _ = win.with_webview(move |wv| {
+        if let Err(e) = set(wv) {
+            tracing::warn!(error = %e, "the webview will ask for the microphone");
+        }
+    });
+}
+
 /// Whether the OS launched us at login, through the autostart entry's `--autostart`.
 ///
 /// Not the argument alone: Tauri restarts (the update banner's relaunch, the tray's Restart) hand
@@ -1216,6 +1260,8 @@ pub fn run() {
                 if w.hwnd().is_err() {
                     webview2_failed();
                 }
+                #[cfg(windows)]
+                allow_microphone(&w);
                 keep_on_screen(&w);
             }
             let cookie = db.get_setting("session_cookie").filter(|s| !s.is_empty());
@@ -1451,6 +1497,7 @@ pub fn run() {
             // It ends in a notice, and the guest will be gone by the next one.
             if !guest::active() {
                 tauri::async_runtime::spawn(discover::radar::watch(app_state.clone()));
+                tauri::async_runtime::spawn(listenbrainz_taste::watch(app_state.clone()));
             }
 
             // First-run visitorData bootstrap, off the startup path. `set_visitor_data` writes
@@ -1776,6 +1823,24 @@ pub fn run() {
             home_taste::get_mood_shelves,
             home_taste::artist_radio,
             home_taste::discovery_station,
+            search_memory::search_made,
+            search_memory::search_opened,
+            search_memory::search_forgotten,
+            search_memory::search_seed,
+            suggestion_memory::suggestion_rejected,
+            suggestion_memory::suggestion_forgiven,
+            suggestion_memory::suggestions_seen,
+            liked_genres::liked_genres,
+            liked_genres::set_liked_genres,
+            liked_genres::artists_of_genres,
+            liked_genres::follow_for_taste,
+            listenbrainz_taste::listenbrainz_taste,
+            listenbrainz_taste::set_listenbrainz_taste,
+            smart_home::home_shelves,
+            smart_home::home_ranked,
+            smart_home::home_shown,
+            smart_home::home_tapped,
+            smart_home::lists::taste_mix,
             commands::clear_listening_history,
             commands::get_album,
             song_facts::artist_genres,
@@ -1804,6 +1869,7 @@ pub fn run() {
             discography::complete_artist,
             discography::complete_guests,
             discography::complete_list,
+            discography::prepare_lists,
             discography::missing_songs,
             discography::stop_completing,
             discography::translate_about,

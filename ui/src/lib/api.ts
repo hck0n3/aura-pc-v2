@@ -897,6 +897,14 @@ export const getPlaylistMore = (token: string, total?: number) =>
 /** `token` is `PlaylistPage.suggestions`, the last batch's `refresh`, or nothing at all. */
 export const getPlaylistSuggestions = (playlistId: string, token?: string) =>
 	invoke<PlaylistSuggestions>('get_playlist_suggestions', { playlistId, token });
+/** Turned down for that list only, until it is undone. */
+export const suggestionRejected = (playlistId: string, videoId: string) =>
+	invoke<void>('suggestion_rejected', { playlistId, videoId });
+export const suggestionForgiven = (playlistId: string, videoId: string) =>
+	invoke<void>('suggestion_forgiven', { playlistId, videoId });
+/** On screen today: another day they come after the ones not seen yet. */
+export const suggestionsSeen = (playlistId: string, videoIds: string[]) =>
+	invoke<void>('suggestions_seen', { playlistId, videoIds });
 /**
  * videoId → the ids of the playlists you own that hold it. Read straight from local SQLite, so it
  * answers instantly and is empty until `syncPlaylistIndex` has filled it in at least once.
@@ -1020,6 +1028,29 @@ export const homeTaste = () => invoke<TasteArtist[]>('home_taste');
 /** A Moods & Genres category, shelf by shelf (`getBrowseGrid` flattens them). */
 export const getMoodShelves = (params: string) =>
 	invoke<HomeSection[]>('get_mood_shelves', { params });
+/** One of the shelves Aura makes for Home by itself. `smarthome.ts` has their titles. */
+export type SmartShelf = {
+	id: string;
+	/** The part of its title that changes: a year, a style, a season, what it is similar to. */
+	name?: string;
+	label?: { style: string | null; praise: boolean; calm: boolean };
+	items: BrowseItem[];
+};
+export type SmartGroup = 'local' | 'mixes' | 'similar' | 'seasonal' | 'weekly' | 'daily';
+export const homeShelves = (group: SmartGroup, spanish: boolean, country?: string) =>
+	invoke<SmartShelf[]>('home_shelves', { group, spanish, country });
+/** Song cards in the listener's order; what was shown for days and never played goes last. */
+export const homeRanked = (items: BrowseItem[]) => invoke<BrowseItem[]>('home_ranked', { items });
+export const homeShown = (ids: string[]) => invoke<void>('home_shown', { ids });
+export const homeTapped = (id: string) => invoke<void>('home_tapped', { id });
+/** Fifty of the listener's own songs, others each time. */
+export const tasteMix = (current?: string) => invoke<SongItem[]>('taste_mix', { current });
+/** What the search learns from: a search made, something opened from one, one taken out or all. */
+export const searchMade = (query: string) => invoke<void>('search_made', { query });
+export const searchOpened = (item: BrowseItem) => invoke<void>('search_opened', { item });
+export const searchForgotten = (query?: string) => invoke<void>('search_forgotten', { query });
+export const searchSeed = (searches: [string, number][]) =>
+	invoke<void>('search_seed', { searches });
 /** The songs of an artist's radio, not played. */
 export const artistRadio = (artistId: string) =>
 	invoke<SongItem[]>('artist_radio', { artistId });
@@ -1204,6 +1235,9 @@ export const completeList = (
 	base: BrowseItem[],
 	onfound: (found: BrowseItem[]) => void
 ) => completing('complete_list', { id, title, base }, onfound);
+/** Find the first songs of the stores' lists `ids`, so they open at once. */
+export const prepareLists = (ids: string[]) =>
+	completing('prepare_lists', { ids }, () => {});
 /** The artist's songs that a search finds and `listed`, their own list, leaves out. */
 export const missingSongs = (id: string, listed: SongItem[]) =>
 	invoke<SongItem[]>('missing_songs', {
@@ -1914,6 +1948,12 @@ export interface ListenBrainzProfile {
 	url: string;
 	listens: number;
 }
+/** `readAt` in milliseconds; null when it was not read yet. */
+export type ListenBrainzTaste = { enabled: boolean; readAt: number | null; artists: number };
+export const listenbrainzTaste = () => invoke<ListenBrainzTaste>('listenbrainz_taste');
+/** Answers once it has been read. */
+export const setListenbrainzTaste = (enabled: boolean) =>
+	invoke<ListenBrainzTaste>('set_listenbrainz_taste', { enabled });
 /** `null` when not connected or ListenBrainz didn't answer. */
 export const listenbrainzProfile = () => invoke<ListenBrainzProfile | null>('listenbrainz_profile');
 
@@ -2199,6 +2239,13 @@ export interface MyTaste {
 	maxPins: number;
 }
 export type TasteCorrection = 'pin' | 'unpin' | 'less' | 'enough' | 'forget';
+/** The genres to choose from (`discover.genres.<id>`) and the ones chosen. */
+export const likedGenres = () => invoke<{ offered: string[]; picked: string[] }>('liked_genres');
+export const setLikedGenres = (genres: string[]) => invoke<void>('set_liked_genres', { genres });
+export const artistsOfGenres = (genres: string[]) =>
+	invoke<BrowseItem[]>('artists_of_genres', { genres });
+export const followForTaste = (artists: [string, string][]) =>
+	invoke<void>('follow_for_taste', { artists });
 export const myTaste = () => invoke<MyTaste>('my_taste');
 /** `null` when no more artists can be pinned. */
 export const correctTaste = (artist: LearnedArtist, correction: TasteCorrection) =>
@@ -2307,7 +2354,7 @@ export interface MusicFound {
 }
 
 export interface MusicRequest {
-	phase: { kind: 'idle' | 'empty' } | { kind: 'working'; done: number; total: number };
+	phase: { kind: 'idle' | 'empty' | 'unreachable' } | { kind: 'working'; done: number; total: number };
 	found: MusicFound | null;
 	history: string[];
 }

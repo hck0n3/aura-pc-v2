@@ -103,6 +103,29 @@
 	// --- ListenBrainz: token auth, listen count off the public API ---
 	// Connection state comes from Titlebar's single `watchListenBrainz` subscription
 	// (same as Last.fm's `watchLastfm`): a second subscription here would double the toasts.
+	/** Its top artists and loved songs also fine-tune what Aura recommends. */
+	let lbTaste = $state.raw<api.ListenBrainzTaste | null>(null);
+	let lbTasteBusy = $state(false);
+	const lbTasteNote = $derived.by(() => {
+		if (!lbTaste?.enabled) return '';
+		if (!lbTaste.readAt) return ` ${t('settings.scrobbling.lb_taste_unread')}`;
+		const date = new Date(lbTaste.readAt).toLocaleString(currentLocale.id);
+		return ` ${t('settings.scrobbling.lb_taste_read', { date, count: lbTaste.artists })}`;
+	});
+	$effect(() => {
+		if (listenbrainz.connected) api.listenbrainzTaste().then((s) => (lbTaste = s)).catch(() => {});
+	});
+	async function switchTaste(on: boolean) {
+		lbTasteBusy = true;
+		if (lbTaste) lbTaste = { ...lbTaste, enabled: on };
+		try {
+			lbTaste = await api.setListenbrainzTaste(on);
+		} catch (e) {
+			toast.error(String(e));
+		} finally {
+			lbTasteBusy = false;
+		}
+	}
 	let lbProfile = $state<api.ListenBrainzProfile | null>(null);
 	let lbToken = $state('');
 	let lbCustom = $state(false); // the URL field only exists while this is on
@@ -497,6 +520,15 @@
 							</div>
 							<div class="truncate text-base font-semibold tabular-nums">{num(lbProfile.listens)}</div>
 						</div>
+					</div>
+				{/if}
+				{#if listenbrainz.connected && lbTaste}
+					<div class="border-t border-border/60">
+						{@render row_({
+							title: t('settings.scrobbling.lb_taste'),
+							desc: `${t('settings.scrobbling.lb_taste_hint')}${lbTasteNote}`,
+							control: tasteSwitch
+						})}
 					</div>
 				{/if}
 				{#if !listenbrainz.connected}
@@ -961,6 +993,11 @@
 		</Button>
 	{/if}
 {/snippet}
+{#snippet tasteSwitch()}<Switch
+		checked={lbTaste?.enabled ?? false}
+		disabled={lbTasteBusy}
+		onCheckedChange={switchTaste}
+	/>{/snippet}
 {#snippet enabledSwitch()}<Switch
 		checked={cfg.enabled}
 		onCheckedChange={(v) => {

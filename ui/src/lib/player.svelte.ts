@@ -16,11 +16,13 @@ import type {
 } from './api';
 import { askDislike, isHidden, loadHidden, noticeText } from './hidden.svelte';
 import { clearCached, invalidateCached, LIBRARY_SONGS_KEY } from './pagecache';
+import { forgetPages } from './pagekeep';
+import { forgetAhead } from './ahead';
 import * as pl from './personal';
 import type { Personal } from './personal';
 import { appearance } from './theme.svelte';
 import { currentLocale, pushLocaleToRust, t } from './i18n.svelte';
-import { friendlyNetError, isUnreachable } from './neterr';
+import { friendlyNetError, isUnreachable, needsAccount } from './neterr';
 import { whenBackOnline } from './reconnect';
 import { parseScrobbleConfig } from './scrobble';
 import { shuffleProgress } from './shufflememory';
@@ -845,14 +847,17 @@ export function touchPick(id: string) {
 export function noteSearch(query: string) {
 	if (!pl.noteSearch(personal, query)) return;
 	savePersonal();
+	api.searchMade(query).catch(() => {});
 }
 export function forgetSearch(query: string) {
 	pl.forgetSearch(personal, query);
 	savePersonal();
+	api.searchForgotten(query).catch(() => {});
 }
 export function clearSearches() {
 	pl.clearSearches(personal);
 	savePersonal();
+	api.searchForgotten().catch(() => {});
 }
 
 /**
@@ -1647,6 +1652,7 @@ export const ui = $state({
  */
 export function refreshView() {
 	clearCached();
+	forgetAhead();
 	ui.epoch++;
 }
 
@@ -1684,13 +1690,14 @@ function show(msg: string, kind: Toast['kind'], action?: ToastAction) {
 	// The one chokepoint every `toast.error(String(e))` and every `playback-error` event goes
 	// through, so a dead connection is worded once here instead of at forty call sites. Anything
 	// that isn't a network failure (including every `t()` string passing through) is untouched.
-	ui.toast = { msg: friendlyNetError(msg, t('errors.unreachable')), kind, action };
-	// One with a button stays long enough to reach it.
+	const text = needsAccount(msg) ? t('errors.needs_account') : msg;
+	ui.toast = { msg: friendlyNetError(text, t('errors.unreachable')), kind, action };
+	// One with a button stays long enough to reach it, and an error long enough to be read.
 	setTimeout(
 		() => {
 			if (seq === id) ui.toast = null;
 		},
-		action ? 8000 : 2500
+		action || kind === 'error' ? 8000 : 2500
 	);
 }
 
@@ -2200,6 +2207,8 @@ export function initApp(mini = false): () => void {
 				ui.channelIdentities = [];
 			}
 			clearCached();
+			forgetPages();
+			forgetAhead();
 			auth.epoch++;
 		}),
 		api.onAccountSelectionRequired(() => openChannelPicker(true)),
