@@ -995,23 +995,56 @@ export const addLocalFolder = (path: string) => invoke<LocalLibrary>('add_local_
 export const removeLocalFolder = (path: string) =>
 	invoke<LocalLibrary>('remove_local_folder', { path });
 
-// --- blocked artists (blocked.rs, plan 046) ---------------------------------------------------
-/** One entry in the block list. `id` is the channel browseId when the blocked row linked one. */
-export interface BlockedArtist {
-	id?: string;
-	name: string;
+// --- not interested, less of this (state/likes.rs) ----------------------------------------------
+export type HiddenKind = 'song' | 'artist' | 'album' | 'playlist' | 'soft_song' | 'soft_artist';
+export interface HiddenName {
+	title: string;
+	subtitle?: string;
+	thumbnail?: string;
 }
-export const getBlockedArtists = () => invoke<BlockedArtist[]>('get_blocked_artists');
-/** Blocks the artist and returns the new list. Rust also drops them out of the live queue. */
+export interface HiddenItem {
+	kind: HiddenKind;
+	id: string;
+	/** Null when only the id is known. */
+	title: string | null;
+	subtitle: string | null;
+	thumbnail: string | null;
+}
+/** What a «Less of this» marked, for its undo. */
+export interface LessOf {
+	song: string | null;
+	artist: string | null;
+	artistName: string | null;
+}
+/** Why Aura put a song in the queue. */
+export interface QueueReason {
+	kind: 'chain_song' | 'chain_artist' | 'hour_artist' | 'liked_artist' | 'discover' | 'similar';
+	artist?: string;
+}
+export const hiddenItems = () => invoke<HiddenItem[]>('hidden_items');
+export const hideItem = (kind: 'album' | 'playlist', id: string, name: HiddenName) =>
+	invoke<void>('hide_item', { kind, id, name });
+export const unhideItem = (kind: HiddenKind, id: string) =>
+	invoke<void>('unhide_item', { kind, id });
+export const lessOfSong = (song: SongItem) => invoke<LessOf>('less_of_song', { song });
+export const likesOfArtist = (id: string | undefined, name: string) =>
+	invoke<number>('likes_of_artist', { id, name });
+/** Something done here that says the user likes a song without saying so. */
+export const noteSoftLike = (videoId: string, source: 'playlist' | 'download' | 'share' | 'lyrics') =>
+	invoke<void>('note_soft_like', { videoId, source }).catch(() => {});
+export const queueReasons = () => invoke<Record<string, QueueReason>>('queue_reasons');
+export const onHiddenChanged = (cb: () => void): Promise<UnlistenFn> =>
+	listen('hidden-changed', () => cb());
+
+/** Stops recommending the artist: out of the live queue, and their likes, saved albums and follow
+ *  taken away until it is undone (`unhideItem`). */
 export const blockArtist = (id: string | undefined, name: string) =>
-	invoke<BlockedArtist[]>('block_artist', { id, name });
-/** `key` is the entry's channel id when it has one, else its name. */
-export const unblockArtist = (key: string) => invoke<BlockedArtist[]>('unblock_artist', { key });
+	invoke<void>('block_artist', { id, name });
 
 // --- write actions (context/01 ✎) ----------------------------------------------------------
 /** Like, dislike, or clear the rating. YouTube's three states are mutually exclusive, so a dislike
  *  un-likes in the same call. */
-export const rate = (videoId: string, rating: Rating) => invoke<void>('rate', { videoId, rating });
+export const rate = (song: SongItem, rating: Rating) => invoke<void>('rate', { song, rating });
 /** What `addToPlaylist` rejects with when the playlist belongs to someone else. */
 export const PLAYLIST_NOT_EDITABLE = 'not_editable';
 /** `false` = the playlist already had this track, so YouTube added nothing. */
@@ -1047,8 +1080,8 @@ export const setPlaylistCover = (playlistId: string, path: string | null) =>
 	invoke<{ cover?: string; thumbnail?: string }>('set_playlist_cover', { playlistId, path });
 export const deletePlaylist = (playlistId: string) =>
 	invoke<void>('delete_playlist', { playlistId });
-export const subscribe = (channelId: string, subscribed: boolean) =>
-	invoke<void>('subscribe', { channelId, subscribed });
+export const subscribe = (channelId: string, subscribed: boolean, name?: string) =>
+	invoke<void>('subscribe', { channelId, subscribed, name });
 /** Add a song to Library ▸ Songs, or take it out. `token` is `SongItem.library.add_token` /
  *  `.remove_token`; YouTube mints them per row, so they come from the list the song was shown in. */
 export const setSongSaved = (token: string) => invoke<void>('set_song_saved', { token });

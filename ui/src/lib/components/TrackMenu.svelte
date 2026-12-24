@@ -15,6 +15,7 @@
 		BookmarkMinus02Icon,
 		BookPlusIcon,
 		ArrowUpNarrowWideIcon,
+		ArrowDown01Icon,
 		ArrowDownWideNarrowIcon,
 		Radio02Icon,
 		ThumbsUpIcon,
@@ -33,7 +34,6 @@
 	import { removableFromPlaylist } from '$lib/queue';
 	import {
 		addPick,
-		blockArtist,
 		bumpLibraryTrackCount,
 		enqueue,
 		inSongLibrary,
@@ -57,6 +57,7 @@
 	} from '$lib/player.svelte';
 	import { lastfm } from '$lib/lastfm.svelte';
 	import { listenbrainz } from '$lib/listenbrainz.svelte';
+	import { artistOf, askHideArtist, isHidden, lessOf, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { invalidateCachedPrefix } from '$lib/pagecache';
 
@@ -134,6 +135,8 @@
 	}
 
 	const rated = $derived(ratingOf(song));
+	const artist = $derived(artistOf(song));
+	const artistHidden = $derived(!!artist && isHidden('artist', artist.id, artist.name));
 	// Library ▸ Songs, which is a different list from Liked Music and a different write. Only rows
 	// YouTube sent a menu with carry the tokens for it, so the row is absent on the ones this app
 	// builds itself (local files, On Repeat, a mirrored guest queue) rather than dead.
@@ -296,6 +299,13 @@
 				/>
 				{rated === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
 			</button>
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				title={t('hidden.less_desc')}
+				onclick={(e) => run(e, () => lessOf(song))}
+			>
+				<HugeiconsIcon icon={ArrowDown01Icon} class="h-4 w-4" /> {t('hidden.less')}
+			</button>
 		{/if}
 		{#if (libraryToken || holdLibrary) && !inLibraryList}
 			<button
@@ -323,20 +333,16 @@
 		{/if}
 		<!-- Not gated on `artist_id`: a row whose byline links nothing is exactly the case this
 		     exists for, and the name is a key in its own right. -->
-		{#if !isLocal && song.artists?.trim()}
+		{#if !isLocal && artist}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={(e) =>
-					run(e, () => {
-						// The first run when the byline has any, id and text together: pairing run[0]'s
-						// text with `artist_id` would block the wrong channel on "Unlinked & Linked".
-						const first = song.artist_runs?.[0];
-						return first
-							? blockArtist(first.id, first.text)
-							: blockArtist(song.artist_id, song.artists);
-					})}
+					run(e, () =>
+						artistHidden ? unhide('artist', artist!.id ?? artist!.name) : askHideArtist(artist!)
+					)}
 			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
+				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" />
+				{artistHidden ? t('hidden.recommend_again') : t('hidden.not_interested')}
 			</button>
 		{/if}
 		<!-- Local files carry no album_id (local.rs). Checked here too: a queue restored from before

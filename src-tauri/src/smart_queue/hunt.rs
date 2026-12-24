@@ -145,7 +145,7 @@ impl SmartQueue {
         self.know_genres(&anchor, &page, ENRICH_ARTISTS, (!view.parked).then_some(ENRICH_WAIT))
             .await;
         let disliked = taste::dislikes(&self.db);
-        let hidden = self.hidden_artist_names(&disliked);
+        let hidden = self.hidden_artist_names();
         let mut page: Vec<SongItem> = page
             .into_iter()
             .filter(|i| {

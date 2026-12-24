@@ -1,5 +1,6 @@
 //! Aura Tauri app. Wires transport + player + db + orchestrator behind the command boundary.
 
+mod account_push;
 mod ai_music;
 mod appicon;
 mod audioproxy;
@@ -1049,7 +1050,7 @@ pub fn run() {
             // the setup that could fail is out of the way.
             #[cfg_attr(target_os = "macos", allow(unused_variables))]
             let system_titlebar = db.get_setting("system_titlebar").as_deref() == Some("true");
-            it.set_blocked(blocked::block_list(&db));
+            it.set_blocked(taste::hidden_from_home(&db));
             let clients = Clients::bundled();
 
             let mut player = match Player::new(&cache_dir.to_string_lossy()) {
@@ -1142,6 +1143,7 @@ pub fn run() {
             ));
             app.manage(app_state.clone());
             tauri::async_runtime::spawn(app_state.clone().follow_engine(engine_events));
+            tauri::async_runtime::spawn(app_state.clone().push_to_account());
 
             app_state.set_auto_pause_enabled(
                 app_state.db.get_setting("auto_pause_other_audio").as_deref() == Some("true"),
@@ -1489,9 +1491,14 @@ pub fn run() {
             commands::top_artists,
             commands::clear_listening_history,
             commands::get_album,
-            commands::get_blocked_artists,
+            commands::hidden_items,
+            commands::hide_item,
+            commands::unhide_item,
+            commands::less_of_song,
+            commands::likes_of_artist,
+            commands::note_soft_like,
+            commands::queue_reasons,
             commands::block_artist,
-            commands::unblock_artist,
             commands::get_local_library,
             commands::add_local_folder,
             commands::remove_local_folder,

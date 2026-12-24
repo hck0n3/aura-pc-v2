@@ -55,7 +55,7 @@ impl SmartQueue {
         wait: std::time::Duration,
     ) -> Vec<Song> {
         let disliked = taste::dislikes(&self.db);
-        let hidden = self.hidden_artist_names(&disliked);
+        let hidden = self.hidden_artist_names();
         songs.retain(|s| {
             let key = taste::same_song(&s.title, s.primary());
             let admitted = mem.wanted.artist.as_ref().is_none_or(|artist| {
@@ -288,7 +288,7 @@ impl SmartQueue {
     pub async fn reorder(self: &Arc<Self>, mem: &QueueMemory, view: &View) -> Option<Plan> {
         let now = self.baseline().await;
         let before = lock(&self.ordered_with).replace(now.clone()).unwrap_or_else(|| now.clone());
-        let hidden = self.hidden_artist_names(&now.disliked);
+        let hidden = self.hidden_artist_names();
         let mut st = mem.state();
         let next = view.at + 1;
         let slots: Vec<Slot> = (next..view.items.len())

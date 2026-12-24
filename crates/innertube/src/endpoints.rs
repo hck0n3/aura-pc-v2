@@ -144,6 +144,12 @@ impl InnerTube {
         blocklist::retain_cards(items, &self.blocked());
     }
 
+    /// For Home, where hidden songs, albums and playlists don't belong either.
+    fn drop_hidden_cards(&self, items: &mut Vec<BrowseItem>) {
+        let hidden = self.blocked();
+        items.retain(|c| hidden.recommends(c));
+    }
+
     /// Search songs only (`FILTER_SONG`). context/08.
     pub async fn search_songs(
         &self,
@@ -692,7 +698,7 @@ impl InnerTube {
         let mut page = browse::parse_home(&value);
         for s in &mut page.sections {
             self.drop_video_cards(&mut s.items);
-            self.drop_blocked_cards(&mut s.items);
+            self.drop_hidden_cards(&mut s.items);
         }
         // A shelf the filter emptied (an all-videos row) would render as a bare heading.
         page.sections.retain(|s| !s.items.is_empty());
@@ -711,7 +717,7 @@ impl InnerTube {
         let mut page = browse::parse_home(&value);
         for s in &mut page.sections {
             self.drop_video_cards(&mut s.items);
-            self.drop_blocked_cards(&mut s.items);
+            self.drop_hidden_cards(&mut s.items);
         }
         page.sections.retain(|s| !s.items.is_empty());
         Ok(page)

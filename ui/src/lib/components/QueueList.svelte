@@ -23,6 +23,7 @@
 	import { rowScroller } from '$lib/rows.svelte';
 	import { dragScroll, QUEUE_ROW_MIME } from '$lib/dnd';
 	import { playback, prefs, setAutoplay, openAddToPlaylist } from '$lib/player.svelte';
+	import { reasonText } from '$lib/hidden.svelte';
 	import { appearance } from '$lib/theme.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
@@ -59,6 +60,15 @@
 		dragFrom = null;
 		dropAt = null;
 	}
+
+	// Why Aura chose each of its songs. Asked again when the list changes: that is when it chose.
+	let reasons = $state.raw<Record<string, api.QueueReason>>({});
+	$effect(() => {
+		if (!playback.queue.items.some((i) => i.autoplay)) return;
+		api.queueReasons()
+			.then((r) => (reasons = r))
+			.catch(() => {});
+	});
 
 	// One list in play order, autoplay's continuation under its own divider (`queue.ts`).
 	const view = $derived(queueView(playback.queue));
@@ -291,6 +301,7 @@
 					removeLabel={t('player.remove_from_queue')}
 					playlistId={playback.queue.sourceId}
 					queueIndex={i}
+					note={item.autoplay ? reasonText(reasons[item.video_id]) : undefined}
 				/>
 			</div>
 		{/each}

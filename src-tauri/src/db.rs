@@ -527,11 +527,6 @@ impl Db {
         self.reco_write(name, rows, &[]);
     }
 
-    pub fn reco_clear(&self, name: &str) {
-        let conn = self.0.lock().unwrap();
-        let _ = conn.execute("DELETE FROM reco_store WHERE name = ?1", [name]);
-    }
-
     /// Change a whole memory: `edit` gets it, and only what it changed is written.
     pub fn reco_edit<T>(&self, name: &str, edit: impl FnOnce(&mut Prefs) -> T) -> T {
         let _one_at_a_time = RECO_EDIT.lock().unwrap_or_else(|e| e.into_inner());
@@ -1038,6 +1033,25 @@ impl Db {
         )
     }
 
+    pub fn is_liked(&self, video_id: &str) -> bool {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT 1 FROM liked_songs WHERE video_id = ?1";
+        conn.query_row(sql, [video_id], |_| Ok(())).is_ok()
+    }
+
+    /// Whether the last look at the account's playlists found the song in this one.
+    pub fn playlist_has(&self, playlist_id: &str, video_id: &str) -> bool {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT 1 FROM playlist_track WHERE playlist_id = ?1 AND video_id = ?2";
+        conn.query_row(sql, [playlist_id, video_id], |_| Ok(())).is_ok()
+    }
+
+    pub fn playlist_tracks(&self, playlist_id: &str) -> Vec<String> {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT video_id FROM playlist_track WHERE playlist_id = ?1";
+        all(&conn, sql, [playlist_id], |r| r.get(0))
+    }
+
     pub fn liked_ids(&self) -> std::collections::HashSet<String> {
         let conn = self.0.lock().unwrap();
         all(&conn, "SELECT video_id FROM liked_songs", [], |r| r.get(0)).into_iter().collect()
@@ -1244,8 +1258,10 @@ impl Db {
             std::collections::HashMap::new();
         let sql = format!(
             "SELECT video_id, playlist_id FROM playlist_track UNION ALL \
-             SELECT video_id, '{}' || playlist_id FROM local_playlist_tracks",
-            crate::state::LOCAL_PLAYLIST_PREFIX
+             SELECT video_id, '{}' || playlist_id FROM local_playlist_tracks \
+             UNION SELECT video_id, '{}' FROM liked_songs",
+            crate::state::LOCAL_PLAYLIST_PREFIX,
+            crate::commands::LIKED_MUSIC_ID,
         );
         if let Ok(mut stmt) = conn.prepare(&sql) {
             if let Ok(rows) =

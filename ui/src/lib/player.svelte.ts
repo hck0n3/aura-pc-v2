@@ -12,6 +12,7 @@ import type {
 	Rating,
 	SongItem
 } from './api';
+import { askDislike, isHidden, loadHidden, noticeText } from './hidden.svelte';
 import { clearCached, invalidateCached, LIBRARY_SONGS_KEY } from './pagecache';
 import * as pl from './personal';
 import type { Personal } from './personal';
@@ -736,37 +737,6 @@ export const scanLocal = () =>
 export const addLocalFolder = (path: string) => runLocal(() => api.addLocalFolder(path));
 export const removeLocalFolder = (path: string) => runLocal(() => api.removeLocalFolder(path));
 
-// --- Blocked artists (Rust blocked.rs, plan 046) -----------------------------------------------
-// Rust owns the list: every mutator hands back the whole thing and we assign it, so there is no
-// second copy to keep in sync. Loaded at startup because the toast copy and the settings pane both
-// read it, not just whoever opens Settings.
-
-export const blocked = $state({ artists: [] as api.BlockedArtist[] });
-
-export const loadBlocked = () =>
-	api.getBlockedArtists()
-		.then((l) => (blocked.artists = l))
-		.catch(() => {});
-
-/** Block an artist. Rust also drops their upcoming tracks and skips off them if one is playing. */
-export async function blockArtist(id: string | undefined, name: string) {
-	try {
-		blocked.artists = await api.blockArtist(id, name);
-		toast(t('toasts.blocked_artist', { name }));
-	} catch (e) {
-		toast(String(e));
-	}
-}
-
-export async function unblockArtist(entry: api.BlockedArtist) {
-	try {
-		blocked.artists = await api.unblockArtist(entry.id ?? entry.name);
-		toast(t('toasts.unblocked_artist', { name: entry.name }));
-	} catch (e) {
-		toast(String(e));
-	}
-}
-
 // --- Personalization: the Shortcuts grid, sidebar pins, play recency (see personal.ts) ----------
 // The Shortcuts grid holds what the user puts in it, plus the one tile the app suggests (On
 // Repeat, via `seedOnRepeatPick`). See `personal.ts`.
@@ -918,7 +888,7 @@ async function pushSaved(
 		// can't: it is built from the songs in your library, not from subscriptions.
 		const artist = await api.getArtist(item.id);
 		if (artist.subscribed) return 'already';
-		await api.subscribe(artist.channelId, true);
+		await api.subscribe(artist.channelId, true, item.title);
 	} else if (item.kind === 'playlist') {
 		// A playlist is liked by its browseId (Rust strips the `VL`), and it lands in the same grid
 		// `known` was built from, so a hit there means it is already saved.
@@ -1109,6 +1079,7 @@ export function ratingOf(song: SongItem): Rating {
 	// crawl up to six hours old.
 	return (
 		ratings[song.video_id] ??
+		(isHidden('song', song.video_id) ? 'dislike' : undefined) ??
 		song.rating ??
 		(savedIn.map[song.video_id]?.includes(api.LIKED_MUSIC_ID) ? 'like' : 'indifferent')
 	);
@@ -1121,7 +1092,16 @@ export const isLiked = (song: SongItem): boolean => ratingOf(song) === 'like';
 export function toggleNowPlayingRating(want: 'like' | 'dislike' = 'like'): Promise<void> {
 	const n = playback.now;
 	if (!n) return Promise.resolve();
-	return toggleRating({ video_id: n.videoId, title: n.title, artists: n.artists }, want);
+	return toggleRating(
+		{
+			video_id: n.videoId,
+			title: n.title,
+			artists: n.artists,
+			artist_id: n.artistId,
+			artist_runs: n.artistRuns
+		},
+		want
+	);
 }
 
 // --- Volume ------------------------------------------------------------------------------------
@@ -1328,7 +1308,7 @@ export async function setRating(song: SongItem, next: Rating): Promise<void> {
 	capOverrides(ratings);
 	if (isNow) playback.rating = next;
 	try {
-		await api.rate(song.video_id, next);
+		await api.rate(song, next);
 	} catch (e) {
 		ratings[song.video_id] = prev;
 		if (isNow) playback.rating = prev;
@@ -1341,20 +1321,6 @@ export async function setRating(song: SongItem, next: Rating): Promise<void> {
 	// Library ▸ Songs *is* the liked-videos browse, and its tab paints from the cache without
 	// revalidating, so a like from anywhere else has to drop it or the row is missing for 5 min.
 	invalidateCached(LIBRARY_SONGS_KEY);
-	if (next === 'dislike') dropDisliked(song.video_id, isNow);
-}
-
-/** A disliked track shouldn't keep playing, or sit waiting to. Skip it if it's playing, and drop
- *  every upcoming copy of it from the queue (back to front, so the indices stay valid).
- *  Already-played entries stay: the history is what happened, not what you'd pick again. */
-async function dropDisliked(videoId: string, isNow: boolean) {
-	const { items, currentIndex } = playback.queue;
-	// Removals first, and only above the playing row, so `currentIndex` never shifts under us and
-	// the skip lands on a track that survived. Sequential: each one renumbers the backend's queue.
-	for (let i = items.length - 1; i > currentIndex; i--) {
-		if (items[i]?.video_id === videoId) await api.removeFromQueue(i).catch(() => {});
-	}
-	if (isNow) api.nextTrack().catch((e) => toast.error(String(e)));
 }
 
 // Library membership for songs, overriding what the row was fetched with — the same trick as
@@ -1473,8 +1439,14 @@ export async function toggleSongLibrary(song: SongItem): Promise<void> {
 }
 
 /** Click the rating you already have to clear it, the way YouTube Music's own buttons work.
- *  One call either way: YouTube's states are exclusive, so a dislike un-likes on its own. */
+ *  One call either way: YouTube's states are exclusive, so a dislike un-likes on its own. A new
+ *  dislike asks first whether it is the song or the artist, except in the mini player, which has
+ *  no room for the question. */
 export function toggleRating(song: SongItem, want: 'like' | 'dislike') {
+	if (want === 'dislike' && !isMini) {
+		askDislike(song);
+		return Promise.resolve();
+	}
 	return rate(song, ratingOf(song) === want ? 'indifferent' : want);
 }
 
@@ -1727,6 +1699,8 @@ async function addToOne(
 	// Every song, not just the accepted ones: a refusal means the playlist already holds it,
 	// so its "saved" mark is right either way.
 	noteSavedIn(target.id, confirmed.map((s) => s.video_id));
+	// One song put in a list says it is liked; a whole album or list at once is only a copy.
+	if (songs.length === 1 && added.length) void api.noteSoftLike(songs[0].video_id, 'playlist');
 	if (added.length) {
 		bumpLibraryTrackCount(target.id, added.length);
 		notePlaylistAdd(target.id, added);
@@ -1914,7 +1888,11 @@ if (typeof window !== 'undefined' && !onlineListenerRegistered) {
  * emitted app-wide so it gets playback for free — but it has no library, no local tab, no account
  * menu and no Listen Together UI, so it skips those fetches rather than duplicating the app's.
  */
+/** This window is the mini player. */
+let isMini = false;
+
 export function initApp(mini = false): () => void {
+	isMini = mini;
 	if (started) return () => {};
 	started = true;
 	let receivedEffects = false;
@@ -1947,8 +1925,11 @@ export function initApp(mini = false): () => void {
 		api.onRating((videoId, rating) => {
 			ratings[videoId] = rating;
 			capOverrides(ratings);
+			if (rating === 'like') noteSavedIn(api.LIKED_MUSIC_ID, [videoId]);
+			else noteUnsavedFrom(api.LIKED_MUSIC_ID, videoId);
 			if (playback.now?.videoId === videoId) playback.rating = rating;
 		}),
+		api.onHiddenChanged(loadHidden),
 		api.onQueueChanged((q) => {
 			playback.queue = q;
 			landRecent(q.sourceId);
@@ -2111,7 +2092,7 @@ export function initApp(mini = false): () => void {
 			}
 		}),
 		api.onPlaybackError((msg) => toast.error(msg)),
-		api.onPlaybackNotice((msg) => toast(msg)), // auto-skipped an unplayable track
+		api.onPlaybackNotice((msg) => toast(noticeText(msg))), // auto-skipped an unplayable track
 		api.onCoverError((msg) => toast.error(msg)), // playlist artwork YouTube wouldn't take
 		api.onLocalChanged(forgetLocal), // a local file turned out to be gone — drop it everywhere
 		api.onAuthChanged((a) => {
@@ -2204,7 +2185,7 @@ export function initApp(mini = false): () => void {
 	// Scan the local folders once at startup: it seeds the Library's Local tab and, more to the
 	// point, prunes shortcuts for music that was deleted while the app was closed.
 	scanLocal();
-	loadBlocked();
+	loadHidden();
 	// Seed the Listen Together state (server URL, any active room after a UI reload).
 	return teardown;
 }

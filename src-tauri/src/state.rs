@@ -1,11 +1,12 @@
 //! App state: transport, player, db, and the queue/playback manager. context/11.
 
 mod endless;
+pub mod likes;
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use std::sync::Arc;
@@ -19,6 +20,7 @@ use player::Player;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
 
+use crate::account_push::AccountPush;
 use crate::db::{now_secs, Db, StoredAccount};
 use crate::media::MediaHandle;
 use crate::orchestrator::{Orchestrator, PlaybackData, PlaybackPing, ResolveError};
@@ -93,6 +95,14 @@ pub struct AppState {
     /// and throws the answer away if it moved: a like landing in that ~400 ms window is newer
     /// than what YouTube was asked, and applying the stale reply would flip the heart back.
     pub rate_epoch: AtomicU64,
+    /// What the account still has to hear about.
+    pub account_push: AccountPush,
+    /// Hiding an artist and taking it back, one at a time.
+    artist_drops: Mutex<()>,
+    /// When the listener was last told that a hidden artist does not play.
+    said_hidden_at: AtomicI64,
+    /// The song whose volume being raised has already counted.
+    volume_counted: std::sync::Mutex<String>,
     /// The comments panel's tokens and commands. Cleared by `get_comments` and on every auth
     /// change ([`Self::clear_comments`]). Never held across an `.await`.
     pub comments: std::sync::Mutex<innertube::CommentsSession>,
@@ -320,7 +330,7 @@ pub(crate) fn persisted_page_id(db: &Db) -> Option<(String, String)> {
     Some((selected.data_sync_id?, selected.page_id?))
 }
 
-fn identity_selection_key(data_sync_id: &str) -> String {
+pub(crate) fn identity_selection_key(data_sync_id: &str) -> String {
     let mut hasher = DefaultHasher::new();
     "aura-account-identity-v1".hash(&mut hasher);
     data_sync_id.hash(&mut hasher);
@@ -569,6 +579,10 @@ impl AppState {
             auto_pause_gen: AtomicU64::new(0),
             generation: AtomicU64::new(0),
             rate_epoch: AtomicU64::new(0),
+            account_push: AccountPush::default(),
+            artist_drops: Mutex::default(),
+            said_hidden_at: AtomicI64::new(0),
+            volume_counted: std::sync::Mutex::default(),
             comments: std::sync::Mutex::new(innertube::CommentsSession::default()),
             pending_seek: std::sync::Mutex::new(None),
             video_urls: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -2222,6 +2236,13 @@ impl AppState {
             if self.generation.load(Ordering::SeqCst) != gen {
                 return false; // user moved on
             }
+            let anything_left = self.step_past_hidden(&mut *self.queue.lock().await);
+            if !anything_left {
+                let _ = self.player.pause();
+                let _ = self.app.emit("playback-state", "paused");
+                self.emit_queue().await;
+                return false;
+            }
             let Some(item) = self.current_item().await else { return false };
             let resolved = self
                 .resolve(
@@ -3206,7 +3227,13 @@ impl AppState {
     /// Everything the `now-playing` event carries. Shared with [`Self::playback_snapshot`] so a
     /// window that asks for the current track can't be told a different shape than one that
     /// listened for it.
-    fn now_playing_json(item: &SongItem, stream_client: &str, live: bool) -> serde_json::Value {
+    fn now_playing_json(
+        &self,
+        item: &SongItem,
+        stream_client: &str,
+        live: bool,
+    ) -> serde_json::Value {
+        let rating = self.shown_rating(item);
         serde_json::json!({
             "videoId": item.video_id,
             "title": item.title,
@@ -3220,7 +3247,7 @@ impl AppState {
             // carry it lands after this one.
             "album": item.album,
             "streamClient": stream_client,
-            "rating": item.rating,
+            "rating": rating,
             // YouTube's own `musicVideoType` says this track is a video upload, not the generated
             // audio track, which is what the player view's music-video mode gates on (plan 031).
             "isVideo": item.is_video,
@@ -3241,7 +3268,7 @@ impl AppState {
             (q.duration, q.items.get(q.current).cloned(), q.live)
         };
         serde_json::json!({
-            "now": item.as_ref().map(|i| Self::now_playing_json(i, "current", live)),
+            "now": item.as_ref().map(|i| self.now_playing_json(i, "current", live)),
             "paused": !self.is_playing.load(Ordering::Relaxed),
             "position": self.current_position(),
             // 0 until mpv loads the file, which a restored track waits for until play (#502).
@@ -3310,12 +3337,17 @@ impl AppState {
                     me.emit_queue().await;
                 }
             }
-            let Some(rating) = next.rating else { return };
+            // Before settling: that also keeps likes made on other devices, which a rating set
+            // meanwhile overrules.
             if me.generation.load(Ordering::SeqCst) != gen
                 || me.rate_epoch.load(Ordering::SeqCst) != epoch
             {
                 return;
             }
+            let Some(playing) = me.current_item().await.filter(|i| i.video_id == video_id) else {
+                return;
+            };
+            let Some(rating) = me.settle_rating(&playing, next.rating) else { return };
             // Write it back to every copy in the queue as well: that is what the queue panel
             // renders, what `persist_queue` saves, and what the next `now-playing` emits.
             let changed = {
@@ -3405,7 +3437,7 @@ impl AppState {
     }
 
     fn emit_now_playing(&self, item: &SongItem, stream_client: &str, live: bool) {
-        let _ = self.app.emit("now-playing", Self::now_playing_json(item, stream_client, live));
+        let _ = self.app.emit("now-playing", self.now_playing_json(item, stream_client, live));
         let _ = self.app.emit("playback-state", "playing");
         // Push the same metadata to the OS media widget (context/16).
         self.media_show(item);
@@ -4215,6 +4247,7 @@ impl AppState {
         if let Some(item) = self.current_item().await {
             self.lastfm.set_track(&item);
             self.lastfm.set_duration(duration);
+            self.soft_like(&item, aura_reco::soft_like_log::Source::Replay);
         }
     }
 
@@ -4306,7 +4339,9 @@ impl AppState {
             }
             return Ok(());
         }
+        let from = self.current_position();
         self.player.seek(position).map_err(|e| e.to_string())?;
+        self.note_replay(from, position).await;
         Ok(())
     }
 
@@ -4609,6 +4644,7 @@ impl AppState {
         }
         // After the purge, so the skip cannot land on another blocked track.
         if playing_blocked && !self.player.is_idle() {
+            self.leave_as(Leaving::Error);
             self.next_in_queue().await;
             // The purge can empty the tail: with repeat off and autoplay dead there is nothing to
             // advance into, and `next_in_queue` leaves the blocked track playing. Pausing is the

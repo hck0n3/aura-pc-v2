@@ -41,6 +41,7 @@
 		removeLabel = t('player.remove_from_playlist'),
 		playlistId,
 		queueIndex,
+		note,
 		inLibraryList = false,
 		selection,
 		selectionKey,
@@ -59,6 +60,8 @@
 		 * for a separate duration column, and hearting is the whole point of that shelf.
 		 */
 		compact?: boolean;
+		/** Said after the artist: why Aura put the song in the queue. */
+		note?: string;
 		/**
 		 * Opt-in, because `play_count` rides along on the song object wherever it goes after an album
 		 * page (queue, previously played) and a narrow panel has no width to spare for it.
@@ -323,6 +326,7 @@
 					<ExplicitIcon class="mr-0.5 h-3.5 w-3.5 shrink-0" />
 				{/if}
 				<ArtistLine runs={song.artist_runs} text={song.artists} />
+				{#if note}<span class="min-w-0 shrink-[2] truncate" title={note}>· {note}</span>{/if}
 				{#if compact && duration}
 					<!-- No leading dot with nothing before it: a search row can come back artist-less
 					     (YouTube drops the name when the query is the artist), leaving the length alone

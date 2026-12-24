@@ -313,7 +313,11 @@ impl AppState {
     /// The last song ended. More are looked for, a few times if need be; a list is never repeated.
     pub(super) async fn queue_ran_out(self: &Arc<Self>) {
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let memory = self.smart_memory(&*self.queue.lock().await);
+        let memory = {
+            let q = self.queue.lock().await;
+            self.tell_engine(q.duration, self.end_listen(), None, q.shuffle_orig.is_some());
+            self.smart_memory(&q)
+        };
         for wait in std::iter::once(None).chain(ENDED_RETRIES.map(Some)) {
             if let Some(wait) = wait {
                 tokio::time::sleep(wait).await;

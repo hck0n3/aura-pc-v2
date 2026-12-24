@@ -118,6 +118,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.audio_quality', 'settings.playback.audio_quality_hint'],
 			['settings.playback.normalize_volume', 'settings.playback.normalize_volume_hint'],
 			['settings.playback.autoplay', 'settings.playback.autoplay_hint'],
+			['hidden.focus.title', 'hidden.focus.desc'],
 			['settings.playback.crossfade', 'settings.playback.crossfade_hint'],
 			['settings.playback.crossfade_duration', 'settings.playback.crossfade_duration_hint', 'settings.playback.crossfade'],
 			['settings.playback.prevent_duplicates', 'settings.playback.prevent_duplicates_hint'],
@@ -136,7 +137,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.hide_videos', 'settings.playback.hide_videos_hint']
 		]
 	],
-	['playback', 'settings.sections.blocked', [['settings.playback.blocked_artists', 'settings.playback.blocked_artists_hint']]],
+	['playback', 'hidden.title', [['hidden.title', 'hidden.desc']]],
 	[
 		'playback',
 		'settings.sections.lyrics',

@@ -162,7 +162,7 @@ impl SmartQueue {
         }
 
         let disliked = taste::dislikes(&self.db);
-        let hidden = self.hidden_artist_names(&disliked);
+        let hidden = self.hidden_artist_names();
         let taste = self.taste().await;
         let faith_of = |name: &str| facts.faith_of_name(name);
         let secular: HashSet<String> = if christian {
@@ -393,13 +393,9 @@ impl SmartQueue {
     }
 
     /// The names of the artists that are not to be recommended.
-    pub(super) fn hidden_artist_names(
-        &self,
-        disliked: &aura_reco::dislikes::Disliked,
-    ) -> HashSet<String> {
-        let kind = aura_reco::dislikes::Kind::Artist;
-        let named = disliked.artists.iter().filter_map(|id| taste::hidden_name(&self.db, kind, id));
-        named.map(|n| key(&n.title)).filter(|n| !n.is_empty()).collect()
+    pub(super) fn hidden_artist_names(&self) -> HashSet<String> {
+        let hidden = crate::blocked::list(&self.db);
+        hidden.iter().map(|b| key(&b.name)).filter(|n| !n.is_empty()).collect()
     }
 
     pub(super) fn is_unavailable(&self, id: &str) -> bool {

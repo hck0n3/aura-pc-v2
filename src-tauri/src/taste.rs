@@ -149,6 +149,18 @@ pub fn dislikes(db: &Db) -> Disliked {
     d
 }
 
+/// What the YouTube client leaves out: blocked artists wherever YouTube chooses the songs, and
+/// everything else that is hidden from Home.
+pub fn hidden_from_home(db: &Db) -> innertube::BlockList {
+    let d = dislikes(db);
+    let playlists = d.playlists.iter().flat_map(|id| {
+        let bare = id.strip_prefix("VL").unwrap_or(id);
+        [bare.to_owned(), format!("VL{bare}")]
+    });
+    let items: Vec<String> = playlists.chain(d.songs).chain(d.albums).collect();
+    blocked::block_list(db).hiding(items)
+}
+
 /// Change the list, and keep the blocked artists (what the YouTube client filters by) in step.
 pub fn edit_dislikes<T>(db: &Db, edit: impl FnOnce(&mut Disliked) -> T) -> T {
     let (out, before, after) = db.reco_edit(DISLIKES, |rows| {
