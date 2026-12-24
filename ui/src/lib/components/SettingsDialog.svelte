@@ -40,6 +40,7 @@
 	import Changelog from '$lib/components/Changelog.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
 	import { KARAOKE_TIERS, tierMB } from '$lib/karaoke-tiers';
+	import GuestNotice from './GuestNotice.svelte';
 	import ScrobbleSettings from '$lib/components/ScrobbleSettings.svelte';
 	import {
 		updateState,
@@ -50,6 +51,7 @@
 		recheckForUpdates
 	} from '$lib/updater.svelte';
 	import { getVersion } from '@tauri-apps/api/app';
+	import { isGuest } from '$lib/guest';
 	import { t, tEn, setLocale, currentLocale, LOCALES, type TranslationKey } from '$lib/i18n.svelte';
 	import { SETTINGS, indexSettings, type SettingEntry, type SettingsTab } from '$lib/settings-search';
 	import { match } from '$lib/localsearch';
@@ -939,7 +941,7 @@
 				     unsaved edit in it included. -->
 				<div class={searching ? 'hidden' : 'contents'}>
 				{#if loaded && tab === 'scrobbling'}
-					<ScrobbleSettings {settings} />
+					{#if isGuest}<GuestNotice />{:else}<ScrobbleSettings {settings} />{/if}
 				{:else if tab === 'themes'}
 					<AppearanceSettings />
 				{:else}
@@ -1252,7 +1254,7 @@
 							</div>
 						</section>
 					{:else if tab === 'devices'}
-						<DevicesSettings {settings} />
+						{#if isGuest}<GuestNotice />{:else}<DevicesSettings {settings} />{/if}
 					{:else if tab === 'hotkeys'}
 						<GlobalHotkeysSettings />
 					{:else if tab === 'data'}

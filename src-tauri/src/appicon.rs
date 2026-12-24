@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager};
 /// Where the copy lives. `None` only if the platform has no app data dir, in which case the
 /// feature is simply off.
 pub fn path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| d.join("app-icon.png"))
+    crate::guest::app_dir(app).map(|d| d.join("app-icon.png"))
 }
 
 /// The picked icon, if there is one. Its existence on disk is the whole setting.

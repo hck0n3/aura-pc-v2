@@ -46,6 +46,7 @@
 	} from '$lib/player.svelte';
 	import { mergeSaved, unsynced } from '$lib/personal';
 	import { reveal } from '$lib/reveal.svelte';
+	import { isGuest } from '$lib/guest';
 	import { t } from '$lib/i18n.svelte';
 	import { openImport } from '$lib/import.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
@@ -259,7 +260,7 @@
 		<Tabs.Content value="songs">
 			{#if tab === 'songs'}
 				{#if signedOut}
-					<p class="text-sm text-muted-foreground">{t('library.songs_signed_out')}</p>
+					<p class="text-sm text-muted-foreground">{isGuest ? t('guest.not_available') : t('library.songs_signed_out')}</p>
 				{:else}
 					<LibrarySongs />
 				{/if}
@@ -268,7 +269,7 @@
 		<Tabs.Content value="uploads">
 			{#if tab === 'uploads'}
 				{#if signedOut}
-					<p class="text-sm text-muted-foreground">{t('library.uploads_signed_out')}</p>
+					<p class="text-sm text-muted-foreground">{isGuest ? t('guest.not_available') : t('library.uploads_signed_out')}</p>
 				{:else}
 					<!-- `line` rather than the pill row above it: two identical pill rows stacked read as
 					     one control drawn twice. -->
@@ -341,7 +342,7 @@
 				{#if tab === 'all'}
 					{@render grid(
 						all,
-						signedOut ? t('library.empty_signed_out') : t('library.empty'),
+						signedOut && !isGuest ? t('library.empty_signed_out') : t('library.empty'),
 						rvAll,
 						true
 					)}
