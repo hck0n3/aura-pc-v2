@@ -417,6 +417,18 @@ export const toggleShuffle = () => invoke<void>('toggle_shuffle');
 export const setRepeat = (mode: RepeatMode) => invoke<void>('set_repeat', { mode });
 export const togglePause = () => invoke<void>('toggle_pause');
 export const seek = (position: number) => invoke<void>('seek', { position });
+/** The sleep timer (sleep.rs). `endsAt` is Unix ms. */
+export type SleepTimer = { mode: 'off' } | { mode: 'time'; endsAt: number } | { mode: 'song' };
+/** `minutes` starts it (`extend` adds to the one running), `afterSong` stops with the song that is
+ *  playing, and an empty request turns it off. */
+export type SleepRequest = { minutes?: number; extend?: boolean; afterSong?: boolean };
+export const getSleepTimer = () => invoke<SleepTimer>('sleep_timer');
+export const setSleepTimer = (args: SleepRequest) => invoke<SleepTimer>('set_sleep_timer', args);
+export const onSleepTimer = (cb: (s: SleepTimer) => void): Promise<UnlistenFn> =>
+	listen<SleepTimer>('sleep-timer', (e) => cb(e.payload));
+/** The song's animated album cover as an mp4, empty when it has none. */
+export const animatedCover = (args: { title: string; artists: string; album?: string }) =>
+	invoke<ArrayBuffer>('animated_cover', args);
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume });
 export const setKaraoke = (enabled: boolean) => invoke<void>('set_karaoke', { enabled });
 /** Microsoft's permalink for the latest x64 VC++ runtime (karaoke's ONNX Runtime needs >= 14.44). */
@@ -1324,6 +1336,10 @@ export const getLyrics = (args: LyricsTrack & { source?: string }) =>
 /** Keep `source`'s lyrics for this song, or (`null`) hand it back to the provider order. */
 export const chooseLyricsSource = (args: LyricsTrack & { source: string | null }) =>
 	invoke<Lyrics | null>('choose_lyrics_source', args);
+/** A lyric in the app's language: one slot per line, null where there is nothing to add. Empty when
+ *  it is already in that language. Rejects when nobody could translate it. */
+export const translateLyrics = (videoId: string, lines: string[], locale: string) =>
+	invoke<(string | null)[]>('translate_lyrics', { videoId, lines, locale });
 export const setLyricsOffset = (videoId: string, offsetMs: number) =>
 	invoke<void>('set_lyrics_offset', { videoId, offsetMs });
 /** A position read from the player this instant and the wall-clock time (Unix ms) of the read:

@@ -406,6 +406,8 @@
 	const videosFirstOn = $derived(settings.videos_first !== 'false');
 	// Off by default, and only offered with music videos on: it costs real GPU time on every frame.
 	const ambientOn = $derived(settings.ambient_light === 'true');
+	const animatedCoversOn = $derived(settings.animated_covers !== 'false');
+	const sponsorblockOn = $derived(settings.sponsorblock !== 'false');
 	const preventDuplicatesOn = $derived(settings.prevent_duplicates === 'true');
 	// Off by default: pause when other apps play media.
 	const autoPauseOn = $derived(settings.auto_pause_other_audio === 'true');
@@ -587,6 +589,17 @@
 		settings.ambient_light = on ? 'true' : 'false';
 		await api.setSetting('ambient_light', settings.ambient_light);
 		prefs.ambient = on;
+	}
+
+	async function setAnimatedCovers(on: boolean) {
+		settings.animated_covers = on ? 'true' : 'false';
+		prefs.animatedCovers = on;
+		await api.setSetting('animated_covers', settings.animated_covers);
+	}
+
+	async function setSponsorblock(on: boolean) {
+		settings.sponsorblock = on ? 'true' : 'false';
+		await api.setSetting('sponsorblock', settings.sponsorblock);
 	}
 
 	async function setPreferWords(on: boolean) {
@@ -1085,6 +1098,18 @@
 									})}
 								{/if}
 								{@render row({
+									title: t('settings.playback.sponsorblock'),
+									desc: t('settings.playback.sponsorblock_hint'),
+									control: sponsorblockSwitch,
+									tall: true
+								})}
+								{@render row({
+									title: t('settings.playback.animated_covers'),
+									desc: t('settings.playback.animated_covers_hint'),
+									control: animatedCoversSwitch,
+									tall: true
+								})}
+								{@render row({
 									title: t('settings.playback.hide_videos'),
 									desc: t('settings.playback.hide_videos_hint'),
 									control: hideVideoSwitch,
@@ -1410,6 +1435,14 @@
 {#snippet normalizeSwitch()}<Switch checked={normalizeOn} onCheckedChange={setNormalize} />{/snippet}
 {#snippet musicVideoSwitch()}<Switch checked={musicVideosOn} onCheckedChange={setMusicVideos} />{/snippet}
 {#snippet videosFirstSwitch()}<Switch checked={videosFirstOn} onCheckedChange={setVideosFirst} />{/snippet}
+{#snippet animatedCoversSwitch()}<Switch
+		checked={animatedCoversOn}
+		onCheckedChange={setAnimatedCovers}
+	/>{/snippet}
+{#snippet sponsorblockSwitch()}<Switch
+		checked={sponsorblockOn}
+		onCheckedChange={setSponsorblock}
+	/>{/snippet}
 {#snippet ambientSwitch()}<Switch checked={ambientOn} onCheckedChange={setAmbient} />{/snippet}
 <!-- The GPU note, behind a warning glyph by the title: it matters to the few whose card is weak,
      and a paragraph under the switch read as a reason not to try it. A popover rather than a

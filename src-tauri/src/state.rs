@@ -153,6 +153,10 @@ pub struct AppState {
     auth: tokio::sync::Mutex<()>,
     /// Serializes concurrent source reloads and lookahead priming.
     reload_mutex: tokio::sync::Mutex<()>,
+    /// The sleep timer. See [`crate::sleep`].
+    pub sleep: crate::sleep::SleepTimer,
+    /// What to skip in the video playing. See [`crate::sponsorblock`].
+    pub sponsorblock: crate::sponsorblock::SponsorBlock,
 }
 
 /// Repeat mode for the queue. Serialized lowercase for the UI + `queue_json`.
@@ -538,6 +542,9 @@ impl AppState {
         lastfm: crate::lastfm::LastfmHandle,
     ) -> Self {
         AppState {
+            sponsorblock: crate::sponsorblock::SponsorBlock::new(
+                db.get_setting("sponsorblock").as_deref() != Some("false"),
+            ),
             it,
             clients,
             player,
@@ -551,6 +558,7 @@ impl AppState {
             playback_effects: Mutex::new(()),
             auth: tokio::sync::Mutex::default(),
             reload_mutex: tokio::sync::Mutex::default(),
+            sleep: crate::sleep::SleepTimer::default(),
             history_pinged: AtomicBool::new(false),
             listen: std::sync::Mutex::default(),
             watch: std::sync::Mutex::new(Watch::new(String::new(), std::time::Instant::now())),
@@ -1908,6 +1916,8 @@ impl AppState {
             if !swap_version(item) {
                 return;
             }
+            // Still the same song to the listener, so "end of this song" follows it.
+            self.sleep.song_swapped(&old, &item.video_id);
             // A video's cut runs its own length; `backfill_metadata` reads it off `/player`.
             item.duration = None;
             if resume {
@@ -1984,6 +1994,7 @@ impl AppState {
     /// track errored on a single-entry playlist) load the next track explicitly, otherwise
     /// playback silently stalls while the UI shows a phantom "now playing".
     pub async fn on_track_ended(self: &std::sync::Arc<Self>) {
+        self.sleep.song_ended();
         let (has_next, primed) = {
             let mut q = self.queue.lock().await;
             match next_index(q.items.len(), q.current, q.repeat) {
@@ -2016,6 +2027,10 @@ impl AppState {
                     }
                 } else {
                     tracing::info!("queue exhausted");
+                    // Nothing comes after the song the sleep timer was waiting on: it did its job.
+                    if me.sleep.take_after_song(None) {
+                        me.emit_sleep_timer();
+                    }
                     let _ = me.app.emit("playback-state", "paused");
                     // mpv goes idle without flipping its pause flag, so no Paused event will fire
                     // — tell the OS widget ourselves or they show "playing" forever
@@ -2082,6 +2097,12 @@ impl AppState {
             self.emit_now_playing(&item, "gapless", false);
             // Same as `start_current`: an autoplay-appended track carries no rating of its own.
             self.refresh_from_next(&item.video_id, gen);
+        }
+        // Arming the timer empties the lookahead, so this only catches a song that was already
+        // handing over at that moment.
+        if self.sleep.take_after_song(None) {
+            self.pause_for_sleep();
+            self.emit_sleep_timer();
         }
         self.emit_queue().await;
         self.persist_queue().await; // index advanced without an explicit load → persist it
@@ -2313,6 +2334,14 @@ impl AppState {
         );
         let play_u = self.play_url(PinSlot::Current, &item.video_id, &stream_url);
         let is_karaoke = play_u != stream_url;
+        // "End of this song" and this is another one: it comes in paused at its start, so pressing
+        // play later just goes on with the queue. Paused before the load, or its first moment is
+        // heard.
+        let sleep_now = self.sleep.take_after_song(Some(&item.video_id));
+        if sleep_now {
+            let _ = self.player.pause();
+            self.emit_sleep_timer();
+        }
         // `load` replaces mpv's playlist: nothing is queued next any more.
         self.unpin_karaoke(PinSlot::Next);
         if let Some(engine) = self.karaoke_engine() {
@@ -2331,7 +2360,9 @@ impl AppState {
         // Where mpv starts, from now on: its first tick comes after the unpause, and until then
         // anything reading the position would otherwise see the last track's.
         self.latest_position.store(seek.unwrap_or(0.0).to_bits(), Ordering::SeqCst);
-        let _ = self.player.play();
+        if !sleep_now {
+            let _ = self.player.play();
+        }
         // Items played from cards/radio can arrive without a duration; the player response knows
         // the exact length of the cut we stream. Backfill before emitting — lyrics matching keys
         // on it (a wrong-cut LRCLIB match plays lyrics seconds off the audio).
@@ -2399,7 +2430,10 @@ impl AppState {
         // will announce it (see `Player::is_playing`). Say so ourselves — otherwise MPRIS never
         // learns the track started. After `emit_now_playing`, so the new track is the
         // current one before anything renders it as playing.
-        self.media_set_playing(true);
+        self.media_set_playing(!sleep_now);
+        if sleep_now {
+            let _ = self.app.emit("playback-state", "paused");
+        }
         self.emit_queue().await;
         self.persist_queue().await;
         // Autoplay early trigger: extend the queue while the tail still plays, so the gapless
@@ -2429,6 +2463,11 @@ impl AppState {
                 // at the live set (no reconnect). When the broadcast ends the next track comes in
                 // through `start_current`, which sets its own.
                 if q.live {
+                    return;
+                }
+                // The music stops after this song: a next one already loaded would be heard
+                // (gapless or crossfaded) before anything could pause it.
+                if self.sleep.is_after_song() {
                     return;
                 }
                 next
@@ -2589,6 +2628,10 @@ impl AppState {
         if data.live {
             tracing::debug!(index = next_idx, "next track is live, not primed");
             self.unpin_karaoke(PinSlot::Next);
+            return;
+        }
+        // Armed while this was resolving. Checked under the queue lock, which `hold_lookahead` takes.
+        if self.sleep.is_after_song() {
             return;
         }
         let url = self.play_url(PinSlot::Next, next_video, &stream_url);
@@ -3809,6 +3852,12 @@ impl AppState {
             self.player.volume(),
         );
         self.send_watchtime(due);
+        if playing {
+            if let Some(end) = self.sponsorblock.skip_from(pos) {
+                tracing::info!(from = pos, to = end, "sponsorblock: skipping");
+                let _ = self.player.seek(end);
+            }
+        }
         // On a karaoke stream, the playhead must stay where it is written. Every seek lands here
         // (the bar, media keys, hotkeys), so this is the one check for all of them.
         if let Some(engine) = self.karaoke_engine() {
@@ -4337,6 +4386,11 @@ impl AppState {
             self.new_play(&mut q);
             q.duration
         };
+        // Repeat-one never reaches a next song, and this is where the one playing ended.
+        if self.sleep.take_after_song(None) {
+            self.pause_for_sleep();
+            self.emit_sleep_timer();
+        }
         if let Some(item) = self.current_item().await {
             self.lastfm.set_track(&item);
             self.lastfm.set_duration(duration);
@@ -4384,6 +4438,9 @@ impl AppState {
     fn new_play(&self, q: &mut QueueState) {
         q.cpn = innertube::generate_cpn();
         self.history_pinged.store(false, Ordering::Relaxed);
+        if let Some(item) = q.items.get(q.current) {
+            self.sponsorblock.track_started(&item.video_id);
+        }
         self.end_listen();
         let now = std::time::Instant::now();
         let old =
@@ -4405,8 +4462,8 @@ impl AppState {
         // The stored PoToken is a cache too, and "clear caches" is where someone goes when
         // playback has started behaving oddly. Dropping it costs one BotGuard bootstrap.
         self.db.delete_setting("potoken_session");
-        if let Ok(entries) = std::fs::read_dir(&self.cache_dir) {
-            for e in entries.flatten() {
+        for dir in [self.cache_dir.clone(), crate::canvas::cache_dir(&self.app)] {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -4416,6 +4473,34 @@ impl AppState {
     /// effect from the next transition.
     pub async fn apply_crossfade(&self) {
         self.player.set_crossfade(saved_crossfade(&self.db));
+    }
+
+    /// Drop the next track from the player (the queue keeps it). For the sleep timer's "end of
+    /// this song", armed before this is called so that no prime can put one back.
+    pub(crate) async fn hold_lookahead(&self) {
+        let mut q = self.queue.lock().await;
+        q.lookahead_loaded = None;
+        let _ = self.player.clear_playlist();
+    }
+
+    /// Undo [`Self::hold_lookahead`]: the timer was turned off with the song still playing.
+    pub(crate) async fn release_lookahead(self: &std::sync::Arc<Self>) {
+        if !self.player.is_idle() {
+            self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
+        }
+    }
+
+    /// Pause because the sleep timer ran out. Also gives up an auto-pause waiting on other media:
+    /// that would bring the music back after the listener asked for it to stop.
+    pub(crate) fn pause_for_sleep(&self) {
+        self.auto_paused.store(false, Ordering::Relaxed);
+        if self.is_playing.load(Ordering::Relaxed) {
+            let _ = self.player.pause();
+        }
+    }
+
+    pub(crate) async fn current_video_id(&self) -> Option<String> {
+        self.current_item().await.map(|i| i.video_id)
     }
 
     /// User seek from the UI.

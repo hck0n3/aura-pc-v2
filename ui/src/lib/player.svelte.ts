@@ -305,6 +305,8 @@ export const prefs = $state({
 	nativeVideo: false,
 	/** `ambient_light`: the player view glows with the music video's colours (Ambient.svelte). */
 	ambient: false,
+	/** `animated_covers`: an album's moving cover plays over the still one (CanvasCover.svelte). */
+	animatedCovers: true,
 	/** `autoplay`: the queue keeps going with similar songs. Switched from the queue panel as well
 	 *  as Settings, so both read it here. */
 	autoplay: true,
@@ -2170,6 +2172,7 @@ export function initApp(mini = false): () => void {
 			prefs.musicVideos = s.music_videos === 'true';
 			prefs.nativeVideo = s.native_video === 'true';
 			prefs.ambient = s.ambient_light === 'true';
+			prefs.animatedCovers = s.animated_covers !== 'false';
 			prefs.autoplay = s.autoplay !== 'false';
 			prefs.scrobbling = parseScrobbleConfig(s.lastfm_config).enabled;
 			// Half of what the app shows is YouTube's own text, and Rust asks for it in the language

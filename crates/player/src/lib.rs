@@ -202,6 +202,10 @@ struct Decks {
     /// The volume slider's percent, so a fade can scale the user's own level instead of
     /// overwriting it.
     volume: AtomicI64,
+    /// The sleep timer's fade as an amplitude factor, f64 bits. 1 outside of it. Every volume
+    /// written to a deck goes through [`Decks::level`], which applies it, so a crossfade or a drag
+    /// of the slider inside the fade keeps the ramp instead of jumping back to full.
+    sleep_gain: AtomicU64,
     /// A track is loaded and paused on the idle deck, waiting to be faded in. Published by the
     /// idle deck's own `FileLoaded`, never by `preload`: `loadfile` returns long before mpv has
     /// the stream open, and a fade into a deck that is still opening plays silence over the
@@ -268,6 +272,12 @@ impl Decks {
 
     fn crossfade_secs(&self) -> f64 {
         self.crossfade_ms.load(Ordering::Relaxed) as f64 / 1000.0
+    }
+
+    /// mpv `volume` for a deck playing at `amp` of the user's level (see [`fade_volume`]).
+    fn level(&self, amp: f64) -> f64 {
+        let sleep = f64::from_bits(self.sleep_gain.load(Ordering::Relaxed));
+        fade_volume(self.volume.load(Ordering::Relaxed), amp * sleep)
     }
 
     fn speed(&self) -> f64 {
@@ -445,6 +455,7 @@ impl Player {
             active: AtomicUsize::new(0),
             crossfade_ms: AtomicU64::new(0),
             volume: AtomicI64::new(100),
+            sleep_gain: AtomicU64::new(1.0_f64.to_bits()),
             preloaded: AtomicBool::new(false),
             preload_gen: AtomicU64::new(0),
             preload_armed: AtomicU64::new(0),
@@ -764,7 +775,8 @@ impl Player {
     /// onto a 60 dB loudness range instead (see [`perceptual_to_mpv`]), so steps stay roughly
     /// the same size and the bottom of the slider is actually quiet rather than just near-floor.
     pub fn set_volume(&self, volume: i64) -> Result<(), Error> {
-        self.mpv().set_property("volume", perceptual_to_mpv(volume))?;
+        let sleep = f64::from_bits(self.decks.sleep_gain.load(Ordering::Relaxed));
+        self.mpv().set_property("volume", fade_volume(volume, sleep))?;
         // Remembered because a crossfade scales it on both decks, and because the deck that
         // fades in is not the one this was last set on.
         // The DSP's loudness lift depends on the volume (more as it goes down). Rebuilt only when
@@ -778,6 +790,17 @@ impl Player {
                     tracing::warn!(error = %e, "loudness did not follow the volume");
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Scale what is heard without touching the user's volume: the sleep timer's fade out, `amp`
+    /// from 1 (untouched) to 0 (silent). A crossfade in progress owns both decks' volumes and
+    /// picks this up on its next step.
+    pub fn set_sleep_gain(&self, amp: f64) -> Result<(), Error> {
+        self.decks.sleep_gain.store(amp.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        if !self.decks.fading.load(Ordering::Acquire) {
+            self.mpv().set_property("volume", self.decks.level(1.0))?;
         }
         Ok(())
     }
@@ -1620,9 +1643,8 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, fade: f64) {
                 break;
             }
             let turn = step as f64 / steps as f64 * std::f64::consts::FRAC_PI_2;
-            let vol = decks.volume.load(Ordering::Relaxed);
-            let _ = out.set_property("volume", fade_volume(vol, turn.cos()));
-            let _ = incoming.set_property("volume", fade_volume(vol, turn.sin()));
+            let _ = out.set_property("volume", decks.level(turn.cos()));
+            let _ = incoming.set_property("volume", decks.level(turn.sin()));
         }
         // A lookahead that arrived mid-fade was held back rather than loaded over the track that
         // was still fading out. Now there is a free deck for it.
@@ -1664,11 +1686,10 @@ fn finish_fade(
     incoming: &Arc<Mpv>,
     cancelled: bool,
 ) -> Option<String> {
-    let vol = decks.volume.load(Ordering::Relaxed);
     let _ = out.command("stop", &[]);
-    let _ = out.set_property("volume", perceptual_to_mpv(vol));
+    let _ = out.set_property("volume", decks.level(1.0));
     if cancelled {
-        let _ = incoming.set_property("volume", perceptual_to_mpv(vol));
+        let _ = incoming.set_property("volume", decks.level(1.0));
     }
     let mut pending = decks.pending.lock().unwrap();
     decks.fading.store(false, Ordering::Release);
