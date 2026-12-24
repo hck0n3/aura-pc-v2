@@ -102,7 +102,7 @@ pub fn is_slow(start: Option<f64>, end: Option<f64>) -> bool {
 }
 
 /// What a mix is called, beside its day and its hour.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Label {
     pub style: Option<String>,
     pub praise: bool,

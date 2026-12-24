@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 /// One memory's key/value store, as Android's `SharedPreferences`. Values keep Android's text format.
 pub type Prefs = BTreeMap<String, String>;
 
-pub const DAY_MS: i64 = 86_400_000;
+pub const HOUR_MS: i64 = 3_600_000;
+pub const DAY_MS: i64 = 24 * HOUR_MS;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Artist {

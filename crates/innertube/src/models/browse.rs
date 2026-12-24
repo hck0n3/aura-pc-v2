@@ -21,11 +21,12 @@ use super::metadata::{
 /// One clickable card in a home carousel or library grid. Flat + `kind`-tagged so the UI can
 /// switch cheaply: `song` plays `id` (a videoId); `playlist`/`album`/`artist` navigate to the
 /// browse page for `id` (a browseId).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowseItem {
     /// `song` | `playlist` | `album` | `artist`.
-    pub kind: &'static str,
+    #[serde(deserialize_with = "known_kind")]
+    pub kind: Kind,
     /// videoId (song) or browseId (playlist/album/artist).
     pub id: String,
     pub title: String,
@@ -46,7 +47,7 @@ pub struct BrowseItem {
     /// the player bar with the same navigable artists a track row has; on an album or playlist card
     /// it is the only structured artist identity there is, which is what the blocked-artist filter
     /// matches. Empty when nothing in the line links a channel.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artist_runs: Vec<ArtistRun>,
     /// Song rows only: the play count as YouTube abbreviates it ("2.5B"), from a search row's
     /// plays column. Absent on rows that carry no such column (home cards, carousels).
@@ -63,6 +64,37 @@ pub struct BrowseItem {
     /// YouTube marks this card explicit ([`is_explicit`]) — a track, or an album whose tracks are.
     #[serde(default)]
     pub explicit: bool,
+}
+
+/// Under a name of its own: serde would take a plain `&str` for text to borrow.
+type Kind = &'static str;
+
+/// A card the app stored earlier, or that the page sends back.
+fn known_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<&'static str, D::Error> {
+    let kind = String::deserialize(d)?;
+    ["song", "playlist", "album", "artist"]
+        .into_iter()
+        .find(|k| *k == kind)
+        .ok_or_else(|| serde::de::Error::custom("unknown kind of card"))
+}
+
+impl From<SongItem> for BrowseItem {
+    fn from(song: SongItem) -> Self {
+        Self {
+            kind: "song",
+            id: song.video_id,
+            title: song.title,
+            subtitle: Some(song.artists).filter(|a| !a.is_empty()),
+            thumbnail: song.thumbnail,
+            duration: song.duration,
+            album_id: song.album_id,
+            artist_runs: song.artist_runs,
+            play_count: song.play_count,
+            is_video: song.is_video,
+            is_upload: song.is_upload,
+            explicit: song.explicit,
+        }
+    }
 }
 
 impl BrowseItem {

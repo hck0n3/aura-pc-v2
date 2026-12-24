@@ -8,6 +8,7 @@
 //! [`learn`] takes note of each song that ends.
 
 mod gate;
+pub mod home;
 mod hunt;
 mod learn;
 mod own;

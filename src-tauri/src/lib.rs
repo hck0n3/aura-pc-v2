@@ -53,6 +53,7 @@ mod request;
 mod romanize;
 mod session;
 mod sleep;
+mod smart_home;
 mod smart_queue;
 mod sources;
 mod sponsorblock;
@@ -1757,6 +1758,11 @@ pub fn run() {
             home_taste::get_mood_shelves,
             home_taste::artist_radio,
             home_taste::discovery_station,
+            smart_home::home_shelves,
+            smart_home::home_ranked,
+            smart_home::home_shown,
+            smart_home::home_tapped,
+            smart_home::lists::taste_mix,
             commands::clear_listening_history,
             commands::get_album,
             commands::hidden_items,

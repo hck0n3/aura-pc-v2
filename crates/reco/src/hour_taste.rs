@@ -6,7 +6,7 @@ use crate::artist_taste_edits::Edits;
 use crate::types::{name_key, Clock, Play};
 
 pub const DAYS: i64 = 28;
-pub(crate) const MIN_SONGS: usize = 4;
+pub const MIN_SONGS: usize = 4;
 pub(crate) const CANDIDATES: usize = 20;
 const MIN_ARTIST_DAYS: usize = 2;
 const DAY_START_MS: i64 = 5 * 3_600_000;
