@@ -1,0 +1,696 @@
+//! The DJ mix between songs, as on Aura for Android: the crossfade's two decks, with the old song
+//! leaving on an effect, the bass handed over in the middle and, when both tempos are known, the two
+//! beats together. Off, nothing here touches the sound.
+//!
+//! mpv hands over no samples, so each deck's part is a filter graph that follows the song's own
+//! clock ([`graph`]); the volumes and the speeds are moved from the fade's thread ([`ramp`]).
+
+mod beats;
+mod facts;
+mod graph;
+mod plan;
+mod style;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::VecDeque;
+use std::f64::consts::FRAC_PI_2;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use libmpv2::Mpv;
+
+use crate::{apply_filters, start_crossfade, Decks, Error, PlayerEvent, Transition};
+use graph::{Leaving, Sound};
+use plan::{BeatMatch, Phase, Side};
+use style::{Ask, Flavor, Pair, Picker, Style};
+
+pub use facts::{measure, Facts, Grid};
+pub use style::Genre;
+
+/// What the app knows of a song, for its mixes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Track {
+    /// `None` until it is measured.
+    pub facts: Option<Facts>,
+    pub genre: Genre,
+    /// As YouTube gives it, and only when nothing else levels the songs.
+    pub loudness_db: Option<f64>,
+}
+
+/// The playing song, the next one and a few skipped ones.
+const TRACKS_KEPT: usize = 8;
+/// A mix is made ready this many seconds before it starts.
+const LEAD: f64 = 3.0;
+/// A graph put on a playing deck is first heard this much later: what is ahead of it is decoded.
+const BUFFERED: f64 = 0.25;
+const STEP: Duration = Duration::from_millis(20);
+const PHASE_CHECK: f64 = 1.5;
+
+#[derive(Default, Clone)]
+struct Part {
+    graph: String,
+    /// The speed that puts the song on the other's beat; 0 is none.
+    stretch: f64,
+    braked: bool,
+    /// Changes whenever the part does, so a thread knows its own.
+    epoch: u64,
+}
+
+pub(crate) struct State {
+    on: AtomicBool,
+    /// A thread is getting a mix ready, or waiting for its moment.
+    preparing: AtomicBool,
+    tracks: Mutex<VecDeque<(String, Track)>>,
+    /// What the idle deck was last given to preload.
+    next: Mutex<String>,
+    picker: Mutex<Picker>,
+    /// The effect picked for a preload whose mix was put off, by a seek back for one.
+    reserved: Mutex<Option<(u64, Style, Flavor)>>,
+    parts: Mutex<[Part; 2]>,
+    started: Instant,
+}
+
+impl State {
+    pub fn new() -> Self {
+        let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let mut seed = clock.map_or(1, |d| d.as_nanos() as u64) | 1;
+        Self {
+            on: AtomicBool::new(false),
+            preparing: AtomicBool::new(false),
+            tracks: Mutex::default(),
+            next: Mutex::default(),
+            picker: Mutex::new(Picker::new(move || xorshift(&mut seed))),
+            reserved: Mutex::default(),
+            parts: Mutex::default(),
+            started: Instant::now(),
+        }
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.on.load(Ordering::Relaxed)
+    }
+
+    pub fn set_next(&self, url: &str) {
+        url.clone_into(&mut self.next.lock().unwrap());
+    }
+
+    fn track(&self, url: &str) -> Track {
+        let tracks = self.tracks.lock().unwrap();
+        tracks.iter().find(|(u, _)| u == url).map(|(_, t)| *t).unwrap_or_default()
+    }
+
+    /// The filter of a deck, as `af` takes it. Empty outside a mix.
+    pub fn filter(&self, deck: usize) -> String {
+        match self.parts.lock().unwrap()[deck].graph.as_str() {
+            "" => String::new(),
+            graph => format!("@dj:lavfi=graph=%{}%{graph}", graph.len()),
+        }
+    }
+
+    /// 1 when the deck plays at its own tempo.
+    pub fn stretch(&self, deck: usize) -> f64 {
+        match self.parts.lock().unwrap()[deck].stretch {
+            s if s > 0.0 => s,
+            _ => 1.0,
+        }
+    }
+
+    /// The user chose a tempo of their own: it wins over a beat match.
+    pub fn forget_stretch(&self) {
+        self.parts.lock().unwrap().iter_mut().for_each(|p| p.stretch = 0.0);
+    }
+
+    fn owns(&self, deck: usize, epoch: u64) -> bool {
+        self.parts.lock().unwrap()[deck].epoch == epoch
+    }
+}
+
+impl crate::Player {
+    /// Mix songs as a DJ instead of fading them. It acts on every change that crossfades, so it
+    /// needs [`crate::Player::set_crossfade`] on.
+    pub fn set_dj(&self, on: bool) {
+        self.decks.dj.on.store(on, Ordering::Relaxed);
+    }
+
+    /// Tell what is known of the song playing from `url`, exactly as it is handed to the player.
+    /// Mixes look it up when they are made ready, so it can come late, or again.
+    pub fn set_dj_track(&self, url: &str, track: Track) {
+        let mut tracks = self.decks.dj.tracks.lock().unwrap();
+        tracks.retain(|(u, _)| u != url);
+        if tracks.len() >= TRACKS_KEPT {
+            tracks.pop_front();
+        }
+        tracks.push_back((url.to_owned(), track));
+    }
+
+    /// Bring back what the last [`PlayerEvent::DjMemory`] said, before the first mix.
+    pub fn restore_dj_memory(&self, memory: &str) {
+        self.decks.dj.picker.lock().unwrap().restore(memory);
+    }
+}
+
+/// What a fade does besides the volumes. Times are in listening seconds.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Mix {
+    /// The old song goes in this long, which can be less than the whole fade.
+    fade_out: f64,
+    trim_db: f64,
+    brake: Option<f64>,
+    beats: Option<BeatMatch>,
+    /// Where in the new song its filters are done.
+    settled: f64,
+    /// The most each deck can put out.
+    peaks: [f64; 2],
+    epochs: [u64; 2],
+}
+
+/// Called on every position tick of the deck being heard, with the next song loaded on the other.
+/// Starts getting the mix ready when it is near.
+pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, duration: f64) {
+    let dj = &decks.dj;
+    if dj.preparing.load(Ordering::Acquire) || !(duration.is_finite() && duration > 1.0) {
+        return;
+    }
+    let speed = decks.speed();
+    let fade = decks.crossfade_secs() * speed;
+    let (out, next) = (dj.track(path), dj.track(&dj.next.lock().unwrap()));
+    // The player's events come through here: busy effects are looked at on the next tick.
+    let Ok(af) = decks.af.try_lock().map(|af| *af) else { return };
+    let own_sound = speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
+    let plan = plan::natural(pos, duration, fade, &side(out), &side(next), own_sound);
+    if pos < plan.start - LEAD * speed {
+        return;
+    }
+    dj.preparing.store(true, Ordering::Release);
+    let (worker, gen) = (decks.clone(), decks.preload_gen.load(Ordering::SeqCst));
+    let spawned = std::thread::Builder::new().name("mpv-dj".into()).spawn(move || {
+        let job = Job { gen, deck, plan, duration, speed, out, next };
+        job.run(&worker);
+        worker.dj.preparing.store(false, Ordering::Release);
+    });
+    if let Err(e) = spawned {
+        // The next tick tries again.
+        tracing::warn!(error = %e, "couldn't spawn the mix thread");
+        dj.preparing.store(false, Ordering::Release);
+    }
+}
+
+fn side(track: Track) -> Side {
+    let facts = track.facts.unwrap_or_default();
+    let bpm = |g: Option<Grid>| g.map(|g| g.bpm);
+    Side { genre: track.genre.or_tempo(bpm(facts.ending), bpm(facts.intro)), facts }
+}
+
+/// One mix at the end of a song, from [`tick`] to its first moment.
+struct Job {
+    gen: u64,
+    deck: usize,
+    plan: plan::Plan,
+    duration: f64,
+    speed: f64,
+    out: Track,
+    next: Track,
+}
+
+impl Job {
+    fn run(self, decks: &Arc<Decks>) {
+        let Some(out) = decks.mpv(self.deck).cloned() else { return };
+        let position = || position(&out);
+        let start = self.plan.start.max(position().unwrap_or(0.0) + BUFFERED * self.speed);
+        let mix = self.prepare(decks, start);
+        // A seek back puts the mix off, and anything that changes what comes next calls it off.
+        let stands = || {
+            decks.preload_gen.load(Ordering::SeqCst) == self.gen
+                && decks.preloaded.load(Ordering::Acquire)
+                && decks.active.load(Ordering::SeqCst) == self.deck
+                && !decks.fading.load(Ordering::Acquire)
+                && !decks.loop_file.load(Ordering::Relaxed)
+        };
+        let mut wait = None;
+        while stands() {
+            let Some(pos) = position() else { break };
+            let left = (start - pos) / self.speed;
+            if left > LEAD + 1.0 {
+                break;
+            }
+            if left <= 0.0 {
+                let left = (self.duration - pos).max(0.0) / self.speed;
+                let transition = Transition {
+                    fade: (self.plan.fade / self.speed).min(left),
+                    advance: true,
+                    rewind: self.plan.incoming_start,
+                    dj: mix,
+                };
+                start_crossfade(decks, self.deck, transition);
+                return;
+            }
+            // Paused, the position stands still.
+            let paused = wait == Some(pos.to_bits());
+            wait = Some(pos.to_bits());
+            let nap = if paused { 0.02 } else { left.min(0.05) };
+            std::thread::sleep(Duration::from_secs_f64(nap.max(0.001)));
+        }
+        if let Some(mix) = mix {
+            (0..2).for_each(|deck| clear(decks, deck, Some(mix.epochs[deck])));
+        }
+    }
+
+    fn prepare(&self, decks: &Arc<Decks>, start: f64) -> Option<Mix> {
+        let setup = Setup {
+            from: self.deck,
+            start,
+            incoming_start: self.plan.incoming_start,
+            fade: self.plan.fade,
+            fade_out: plan::outgoing_fade(self.plan.fade, self.duration - start),
+            duration: self.duration,
+            speed: self.speed,
+            beats: self.plan.beats,
+            manual: false,
+            gen: self.gen,
+        };
+        prepare(decks, self.out, self.next, setup)
+    }
+}
+
+/// Both songs of a change by hand, ready to mix: the new one is open on the idle deck.
+pub(crate) fn manual(
+    decks: &Arc<Decks>,
+    from: usize,
+    fade: f64,
+    incoming_start: f64,
+) -> Option<Mix> {
+    let out = decks.mpv(from)?;
+    let speed = decks.speed();
+    let start = position(out)? + BUFFERED * speed;
+    // Unknown on a radio station: it has no end to reach.
+    let duration = out.get_property::<f64>("duration").ok().filter(|d| d.is_finite());
+    let track = |deck: usize| {
+        let path = decks.mpv(deck)?.get_property::<String>("path").ok()?;
+        Some(decks.dj.track(&path))
+    };
+    let duration = duration.unwrap_or(f64::MAX);
+    let fade = fade * speed;
+    let setup = Setup {
+        from,
+        start,
+        incoming_start,
+        fade,
+        fade_out: plan::outgoing_fade(fade, duration - start),
+        duration,
+        speed,
+        beats: None,
+        manual: true,
+        gen: decks.preload_gen.load(Ordering::SeqCst),
+    };
+    prepare(decks, track(from)?, track(1 - from)?, setup)
+}
+
+/// What the player hears of a deck right now, in seconds of its song.
+fn position(mpv: &Mpv) -> Option<f64> {
+    let pos = mpv.get_property::<f64>("audio-pts").or_else(|_| mpv.get_property("time-pos"));
+    pos.ok().filter(|p| p.is_finite())
+}
+
+/// One mix, in seconds of the songs.
+struct Setup {
+    from: usize,
+    start: f64,
+    incoming_start: f64,
+    fade: f64,
+    fade_out: f64,
+    duration: f64,
+    speed: f64,
+    beats: Option<BeatMatch>,
+    manual: bool,
+    gen: u64,
+}
+
+/// Pick the effect and put it on both decks. `None` leaves a plain crossfade.
+fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix> {
+    let (from, to) = (s.from, 1 - s.from);
+    let (out_sound, in_sound) = (sound(decks, from)?, sound(decks, to)?);
+    let incoming = decks.mpv(to)?;
+    // The fade is shortened for a short song when it starts: the filters have to know now.
+    let half = incoming.get_property::<f64>("duration").ok().filter(|d| *d > 0.0).map(|d| d / 2.0);
+    let fade = half.map_or(s.fade, |half| s.fade.min(half));
+    let fade_out = s.fade_out.min(fade);
+
+    let (a, b) = (side(out), side(next));
+    let af = *decks.af.lock().unwrap();
+    let own_sound = s.speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
+    let roll = plan::roll(s.start, fade_out, s.duration, a.facts.ending.filter(|_| own_sound));
+    let ask = Ask {
+        from: a.genre,
+        to: b.genre,
+        pair: match (s.beats, a.facts.ending, b.facts.intro) {
+            (Some(_), ..) => Pair::Matched,
+            (None, Some(_), Some(_)) => Pair::Clash,
+            _ => Pair::Unknown,
+        },
+        hard_ending: a.facts.hard_ending && s.duration - s.start <= fade + 1.0,
+        manual: s.manual,
+        now_ms: decks.dj.started.elapsed().as_millis() as u64,
+        roll_fits: roll.is_some() && !s.manual,
+        brake_fits: own_sound,
+        stereo: out_sound.channels == 2,
+        bpm: a.facts.ending.or(a.facts.intro).map(|g| g.bpm),
+        fade: fade_out / s.speed,
+    };
+    let (style, flavor) = pick(decks, s.gen, ask);
+    let echo_secs = flavor.echo_secs(ask.bpm);
+    let response = (style.echoes() || style == Style::Reverb).then(|| {
+        let wav = graph::response(out_sound.rate, &flavor, style, echo_secs);
+        let path = keep_response(decks, &wav)?;
+        Ok::<_, Error>((path, crate::afir_normalization(decks)?))
+    });
+    let response = match response.transpose() {
+        Ok(response) => response,
+        Err(e) => {
+            tracing::warn!(error = %e, "the mix goes without its effect");
+            None
+        }
+    };
+    let leaving = Leaving {
+        style,
+        start: s.start,
+        fade: fade_out,
+        roll,
+        response: response.as_ref().map(|(path, option)| (path.as_path(), *option)),
+    };
+    let ratio = s.beats.map_or(1.0, |b| b.ratio);
+    // Its clock runs at the stretched speed too.
+    let in_fade = fade * ratio;
+    let in_graph = graph::incoming(&in_sound, s.incoming_start, in_fade, style);
+    let set = put(decks, from, graph::outgoing(&out_sound, leaving), 0.0).and_then(|out_epoch| {
+        let epoch = put(decks, to, in_graph, ratio).inspect_err(|_| clear(decks, from, None))?;
+        Ok(if from == 0 { [out_epoch, epoch] } else { [epoch, out_epoch] })
+    });
+    let epochs = match set {
+        Ok(epochs) => epochs,
+        Err(e) => {
+            tracing::warn!(error = %e, style = style.name(), "mpv refused the mix, fading instead");
+            return None;
+        }
+    };
+    // Drops what the deck had already decoded without the filters. `start_crossfade` does it again
+    // on Linux, where the deck changes output.
+    if let Err(e) = incoming.command("seek", &[&s.incoming_start.to_string(), "absolute+exact"]) {
+        tracing::warn!(error = %e, "the next song would not go to its start");
+    }
+    let trim_db = plan::trim_db(out.loudness_db, next.loudness_db);
+    tracing::info!(
+        style = style.name(),
+        from = ?a.genre,
+        to = ?b.genre,
+        pair = ?ask.pair,
+        manual = s.manual,
+        fade,
+        trim_db,
+        stretch = ratio,
+        skipped = s.incoming_start,
+        "dj mix"
+    );
+    let peak = |deck: usize| 10f64.powf(af.gain[deck].unwrap_or(0.0).min(0.0) / 20.0);
+    Some(Mix {
+        fade_out: fade_out / s.speed,
+        trim_db,
+        brake: (style == Style::TapeStop).then(|| flavor.brake_secs(ask.fade)),
+        beats: s.beats,
+        settled: s.incoming_start + in_fade + graph::BLEND_HIGH + 0.2,
+        peaks: [peak(0), peak(1)],
+        epochs,
+    })
+}
+
+/// The effect for a mix; the same one when that mix was already made ready once.
+fn pick(decks: &Decks, gen: u64, ask: Ask) -> (Style, Flavor) {
+    let mut reserved = decks.dj.reserved.lock().unwrap();
+    if let Some((_, style, flavor)) = reserved.filter(|r| r.0 == gen && !ask.manual) {
+        if style != Style::LoopRoll || ask.roll_fits {
+            return (style, flavor);
+        }
+    }
+    let mut picker = decks.dj.picker.lock().unwrap();
+    let (style, flavor) = picker.next(ask);
+    *reserved = Some((gen, style, flavor));
+    let _ = decks.tx.send(PlayerEvent::DjMemory(picker.encode()));
+    (style, flavor)
+}
+
+/// The echo or the room of this mix, in a file: ffmpeg takes it from nowhere else.
+fn keep_response(decks: &Decks, wav: &[u8]) -> Result<PathBuf, Error> {
+    let error = |e: std::io::Error| Error::Reverb(e.to_string());
+    let dir = std::path::Path::new(&decks.cache_dir).join("effects");
+    std::fs::create_dir_all(&dir).map_err(error)?;
+    // Those of past mixes. The last one can still be open on Windows: it goes the next time.
+    for old in std::fs::read_dir(&dir).map_err(error)?.flatten() {
+        if old.file_name().to_string_lossy().starts_with("dj-") {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    let name = format!("dj-{}.wav", decks.dj.started.elapsed().as_millis());
+    let path = dir.join(name);
+    std::fs::write(&path, wav).map_err(error)?;
+    Ok(path)
+}
+
+/// What a deck is decoding. A file just opened takes a moment to say.
+fn sound(decks: &Decks, deck: usize) -> Option<Sound> {
+    let mpv = decks.mpv(deck)?;
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    loop {
+        let rate = mpv.get_property::<i64>("audio-params/samplerate");
+        let channels = mpv.get_property::<i64>("audio-params/channel-count");
+        let format = mpv.get_property::<String>("audio-params/format");
+        if let (Ok(rate), Ok(channels), Ok(format)) = (rate, channels, format) {
+            let sound = Sound::new(rate, channels, &format);
+            if sound.is_none() {
+                tracing::info!(rate, channels, format, "no mix for this format");
+            }
+            return sound;
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Give a deck its part of a mix. Answers the epoch that [`clear`] and the fade know it by.
+fn put(decks: &Decks, deck: usize, graph: String, stretch: f64) -> Result<u64, Error> {
+    let af = decks.af.lock().unwrap();
+    let epoch = {
+        let part = &mut decks.dj.parts.lock().unwrap()[deck];
+        let epoch = part.epoch + 1;
+        *part = Part { graph, stretch, braked: false, epoch };
+        epoch
+    };
+    let applied = apply_filters(decks, deck, &af);
+    if applied.is_err() {
+        decks.dj.parts.lock().unwrap()[deck] = Part { epoch: epoch + 1, ..Part::default() };
+        let _ = apply_filters(decks, deck, &af);
+    }
+    applied.map(|()| epoch)
+}
+
+/// Take a mix off a deck: its sound and its speed are the song's own again. With `epoch`, only the
+/// one it names. Nothing to do on a deck without one.
+pub(crate) fn clear(decks: &Decks, deck: usize, epoch: Option<u64>) {
+    let af = decks.af.lock().unwrap();
+    let braked = {
+        let part = &mut decks.dj.parts.lock().unwrap()[deck];
+        if part.graph.is_empty() || epoch.is_some_and(|e| e != part.epoch) {
+            return;
+        }
+        let braked = part.braked;
+        *part = Part { epoch: part.epoch + 1, ..Part::default() };
+        braked
+    };
+    if let Some(mpv) = decks.mpv(deck).filter(|_| braked) {
+        let _ = mpv.set_property("audio-pitch-correction", true);
+    }
+    if let Err(e) = apply_filters(decks, deck, &af) {
+        tracing::warn!(deck, error = %e, "the filters of a mix would not come off");
+    }
+}
+
+/// Play the new song at `stretch` times its tempo, unless the user has set one since.
+fn set_stretch(decks: &Decks, deck: usize, epoch: u64, stretch: f64) -> bool {
+    let af = decks.af.lock().unwrap();
+    {
+        let part = &mut decks.dj.parts.lock().unwrap()[deck];
+        if part.epoch != epoch || part.stretch == 0.0 {
+            return false;
+        }
+        part.stretch = stretch;
+    }
+    let mpv = decks.mpv(deck);
+    mpv.is_some_and(|m| m.set_property("speed", af.speed * stretch).is_ok())
+}
+
+/// The beat match of a running mix: checked once, then undone when the old song is gone.
+struct Tempo {
+    deck: usize,
+    epoch: u64,
+    beats: Option<BeatMatch>,
+    checked: bool,
+    /// The end of a correction.
+    nudged: Option<Instant>,
+    eased: Option<Instant>,
+}
+
+impl Tempo {
+    fn new(deck: usize, mix: &Mix) -> Self {
+        let (beats, epoch) = (mix.beats, mix.epochs[deck]);
+        Self { deck, epoch, beats, checked: false, nudged: None, eased: None }
+    }
+
+    fn set(&mut self, decks: &Decks, stretch: f64) {
+        if !set_stretch(decks, self.deck, self.epoch, stretch) {
+            self.beats = None;
+        }
+    }
+
+    fn step(&mut self, decks: &Decks, elapsed: f64, out: &Mpv, incoming: &Mpv) {
+        let Some(beats) = self.beats else { return };
+        if self.nudged.is_some_and(|end| Instant::now() >= end) {
+            self.nudged = None;
+            self.set(decks, beats.ratio);
+        }
+        if self.checked || elapsed < PHASE_CHECK {
+            return;
+        }
+        self.checked = true;
+        let (Some(a), Some(b)) = (position(out), position(incoming)) else { return };
+        let error = beats.error(a, b);
+        let phase = beats.correct(error);
+        tracing::info!(error_ms = error * 1000.0, ?phase, "dj beats");
+        match phase {
+            Phase::Together => {}
+            Phase::Nudge(speed, secs) => {
+                self.set(decks, speed);
+                self.nudged = Some(Instant::now() + Duration::from_secs_f64(secs));
+            }
+            Phase::Apart => {
+                self.set(decks, 1.0);
+                self.beats = None;
+            }
+        }
+    }
+
+    /// One step a second back to the song's own tempo. True once there.
+    fn ease(&mut self, decks: &Decks) -> bool {
+        if self.beats.is_none() {
+            return true;
+        }
+        if self.eased.is_some_and(|last| last.elapsed() < Duration::from_secs(1)) {
+            return false;
+        }
+        self.nudged = None;
+        self.eased = Some(Instant::now());
+        let speed = plan::ease(decks.dj.stretch(self.deck));
+        self.set(decks, speed);
+        if speed == 1.0 {
+            self.beats = None;
+        }
+        self.beats.is_none()
+    }
+}
+
+/// Move both volumes, and the speeds, until the mix is over. True when it was cut short.
+pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -> bool {
+    let (Some(out), Some(incoming)) = (decks.mpv(from), decks.mpv(1 - from)) else { return true };
+    let started = Instant::now();
+    let speed = decks.speed();
+    let mut tempo = Tempo::new(1 - from, mix);
+    loop {
+        std::thread::sleep(STEP);
+        if decks.fade_gen.load(Ordering::SeqCst) != gen {
+            return true;
+        }
+        let elapsed = started.elapsed().as_secs_f64();
+        let gone = (elapsed / mix.fade_out.min(fade).max(0.001)).min(1.0);
+        let come = (elapsed / fade.max(0.001)).min(1.0);
+        let mut old = landing((gone * FRAC_PI_2).cos().max(0.0), gone);
+        let new = (come * FRAC_PI_2).sin() * trim(mix.trim_db, come);
+        if let Some(secs) = mix.brake {
+            old *= brake(decks, from, out, speed, elapsed - style::BRAKE_AT * mix.fade_out, secs);
+        }
+        // The system adds both decks up: together they never go past full scale.
+        let sum = old * mix.peaks[from] + new * mix.peaks[1 - from];
+        let room = if sum > 1.0 { 1.0 / sum } else { 1.0 };
+        let _ = out.set_property("volume", decks.level(old * room));
+        let _ = incoming.set_property("volume", decks.level(new * room));
+        if old < 0.1 {
+            tempo.ease(decks);
+        } else {
+            tempo.step(decks, elapsed, out, incoming);
+        }
+        if come >= 1.0 && gone >= 1.0 {
+            return false;
+        }
+    }
+}
+
+/// After a mix that ran whole: the new song goes back to its own tempo, and then to no filters at
+/// all once it is past where they do anything.
+pub(crate) fn settle(decks: &Decks, from: usize, mix: &Mix) {
+    let deck = 1 - from;
+    let epoch = mix.epochs[deck];
+    let Some(mpv) = decks.mpv(deck) else { return };
+    let mut tempo = Tempo::new(deck, mix);
+    tempo.beats = tempo.beats.filter(|_| decks.dj.stretch(deck) != 1.0);
+    while decks.dj.owns(deck, epoch) {
+        let eased = tempo.ease(decks);
+        if eased && position(mpv).map_or(true, |pos| pos > mix.settled) {
+            return clear(decks, deck, Some(epoch));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The old song slowed to a stop, `at` seconds into the brake. Answers its level: the last moments
+/// of a stopping record go quiet.
+fn brake(decks: &Decks, deck: usize, out: &Mpv, speed: f64, at: f64, secs: f64) -> f64 {
+    // The speed is of what is decoded, heard a moment later.
+    let ahead = (at + BUFFERED) / secs;
+    if ahead > 0.0 {
+        let braked = {
+            let part = &mut decks.dj.parts.lock().unwrap()[deck];
+            std::mem::replace(&mut part.braked, true)
+        };
+        if !braked {
+            let _ = out.set_property("audio-pitch-correction", false);
+        }
+        let _ = out.set_property("speed", (speed * (1.0 - ahead)).max(0.02));
+    }
+    ((1.0 - at / secs) / 0.15).clamp(0.0, 1.0)
+}
+
+/// The end of a fade-out, eased so it reaches silence instead of stopping at it.
+fn landing(gain: f64, progress: f64) -> f64 {
+    let ease = smooth((progress - 0.6) / 0.4);
+    gain * (1.0 - ease + ease * gain)
+}
+
+/// A louder song comes in turned down and is let go to its own level.
+fn trim(db: f64, progress: f64) -> f64 {
+    10f64.powf(db * (1.0 - smooth((progress - 0.5) / 0.5)) / 20.0)
+}
+
+fn smooth(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// From 0 to 1, without the 1. `seed` is never 0.
+fn xorshift(seed: &mut u64) -> f64 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 7;
+    *seed ^= *seed << 17;
+    (*seed >> 11) as f64 / (1u64 << 53) as f64
+}

@@ -63,6 +63,8 @@ const TABLES: [(&str, &str); 13] = [
     ("auto_download_playlists", "1"),
 ];
 
+/// A guest starts with these too: one that tells what the user listens to also goes in `PERSONAL`
+/// (guest.rs). The same for [`WEB_KEYS`].
 const SETTINGS: &[&str] = &[
     "ambient_light",
     "animated_covers",
@@ -73,6 +75,7 @@ const SETTINGS: &[&str] = &[
     "crossfade",
     "crossfade_secs",
     "disabled_stream_clients",
+    "dj_transition",
     "download_on_like",
     "download_subfolders",
     "dsp",
@@ -170,6 +173,15 @@ fn setting_allowed(key: &str) -> bool {
 
 fn web_allowed(key: &str) -> bool {
     !forbidden(key) && WEB_KEYS.contains(&key)
+}
+
+/// A setting by its exact name, not one named per playlist.
+pub fn is_preference(key: &str) -> bool {
+    SETTINGS.contains(&key)
+}
+
+pub fn is_web_preference(key: &str) -> bool {
+    WEB_KEYS.contains(&key)
 }
 
 pub type Web = BTreeMap<String, String>;

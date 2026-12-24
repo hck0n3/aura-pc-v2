@@ -187,15 +187,17 @@ impl Host for AppHost {
         let db = &self.0.db;
         let text = |k: &str| db.get_setting(k).unwrap_or_default().trim().to_owned();
         let name = Some(text(NAME)).filter(|n| !n.is_empty()).unwrap_or_else(default_name);
+        // The guest's database has neither, and one typed as a guest would open the owner's room.
+        let guest = crate::guest::active();
         Config {
             server: text(SERVER),
-            code: text(CODE),
+            code: if guest { String::new() } else { text(CODE) },
             auto: on(&self.0, AUTO),
             handoff: on(&self.0, HANDOFF),
             library: on(&self.0, LIBRARY),
             name: name.chars().take(40).collect(),
             device_id: text(DEVICE_ID),
-            licence: crate::license::sync_identity(db),
+            licence: if guest { None } else { crate::license::sync_identity(db) },
         }
     }
 

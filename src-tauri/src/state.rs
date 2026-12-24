@@ -1,5 +1,6 @@
 //! App state: transport, player, db, and the queue/playback manager. context/11.
 
+mod dj;
 mod endless;
 pub mod likes;
 mod shuffle;
@@ -22,6 +23,7 @@ use player::Player;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
 
+pub(crate) use dj::{saved_dj, MEMORY as DJ_MEMORY, SETTING as DJ_SETTING};
 pub use smart_mix::SmartMix;
 
 use crate::account_push::{is_video_id, AccountPush};
@@ -92,6 +94,7 @@ pub struct AppState {
     /// One [`Self::apply_crossfade`] at a time. Each reads its input (the setting) inside its
     /// turn, so the last one to write is also the last one to read.
     crossfade_apply: Mutex<()>,
+    dj_songs: dj::Songs,
     /// mpv's on-disk audio cache dir (context/14) — wiped by the settings "Clear caches" action.
     pub(crate) cache_dir: std::path::PathBuf,
     /// OS media integration (MPRIS/SMTC/NowPlaying). `None` if it failed to init. context/16.
@@ -693,6 +696,7 @@ impl AppState {
             queue: Mutex::new(QueueState::default()),
             playback_effects: Mutex::new(()),
             crossfade_apply: Mutex::new(()),
+            dj_songs: dj::Songs::default(),
             auth: tokio::sync::Mutex::default(),
             reload_mutex: tokio::sync::Mutex::default(),
             resolving: Default::default(),
@@ -858,6 +862,8 @@ impl AppState {
         cookie: String,
         expect_account: Option<&str>,
     ) -> Result<SignInOutcome, String> {
+        // Every way in ends here, and a guest is never signed in.
+        crate::guest::refuse()?;
         // Validating a cookie already in hand: a 401 here is the answer, not something to wait on
         // a heal for. `refresh_session` also reaches `sign_in` while healing, and a wait there
         // would park the healing task on the heal it is performing, holding `auth` for the whole
@@ -2937,6 +2943,7 @@ impl AppState {
                 return false;
             }
         };
+        let req_for_dj = req.clone();
         self.queue.lock().await.loaded(req);
         drop(pending);
         drop(load_guard);
@@ -2960,6 +2967,9 @@ impl AppState {
         );
         // A broadcast's picture is segment bases too (#424), so there is no 720p file to pair.
         self.attach_video(&item.video_id, item.is_video && !data.live, &play_u);
+        if !data.live {
+            self.dj_handed(&item, &play_u, &req_for_dj, data.loudness_db);
+        }
         {
             let mut q = self.queue.lock().await;
             q.current_client = Some(data.stream_client.clone());
@@ -3255,6 +3265,7 @@ impl AppState {
         q.lookahead_client = Some(data.stream_client.clone());
         q.lookahead_loudness_db = Some(data.loudness_db);
         q.lookahead_playback_ping = data.playback_ping.clone();
+        let req_for_dj = req.clone();
         q.karaoke_next = Some(req);
         q.karaoke_next2 = req2;
         let engine_model = self.karaoke_engine().map(|e| e.model());
@@ -3271,6 +3282,7 @@ impl AppState {
                 data.is_video,
                 data.is_episode,
             );
+            self.dj_handed(qi, &url, &req_for_dj, data.loudness_db);
             // Resolved now, minutes early, so the picture is there the moment the track starts.
             self.attach_video(&qi.video_id, qi.is_video, &url);
         }
@@ -5841,7 +5853,9 @@ fn merge_radio(
 /// stops both call sites before they skip anything, because neither says anything about the track.
 fn skip_reason(e: &ResolveError) -> &'static str {
     match e {
-        ResolveError::UploadUnavailable(_) | ResolveError::SignInRequired(_) => "sign-in needed",
+        ResolveError::UploadUnavailable(_)
+        | ResolveError::SignInRequired(_)
+        | ResolveError::GuestSignIn => "sign-in needed",
         _ => "unavailable",
     }
 }
@@ -6243,10 +6257,10 @@ pub fn saved_volume(db: &Db) -> i64 {
     v.filter(|v| (0..=100).contains(v)).unwrap_or(100)
 }
 
-/// Crossfade length in seconds, or `None` when it's off. Experimental, so off unless asked for,
-/// and clamped to the range the settings slider offers in case the stored value predates it.
+/// Crossfade length in seconds, or `None` when it's off. The DJ mix is one too, with the same
+/// length. Experimental, so off unless asked for, and clamped to the range the settings slider offers in case the stored value predates it.
 pub fn saved_crossfade(db: &Db) -> Option<f64> {
-    if db.get_setting("crossfade").as_deref() != Some("true") {
+    if db.get_setting("crossfade").as_deref() != Some("true") && !dj::saved_dj(db) {
         return None;
     }
     let secs = db.get_setting("crossfade_secs").and_then(|s| s.parse::<f64>().ok());

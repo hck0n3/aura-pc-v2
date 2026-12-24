@@ -68,6 +68,7 @@
 	import { auth, initApp, np, pageCover, playback, prefs, toast, ui } from '$lib/player.svelte';
 	import { diagnostics, isLocalId, noteSoftLike } from '$lib/api';
 	import { copyText } from '$lib/clipboard';
+	import { rescueCovers } from '$lib/coverrescue';
 	import { video } from '$lib/video.svelte';
 	import { initWin, windowCorners } from '$lib/win.svelte';
 	import { initZoom } from '$lib/zoom.svelte';
@@ -236,6 +237,7 @@
 	// The custom app icon (#173) is a file on disk, so the titlebar has to ask Rust for it.
 	if (browser) loadAppIcon();
 
+	onMount(rescueCovers);
 	// Wire the Tauri event bridge once for the whole app; teardown on destroy. Check for an update
 	// on every app open (silent unless one exists).
 	onMount(() => {

@@ -563,6 +563,8 @@
 			"lastfm_primary_strict_hint": "“Future y Metro Boomin” se scrobblea como “Future”. Los dúos con “y” en el nombre también quedan acortados.",
 			"crossfade": "Crossfade",
 			"crossfade_hint": "Desvanece el final de cada pista al inicio de la siguiente. Ejecuta un segundo decodificador de audio cuando las pistas se superponen, así que usa un poco más de memoria.",
+			"dj": "Transición DJ",
+			"dj_hint": "La canción que termina sale con un efecto (filtro, eco, reverberación, freno o repetición) mientras la siguiente entra sin graves, como en una mesa de DJ, y al mismo ritmo cuando las dos lo permiten. También al cambiar de canción a mano.",
 			"crossfade_duration": "Duración del crossfade",
 			"crossfade_duration_hint": "Las pistas cortas tienen un desvanecimiento más breve, para que nunca comience uno antes de que termine el anterior.",
 			"crossfade_seconds": "{secs}s",
@@ -2352,5 +2354,19 @@
 		"cancel": "Cancelar",
 		"songs": "{count} canciones",
 		"songs_one": "1 canción"
+	},
+	"guest": {
+		"mode": "Modo invitado",
+		"exit": "Salir del modo invitado",
+		"enter_hint": "Un perfil nuevo que no toca tu cuenta ni tus recomendaciones",
+		"exit_hint": "Volver a tu perfil y a tu cuenta",
+		"badge": "Invitado",
+		"not_available": "No disponible en modo invitado",
+		"not_available_hint": "El modo invitado nunca usa las cuentas, los dispositivos ni las copias del dueño.",
+		"enter_body": "Aura se abrirá como un perfil nuevo, sin tu cuenta, tu historial, tus me gusta ni tus recomendaciones. Sí podrá escuchar tus descargas, pero no borrarlas. Nada de lo que se escuche como invitado llega a tu perfil ni a tu cuenta, y se borra al salir. La música se detendrá y la app se reiniciará.",
+		"exit_body": "Vuelves a tu perfil y a tu cuenta tal como los dejaste. Todo lo del invitado (historial, me gusta, listas, canciones sin conexión y recomendaciones) se borrará. Tus descargas siguen intactas. La música se detendrá y la app se reiniciará.",
+		"enter_confirm": "Entrar",
+		"exit_confirm": "Salir",
+		"needs_account": "Estás en el modo invitado, que nunca usa tu cuenta, y YouTube pide una para esta canción. Sal del modo invitado para escucharla con tu cuenta."
 	}
 }
