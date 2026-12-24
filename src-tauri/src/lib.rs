@@ -17,6 +17,7 @@ mod karaoke;
 mod karaoke_model;
 mod karaoke_runtime;
 mod lastfm;
+mod license;
 mod listenbrainz;
 mod local;
 mod lyrics;
@@ -1122,6 +1123,10 @@ pub fn run() {
                 lastfm::ScrobbleConfig::load(&db),
             );
 
+            // Decided from what is stored before anything can play; the server is asked below.
+            let license = license::License::new(db.clone(), handle.clone());
+            app.manage(license.clone());
+
             let app_state = Arc::new(AppState::new(
                 it,
                 clients,
@@ -1132,8 +1137,10 @@ pub fn run() {
                 cache_dir.clone(),
                 media,
                 lastfm,
+                license.clone(),
             ));
             app.manage(app_state.clone());
+            license.spawn();
 
             app_state.set_auto_pause_enabled(
                 app_state.db.get_setting("auto_pause_other_audio").as_deref() == Some("true"),
@@ -1379,6 +1386,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(only_ui(tauri::generate_handler![
+            commands::license_status,
+            commands::license_check,
+            commands::license_start_demo,
+            commands::license_activate,
+            commands::license_link_start,
+            commands::license_link_stop,
             commands::search,
             commands::search_all,
             commands::search_suggestions,

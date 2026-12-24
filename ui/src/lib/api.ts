@@ -1436,3 +1436,60 @@ export const onMatugenThemeChanged = (cb: (css: string | null) => void): Promise
 	listen<string | null>('matugen-theme-changed', (event) => cb(event.payload));
 export const startMatugenWatcher = () => invoke<void>('start_matugen_watcher');
 export const stopMatugenWatcher = () => invoke<void>('stop_matugen_watcher');
+
+// --- License (license.rs) -------------------------------------------------------------------
+export type LicenseState =
+	| 'first_run'
+	| 'demo'
+	| 'demo_expired'
+	| 'active'
+	| 'expired'
+	| 'needs_connection'
+	| 'device_blocked';
+export interface LicenseSnapshot {
+	state: LicenseState;
+	/** Whether the app opens and plays. */
+	entitled: boolean;
+	demoDaysLeft: number;
+	/** Last four characters of the key this computer holds. The key itself never leaves Rust. */
+	keyHint: string | null;
+}
+/** What the server said about an activation. */
+export type LicenseStatus =
+	| 'active'
+	| 'ended'
+	| 'invalid_key'
+	| 'device_mismatch'
+	| 'email_mismatch'
+	| 'network_error';
+export interface LicenseLinkCode {
+	code: string;
+	/** The QR as an SVG path in a `qrSide` × `qrSide` viewBox, quiet zone included. */
+	qrPath: string;
+	qrSide: number;
+	ttlMs: number;
+}
+export interface LicenseLinkEvent {
+	code: string;
+	step: 'waiting' | 'disconnected' | 'expired' | 'used' | 'invalid' | 'received' | 'done';
+	/** The phone's model. */
+	from?: string;
+	/** Absent when the phone had no license to send. */
+	license?: LicenseStatus;
+	/** Absent when the phone sent no Google session. */
+	signedIn?: boolean;
+}
+export const licenseStatus = () => invoke<LicenseSnapshot>('license_status');
+/** Asks the server now. */
+export const licenseCheck = () => invoke<LicenseSnapshot>('license_check');
+/** `false` when the server could not be reached. */
+export const licenseStartDemo = () => invoke<boolean>('license_start_demo');
+/** An empty key retries the one Rust already holds (`keyHint`) with this email. */
+export const licenseActivate = (key: string, email: string) =>
+	invoke<LicenseStatus>('license_activate', { key, email });
+export const licenseLinkStart = () => invoke<LicenseLinkCode>('license_link_start');
+export const licenseLinkStop = () => invoke<void>('license_link_stop');
+export const onLicenseChanged = (cb: (s: LicenseSnapshot) => void): Promise<UnlistenFn> =>
+	listen<LicenseSnapshot>('license-changed', (e) => cb(e.payload));
+export const onLicenseLink = (cb: (e: LicenseLinkEvent) => void): Promise<UnlistenFn> =>
+	listen<LicenseLinkEvent>('license-link', (e) => cb(e.payload));

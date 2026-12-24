@@ -43,6 +43,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	['data', null, [['settings.tabs.data', 'settings.tabs.data_hint']]],
 	['about', null, [['settings.tabs.about', 'settings.tabs.about_hint']]],
 
+	['general', 'settings.sections.license', [['settings.general.license']]],
 	['general', 'settings.sections.language', [['settings.general.language', 'settings.general.language_hint']]],
 	['general', 'settings.sections.activity', [['player.history', 'settings.playback.play_history_hint']]],
 	[

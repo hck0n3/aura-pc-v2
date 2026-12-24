@@ -18,6 +18,48 @@ use crate::state::{
 };
 
 type St<'a> = State<'a, Arc<AppState>>;
+type Lic<'a> = State<'a, Arc<crate::license::License>>;
+
+// --- license (license.rs) -------------------------------------------------------------------
+
+/// The license as last decided, without asking the server.
+#[tauri::command]
+pub fn license_status(license: Lic<'_>) -> crate::license::Snapshot {
+    license.snapshot()
+}
+
+/// Ask the server now ("Retry", "I already paid").
+#[tauri::command]
+pub async fn license_check(license: Lic<'_>) -> Result<crate::license::Snapshot, String> {
+    Ok(license.check().await)
+}
+
+/// `false` when the server could not be reached.
+#[tauri::command]
+pub async fn license_start_demo(license: Lic<'_>) -> Result<bool, String> {
+    Ok(license.start_demo().await)
+}
+
+/// An empty `key` retries the one a phone sent or the one stored, with this email.
+#[tauri::command]
+pub async fn license_activate(
+    license: Lic<'_>,
+    key: String,
+    email: String,
+) -> Result<license::backend::Status, String> {
+    Ok(license.activate(&key, &email).await)
+}
+
+/// A new code for the phone to scan. What happens to it arrives as `license-link` events.
+#[tauri::command]
+pub async fn license_link_start(license: Lic<'_>) -> Result<crate::license::LinkCode, String> {
+    license.start_link().ok_or_else(|| "qr".into())
+}
+
+#[tauri::command]
+pub fn license_link_stop(license: Lic<'_>) {
+    license.stop_link();
+}
 
 /// `record_history`: true only for a query the user submitted. A typeahead preview passes false and
 /// goes out unauthenticated, so half-typed prefixes never reach the account's search history (#203).

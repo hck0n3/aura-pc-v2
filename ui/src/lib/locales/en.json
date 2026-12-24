@@ -586,7 +586,8 @@
 			"report": "Report a problem",
 			"whats_new": "What's new",
 			"colors": "Colors",
-			"interface": "Interface"
+			"interface": "Interface",
+			"license": "License"
 		},
 		"general": {
 			"language": "Interface language",
@@ -613,7 +614,11 @@
 			"proxy_hint": "Route all network requests through a custom proxy server.",
 			"proxy_placeholder": "http://host:port (blank = none)",
 			"stream_clients": "Stream clients",
-			"stream_clients_hint": "Turn a client off to skip it when resolving streams. Overridden by the {var} env var."
+			"stream_clients_hint": "Turn a client off to skip it when resolving streams. Overridden by the {var} env var.",
+			"license": "Aura license",
+			"license_active": "Active. Key ending in {hint}.",
+			"license_demo": "Free trial: {days} days left.",
+			"license_manage": "Activate or change"
 		},
 		"themes": {
 			"interface_font": "Interface font",
@@ -1505,5 +1510,53 @@
 			"not_found": "Couldn’t find that on YouTube Music.",
 			"cooldown": "YouTube Music asked Aura to slow down, so imports are paused until {time}. Everything found so far is saved."
 		}
+	},
+	"license": {
+		"activated": "Aura license activated on this computer.",
+		"sign_in_failed": "Your phone's Google session could not be confirmed. Sign in from the account menu.",
+		"first_run_title": "Welcome to Aura",
+		"first_run_body": "Use the license you already have in Aura on your phone or TV, or try it free for 3 days.",
+		"demo_expired_title": "Your trial has ended",
+		"demo_expired_body": "The 3-day trial is over. To keep using Aura you need a subscription. If you already have one, activate it here.",
+		"expired_title": "Subscription expired",
+		"expired_body": "Your subscription is not active. Renew it to keep using Aura.",
+		"needs_connection_title": "Connect to the internet",
+		"needs_connection_body": "Aura needs to verify your subscription. Connect to the internet to continue.",
+		"device_blocked_title": "License in use on another device",
+		"device_blocked_body": "Without the purchase email, a license works on one device at a time. Enter the email you bought it with to use it on up to 3.",
+		"activate_title": "Activate your license",
+		"activate_body": "The same license works in Aura on your phone, your TV and this computer.",
+		"qr_title": "With your phone",
+		"qr_body": "Scan this code with the camera, or open Aura on your phone: Settings, Accounts, Sign in on the TV.",
+		"qr_type": "No camera? Type this code there",
+		"new_code": "New code",
+		"link_connecting": "Connecting…",
+		"link_waiting": "Waiting for your phone. The code lasts 2 minutes.",
+		"link_disconnected": "Connection lost. Trying again…",
+		"link_expired": "The code expired.",
+		"link_used": "This code was already used.",
+		"link_invalid": "The code did not work. Try a new one.",
+		"link_received": "Received from {device}. Setting up…",
+		"link_done": "Your phone answered.",
+		"key_title": "With your license key",
+		"key_label": "License key",
+		"key_saved": "Saved key ending in {hint}",
+		"email_label": "Purchase email (optional)",
+		"email_hint": "With the email you bought it with, the license works on up to 3 devices.",
+		"activate": "Activate",
+		"checking": "Checking…",
+		"subscribe": "Subscribe",
+		"renew": "Renew on Gumroad",
+		"already_paid": "I already paid",
+		"not_paid_yet": "The payment has not shown up yet. If you already paid, wait a moment and try again.",
+		"try_demo": "Try it free (3 days)",
+		"prices": "Monthly {monthly}, quarterly {quarterly}, semiannual {semiannual} or yearly {yearly}, plus taxes. You choose the plan when paying. It renews on its own until you cancel it. No refunds.",
+		"problem_ended": "This subscription is cancelled or expired. Renew it on Gumroad.",
+		"problem_invalid_key": "Invalid key. Check that you copied all of it.",
+		"problem_device_mismatch": "This key is already in use on another device. To use it on several, enter the email you bought it with.",
+		"problem_full": "This license is already on as many devices as it allows. A device frees its place after 2 days without using Aura.",
+		"problem_email_mismatch": "That is not the email this license was bought with.",
+		"problem_network_error": "Could not reach the license server. Check your connection and try again.",
+		"problem_no_license": "Your phone has no Aura license to share. Type your key here."
 	}
 }
