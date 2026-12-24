@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
+use aura_reco::dislikes::Kind;
 use innertube::SongItem;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
@@ -24,6 +25,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use super::registers::{self as reg, Facts, Key, Ledger, PlaylistIds, Reg, Row, SongMeta, Targets};
 use super::{host, now_ms};
 use crate::db::Db;
+use crate::taste;
+
+mod shuffle;
 
 const BATCH: usize = 200;
 /// The oldest server that keeps a library.
@@ -46,6 +50,8 @@ pub enum Event {
     Message(Value),
     /// Something in the library may have changed here.
     Changed,
+    /// A song counted as heard in a shuffled list here.
+    Heard(Value),
     /// The user's answer to the removals held back.
     Resolve {
         apply: bool,
@@ -58,6 +64,8 @@ pub enum Out {
     Status(Value),
     /// Another device changed what this one shows.
     Applied,
+    /// Another device moved the shuffle of a list on.
+    ShuffleMoved,
 }
 
 pub struct Library {
@@ -78,6 +86,8 @@ pub struct Library {
     refused: HashSet<String>,
     state: &'static str,
     synced_at: i64,
+    /// The room was asked for its shuffle memory and has not answered.
+    shuffle_asked: bool,
 }
 
 impl Library {
@@ -99,6 +109,7 @@ impl Library {
             refused: HashSet::new(),
             state: "off",
             synced_at: 0,
+            shuffle_asked: false,
         }
     }
 
@@ -168,6 +179,7 @@ impl Library {
                 self.in_flight.clear();
                 self.refused.clear();
                 if self.room.is_some() {
+                    self.ask_shuffle();
                     if lib < MIN_SERVER_LIB {
                         self.state = "outdated";
                     } else {
@@ -188,11 +200,13 @@ impl Library {
                     "lib_state" => self.state_page(&m)?,
                     "lib_ops" => self.pull(),
                     "lib_ack" => self.ack(&m)?,
+                    "shuffle" | "shuffle_full" => self.shuffle_message(&m)?,
                     _ => {}
                 }
             }
             Event::Message(_) => {}
             Event::Changed => self.look()?,
+            Event::Heard(change) => self.shuffle_heard(&change),
             Event::Resolve { apply } => self.resolve(apply)?,
         }
         Ok(())
@@ -215,6 +229,7 @@ impl Library {
         self.unseen =
             reg::local_ops(&current, &self.ledger, 0).into_iter().map(|r| r.key).collect();
         if self.connected {
+            self.ask_shuffle();
             self.pull();
         }
         Ok(())
@@ -463,9 +478,20 @@ impl Library {
 /// The listen's second as the phone names it: the wall clock read as UTC.
 const WALL: &str = "CAST(strftime('%s', played_at, 'unixepoch', 'localtime') AS INTEGER)";
 
+const DISLIKES: [(&str, Kind); 6] = [
+    ("song", Kind::Song),
+    ("artist", Kind::Artist),
+    ("album", Kind::Album),
+    ("playlist", Kind::Playlist),
+    ("softsong", Kind::SoftSong),
+    ("softartist", Kind::SoftArtist),
+];
+
 /// Everything this computer has, as facts. A song's description is read only when the others have
 /// not been told about it.
 fn read_library(db: &Db, ids: &PlaylistIds, known: &Ledger) -> rusqlite::Result<Facts> {
+    // Before the connection is held: these take it themselves.
+    let (likes, disliked) = (db.liked_songs(), taste::dislikes(db));
     let mut conn = db.conn();
     let tx = conn.transaction()?;
     let mut facts = Facts::new();
@@ -480,6 +506,19 @@ fn read_library(db: &Db, ids: &PlaylistIds, known: &Ledger) -> rusqlite::Result<
             facts.insert(key, reg::encode_song(&meta));
         }
     };
+
+    for (json, _) in &likes {
+        let Ok(SongItem { video_id: id, .. }) = serde_json::from_str(json) else { continue };
+        if host::travels(&id) {
+            facts.insert(format!("lk:{id}"), reg::ON.into());
+            describe(&id, json, &mut facts);
+        }
+    }
+    for (set, kind) in DISLIKES {
+        for id in disliked.set(kind).iter().filter(|id| reg::syncable(id)) {
+            facts.insert(format!("dk:{set}:{id}"), reg::ON.into());
+        }
+    }
 
     // A playlist made here gets the id it will travel under the first time it is looked at.
     let unnamed: Vec<i64> = tx
@@ -594,6 +633,7 @@ fn write_library(
     }
     let mut targets = Targets::new(rows, before, after);
     let mut reorder: Vec<String> = Vec::new();
+    let mut tastes: Vec<(&Reg, Option<Kind>, String)> = Vec::new();
     let mut linked = false;
     for (r, key) in todo {
         if reg::rank(&r.key) > 1 && !std::mem::replace(&mut linked, true) {
@@ -692,7 +732,12 @@ fn write_library(
                 )?;
             }
             Key::Song(_) | Key::Link(_) => {}
-            Key::Like(_) | Key::Dislike { .. } | Key::Other => {
+            // After the rest: they are kept by `taste`, which takes the connection itself.
+            Key::Like(id) => tastes.push((r, None, id)),
+            Key::Dislike { set, id } => {
+                tastes.push((r, DISLIKES.iter().find(|(s, _)| *s == set).map(|d| d.1), id));
+            }
+            Key::Other => {
                 if r.value != reg::OFF {
                     unplaced.insert(r.key.clone());
                 }
@@ -725,6 +770,38 @@ fn write_library(
         }
     }
     tx.commit()?;
+    drop(conn);
+    for (r, kind, id) in tastes {
+        let on = r.value != reg::OFF;
+        let json = song_json(&id);
+        let item = json.as_deref().and_then(|j| serde_json::from_str::<SongItem>(j).ok());
+        changed += 1;
+        match (kind, item) {
+            (None, Some(item)) if on => taste::like(db, &item, r.ts),
+            (None, None) if on => {
+                unplaced.insert(r.key.clone());
+            }
+            (None, _) => db.set_liked(&id, None),
+            (Some(Kind::Song), Some(item)) if on => {
+                let same = taste::same_song(&item.title, Some(&item.artists));
+                let name = taste::HiddenName {
+                    title: item.title,
+                    subtitle: Some(item.artists).filter(|a| !a.is_empty()),
+                    thumbnail: item.thumbnail,
+                };
+                taste::remember_name(db, Kind::Song, &id, &name);
+                taste::edit_dislikes(db, |d| d.dislike_song(&id, same));
+            }
+            (Some(kind), _) if on => taste::edit_dislikes(db, |d| d.add(kind, &id)),
+            (Some(kind), _) => {
+                taste::edit_dislikes(db, |d| d.remove(kind, &id));
+                if kind == Kind::Artist {
+                    // Taken back over there: a later undo here must not bring the likes back.
+                    taste::forget_drop(db, &id);
+                }
+            }
+        }
+    }
     Ok((changed > 0, unplaced))
 }
 
@@ -832,6 +909,20 @@ impl Db {
         self.conn().query_row(sql, [id], |r| r.get(0)).optional().ok().flatten()
     }
 
+    /// The list here that travels under `key`: its own name, or the YouTube playlist it copies.
+    fn synced_list(&self, key: &str) -> Option<i64> {
+        let sql = "SELECT s.local_id FROM devsync_playlists s
+             JOIN local_playlists p ON p.id = s.local_id WHERE s.sync_id = ?1";
+        let own = self.conn().query_row(sql, [key], |r| r.get(0)).optional().ok().flatten();
+        own.or_else(|| self.synced_copy(key))
+    }
+
+    /// The name a list here has on the other devices.
+    fn synced_name(&self, local: i64) -> Option<String> {
+        let sql = "SELECT COALESCE(browse_id, sync_id) FROM devsync_playlists WHERE local_id = ?1";
+        self.conn().query_row(sql, [local], |r| r.get(0)).optional().ok().flatten()
+    }
+
     /// Playlists here that are copies of one the signed-in account already lists.
     pub fn synced_duplicates(&self) -> HashSet<i64> {
         let conn = self.conn();
@@ -855,6 +946,7 @@ mod tests {
     struct Room {
         items: HashMap<String, (Reg, i64)>,
         seq: i64,
+        laps: HashMap<String, (i64, Vec<Value>)>,
     }
 
     impl Room {
@@ -884,6 +976,25 @@ mod tests {
                         ids.push(op[3].clone());
                     }
                     json!({ "t": "lib_ack", "ids": ids })
+                }
+                "shuffle_get" => {
+                    let items: Vec<_> = self
+                        .laps
+                        .iter()
+                        .map(|(c, (e, ids))| json!({ "ctx": c, "epoch": e, "ids": ids }))
+                        .collect();
+                    json!({ "t": "shuffle_full", "items": items })
+                }
+                "shuffle" => {
+                    let ctx = m["ctx"].as_str().unwrap().to_owned();
+                    let (epoch, ids) = self.laps.entry(ctx).or_default();
+                    let theirs = m["epoch"].as_i64().unwrap();
+                    assert!(theirs >= *epoch);
+                    if theirs > *epoch {
+                        (*epoch, *ids) = (theirs, Vec::new());
+                    }
+                    ids.extend(m["add"].as_array().unwrap().iter().cloned());
+                    json!({ "t": "shuffle_ack" })
                 }
                 t => panic!("{t}"),
             }
@@ -1026,6 +1137,76 @@ mod tests {
             (a.lists(), b.lists()),
             (vec!["Newer: s1 s2".into()], vec!["Newer: s1 s2".into()])
         );
+    }
+
+    #[test]
+    fn likes_and_dislikes_travel_both_ways() {
+        let (mut a, mut b, mut room) = (pc(), pc(), Room::default());
+        let song = |id: &str| SongItem {
+            video_id: id.into(),
+            title: format!("Title {id}"),
+            artists: "Someone".into(),
+            ..SongItem::default()
+        };
+        taste::like(&a.db, &song("s1"), 1_000);
+        taste::like(&a.db, &song("s2"), 2_000);
+        taste::edit_dislikes(&a.db, |d| {
+            d.dislike_song("bad", None);
+            d.add(Kind::Artist, "UC1");
+            d.add(Kind::SoftSong, "meh");
+        });
+        a.sync(&mut room);
+        b.sync(&mut room);
+        let likes: Vec<String> =
+            taste::likes(&b.db).into_iter().map(|l| l.song.title).collect::<Vec<_>>();
+        assert_eq!(likes.len(), 2);
+        assert!(likes.contains(&"Title s1".to_owned()));
+        let there = taste::dislikes(&b.db);
+        assert!(there.songs.contains("bad") && there.artists.contains("UC1"));
+        assert!(there.soft_songs.contains("meh"));
+
+        b.db.set_liked("s1", None);
+        taste::edit_dislikes(&b.db, |d| d.remove(Kind::Artist, "UC1"));
+        b.sync(&mut room);
+        a.sync(&mut room);
+        assert_eq!(a.db.liked_ids(), HashSet::from(["s2".to_owned()]));
+        assert!(!taste::dislikes(&a.db).artists.contains("UC1"));
+    }
+
+    #[test]
+    fn a_shuffled_list_goes_on_where_another_device_left_it() {
+        let (mut a, mut b, mut room) = (pc(), pc(), Room::default());
+        let l = a.db.create_local_playlist("L", 1).unwrap();
+        a.add(l, &["s1", "s2", "s3"]);
+        a.sync(&mut room);
+        b.sync(&mut room);
+        let here = format!("PL:LOCALPLAYLIST:{l}");
+        let there = format!("PL:LOCALPLAYLIST:{}", b.id("L"));
+        let heard = |d: &Pc, ctx: &str| {
+            let lap = d.db.shuffle_lap(ctx);
+            (lap.epoch, lap.ids)
+        };
+        // One while connected, one while not.
+        let epoch = a.db.shuffle_mark(&here, "s1").unwrap();
+        let change = json!({ "ctx": here, "epoch": epoch, "add": ["s1"], "last": "s1" });
+        a.lib.handle(Event::Heard(change)).unwrap();
+        a.sync(&mut room);
+        a.offline();
+        a.db.shuffle_mark(&here, "s2").unwrap();
+        a.sync(&mut room);
+        b.offline();
+        b.sync(&mut room);
+        assert_eq!(heard(&b, &there), (0, vec!["s1".into(), "s2".into()]));
+        assert_eq!(room.laps.len(), 1);
+
+        // The list starts over there, and so it does here.
+        b.offline();
+        b.db.shuffle_restart(&there).unwrap();
+        b.db.shuffle_mark(&there, "s3").unwrap();
+        b.sync(&mut room);
+        a.offline();
+        a.sync(&mut room);
+        assert_eq!(heard(&a, &here), (1, vec!["s3".into()]));
     }
 
     #[test]

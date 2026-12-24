@@ -201,6 +201,11 @@ impl Host for AppHost {
         let _ = self.0.app.emit("playlists-synced", ());
     }
 
+    fn shuffle_moved(&self) {
+        let moved = serde_json::json!({ "remote": true });
+        let _ = self.0.app.emit(super::SHUFFLE_CHANGED, moved);
+    }
+
     fn connect(&self, url: String) -> Boxed<Result<Socket, String>> {
         Box::pin(connect(url))
     }

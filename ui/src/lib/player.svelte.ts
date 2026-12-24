@@ -20,6 +20,7 @@ import { currentLocale, pushLocaleToRust, t } from './i18n.svelte';
 import { friendlyNetError, isUnreachable } from './neterr';
 import { whenBackOnline } from './reconnect';
 import { parseScrobbleConfig } from './scrobble';
+import { shuffleProgress } from './shufflememory';
 
 export const playback = $state({
 	now: null as NowPlaying | null,
@@ -1500,7 +1501,7 @@ function landRecent(sourceId?: string | null) {
  * `continuation` (the playlist page's next-page token) hands the rest of a long playlist to the
  * backend to walk in the background, so playback starts on the tracks already loaded.
  */
-export function playFrom(
+export async function playFrom(
 	source: BrowseItem,
 	items: SongItem[],
 	start: number | null,
@@ -1508,6 +1509,13 @@ export function playFrom(
 	shuffle?: boolean,
 	continuation?: string
 ) {
+	if (shuffle && sourceId && !(await askShuffleMemory(sourceId, items, !!continuation))) return;
+	startFrom(source, sourceId);
+	return api.playPlaylist(items, start, sourceId, source.title, shuffle, continuation);
+}
+
+/** What every play from a list does besides playing it. */
+function startFrom(source: BrowseItem, sourceId?: string) {
 	// No source id (On Repeat) or the queue already playing from it: no queue change to wait for.
 	if (!sourceId || playback.queue.sourceId === sourceId) {
 		pendingRecent = null;
@@ -1516,8 +1524,49 @@ export function playFrom(
 	pl.touchPick(personal, source.id);
 	savePersonal();
 	openPlayer();
-	return api.playPlaylist(items, start, sourceId, source.title, shuffle, continuation);
 }
+
+/**
+ * Shuffling a list that was left halfway: carry on without repeating what already played, or start
+ * over? Answers false when the question is dismissed, and then nothing plays. `more`: the list has
+ * pages that aren't loaded, so its length isn't known.
+ */
+async function askShuffleMemory(sourceId: string, items: SongItem[], more: boolean) {
+	const lap = await api.shuffleHeard(sourceId, items).catch(() => []);
+	const progress = shuffleProgress(lap, items, more);
+	if (!progress.heard || progress.heard === progress.total) return true;
+	const answer = await new Promise<ShuffleAnswer>((answer) => {
+		ui.shuffleMemory?.answer(null);
+		ui.shuffleMemory = { ...progress, answer };
+	});
+	if (answer === 'restart') await api.restartShuffle(sourceId, items).catch(() => {});
+	return answer !== null;
+}
+
+/**
+ * The smart mix of a list: shuffled, with new songs that fit it woven in and marked in the queue.
+ * `items` is the whole list. With nothing to suggest the list plays shuffled, and says so.
+ */
+export async function playSmartMix(source: BrowseItem, items: SongItem[], sourceId: string) {
+	if (!items.length) return;
+	toast(t('discover.mix.making'));
+	try {
+		const mix = await api.playSmartMix(items, sourceId, source.title);
+		startFrom(source, sourceId);
+		if (!mix.suggestions) {
+			toast(t('discover.mix.none'));
+			await api.playPlaylist(items, null, sourceId, source.title, true);
+		} else toast.success(mix.own ? t('discover.mix.started') : t('discover.mix.all_heard'));
+	} catch (e) {
+		toast.error(String(e));
+	}
+}
+
+/** Tell the radar which artists are saved on this machine. The account's it reads by itself. */
+export const followSavedArtists = () =>
+	api.followInRadar(
+		personal.saved.filter((s) => s.kind === 'artist').map((s) => ({ id: s.id, name: s.title }))
+	);
 
 /**
  * "Play next" / "Add to queue" from any surface (song menus, card menus, page headers). One
@@ -1568,8 +1617,17 @@ export async function startRadio(
 	}
 }
 
+/** `null`: dismissed. */
+export type ShuffleAnswer = 'continue' | 'restart' | null;
+
 // Transient UI state for write actions.
 export const ui = $state({
+	/** The "you've already heard part of this list" question. No `total`: the length isn't known. */
+	shuffleMemory: null as {
+		heard: number;
+		total?: number;
+		answer: (a: ShuffleAnswer) => void;
+	} | null,
 	addSongs: null as SongItem[] | null, // add-to-playlist picker target(s), full items for optimistic appends
 	newPlaylist: null as { songs: SongItem[] } | null, // the create-playlist dialog, and what to add to it
 	addPending: false, // one playlist batch at a time, even after the picker closes
@@ -1890,6 +1948,7 @@ export function notePlaylistAdd(playlistId: string, songs: SongItem[]) {
 		added_by: undefined,
 		added_by_avatars: undefined,
 		autoplay: undefined,
+		suggested: undefined,
 		queued: undefined,
 		queued_end: undefined,
 		queued_from: undefined
@@ -2205,6 +2264,7 @@ export function initApp(mini = false): () => void {
 	// point, prunes shortcuts for music that was deleted while the app was closed.
 	scanLocal();
 	loadBlocked();
+	followSavedArtists().catch(() => {});
 	// Seed the Listen Together state (server URL, any active room after a UI reload).
 	return teardown;
 }

@@ -5,6 +5,7 @@ members = [
     "crates/player",
     "crates/karaoke",
     "crates/license",
+    "crates/reco",
     "src-tauri",
 ]
 

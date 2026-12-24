@@ -344,7 +344,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-const UI_SETTINGS: [&str; 34] = [
+const UI_SETTINGS: [&str; 35] = [
     "dsp_profiles",
     "audio_device",
     "volume",
@@ -379,6 +379,7 @@ const UI_SETTINGS: [&str; 34] = [
     "crossfade",
     "crossfade_secs",
     "locale",
+    "radar_notifications",
 ];
 
 /// Resolve the music video for `video_id` and hand back a `auravideo://` URL the player view
@@ -391,7 +392,7 @@ pub async fn video_stream(
     video_id: String,
     max_height: i32,
 ) -> Result<Option<String>, String> {
-    if crate::local::is_local_song(&video_id) {
+    if crate::local::off_youtube(&video_id) {
         return Ok(None);
     }
     // Already resolved and still live: the loopback URL is a pure function of the videoId, so

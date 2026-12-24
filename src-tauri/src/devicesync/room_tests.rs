@@ -87,6 +87,11 @@ async fn fake_room() -> String {
                             let t = if sent { "cmd_ok" } else { "cmd_fail" };
                             let _ = tx.send(json!({ "t": t, "cmd": m["cmd"] }).to_string());
                         }
+                        "shuffle_get" => {
+                            let full = json!({ "t": "shuffle_full", "items": [] });
+                            let _ = tx.send(full.to_string());
+                        }
+                        "shuffle" => room.others(&me, &m),
                         "lib_push" => {
                             let ops = m["ops"].as_array().unwrap();
                             room.library.extend(ops.iter().cloned());
@@ -215,6 +220,7 @@ impl Host for FakeHost {
         self.notices.lock().unwrap().push(notice);
     }
     fn library_applied(&self) {}
+    fn shuffle_moved(&self) {}
     fn connect(&self, url: String) -> Boxed<Result<Socket, String>> {
         Box::pin(host::connect(url))
     }
@@ -332,6 +338,15 @@ async fn the_library_goes_through_the_same_link() {
     .await;
     let settled = |h: &FakeHost| h.status.lock().unwrap()["library"]["pending"] == 0;
     until("nothing left to send", || settled(&pc) && settled(&phone)).await;
+
+    // Likes and the shuffle's memory go through the real server's rules too.
+    let item = innertube::SongItem { video_id: "liked".into(), ..Default::default() };
+    crate::taste::like(&pc.db, &item, 1);
+    pc.tell(Event::LibraryChanged);
+    until("the like arrives", || phone.db.liked_ids().contains("liked")).await;
+    let heard = json!({ "ctx": "OL:PLx", "epoch": 1, "add": ["s001"], "last": "s001" });
+    pc.tell(Event::ShuffleHeard(heard));
+    until("the heard song arrives", || phone.db.shuffle_lap("OL:PLx").ids == ["s001"]).await;
 }
 
 // One test, in order: `USER_START` is the process's.

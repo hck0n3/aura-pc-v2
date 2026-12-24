@@ -75,6 +75,8 @@ pub trait Host: Send + Sync + 'static {
     fn notice(&self, notice: Notice);
     /// Another device changed the playlists or the history here.
     fn library_applied(&self);
+    /// Another device moved the shuffle of a list on.
+    fn shuffle_moved(&self);
     fn connect(&self, url: String) -> Boxed<Result<Socket, String>>;
 }
 
@@ -209,6 +211,7 @@ enum Event {
     },
     QueueUnconfirmed(u64),
     LibraryChanged,
+    ShuffleHeard(Value),
     ResolveHeld {
         apply: bool,
     },
@@ -249,7 +252,10 @@ pub fn redirect(order: Order) -> bool {
     remote
 }
 
-/// The playlists or the history changed here (db.rs).
+/// What the no-repeat shuffle announces (state/shuffle.rs).
+const SHUFFLE_CHANGED: &str = "shuffle-memory-changed";
+
+/// The playlists, the likes or the history changed here (db.rs, taste.rs).
 pub fn library_changed() {
     emit(Event::LibraryChanged);
 }
@@ -286,6 +292,13 @@ pub fn status() -> Value {
 pub fn spawn(state: std::sync::Arc<crate::state::AppState>) {
     let app = state.app.clone();
     let db = state.db.clone();
+    state.app.listen(SHUFFLE_CHANGED, |e| {
+        // The `remote` ones are this module's own, for the pages on screen.
+        match serde_json::from_str::<Value>(e.payload()) {
+            Ok(change) if change["remote"] != true => emit(Event::ShuffleHeard(change)),
+            _ => {}
+        }
+    });
     let host = std::sync::Arc::new(host::AppHost(state));
     let (tx, rx) = unbounded_channel();
     if EVENTS.set(tx.clone()).is_err() {
@@ -474,6 +487,7 @@ impl<H: Host> Engine<H> {
         match ev {
             Event::Refresh => self.reconfigure(),
             Event::LibraryChanged => self.tell_library(library::Event::Changed),
+            Event::ShuffleHeard(change) => self.tell_library(library::Event::Heard(change)),
             Event::ResolveHeld { apply } => {
                 self.tell_library(library::Event::Resolve { apply });
             }
@@ -482,6 +496,7 @@ impl<H: Host> Engine<H> {
             }
             Event::Library(library::Out::Status(s)) => self.library_status = s,
             Event::Library(library::Out::Applied) => self.host.library_applied(),
+            Event::Library(library::Out::ShuffleMoved) => self.host.shuffle_moved(),
             Event::Poke => {
                 if self.connected && !std::mem::replace(&mut self.poked, true) {
                     self.later(POKE_SETTLE, Event::Report);
@@ -607,7 +622,9 @@ impl<H: Host> Engine<H> {
                 self.published = None;
                 self.settle(true).await;
             }
-            "lib_state" | "lib_ops" | "lib_ack" => self.tell_library(library::Event::Message(m)),
+            "lib_state" | "lib_ops" | "lib_ack" | "shuffle" | "shuffle_full" => {
+                self.tell_library(library::Event::Message(m))
+            }
             "devices" => self.set_devices(&m["devices"]),
             "now" => {
                 self.heard(&m["state"]);

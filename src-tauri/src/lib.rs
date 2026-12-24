@@ -9,6 +9,7 @@ mod commands;
 mod db;
 mod devicesync;
 mod diagnostics;
+mod discover;
 mod hotkeys;
 mod http;
 mod import;
@@ -25,6 +26,7 @@ mod lyrics;
 mod matugen;
 mod media;
 mod mini;
+mod music_facts;
 #[cfg(target_os = "linux")]
 mod nativevideo;
 #[cfg(windows)]
@@ -40,6 +42,7 @@ mod state;
 mod stats;
 #[cfg(target_os = "windows")]
 mod taskbar;
+mod taste;
 mod tray;
 mod videoproxy;
 mod watchtime;
@@ -92,16 +95,15 @@ fn spawn_heap_trimmer() {
 /// keeps whole previous documents alive; this is a SvelteKit SPA doing client-side routing, so it
 /// never gets a back/forward navigation to restore and that memory is pure waste.
 ///
-/// **Subsystems.** Audio is libmpv's job and the UI has no `<audio>`, `AudioContext`,
-/// `getUserMedia` or WebGL anywhere in it (only 2D canvas, in `theme.svelte.ts`), yet every web
+/// **Subsystems.** Audio is libmpv's job and the UI has no `<audio>` or WebGL anywhere in it (only 2D canvas, in `theme.svelte.ts`), yet every web
 /// process boots the media and 3D stacks regardless: GStreamer, libLLVM and Mesa's gallium are all
 /// mapped into it. Measured A/B in `cargo tauri dev`, same build otherwise, home feed loaded:
 /// **259 MiB → 247 MiB** PSS at T+180s (236 → 223 at T+60s).
 ///
 /// `media` is the one exception, and only the main window passes `true`: the player view draws a
-/// `<video>` for music videos (plan 031). That is a plain `<video src>`, so `mediasource`,
-/// `media_stream`, `media_capabilities`, `encrypted_media`, `webaudio`, `webrtc` and `webgl` all
-/// stay off. The mini player has no video surface, so it keeps the whole media stack off. WebGL
+/// `<video>` for music videos (plan 031), and names a song by the microphone (`media_stream` and
+/// `webaudio`). The video is a plain `<video src>`, so `mediasource`, `media_capabilities`,
+/// `encrypted_media`, `webrtc` and `webgl` all stay off. The mini player has no video surface, so it keeps the whole media stack off. WebGL
 /// comes back on in the main window only while the ambient light is on ([`set_webgl`]).
 ///
 /// Applies to one webview, because WebKit settings are per-view: the main window and the mini
@@ -136,10 +138,11 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
             settings.set_enable_page_cache(false);
             settings.set_enable_media(media);
             settings.set_enable_mediasource(false);
-            settings.set_enable_media_stream(false);
+            // The microphone, for naming the song playing in the room: only the main window asks.
+            settings.set_enable_media_stream(media);
             settings.set_enable_media_capabilities(false);
             settings.set_enable_encrypted_media(false);
-            settings.set_enable_webaudio(false);
+            settings.set_enable_webaudio(media);
             settings.set_enable_webrtc(false);
             settings.set_enable_webgl(false);
             settings.set_enable_html5_database(false); // WebSQL. localStorage is a separate switch.
@@ -160,6 +163,9 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
             // live, so it needs no restart.
             features_off(&settings, &[b"SpeculationRulesPrefetch"]);
         }
+        if media {
+            allow_microphone(&webview);
+        }
         heal_lost_release(&webview);
     });
     match res {
@@ -168,6 +174,25 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
         }
         Err(e) => tracing::warn!(label, error = %e, "webkit tuning failed (continuing)"),
     }
+}
+
+/// WebKitGTK refuses the microphone unless the app answers for the user; Windows and macOS ask them
+/// on their own. The page only opens it from the "listen" button, and never the camera.
+#[cfg(target_os = "linux")]
+fn allow_microphone(webview: &webkit2gtk::WebView) {
+    use webkit2gtk::glib::prelude::Cast;
+    use webkit2gtk::{
+        PermissionRequestExt, UserMediaPermissionRequest, UserMediaPermissionRequestExt, WebViewExt,
+    };
+    webview.connect_permission_request(|_, request| {
+        match request.downcast_ref::<UserMediaPermissionRequest>() {
+            Some(media) if media.is_for_audio_device() && !media.is_for_video_device() => {
+                request.allow();
+                true
+            }
+            _ => false,
+        }
+    });
 }
 
 /// Turns WebKit runtime features off by identifier. Returns whether any was on.
@@ -1224,6 +1249,8 @@ pub fn run() {
                 });
             }
 
+            tauri::async_runtime::spawn(discover::radar::watch(app_state.clone()));
+
             // First-run visitorData bootstrap, off the startup path. `set_visitor_data` writes
             // through the shared session (Arc<RwLock>), so the orchestrator's InnerTube clone sees
             // it; resolves degrade gracefully (no PoToken) until it lands. context/04 §A.
@@ -1571,6 +1598,27 @@ pub fn run() {
             commands::device_sync_resolve,
             commands::device_sync_take,
             commands::device_sync_send,
+            discover::shuffle_heard,
+            discover::restart_shuffle,
+            discover::play_smart_mix,
+            discover::remove_suggestions,
+            discover::keep_suggestion,
+            discover::get_radar,
+            discover::refresh_radar,
+            discover::follow_in_radar,
+            discover::kept_stations,
+            discover::browse_stations,
+            discover::search_stations,
+            discover::station_countries,
+            discover::play_station,
+            discover::favorite_station,
+            discover::recognize_song,
+            discover::find_song,
+            discover::recognized_songs,
+            discover::forget_recognized,
+            discover::plan_playlist_edit,
+            discover::my_taste,
+            discover::correct_taste,
         ]))
         .on_window_event(|window, event| {
             // Close-to-tray: ✕ hides the main window and playback keeps running; real quit is

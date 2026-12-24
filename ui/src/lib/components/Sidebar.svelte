@@ -10,6 +10,7 @@
 		Home01Icon,
 		Search01Icon,
 		LibraryIcon,
+		DiscoverCircleIcon,
 		Settings01Icon,
 		Sun01Icon,
 		Moon02Icon,
@@ -50,6 +51,7 @@
 		{ href: '/', label: t('nav.home'), icon: Home01Icon },
 		{ href: '/search', label: t('nav.search'), icon: Search01Icon },
 		{ href: '/library', label: t('nav.library'), icon: LibraryIcon },
+		{ href: '/discover', label: t('discover.title'), icon: DiscoverCircleIcon },
 		{ href: '/stats', label: t('nav.stats'), icon: Chart02Icon }
 	]);
 	const isActive = (href: string) =>
