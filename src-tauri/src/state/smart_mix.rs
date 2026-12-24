@@ -190,7 +190,7 @@ impl AppState {
     }
 
     /// Up to `limit` songs the user doesn't have, related to several songs of the list.
-    async fn songs_that_fit(
+    pub async fn songs_that_fit(
         &self,
         list: &[SongItem],
         own: &[SongItem],
@@ -217,7 +217,8 @@ impl AppState {
         let lanes = tokio::time::timeout(SEARCH_LIMIT, related).await.unwrap_or_default();
         let mut found = blend(lanes.into_iter().flatten().collect());
         self.keep_new(&mut found, list);
-        if found.len() < limit && !super::is_local_playlist(source_id) {
+        let online = !source_id.is_empty() && !super::is_local_playlist(source_id);
+        if found.len() < limit && online {
             let more = self.it.playlist_suggestions(client, source_id, None);
             if let Ok(Ok(mut page)) = tokio::time::timeout(SEARCH_LIMIT, more).await {
                 for item in &mut page.items {

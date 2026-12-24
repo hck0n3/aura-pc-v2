@@ -1632,7 +1632,7 @@
 			"apply": "Aplicar cambios",
 			"back": "Pedir otra cosa",
 			"applied": "Playlist actualizada",
-			"busy": "La IA está ocupada ahora mismo. Tu playlist no cambió; inténtalo más tarde.",
+			"busy": "El servidor de IA está ocupado ahora y tu playlist no cambió. Cambios como \"quita las versiones en vivo\", \"quita las de Queen\" o \"añade 5 canciones parecidas\" no lo necesitan.",
 			"unclear": "La IA no propuso ningún cambio. Prueba a decirlo de otra forma.",
 			"first": "La IA lee las primeras {count} canciones",
 			"example_1": "Quita las versiones en vivo",

@@ -1,6 +1,8 @@
 //! "Edit this playlist by asking": the AI reads the numbered songs and answers with which to take
 //! out and which to add. What it says is only a proposal, the page shows it before anything
 //! changes. When it fails nothing happens: a wrong edit is worse than none.
+//!
+//! Most wishes never reach the AI: this computer reads them itself (`local_edit`).
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -9,6 +11,7 @@ use innertube::SongItem;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use super::local_edit::{self, Add};
 use super::recognize::find;
 use crate::state::AppState;
 
@@ -54,6 +57,11 @@ pub async fn plan(state: &AppState, songs: &[SongItem], wish: &str) -> Result<Pl
     if wish.trim().is_empty() || read == 0 {
         return Err("unclear");
     }
+    if let Some(edit) = local_edit::read(wish, songs, MAX_ADDED) {
+        if let Some(plan) = here(state, songs, edit).await {
+            return Ok(plan);
+        }
+    }
     let answer = tokio::time::timeout(BUDGET, ask(&songs[..read], wish)).await;
     let edit = answer.map_err(|_| "busy")?.ok_or("busy")?;
     let edit = parse(&edit, read).ok_or("unclear")?;
@@ -77,6 +85,39 @@ pub async fn plan(state: &AppState, songs: &[SongItem], wish: &str) -> Result<Pl
         return Err("unclear");
     }
     Ok(plan)
+}
+
+/// The plan for a wish read here. `None` when a song it asks for can't be found.
+async fn here(state: &AppState, songs: &[SongItem], edit: local_edit::Edit) -> Option<Plan> {
+    let mut plan = Plan { remove: edit.remove, ..Plan::default() };
+    let mut there: HashSet<String> = songs.iter().map(|s| s.video_id.clone()).collect();
+    for add in &edit.add {
+        let (wanted, found) = match add {
+            Add::Song(title, artist) => {
+                (1, find(state, title, artist).await.ok()?.into_iter().collect())
+            }
+            Add::Of(artist, count) => (*count, songs_of(state, artist).await?),
+            Add::Alike(count) => (*count, state.songs_that_fit(songs, songs, "", *count).await),
+        };
+        if found.is_empty() {
+            return None;
+        }
+        let new = found.into_iter().filter(|s| there.insert(s.video_id.clone())).take(wanted);
+        let before = plan.add.len();
+        plan.add.extend(new.map(|s| SongItem { suggested: None, ..s }));
+        plan.skipped += wanted - (plan.add.len() - before);
+    }
+    (!plan.remove.is_empty() || !plan.add.is_empty()).then_some(plan)
+}
+
+/// The artist's songs, the most played first.
+async fn songs_of(state: &AppState, artist: &str) -> Option<Vec<SongItem>> {
+    let client = state.clients.get(innertube::METADATA_CLIENT)?;
+    let page = state.it.search_songs(client, artist, false).await.ok()?;
+    let theirs = |s: &SongItem| {
+        s.artists.split([',', '&']).any(|a| aura_reco::request::artist::same_name(a.trim(), artist))
+    };
+    Some(page.items.into_iter().filter(theirs).collect())
 }
 
 async fn ask(songs: &[SongItem], wish: &str) -> Option<String> {

@@ -5,6 +5,7 @@
 mod ai_edit;
 mod fingerprint;
 pub mod live_radio;
+mod local_edit;
 mod my_taste;
 pub mod radar;
 pub mod recognize;

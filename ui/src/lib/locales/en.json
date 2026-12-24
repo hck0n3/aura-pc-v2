@@ -1632,7 +1632,7 @@
 			"apply": "Apply changes",
 			"back": "Ask for something else",
 			"applied": "Playlist updated",
-			"busy": "The AI is busy right now. Your playlist hasn't changed; try again later.",
+			"busy": "The AI server is busy right now and your playlist hasn't changed. Edits like \"remove the live versions\", \"remove the ones by Queen\" or \"add 5 songs like these\" don't need it.",
 			"unclear": "The AI didn't propose any change. Try saying it another way.",
 			"first": "The AI reads the first {count} songs",
 			"example_1": "Remove the live versions",

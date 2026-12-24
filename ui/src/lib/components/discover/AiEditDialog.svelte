@@ -85,7 +85,8 @@
 						<HugeiconsIcon icon={adds ? PlusSignIcon : MinusSignIcon} class="h-3.5 w-3.5" />
 					</span>
 					<span class="min-w-0 truncate">
-						{song.title}<span class="text-muted-foreground"> · {song.artists}</span>
+						{song.title}
+						<span class="text-muted-foreground">· {song.artists}</span>
 					</span>
 				</li>
 			{/each}
