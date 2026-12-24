@@ -8,6 +8,9 @@
 //! owner's next start and before a new guest begins. Caches of public data (streams, lyrics models,
 //! discographies) stay shared.
 //!
+//! The guest can also play what the owner has downloaded, from the owner's own files, which they
+//! can't delete (`Db::lend_downloads`).
+//!
 //! The license is the computer's, not the profile's: it is read from the owner's database.
 //!
 //! The page keeps the theme, but also pins and recents, in localStorage, and both profiles have the
@@ -179,6 +182,7 @@ fn enter(data_dir: &Path, owner: &Db, web: &Web) -> Result<(), String> {
     for (key, value) in guest_settings(owner.all_settings()) {
         db.set_setting(&key, &value);
     }
+    owner.lend_downloads(&db).map_err(|e| e.to_string())?;
     // The picked app icon is part of how the app looks.
     let _ = std::fs::copy(data_dir.join("app-icon.png"), guest_dir.join("app-icon.png"));
     write_json(&data_dir.join(OWNER_WEB), web)?;
