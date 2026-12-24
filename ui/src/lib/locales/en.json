@@ -2235,6 +2235,31 @@
 			"no_new_songs": "The smart queue found no new songs to continue (it never repeats what you have already played), so the queue has ended.",
 			"artist_hidden": "Can't play: this artist is in «Do not recommend». Turn it off on their page to listen.",
 			"account_not_told": "YouTube did not accept one of your likes or changes. It is still saved on this computer."
+		},
+		"steer": {
+			"following": "Following: {style}",
+			"christian": "Christian",
+			"detecting": "Detecting style…",
+			"detected": "Exact style (detected)",
+			"similar": "Similar styles",
+			"any": "Any style",
+			"change_to": "Change to",
+			"style_hint": "Change the style the queue follows",
+			"not_christian": "It's not Christian",
+			"is_christian": "It's Christian",
+			"rebuild_christian": "Change the queue to Christian",
+			"rebuild_secular": "Change the queue to secular",
+			"moment": "Moment: {moment}",
+			"moments": {
+				"exercise": "Workout",
+				"party": "Party",
+				"focus": "Focus",
+				"relax": "Relax"
+			},
+			"moment_remove": "Remove",
+			"moment_hint": "Change the moment the queue follows",
+			"related": "Related",
+			"nothing_new": "That radio has no new songs for this queue"
 		}
 	},
 	"request": {

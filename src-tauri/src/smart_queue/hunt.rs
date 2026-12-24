@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use aura_reco::artist_faith::Sources;
 use aura_reco::collection_continuation as collection;
-use aura_reco::exact_style::Site;
+use aura_reco::exact_style::{holds_style, Site};
 use aura_reco::genre_lane::{self, Genres};
 use aura_reco::seed_song_faith::{secular_past, Chosen, Known, SeedSongFaith};
 use aura_reco::style_continuity::MIN_MATCHES;
@@ -69,6 +69,16 @@ struct Hunt {
     seed: Option<String>,
     pages: Vec<Vec<SongItem>>,
     cursor: Option<RadioCursor>,
+    /// The mood whose songs are being judged now.
+    mood: Option<String>,
+    /// The mood these songs came from.
+    title: Option<String>,
+    /// Where the listener steered the queue to has nothing left: back to what it started from.
+    let_go: bool,
+    /// How often the queue had been made again when the batch began.
+    rebuilds: u32,
+    /// It was made again while this looked for songs of the other faith.
+    rebuilt: bool,
 }
 
 impl SmartQueue {
@@ -83,7 +93,7 @@ impl SmartQueue {
             return Found::default();
         }
         if let Some(songs) = self.next_page(mem, &view).await {
-            return Found { songs, left_the_style: false };
+            return Found { songs, ..Found::default() };
         }
         let mut hunt = Hunt {
             q: self.clone(),
@@ -101,6 +111,11 @@ impl SmartQueue {
             seed: None,
             pages: Vec::new(),
             cursor: None,
+            mood: None,
+            title: None,
+            let_go: false,
+            rebuilds: mem.state().rebuilds,
+            rebuilt: false,
         };
         hunt.study_collection().await;
         let songs = hunt.cascade().await;
@@ -114,8 +129,10 @@ impl SmartQueue {
             }
             return Found::default();
         };
-        let left = hunt.style_left && !std::mem::replace(&mut st.told_style_left, true);
-        Found { songs, left_the_style: left }
+        let left = hunt.style_left
+            && self.mood().is_none()
+            && !std::mem::replace(&mut st.told_style_left, true);
+        Found { songs, left_the_style: left, title: hunt.title }
     }
 
     /// The radio this queue continues with, already read up to `token`.
@@ -132,10 +149,15 @@ impl SmartQueue {
 
     /// The next page of the radio that is playing.
     async fn next_page(self: &Arc<Self>, mem: &Arc<QueueMemory>, view: &View) -> Landed {
-        let mut cursor = mem.state().radio.clone().filter(|r| r.token.is_some())?;
+        let (mut cursor, rebuilds) = {
+            let st = mem.state();
+            (st.radio.clone().filter(|r| r.token.is_some())?, st.rebuilds)
+        };
         let page = self.radio_next(&mut cursor).await;
         // A page that did not answer is not asked for again: the cascade follows.
-        mem.state().radio = Some(cursor);
+        if !mem.move_radio(rebuilds, cursor) {
+            return None;
+        }
         let page = page.ok()?;
         let playing = song_of(view.current());
         let heard = self.heard(&view.items).await;
@@ -176,6 +198,7 @@ impl SmartQueue {
             search: true,
             language_only: false,
             parked: view.parked,
+            mood: None,
             heard: &heard,
             playing: &playing,
         };
@@ -183,6 +206,9 @@ impl SmartQueue {
             page = styled;
         }
         let page = self.in_order(mem, view, page, &heard, &Shape::default()).await;
+        if mem.state().rebuilds != rebuilds {
+            return None;
+        }
         self.land(mem, page)
     }
 
@@ -207,6 +233,7 @@ impl SmartQueue {
             search: false,
             language_only: false,
             parked: false,
+            mood: None,
             heard: &heard,
             playing: &seed,
         };
@@ -269,7 +296,8 @@ impl SmartQueue {
         let mut done = mem.study.subscribe();
         let _ = tokio::time::timeout(STUDY_WAIT, done.wait_for(|d| *d)).await;
         let disliked = taste::dislikes(&self.db);
-        if songs.is_empty() || mem.is_replaced() || disliked.artists.contains(&id) {
+        let moved_on = mem.is_replaced() || self.steered(mem);
+        if songs.is_empty() || moved_on || disliked.artists.contains(&id) {
             return Vec::new();
         }
 
@@ -401,7 +429,7 @@ impl SmartQueue {
     }
 
     /// These go to the end of the queue, unless another queue has taken its place.
-    fn land(&self, mem: &QueueMemory, items: Vec<SongItem>) -> Landed {
+    pub(super) fn land(&self, mem: &QueueMemory, items: Vec<SongItem>) -> Landed {
         if items.is_empty() || mem.is_replaced() {
             return None;
         }
@@ -424,7 +452,17 @@ impl Hunt {
 
     /// The last sources have nothing to say about a queue held to one artist.
     fn may_search(&self) -> bool {
-        self.mem.wanted.artist.is_none() && !self.stale()
+        self.mem.wanted.artist.is_none() && (self.let_go || !self.steered()) && !self.stale()
+    }
+
+    fn steered(&self) -> bool {
+        self.q.steered(&self.mem)
+    }
+
+    /// The next batch is about what the queue started from.
+    fn as_it_started(&mut self) {
+        self.mood = None;
+        self.mem.state().off_context = false;
     }
 
     async fn study_collection(&mut self) {
@@ -558,7 +596,7 @@ impl Hunt {
         landed = self.own_file_singer(true).await;
         let holds = {
             let st = self.mem.state();
-            !st.style_hold_spent && st.session.holds_style(st.added.len())
+            !st.style_hold_spent && holds_style(&st.session.held_styles(), st.added.len())
         };
         if landed.is_none() && holds {
             landed = self.search_more().await;
@@ -583,6 +621,27 @@ impl Hunt {
                 self.keep_radio(None);
             }
         }
+        if landed.is_none() && !self.lock_spent && self.steered() && !self.stale() {
+            landed = self.let_go_of_the_steer().await;
+        }
+        landed
+    }
+
+    async fn let_go_of_the_steer(&mut self) -> Landed {
+        let chip = self.mem.state().session.chip.take().is_some();
+        self.let_go = true;
+        self.relax = 0;
+        let mut landed = None;
+        if chip {
+            self.mem.state().chip = None;
+            landed = self.radios().await;
+        }
+        if landed.is_none() {
+            landed = self.last_sources().await;
+        }
+        if landed.is_none() {
+            landed = self.autoplay(2).await;
+        }
         landed
     }
 
@@ -597,15 +656,44 @@ impl Hunt {
         if self.stale() {
             return None;
         }
-        let mut landed = self.artist_catalogue().await;
+        let mut landed = if self.rebuilt { self.search_more().await } else { None };
+        if landed.is_none() {
+            landed = self.mood_songs().await;
+        }
+        if landed.is_none() {
+            landed = self.artist_catalogue().await;
+        }
         if landed.is_none() && !self.lock_spent {
-            landed = self.context_radio().await;
-            if landed.is_none() {
-                landed = self.song_radio().await;
-            }
-            if landed.is_none() {
-                landed = self.related().await;
-            }
+            landed = self.radios().await;
+        }
+        landed
+    }
+
+    async fn radios(&mut self) -> Landed {
+        let mut landed = self.context_radio().await;
+        if landed.is_none() {
+            landed = self.song_radio().await;
+        }
+        if landed.is_none() {
+            landed = self.related().await;
+        }
+        landed
+    }
+
+    /// The songs of the mood the listener has open on the Home page.
+    async fn mood_songs(&mut self) -> Landed {
+        let mood = self.q.mood()?;
+        self.mem.state().off_context = true;
+        let Ok(songs) = self.q.songs_of_mood(&mood).await else {
+            self.failed = true;
+            return None;
+        };
+        self.mood = Some(mood.title.clone());
+        let landed = self.append(songs, HashMap::new(), false, true).await;
+        self.mood = None;
+        if landed.is_some() {
+            self.keep_radio(None);
+            self.title = Some(mood.title).filter(|t| !t.is_empty());
         }
         landed
     }
@@ -622,7 +710,8 @@ impl Hunt {
     /// Only the one artist the request asked for.
     async fn artist_catalogue(&mut self) -> Landed {
         let mem = self.mem.clone();
-        let artist = mem.wanted.artist.as_ref()?;
+        let artist = mem.wanted.artist.as_ref().filter(|_| !self.steered())?;
+        self.as_it_started();
         if self.catalogue.is_none() {
             match self.q.catalogue(artist).await {
                 Ok(songs) => self.catalogue = Some(songs),
@@ -656,6 +745,7 @@ impl Hunt {
         let cx = self.mem.context();
         if (cx.pool.is_empty() && cx.anchor.is_some_and(|a| is_youtube(&a.id)))
             || self.mem.wanted.artist.is_some()
+            || self.steered()
             || self.stale()
         {
             return None;
@@ -686,6 +776,7 @@ impl Hunt {
         if pool.len() <= 1 {
             return None;
         }
+        self.as_it_started();
         let taste = self.q.taste().await;
         let profile = lock(&self.mem.profile).clone();
         let steered = profile.as_ref().is_some_and(|p| p.active());
@@ -810,6 +901,7 @@ impl Hunt {
     }
 
     async fn song_radio(&mut self) -> Landed {
+        self.as_it_started();
         let mut seeds: Vec<String> = self.anchor_id().into_iter().collect();
         seeds.extend(self.fallback_seed().filter(|s| !seeds.contains(s)));
         for seed in seeds {
@@ -834,6 +926,7 @@ impl Hunt {
     }
 
     async fn related(&mut self) -> Landed {
+        self.as_it_started();
         let seed = self.fallback_seed()?;
         let Ok(songs) = self.q.related_songs(&seed).await else {
             self.failed = true;
@@ -857,6 +950,7 @@ impl Hunt {
         }
         let query =
             self.mem.state().session.continuation_query(Some(self.playing.title.as_str()))?;
+        self.as_it_started();
         let settled = self.mem.state().continuation_level == Some(1);
         let levels: &[u8] = match (&self.mem.context_id, settled) {
             (None, _) => &[0],
@@ -896,6 +990,7 @@ impl Hunt {
         }
         let seed = self.seed.clone()?;
         self.relax = level;
+        self.as_it_started();
         for n in 0..AUTOPLAY_PAGES {
             if self.stale() {
                 return None;
@@ -939,6 +1034,8 @@ impl Hunt {
         search: bool,
     ) -> Landed {
         let (q, mem) = (self.q.clone(), self.mem.clone());
+        let on_context = !mem.state().off_context;
+        self.rebuilds = mem.state().rebuilds;
         let parked = self.view.parked;
         let mut items = items;
         if weave {
@@ -958,10 +1055,10 @@ impl Hunt {
         }
 
         let cx = mem.context();
-        let profile = lock(&mem.profile).clone();
-        let pattern = profile.filter(|p| p.active() && !p.genre_share.is_empty());
+        let pattern = mem.profile().filter(|p| !p.genre_share.is_empty());
         let anchor = cx.anchor.clone().unwrap_or_else(|| self.playing.clone());
-        if pattern.is_some() || cx.anchor.is_some() {
+        let anchored = on_context && cx.anchor.is_some();
+        if pattern.is_some() || anchored {
             let (max, wait) = match pattern {
                 Some(_) => (PATTERN_ARTISTS, PATTERN_WAIT),
                 None => (ENRICH_ARTISTS, ENRICH_WAIT),
@@ -985,11 +1082,11 @@ impl Hunt {
                 })
             });
             items = drop_or_sink(inside, outside, ENOUGH_TO_DROP, &mut sunk);
-        } else if cx.anchor.is_some() {
+        } else if anchored {
             let (inside, outside) = q.lane_split(&items, &anchor);
             items = drop_or_sink(inside, outside, 2, &mut sunk);
         }
-        if self.in_collection() {
+        if on_context && self.in_collection() {
             items = self.fit_the_collection(items, &mut sunk);
         }
 
@@ -999,6 +1096,7 @@ impl Hunt {
             search,
             language_only: self.relax >= 2,
             parked,
+            mood: self.mood.as_deref(),
             heard: &self.heard,
             playing: &self.playing,
         };
@@ -1011,6 +1109,11 @@ impl Hunt {
         let off_style = if self.relax >= 2 { self.off_style(&items) } else { HashSet::new() };
         let shape = Shape { sunk, follow_pattern: pattern.is_some(), inherited };
         let items = q.in_order(&mem, &self.view, items, &self.heard, &shape).await;
+        if mem.state().rebuilds != self.rebuilds {
+            self.failed = true;
+            self.rebuilt = true;
+            return None;
+        }
         let landed = q.land(&mem, items);
         self.style_left |= landed.iter().flatten().any(|i| off_style.contains(&i.video_id));
         landed
@@ -1019,8 +1122,11 @@ impl Hunt {
     /// Those that are not of the style the queue is about.
     fn off_style(&self, items: &[SongItem]) -> HashSet<String> {
         let cx = self.mem.context();
-        let locked = self.mem.state().session.locked_styles.clone();
-        let styles = cx.requested.as_ref().map_or(locked, |t| t.styles.clone());
+        if self.steered() {
+            return HashSet::new();
+        }
+        let held = self.mem.state().session.held_styles();
+        let styles = cx.requested.as_ref().map_or(held, |t| t.styles.clone());
         if styles.is_empty() {
             return HashSet::new();
         }
@@ -1058,7 +1164,8 @@ impl Hunt {
         let exact: HashSet<String> =
             cx.pool.iter().filter_map(|s| facts.style_or_learned(s)).collect();
         let allowed = collection::allowed_styles(&styles, named.as_deref())
-            .filter(|a| !collection::label_hides_style(Some(a), named.as_deref(), Some(&exact)));
+            .filter(|a| !collection::label_hides_style(Some(a), named.as_deref(), Some(&exact)))
+            .filter(|_| self.mem.state().session.said_style.is_none());
         let own = cx.own_artists();
         let (fits, misfits) = items.into_iter().partition(|i| {
             let s = song_of(i);

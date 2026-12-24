@@ -2,6 +2,7 @@
 //! live half, run by hand, builds real queues.
 
 use aura_reco::ranking::Focus;
+use aura_reco::style_continuity::Override;
 use innertube::Session as Web;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
@@ -121,6 +122,66 @@ fn a_queue_that_was_replaced_knows_it() {
     assert!(first.is_replaced() && !q.memory().unwrap().is_replaced());
 }
 
+#[tokio::test]
+async fn an_opened_mood_steers_until_a_list_plays() {
+    let (q, _told) = queue();
+    let mood = || Some(Mood { params: "x".into(), title: "Party".into() });
+    let mem = radio_of(&q, &item("aaaaaaaaaaa", "Seed", "One"));
+    assert!(!q.steered(&mem));
+    q.set_mood(mood());
+    assert!(q.steered(&mem));
+    let next = radio_of(&q, &item("bbbbbbbbbbb", "Other", "Two"));
+    assert!(q.steered(&next), "a song's radio keeps it");
+    let pool = vec![item("ccccccccccc", "A", "One"), item("ddddddddddd", "B", "Two")];
+    let list = q.begin(Origin { pool, ..Origin::default() });
+    assert!(!q.steered(&list));
+}
+
+#[tokio::test]
+async fn the_corrected_style_is_shown_and_learnt() {
+    let (q, _told) = queue();
+    let seed = item("aaaaaaaaaaa", "Cumbia Sampuesana", "One");
+    let mem = radio_of(&q, &seed);
+    let before = q.steering(&mem).follow.expect("a preview");
+    assert_eq!(before.styles, ["cumbia"]);
+    q.say_style(&mem, Some(&seed), Some(Override::Exact("salsa".into())));
+    let after = q.steering(&mem);
+    let follow = after.follow.expect("a preview");
+    assert_eq!((follow.detected, follow.styles), (before.detected, vec!["salsa".to_owned()]));
+    assert_eq!(q.facts().artist_style(Some("One")).as_deref(), Some("salsa"));
+    assert!(after.styles.windows(2).any(|w| w[0].name < w[1].name));
+}
+
+#[tokio::test]
+async fn a_queue_that_is_not_christian_lets_go_of_the_singers_known_to_be() {
+    let (q, _told) = queue();
+    let seed = item("aaaaaaaaaaa", "Seed", "One");
+    let mem = radio_of(&q, &seed);
+    let tail = [item("bbbbbbbbbbb", "Praise", "Two"), item("ccccccccccc", "Song", "Three")];
+    mem.state().added.extend(tail.iter().map(|i| i.video_id.clone()));
+    crate::music_facts::record_user_faith(&q.db, "Two", true);
+    assert!(q.unfit(&mem, &seed, &tail).await.is_empty());
+    q.say_faith(&mem, false);
+    assert_eq!(q.unfit(&mem, &seed, &tail).await, HashSet::from(["bbbbbbbbbbb".to_owned()]));
+    assert_eq!(q.facts().faith_of_name("One"), Some(false));
+}
+
+#[tokio::test]
+async fn a_queue_made_again_drops_the_radio_it_was_reading() {
+    let (q, _told) = queue();
+    let mem = radio_of(&q, &item("aaaaaaaaaaa", "Seed", "One"));
+    q.continue_radio(&mem, "aaaaaaaaaaa", "RDAMVMaaaaaaaaaaa", Some("next".into()));
+    assert!(mem.has_next_page());
+    let (cursor, rebuilds) = {
+        let st = mem.state();
+        (st.radio.clone().unwrap(), st.rebuilds)
+    };
+    q.rebuild_for(&mem, true);
+    assert!(!mem.has_next_page());
+    assert!(!mem.move_radio(rebuilds, cursor), "a page asked for before is thrown away");
+    assert!(!mem.has_next_page());
+}
+
 /// `SMART_SEED=<videoId> cargo test live_queue -- --ignored --nocapture`
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks YouTube"]
@@ -163,6 +224,23 @@ async fn live_queue() {
     }
     let ids: HashSet<&String> = items.iter().map(|i| &i.video_id).collect();
     assert_eq!(ids.len(), items.len(), "nothing twice");
+    let chips = q.chips(&items[0].video_id).await;
+    println!("== radios: {chips:?}");
+    if let Some(chip) = chips.into_iter().find(|c| c.radio.is_some()) {
+        let label = chip.label.clone();
+        let view = View { at: 0, items: items.clone(), ..view(Vec::new()) };
+        let turned = q.turn_to(&mem, &view, Vec::new(), chip).await;
+        show(&format!("turned to {label}"), &turned.unwrap_or_default(), &mem);
+    }
+    let home = q.it.home(q.client(), None).await.expect("a home page");
+    if let Some(mood) = home.chips.first() {
+        println!("mood: {}", mood.title);
+        q.set_mood(Some(Mood { params: mood.params.clone(), title: mood.title.clone() }));
+        let mem = radio_of(&q, &items[0]);
+        let found = q.hunt(&mem, view(vec![items[0].clone()])).await;
+        show(&format!("the mood, named {:?}", found.title), &found.songs, &mem);
+        q.set_mood(None);
+    }
     let list = q.begin(Origin {
         pool: items[..items.len().min(12)].to_vec(),
         context_id: Some("VLtest".into()),

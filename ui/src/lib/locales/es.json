@@ -2236,6 +2236,31 @@
 			"no_new_songs": "La cola inteligente no encontró canciones nuevas para seguir (nunca repite lo que ya escuchaste), así que la cola terminó.",
 			"artist_hidden": "No se puede reproducir: el artista está en «No recomendar». Quítalo en su página para escucharlo.",
 			"account_not_told": "YouTube no aceptó uno de tus me gusta o cambios. En esta compu sigue guardado."
+		},
+		"steer": {
+			"following": "Siguiendo: {style}",
+			"christian": "cristiana",
+			"detecting": "Detectando estilo…",
+			"detected": "Estilo exacto (detectado)",
+			"similar": "Estilos parecidos",
+			"any": "Cualquier estilo",
+			"change_to": "Cambiar a",
+			"style_hint": "Cambiar el estilo que sigue la cola",
+			"not_christian": "No es cristiana",
+			"is_christian": "Es cristiana",
+			"rebuild_christian": "Cambiar la cola a cristiana",
+			"rebuild_secular": "Cambiar la cola a secular",
+			"moment": "Momento: {moment}",
+			"moments": {
+				"exercise": "Ejercicio",
+				"party": "Fiesta",
+				"focus": "Concentración",
+				"relax": "Relax"
+			},
+			"moment_remove": "Quitar",
+			"moment_hint": "Cambiar el momento que sigue la cola",
+			"related": "Relacionado",
+			"nothing_new": "Esa radio no tiene canciones nuevas para esta cola"
 		}
 	},
 	"request": {

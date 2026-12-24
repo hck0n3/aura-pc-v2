@@ -284,6 +284,14 @@ pub fn faith_sources(db: &Db, itunes_albums: &Genres) -> Sources {
     }
 }
 
+/// The listener said whether this artist is Christian. It counts more than any other source.
+pub fn record_user_faith(db: &Db, artist: &str, christian: bool) {
+    let artist = key(artist);
+    if !artist.is_empty() {
+        db.reco_put(USER_FAITH, &[(artist, christian.to_string())]);
+    }
+}
+
 /// Whether this artist's own page was read lately.
 pub fn is_studied(db: &Db, browse_id: &str) -> bool {
     let at = db.reco_get(STUDY, &format!("t:{browse_id}")).and_then(|v| v.parse::<i64>().ok());

@@ -1265,6 +1265,52 @@ export const likesOfArtist = (id: string | undefined, name: string) =>
 export const noteSoftLike = (videoId: string, source: 'playlist' | 'download' | 'share' | 'lyrics') =>
 	invoke<void>('note_soft_like', { videoId, source }).catch(() => {});
 export const queueReasons = () => invoke<Record<string, QueueReason>>('queue_reasons');
+
+/** What the listener says about the style the queue follows. */
+export type StyleSaid = { kind: 'exact'; style: string } | { kind: 'similar' } | { kind: 'any_style' };
+export type QueueMoment = 'exercise' | 'party' | 'focus' | 'relax';
+export type QueueFocus = 'FAMILIAR' | 'BALANCED' | 'DISCOVER';
+/** What the smart queue recognised, and what its last songs were held to. */
+export interface QueueFollow {
+	detected: string[];
+	styles: string[];
+	christian: boolean;
+	language: string | null;
+	override: StyleSaid | null;
+	fence: 'style' | 'family' | 'none';
+}
+/** A radio the queue can be turned to. */
+export interface QueueChip {
+	kind: 'related' | 'artist' | 'mix';
+	label: string;
+	radio: string | null;
+}
+export interface QueueSteering {
+	follow: QueueFollow | null;
+	moment: QueueMoment | null;
+	focus: QueueFocus;
+	/** Every style there is to choose from, from A to Z. */
+	styles: { id: string; name: string }[];
+	chip: QueueChip;
+}
+/** Null when nothing is steered: no queue, or autoplay is off. */
+export const queueSteering = () => invoke<QueueSteering | null>('queue_steering');
+export const queueChips = () => invoke<QueueChip[]>('queue_chips');
+/** `false`: that radio had nothing new, and the queue stays as it was. */
+export const turnQueue = (chip: QueueChip) => invoke<boolean>('turn_queue', { chip });
+/** Null goes back to the style Aura recognised. */
+export const setQueueStyle = (said: StyleSaid | null) => invoke<void>('set_queue_style', { said });
+/** `rebuild` makes the queue again that way, instead of only correcting what it follows. */
+export const setQueueFaith = (christian: boolean, rebuild: boolean) =>
+	invoke<void>('set_queue_faith', { christian, rebuild });
+export const setQueueMoment = (moment: QueueMoment | null) =>
+	invoke<void>('set_queue_moment', { moment });
+/** The mood chip chosen on Home, which the queue follows too. Nothing given: none. */
+export const setMood = (params?: string, title?: string) =>
+	invoke<void>('set_mood', { params, title });
+export const onQueueSteering = (cb: () => void): Promise<UnlistenFn> =>
+	listen('queue-steering', () => cb());
+
 export const onHiddenChanged = (cb: () => void): Promise<UnlistenFn> =>
 	listen('hidden-changed', () => cb());
 

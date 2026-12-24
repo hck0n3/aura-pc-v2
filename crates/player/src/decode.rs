@@ -4,6 +4,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use libmpv2::events::{Event, EventContext};
 use libmpv2::Mpv;
 
+/// How much of a track to decode, and into what.
+struct Part<'a> {
+    /// Where to begin, as mpv writes it: `-60` is a minute before the end.
+    start: Option<String>,
+    secs: Option<f64>,
+    rate: i64,
+    channels: &'static str,
+    format: &'static [&'static str],
+    header: bool,
+    /// mpv's `af`; empty for the sound as it is.
+    filters: &'a str,
+}
+
 /// Decodes any audio file or URL to a WAV file using a separate temporary libmpv instance.
 ///
 /// A separate instance is used because configuring mpv for PCM output (`ao=pcm`) alters
@@ -42,7 +55,55 @@ pub fn decode_file(
     cancel: &AtomicBool,
     opts: DecodeOptions,
 ) -> anyhow::Result<()> {
-    let DecodeOptions { filters, float, max_secs, progress } = opts;
+    let whole = Part {
+        start: None,
+        secs: opts.max_secs,
+        rate: 44_100,
+        channels: "stereo",
+        format: if opts.float { &["floatp", "float"] } else { &["s16"] },
+        header: true,
+        filters: opts.filters,
+    };
+    decode(input, out_wav, headers, cancel, &whole, opts.progress)
+}
+
+/// The samples a second [`decode_edge`] gives.
+pub const EDGE_RATE: u32 = 11_025;
+
+/// The first `secs` of a track, or its last ones, small and in mono: enough to study its rhythm.
+/// On an instance of its own too, so what is playing is never touched. `scratch` is written and
+/// removed again.
+pub fn decode_edge(
+    input: &str,
+    scratch: &Path,
+    headers: &std::collections::HashMap<String, String>,
+    cancel: &AtomicBool,
+    secs: f64,
+    from_end: bool,
+) -> anyhow::Result<Vec<i16>> {
+    let edge = Part {
+        start: from_end.then(|| format!("-{secs:.0}")),
+        secs: (!from_end).then_some(secs),
+        rate: i64::from(EDGE_RATE),
+        channels: "mono",
+        format: &["s16"],
+        header: false,
+        filters: "",
+    };
+    decode(input, scratch, headers, cancel, &edge, &mut |_| {})?;
+    let bytes = std::fs::read(scratch);
+    let _ = std::fs::remove_file(scratch);
+    Ok(bytes?.chunks_exact(2).map(|b| i16::from_ne_bytes([b[0], b[1]])).collect())
+}
+
+fn decode(
+    input: &str,
+    out_wav: &Path,
+    headers: &std::collections::HashMap<String, String>,
+    cancel: &AtomicBool,
+    part: &Part,
+    progress: &mut dyn FnMut(f64),
+) -> anyhow::Result<()> {
     let mpv = Mpv::new().map_err(|e| anyhow::anyhow!("{}", e))?;
 
     if let Some(ua) = headers.get("User-Agent").or_else(|| headers.get("user-agent")) {
@@ -68,16 +129,18 @@ pub fn decode_file(
     mpv.set_property("ao", "pcm").map_err(|e| anyhow::anyhow!("{}", e))?;
     let path_str = out_wav.to_str().ok_or_else(|| anyhow::anyhow!("invalid output path"))?;
     mpv.set_property("ao-pcm-file", path_str).map_err(|e| anyhow::anyhow!("{}", e))?;
-    mpv.set_property("ao-pcm-waveheader", "yes").map_err(|e| anyhow::anyhow!("{}", e))?;
-    mpv.set_property("audio-samplerate", 44100_i64).map_err(|e| anyhow::anyhow!("{}", e))?;
-    mpv.set_property("audio-channels", "stereo").map_err(|e| anyhow::anyhow!("{}", e))?;
-    if !float {
-        mpv.set_property("audio-format", "s16").map_err(|e| anyhow::anyhow!("{}", e))?;
-    } else if mpv.set_property("audio-format", "floatp").is_err() {
-        mpv.set_property("audio-format", "float").map_err(|e| anyhow::anyhow!("{}", e))?;
+    mpv.set_property("ao-pcm-waveheader", part.header).map_err(|e| anyhow::anyhow!("{}", e))?;
+    mpv.set_property("audio-samplerate", part.rate).map_err(|e| anyhow::anyhow!("{}", e))?;
+    mpv.set_property("audio-channels", part.channels).map_err(|e| anyhow::anyhow!("{}", e))?;
+    let mut formats = part.format.iter().map(|f| mpv.set_property("audio-format", *f));
+    if !formats.any(|set| set.is_ok()) {
+        return Err(anyhow::anyhow!("no format to decode to"));
     }
     mpv.set_property("untimed", "yes").map_err(|e| anyhow::anyhow!("{}", e))?;
-    if let Some(secs) = max_secs {
+    if let Some(start) = &part.start {
+        mpv.set_property("start", start.as_str()).map_err(|e| anyhow::anyhow!("{}", e))?;
+    }
+    if let Some(secs) = part.secs {
         mpv.set_property("end", format!("{secs:.0}").as_str())
             .map_err(|e| anyhow::anyhow!("{}", e))?;
     }
@@ -89,7 +152,7 @@ pub fn decode_file(
     mpv.set_property("load-scripts", "no").map_err(|e| anyhow::anyhow!("{}", e))?;
     mpv.set_property("ytdl", "no").map_err(|e| anyhow::anyhow!("{}", e))?;
     mpv.set_property("volume", 100.0).map_err(|e| anyhow::anyhow!("{}", e))?;
-    mpv.set_property("af", filters).map_err(|e| anyhow::anyhow!("{}", e))?;
+    mpv.set_property("af", part.filters).map_err(|e| anyhow::anyhow!("{}", e))?;
 
     mpv.command("loadfile", &[&super::quoted(input), "replace"])
         .map_err(|e| anyhow::anyhow!("{}", super::friendly_error(&e)))?;

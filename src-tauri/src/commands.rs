@@ -674,6 +674,9 @@ pub async fn set_setting(
     if key == "hide_videos" {
         state.it.set_hide_videos(value == "true");
     }
+    if key == crate::smart_queue::FOCUS_SETTING {
+        state.smart.focus_changed();
+    }
     // Cached lyrics outlive the order that produced them, so a reorder would otherwise reach only
     // songs never played. Songs whose source was picked by hand keep it.
     if key == "lyrics_providers" || key == "lyrics_prefer_words" {
@@ -2156,6 +2159,62 @@ pub async fn note_soft_like(state: St<'_>, video_id: String, source: String) -> 
         state.soft_like_id(&video_id, source).await;
     }
     Ok(())
+}
+
+/// The mood opened on the Home page, whose songs the queue goes on with. No `params`: none.
+#[tauri::command]
+pub fn set_mood(state: St<'_>, params: Option<String>, title: Option<String>) {
+    let title = title.unwrap_or_default();
+    state.set_mood(params.map(|params| crate::smart_queue::Mood { params, title }));
+}
+
+/// What the smart queue follows, to be shown and corrected. `None` when there is nothing to steer.
+#[tauri::command]
+pub async fn queue_steering(state: St<'_>) -> Result<Option<crate::smart_queue::Steering>, String> {
+    Ok(state.steering().await)
+}
+
+/// The radios the queue can be turned to, for the song playing.
+#[tauri::command]
+pub async fn queue_chips(state: St<'_>) -> Result<Vec<crate::smart_queue::Chip>, String> {
+    Ok(state.queue_chips().await)
+}
+
+/// Turn the queue to one of those radios. `false`: it had nothing for this queue.
+#[tauri::command]
+pub async fn turn_queue(state: St<'_>, chip: crate::smart_queue::Chip) -> Result<bool, String> {
+    let state = state.inner().clone();
+    Ok(state.turn_queue(chip).await)
+}
+
+/// The listener corrects the style the queue follows. `None`: what Aura recognised.
+#[tauri::command]
+pub async fn set_queue_style(
+    state: St<'_>,
+    said: Option<aura_reco::style_continuity::Override>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    state.say_queue_style(said).await;
+    Ok(())
+}
+
+/// The listener says whether the queue is Christian. `rebuild`: make it again that way, whatever
+/// it started from.
+#[tauri::command]
+pub async fn set_queue_faith(state: St<'_>, christian: bool, rebuild: bool) -> Result<(), String> {
+    let state = state.inner().clone();
+    if rebuild {
+        state.rebuild_queue_faith(christian).await;
+    } else {
+        state.say_queue_faith(christian).await;
+    }
+    Ok(())
+}
+
+/// The listener chooses the moment the queue is for, or none.
+#[tauri::command]
+pub fn set_queue_moment(state: St<'_>, moment: Option<aura_reco::session_moment::Moment>) {
+    state.choose_moment(moment);
 }
 
 /// Why Aura put each of its songs in the queue, by videoId.

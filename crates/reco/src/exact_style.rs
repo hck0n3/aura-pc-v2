@@ -12,7 +12,9 @@ use crate::music_style::{self as style, GenreInfo, Styles};
 use crate::request::era::{trustworthy_album_year, Range};
 use crate::seed_artist_study::{own_words_christian, plainly_faith};
 use crate::session_style as session;
-use crate::style_continuity::{self as continuity, Said, Target, Verdict};
+use crate::style_continuity::{
+    self as continuity, apply_override, fence_of, Fence, Override, Said, Steer, Target, Verdict,
+};
 use crate::types::{counts, key, name_key, Song};
 use crate::{artist_language_memory as languages, artist_style_memory as styles_memory};
 
@@ -200,11 +202,16 @@ pub struct RecentPlay {
 }
 
 /// What the queue is following, for the screen and for the searches that continue it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct Follow {
+    /// The styles recognised, before the listener said otherwise.
+    pub detected: Vec<String>,
     pub styles: Vec<String>,
     pub christian: bool,
     pub language: Option<String>,
+    #[serde(rename = "override")]
+    pub said: Option<Override>,
+    pub fence: Fence,
 }
 
 /// One queue's memory of its style. A new queue starts with a new one.
@@ -231,7 +238,15 @@ pub struct Session {
     /// The songs this gate let in.
     pub gated: HashSet<String>,
     pub learned: HashSet<String>,
-    pub follow: Follow,
+    /// `None` until a first batch was judged.
+    pub follow: Option<Follow>,
+    /// The listener's word on the style and on the faith.
+    pub said_style: Option<Override>,
+    pub said_faith: Option<bool>,
+    /// The queue was made again for another faith than its seed's.
+    pub faith_rebuilt: bool,
+    /// The radio the listener steered this queue to.
+    pub chip: Option<Steer>,
 }
 
 /// How the last song ended.
@@ -311,34 +326,95 @@ impl Session {
         let mut kept = self.locked_styles.clone();
         kept.extend(seeds.iter().filter_map(|s| facts.style_or_learned(s)));
         kept.extend(asked.iter().cloned());
+        kept.extend(self.applied(self.locked_styles.clone()));
+        if let Some(Steer::Artist(title) | Steer::Mix(title)) = &self.chip {
+            kept.extend(style::from_text(title).map(str::to_owned));
+        }
         let run: Vec<_> = run.iter().map(|s| facts.style_or_learned(s)).collect();
         let out = session::skipped_style(&run, &kept)?;
         self.skip_run_styles.insert(out.clone()).then_some(out)
     }
 
+    /// These styles, or what the listener said instead.
+    fn applied(&self, styles: Styles) -> Styles {
+        let target = Target { styles, ..Target::default() };
+        apply_override(target, self.said_style.as_ref()).styles
+    }
+
+    /// The styles the queue is held to now.
+    pub fn held_styles(&self) -> Styles {
+        match &self.follow {
+            Some(follow) => follow.styles.iter().cloned().collect(),
+            None => self.locked_styles.clone(),
+        }
+    }
+
+    pub fn say_style(&mut self, said: Option<Override>) {
+        self.said_style = said.clone();
+        if let Some(mut follow) = self.follow.take() {
+            follow.styles =
+                self.applied(follow.detected.iter().cloned().collect()).into_iter().collect();
+            follow.said = said;
+            self.follow = Some(follow);
+        }
+    }
+
+    pub fn say_faith(&mut self, christian: bool) {
+        self.said_faith = Some(christian);
+        self.faith_seen = christian;
+        self.seed_faith = Some(christian);
+        if let Some(follow) = &mut self.follow {
+            follow.christian = christian;
+        }
+    }
+
     /// The seed's own page was read: hold on to its style now, if it was not known.
     pub fn lock_anchor(&mut self, facts: &Facts, anchor: &Song) {
+        if self.chip.is_some() {
+            return;
+        }
         if self.locked_styles.iter().all(|s| style::is_learned(s)) {
             if let Some(style) = facts.style_of(anchor) {
                 self.locked_styles = Styles::from([style]);
             }
         }
-        if facts.faith_of(anchor) == Some(true) {
+        if facts.faith_of(anchor) == Some(true) && self.said_faith.is_none() {
             self.start_faith = true;
             self.faith_seen = true;
             self.seed_faith = Some(true);
-            self.follow.christian = true;
+            if let Some(follow) = &mut self.follow {
+                follow.christian = true;
+            }
         }
     }
 
-    /// Whether to stop rather than fill the queue with another style.
-    pub fn holds_style(&self, added: usize) -> bool {
-        self.locked_styles.iter().any(|s| !style::is_learned(s)) && added < STYLE_HOLD_SONGS
+    /// What the queue will follow, told before anything was judged. `None` once it is steered.
+    pub fn preview(&self, facts: &Facts, songs: &[Song], title: Option<&str>) -> Option<Follow> {
+        if self.chip.is_some() || songs.is_empty() {
+            return None;
+        }
+        let styles = facts.styles_of(songs, None);
+        let christian = songs.iter().filter(|s| facts.christian(s)).count() * 2 >= songs.len()
+            || title.is_some_and(own_words_christian);
+        let spoken: Vec<_> = songs
+            .iter()
+            .map(|s| lanes::candidate_language(lanes::language_of_text(&s.title), None, false))
+            .collect();
+        let enough = if songs.len() > 1 { lanes::MIN_DECIDED_COLLECTION } else { 1 };
+        Some(Follow {
+            detected: styles.iter().cloned().collect(),
+            styles: self.applied(styles).into_iter().collect(),
+            christian: self.said_faith.unwrap_or(christian),
+            language: lanes::context_language(&spoken, enough).code,
+            said: self.said_style.clone(),
+            fence: Fence::Style,
+        })
     }
 
     /// The words to look for more songs with, once the radios have none left.
     pub fn continuation_query(&self, playing_title: Option<&str>) -> Option<String> {
-        let follow = &self.follow;
+        let nothing = Follow::default();
+        let follow = self.follow.as_ref().unwrap_or(&nothing);
         let spoken = playing_title.and_then(lanes::language_of_text);
         let language = follow.language.as_deref().or(spoken);
         let mut named: Vec<&String> =
@@ -395,6 +471,11 @@ pub fn family_query(
         _ => return None,
     };
     Some(if christian { faith } else { plain })
+}
+
+/// Whether to stop rather than fill a queue of these styles with another one.
+pub fn holds_style(styles: &Styles, added: usize) -> bool {
+    styles.iter().any(|s| !style::is_learned(s)) && added < STYLE_HOLD_SONGS
 }
 
 fn mostly(yes: usize, no: usize) -> bool {
@@ -475,6 +556,8 @@ pub enum Site {
     Append,
     /// The first look at a radio's page, before choosing another source.
     Peek,
+    /// The songs already queued, after the listener said what to follow.
+    Override,
 }
 
 pub struct Ask<'a> {
@@ -492,6 +575,10 @@ pub struct Ask<'a> {
     pub heard: &'a HashSet<String>,
     /// How many songs Aura has added to this queue.
     pub added: usize,
+    /// These songs come from the mood the listener chose on the Home page.
+    pub mood: Option<&'a str>,
+    /// The queue is held to one artist: every song of theirs counts.
+    pub one_artist: bool,
 }
 
 /// Where a song came from.
@@ -545,6 +632,9 @@ pub struct Gate<'a> {
     off_styles: HashSet<String>,
     skip_run_styles: HashSet<String>,
     plays: Vec<session::Play>,
+    steer: Option<Steer>,
+    said_style: bool,
+    faith_rebuilt: bool,
 }
 
 impl<'a> Gate<'a> {
@@ -563,6 +653,12 @@ impl<'a> Gate<'a> {
         let own = ctx.own_artists();
         let anchor = ctx.anchor.as_ref().filter(|_| !collection);
         let title_christian = ctx.title.as_deref().is_some_and(own_words_christian);
+
+        // Steered elsewhere, only the faith of the queue holds.
+        let mood = ask.mood.map(|title| Steer::Mood(title.to_owned()));
+        let steer = mood.or_else(|| st.chip.clone());
+        let steered = steer.is_some();
+        let said_style = st.said_style.clone();
 
         // What the context is.
         let mut mixed = false;
@@ -641,11 +737,12 @@ impl<'a> Gate<'a> {
                     Styles::new()
                 }
             };
-            let joined = session::joined(&plays, &styles);
-            styles.extend(joined);
+            if said_style.is_none() && !steered {
+                styles.extend(session::joined(&plays, &styles));
+            }
             st.locked_styles = styles.clone();
         }
-        let mut target = match requested {
+        let base = match requested {
             Some(t) => t.clone(),
             None => Target {
                 styles,
@@ -653,21 +750,26 @@ impl<'a> Gate<'a> {
                 ..detected
             },
         };
+        let recognised: Vec<String> = base.styles.iter().cloned().collect();
+        let mut target = apply_override(base, said_style.as_ref());
 
         // Faith: a queue that starts Christian stays so, and one that does not is not turned into it.
-        let secular_asked = asked.is_some_and(|t| t.secular);
+        let secular_request = asked.is_some_and(|t| t.secular);
+        let said_faith = st.said_faith.or(secular_request.then_some(false));
+        let secular_asked = said_faith == Some(false);
         let seed_secular_now = anchor.is_some_and(|s| {
             facts.secular(s)
                 || (!facts.seed_christian(s)
                     && facts.studied_secular(s)
                     && facts.faith_of(s) == Some(false))
         });
-        if seed_secular_now && st.start_faith {
+        if seed_secular_now && st.start_faith && st.said_faith.is_none() {
             st.start_faith = false;
             st.faith_seen = false;
             st.seed_faith = Some(false);
         }
-        if anchor.is_some() && requested.is_none() && !secular_asked && !st.start_faith {
+        let undecided = said_faith.is_none() && !steered && !st.start_faith;
+        if anchor.is_some() && requested.is_none() && undecided {
             let guess = !target.christian
                 && !seed_secular_now
                 && !ask.seed_pending
@@ -686,20 +788,30 @@ impl<'a> Gate<'a> {
                 }
             }
         }
-        if secular_asked {
-            target.christian = false;
+        if let Some(christian) = said_faith {
+            target.christian = christian;
         } else if requested.is_none() && anchor.is_some() && !seed_secular_now && st.start_faith {
             target.christian = true;
         }
-        st.follow = Follow {
-            styles: target.styles.iter().cloned().collect(),
-            christian: target.christian,
-            language: target.language.clone(),
+        if !steered {
+            st.follow = Some(Follow {
+                detected: recognised,
+                styles: target.styles.iter().cloned().collect(),
+                christian: target.christian,
+                language: target.language.clone(),
+                said: said_style.clone(),
+                fence: st.follow.as_ref().map(|f| f.fence).unwrap_or_default(),
+            });
+        }
+        let fence = |st: &mut Session, fence: Fence| {
+            if let Some(follow) = st.follow.as_mut().filter(|_| !steered) {
+                follow.fence = fence;
+            }
         };
 
         let is_own = |s: &Song| s.by_any_of(&own);
         let proven_christian = |s: &Song| facts.faith_of(s) == Some(true);
-        let stands_down = || {
+        let stands_down = |st: &Session| {
             let few = items.iter().filter(|s| proven_christian(s)).count() * 2 < items.len();
             let seed = if collection {
                 let christian = songs.iter().filter(|s| proven_christian(s)).count();
@@ -714,11 +826,13 @@ impl<'a> Gate<'a> {
             requested.is_none() && !st.faith_seen && few && seed
         };
         // With nothing to hold on to, the songs only leave for the faith or for a style just skipped.
-        let free = || {
-            let secular = secular_asked || stands_down();
+        let free = |st: &Session| {
+            let secular = secular_asked || stands_down(st);
+            let rebuilt = st.faith_rebuilt && !collection;
             let keeps = |s: &&Song| {
-                (!secular || !proven_christian(s) || is_own(s))
+                (!secular || !proven_christian(s) || (!rebuilt && is_own(s)))
                     && (is_own(s)
+                        || steered
                         || !session::keeps_out(
                             facts.style_or_learned(s).as_deref(),
                             &st.skip_run_styles,
@@ -737,18 +851,21 @@ impl<'a> Gate<'a> {
             && neighbours.is_empty()
             && st.locked_families.is_empty()
         {
-            return free();
+            fence(st, Fence::None);
+            return free(st);
         }
-        let gate = if ask.language_only {
+        let gate = if ask.language_only || steered {
             Target {
-                language: target.language.clone(),
+                language: target.language.clone().filter(|_| !steered),
                 christian: target.christian,
                 ..Default::default()
             }
         } else {
             target.clone()
         };
-        let seed_families = if ask.language_only {
+        let seed_families = if said_style.is_some() || steered {
+            Families::new()
+        } else if ask.language_only {
             if neighbours.is_empty() {
                 lanes::family_hint(&Styles::new(), &track_families)
             } else {
@@ -765,7 +882,9 @@ impl<'a> Gate<'a> {
             }
         };
         let mut families = seed_families.clone();
-        if families.is_empty() && ask.language_only {
+        if said_style.is_some() || steered {
+            // Only the listener's word counts.
+        } else if families.is_empty() && ask.language_only {
             families = st.locked_families.clone();
         } else if families.is_empty() && requested.is_none() && target.styles.is_empty() {
             if st.locked_families.is_empty() {
@@ -792,11 +911,14 @@ impl<'a> Gate<'a> {
             styles_known: !gate.styles.is_empty(),
             family_from_seed: !seed_families.is_empty(),
         };
-        if !ask.language_only {
+        if !ask.language_only && !steered {
             st.lane_families = lane.families.clone();
         }
-        if !gate.active() && lane.families.is_empty() && !lane.christian {
-            return free();
+        let gate_off = !gate.active() && lane.families.is_empty() && !lane.christian;
+        let known = !target.styles.is_empty();
+        fence(st, fence_of(gate_off, lane.styles_known, known, !lane.families.is_empty()));
+        if gate_off {
+            return free(st);
         }
 
         let context_faith = !secular_asked
@@ -830,14 +952,17 @@ impl<'a> Gate<'a> {
                 && !items.is_empty()
                 && (seed_secular || page_secular));
         if requested.is_none() {
-            if st.faith_seen {
+            if said_faith.is_some() {
+                st.seed_faith = said_faith;
+            } else if st.faith_seen {
                 st.seed_faith = Some(true);
-            } else if secular_asked || seed_secular || page_secular {
+            } else if seed_secular || page_secular {
                 st.seed_faith = Some(false);
             }
         }
 
-        if requested.is_none() && !ask.language_only && !st.era_decided {
+        let by_era = requested.is_none() && said_style.is_none() && !ask.language_only;
+        if by_era && !st.era_decided {
             let mut seen = HashSet::new();
             let albums = songs
                 .iter()
@@ -864,7 +989,7 @@ impl<'a> Gate<'a> {
             } else {
                 Said::new()
             },
-            era: st.locked_era.filter(|_| requested.is_none() && !ask.language_only),
+            era: st.locked_era.filter(|_| by_era),
             requested: requested.is_some(),
             skipped_artists: st.skipped_artists.clone(),
             off_styles: off_styles.map(|(s, _)| s.clone()).collect(),
@@ -881,11 +1006,19 @@ impl<'a> Gate<'a> {
             own,
             secular_context,
             plays,
+            steer,
+            said_style: said_style.is_some(),
+            faith_rebuilt: st.faith_rebuilt && !collection,
         };
         for song in items {
             gate.judge(song.clone(), Origin::default());
         }
         Opened::Gate(Box::new(gate))
+    }
+
+    /// Nothing the listener said takes the queue away from what it started from.
+    pub fn follows_the_seed(&self) -> bool {
+        self.steer.is_none() && !self.said_style
     }
 
     fn is_own(&self, song: &Song) -> bool {
@@ -940,11 +1073,13 @@ impl<'a> Gate<'a> {
                 && style::is_kids_content(&text)
                 && !self.target.styles.contains("infantil"))
                 || skipped(self.ask.rejected)
-                || session::keeps_out(known_id, &self.skip_run_styles, &self.target.styles)
+                || (self.steer.is_none()
+                    && session::keeps_out(known_id, &self.skip_run_styles, &self.target.styles))
                 || (self.secular_context && facts.faith_of(&song) == Some(true))))
             || skipped(&self.skipped_artists)
             || (!self.ask.language_only && known_id.is_some_and(|k| self.off_styles.contains(k)))
-            || known_id.is_some_and(|k| self.target.excluded.contains(k));
+            || known_id.is_some_and(|k| self.target.excluded.contains(k))
+            || (self.faith_rebuilt && self.secular_context && facts.faith_of(&song) == Some(true));
         let language = facts.language(&song);
         let from_search = listed && !denied;
         // A learned genre ("new:…") is compared like a learned style.
@@ -980,7 +1115,9 @@ impl<'a> Gate<'a> {
         let candidate = lanes::Candidate {
             verdict,
             language,
-            christian: (evidence || (self.lane.christian && (own || origin.faith))) && !revoked,
+            christian: (evidence
+                || (self.lane.christian && (origin.faith || (own && !self.faith_rebuilt))))
+                && !revoked,
             generic_unknown: origin.generic && family.is_none(),
             language_only: !self.ask.language_only
                 && self.gate.styles.is_empty()
@@ -1044,8 +1181,13 @@ impl<'a> Gate<'a> {
                 language_only: j.candidate.language_only && self.lane.family_from_seed,
                 ..j.candidate.clone()
             };
-            if self.tier(j) != Some(0) && lanes::tier(&wide, &alone) != Some(0) {
+            let wider = lanes::tier(&wide, &alone);
+            let fits = wider == Some(0) || (self.steer.is_some() && wider.is_some());
+            if self.tier(j) != Some(0) && !fits {
                 return false;
+            }
+            if self.ask.one_artist {
+                return true;
             }
             let Some(artist) = name_key(j.song.primary()).filter(|a| !exempt.contains(a)) else {
                 return true;
@@ -1059,11 +1201,16 @@ impl<'a> Gate<'a> {
 
     /// Whether the caller may search for more songs of the lane.
     pub fn may_search(&self) -> bool {
-        !self.ask.language_only || self.lane.christian
+        (!self.ask.language_only && self.steer.is_none()) || self.lane.christian
     }
 
     /// The words to search more songs with. `pick` chooses among several styles.
     pub fn fill_query(&self, pick: impl FnOnce(&[&String]) -> usize) -> Option<FillQuery> {
+        if let Some(steer) = &self.steer {
+            let search = continuity::steer_search(steer, self.target.language.as_deref());
+            let faith = self.gate.christian && search.proves_faith;
+            return Some(FillQuery { words: search.words?, style: None, generic: false, faith });
+        }
         let named: Vec<&String> =
             self.gate.styles.iter().filter(|s| !style::is_learned(s)).collect();
         let chosen = (!named.is_empty()).then(|| named[pick(&named) % named.len()].clone());
@@ -1147,7 +1294,8 @@ impl<'a> Gate<'a> {
         if self.requested {
             return Vec::new();
         }
-        let named = self.target.styles.iter().any(|s| !style::is_learned(s));
+        let named =
+            self.steer.is_none() && self.target.styles.iter().any(|s| !style::is_learned(s));
         let no_style = |s: &Song| {
             named
                 && style::from_text(&s.text()).is_none()
@@ -1180,6 +1328,7 @@ impl<'a> Gate<'a> {
         let mut vouched: HashSet<String> = HashSet::new();
         let mut dropped = HashSet::new();
         if !self.ask.language_only
+            && self.steer.is_none()
             && !(self.requested && self.gate.styles.is_empty() && self.gate.language.is_none())
         {
             let step = |i: usize| self.tier(&self.judged[i]).filter(|_| !heard[i]);
@@ -1248,12 +1397,13 @@ impl<'a> Gate<'a> {
         } else {
             style_tiers.clone()
         };
-        let enough = if self.ask.language_only { usize::MAX } else { enough };
+        let whole = self.ask.language_only || self.steer.is_some();
+        let enough = if whole { usize::MAX } else { enough };
         let faith: Vec<bool> =
             self.judged.iter().map(|j| self.lane.christian && j.candidate.christian).collect();
         let mut kept =
             lanes::cap_unproven(lanes::choose(&tiers, &faith, enough), |i| tiers[*i], enough);
-        if self.lane.styles_known && !self.ask.language_only {
+        if self.lane.styles_known && !whole && self.ask.site != Site::Override {
             let from_start = |i: &usize| {
                 let s = &self.judged[*i].song;
                 vouched.contains(&s.id) || own_song(s) || (is_near(s) && in_style(s))
@@ -1261,11 +1411,13 @@ impl<'a> Gate<'a> {
             let spare: Vec<usize> = (0..tiers.len())
                 .filter(|i| style_tiers[*i].is_some() && from_start(i) && !kept.contains(i))
                 .collect();
-            let hold = self.ask.site == Site::Append && st.holds_style(self.ask.added);
+            let hold =
+                self.ask.site == Site::Append && holds_style(&self.gate.styles, self.ask.added);
             kept = lanes::keep_style(kept, |i| style_tiers[*i], from_start, &spare, hold);
         }
         let narrows = searched || self.ask.site == Site::Start;
         if !near.is_empty()
+            && self.follows_the_seed()
             && self.gate.styles.is_empty()
             && !self.lane.families.is_empty()
             && narrows
@@ -1277,7 +1429,7 @@ impl<'a> Gate<'a> {
                 kept = close;
             }
         }
-        if !self.requested {
+        if !self.requested && self.steer.is_none() && !st.faith_rebuilt {
             let plays: Vec<session::Play> =
                 self.plays.iter().filter(|p| !p.id.contains(':')).cloned().collect();
             st.kept_seeds =
@@ -1306,9 +1458,15 @@ pub fn no_longer_fit(
             own_artist: s.by_any_of(own),
         })
         .collect();
-    let mut out = session::off_style_queued(&rows, &st.locked_styles);
+    let mut out = if st.chip.is_some() {
+        HashSet::new()
+    } else {
+        session::off_style_queued(&rows, &st.applied(st.locked_styles.clone()))
+    };
     let skipped = |q: &&session::Queued| {
-        !q.own_artist && session::keeps_out(q.style.as_deref(), &st.skip_run_styles, &Styles::new())
+        st.chip.is_none()
+            && !q.own_artist
+            && session::keeps_out(q.style.as_deref(), &st.skip_run_styles, &Styles::new())
     };
     out.extend(rows.iter().filter(skipped).map(|q| q.id.clone()));
     let revoked = |s: &&Song| {
@@ -1317,11 +1475,18 @@ pub fn no_longer_fit(
         }
         let said = genre_lane::lane_of(&[Some(&s.text())]) == Some(CHRISTIAN);
         let evidence = facts.faith.evidence(s.primary());
-        (st.start_faith && evidence.vote() == Some(false))
-            || (st.follow.christian && !said && evidence.search_vouch_revoked(facts.genre(s)))
+        let christian = st.follow.as_ref().is_some_and(|f| f.christian);
+        (st.start_faith && st.said_faith.is_none() && evidence.vote() == Some(false))
+            || (christian && !said && evidence.search_vouch_revoked(facts.genre(s)))
     };
     out.extend(queued.iter().filter(revoked).map(|s| s.id.clone()));
     out
+}
+
+/// The queued songs by singers known to be Christian, which leave a queue the listener said is not.
+pub fn proven_christian(facts: &Facts, queued: &[Song], own: &HashSet<String>) -> HashSet<String> {
+    let out = queued.iter().filter(|s| !s.by_any_of(own) && facts.faith_of(s) == Some(true));
+    out.map(|s| s.id.clone()).collect()
 }
 
 /// Queued songs whose faith is not the seed's, which rank last.
@@ -1370,6 +1535,8 @@ mod tests {
             related: &nobody,
             heard: &nobody,
             added: 0,
+            mood: None,
+            one_artist: false,
         };
         let ctx = Context { anchor: Some(anchor), ..Context::default() };
         let mut st = Session::default();

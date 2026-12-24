@@ -42,7 +42,7 @@ pub use models::player::{
     find_format, find_mp4_formats, find_video_format, hls_audio_rendition, pick_hls_variant,
     AudioQuality, Format, Live, PlaybackTracking, PlayerResponse, StreamingData,
 };
-pub use radio::SongPage;
+pub use radio::{RadioCard, RelatedRadios, SongPage};
 pub use rustypipe_fallback::{FallbackError, StreamCandidate};
 pub use transport::{
     cookie_sapisid, generate_cpn, without_healing, Error, Healing, InnerTube, Session, Watchtime,

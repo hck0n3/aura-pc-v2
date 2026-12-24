@@ -18,7 +18,7 @@ use crate::queue_model::{features, Feature, Features, Model};
 use crate::queue_outcomes;
 use crate::queue_stats::{Lift, AURA_BIT};
 use crate::route_taste::{self, Bias};
-use crate::session_moment::{self, Moment, Pace};
+use crate::session_moment::{self, Lead, Moment, Pace};
 use crate::skip_memory::{is_derivative, SessionSkips, VERSION_DEMOTION};
 use crate::song_chain::Learned;
 use crate::song_map::Here;
@@ -30,7 +30,8 @@ const LIKED_MIN_WEIGHT: f64 = 1.0;
 const SUNK: f64 = 1000.0;
 
 /// What the listener asked the smart queue for.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum Focus {
     Familiar,
     #[default]
@@ -115,6 +116,8 @@ pub struct Candidate {
     /// Of the other faith than the seed.
     pub off_faith: bool,
     pub pace: Option<Pace>,
+    /// Beats per minute, once it was measured.
+    pub tempo: Option<f64>,
 }
 
 /// Steering towards the playlist or album that has just ended.
@@ -152,6 +155,12 @@ pub struct Signals<'a> {
     pub night: bool,
     /// Singers of the last two songs before the batch.
     pub tail_artists: &'a [String],
+    /// The tempo of the song before the batch.
+    pub tail_tempo: Option<f64>,
+    /// The usual tempo of each singer, by key.
+    pub artist_tempos: &'a HashMap<String, f64>,
+    /// The singer whose radio the listener chose: as many of their songs as there are.
+    pub steered_to: Option<&'a str>,
 }
 
 #[derive(Debug, Clone)]
@@ -181,6 +190,7 @@ struct Scored {
     context_artist: bool,
     sunk: bool,
     pace: Option<Pace>,
+    tempo: Option<f64>,
 }
 
 /// `same_song` gives the key two versions of one song share.
@@ -205,10 +215,11 @@ pub fn order(
     let mut keys = HashSet::new();
     scored
         .retain(|s| ids.insert(s.ranked.song.id.clone()) && keys.insert(same_song(&s.ranked.song)));
-    let nobody = HashSet::new();
-    let exempt = signals.context.as_ref().map_or(&nobody, |c| &c.profile.artist_set);
+    let mut exempt =
+        signals.context.as_ref().map(|c| c.profile.artist_set.clone()).unwrap_or_default();
+    exempt.extend(name_key(signals.steered_to));
     let artist = |s: &Scored| name_key(s.ranked.song.primary());
-    let mut scored = artist_spacing::cap_per_artist(scored, artist, exempt);
+    let mut scored = artist_spacing::cap_per_artist(scored, artist, &exempt);
     if !pattern && scored.iter().filter(|s| !s.sunk).count() >= 2 {
         scored.retain(|s| !s.sunk);
     }
@@ -231,7 +242,16 @@ pub fn order(
                 Some(Pace::Calm) => true,
                 None => signals.night,
             };
-            session_moment::arrange(spaced, |s| s.pace, artist, signals.tail_artists, night)
+            let lead = Lead { artists: signals.tail_artists, tempo: signals.tail_tempo, night };
+            let tempo =
+                |s: &Scored| s.tempo.or_else(|| signals.artist_tempos.get(&artist(s)?).copied());
+            if spaced.iter().filter(|s| tempo(s).is_some()).count() >= 2 {
+                session_moment::arrange(spaced, tempo, artist, |s| s.sunk, lead)
+            } else {
+                let step = |s: &Scored| session_moment::pace_step(s.pace);
+                let lead = Lead { tempo: None, ..lead };
+                session_moment::arrange(spaced, step, artist, |s| s.sunk, lead)
+            }
         }
     };
     shaped.into_iter().map(|s| s.ranked).collect()
@@ -287,7 +307,7 @@ fn score(index: usize, c: Candidate, s: &Signals, pattern: bool, rng: &mut impl 
     let blocked = off || soft;
     let mut extra = |wanted: f64| if blocked { 0.0 } else { room.take(wanted) };
     let hour = extra(if at_this_hour { crate::hour_taste::QUEUE_RANKS } else { 0.0 });
-    let moment_fit = s.moment.map_or(0.0, |m| m.fit(c.pace));
+    let moment_fit = s.moment.map_or(0.0, |m| m.fit(c.pace, c.tempo));
     let moment = extra(moment_fit * session_moment::QUEUE_RANKS);
     let near = extra(s.map.map_or(0.0, |m| m.ranks(&song.id, primary)));
 
@@ -366,6 +386,7 @@ fn score(index: usize, c: Candidate, s: &Signals, pattern: bool, rng: &mut impl 
         context_artist,
         sunk: c.sunk,
         pace: c.pace,
+        tempo: c.tempo,
     }
 }
 
@@ -389,7 +410,15 @@ mod tests {
     }
 
     fn candidate(song: Song) -> Candidate {
-        Candidate { song, aura: false, heard: false, sunk: false, off_faith: false, pace: None }
+        Candidate {
+            song,
+            aura: false,
+            heard: false,
+            sunk: false,
+            off_faith: false,
+            pace: None,
+            tempo: None,
+        }
     }
 
     /// A batch of ten singers, and the order `change` gives it.
@@ -418,6 +447,9 @@ mod tests {
             derivative_mood: false,
             night: false,
             tail_artists: &[],
+            tail_tempo: None,
+            artist_tempos: &HashMap::new(),
+            steered_to: None,
         };
         change(&mut batch, &mut signals);
         let mut rng = StdRng::seed_from_u64(1);
@@ -428,6 +460,19 @@ mod tests {
     #[test]
     fn keeps_the_given_order_when_nothing_is_known() {
         assert_eq!(ids(|_, _| {}), (0..10).map(|i| i.to_string()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_radio_of_a_singer_keeps_all_their_songs() {
+        let of_one = |batch: &mut Vec<Candidate>| {
+            batch.iter_mut().enumerate().for_each(|(i, c)| c.song = song(&i.to_string(), "Same"));
+        };
+        assert_eq!(ids(|batch, _| of_one(batch)).len(), 2);
+        let all = ids(|batch, signals| {
+            of_one(batch);
+            signals.steered_to = Some("Same");
+        });
+        assert_eq!(all.len(), 10);
     }
 
     #[test]

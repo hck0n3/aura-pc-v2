@@ -623,7 +623,7 @@ impl InnerTube {
 
     /// Raw `browse` call (context/01, context/08). `browse_id`/`params` optional; response is the
     /// deeply-nested renderer tree the browse parsers walk.
-    async fn browse(
+    pub(crate) async fn browse(
         &self,
         client: &YouTubeClient,
         browse_id: Option<&str>,

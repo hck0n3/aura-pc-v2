@@ -44,6 +44,8 @@ val GENRES = listOf("Salsa y Tropical", "Christian & Gospel", "Rock", "Pop Latin
 val TITLES = listOf("Amor eterno", "Love me now", "Dios es bueno", "Holy is the Lord", "Noche de salsa", "Fuego (En Vivo)", "Baila bachata", "Heart of rock", "Mi corazón", "Jesús te ama", "Perreo", "One")
 val LANGS = listOf("es", "en", "pt", "x")
 
+val TEMPOS = listOf(70.0, 84.5, 85.0, 90.0, 100.0, 101.0, 117.9, 118.0, 128.0, 128.0, 174.0)
+
 fun t(x: Any?): String = when (x) {
   null -> "~"
   is Boolean -> if (x) "1" else "0"
@@ -209,6 +211,60 @@ class Asker(private val out: java.io.Writer, private val r: Random) {
     say("pull_delta", tastes, co, answer = TailRerank.pullDelta(tastes[0], tastes[1], co[0], co[1]))
   }
 
+  fun chosen() {
+    val tracker = SessionMoment.Tracker()
+    var at = NOW
+    val steps = (0 until 14).map {
+      at += if (yes(9)) HOUR else 200_000L
+      val genre = maybe(listOf(DjGenreTable.GenreClass.SOFT, DjGenreTable.GenreClass.ENERGETIC), 2)
+      val tempo = maybe(TEMPOS, 4); val heard = !yes(3); val hour = n(24); val speaker = yes()
+      val pick = if (yes(6)) of(listOf("NONE") + SessionMoment.Moment.entries.map { m -> m.name }) else null
+      if (pick != null) tracker.choose(SessionMoment.Moment.entries.firstOrNull { m -> m.name == pick }, at)
+      else tracker.onSong(SessionMoment.paceOf(genre, tempo), heard, hour, speaker, at)
+      arrayOf(genre?.let { g -> if (g == DjGenreTable.GenreClass.SOFT) "CALM" else "FAST" }, tempo, heard, hour, speaker, at, pick) to
+        arrayOf(tracker.moment, tracker.moment?.let { m -> SessionMoment.fit(m, tempo, genre) })
+    }
+    say("chosen_moment", steps.map { it.first }, answer = steps.map { it.second })
+    val readings = listOf(-1.0, 0.0, 90.0, 92.0, 128.0, 131.0, 180.0)
+    val (a, z) = of(readings) to of(readings)
+    say("tempo_of", a, z, answer = QueueEnergy.tempoOf(a, z))
+    val measured = (0 until n(12)).map { maybe(NAMES.take(5), 6) to of(TEMPOS) }
+    say("artist_tempos", measured, answer = QueueEnergy.artistTempos(measured).toSortedMap().map { it.key to it.value })
+    val songs = (0 until n(10)).map { Triple(maybe(TEMPOS, 4), maybe(NAMES.take(5), 6)?.lowercase(), yes(4)) }
+    val lead = (0 until n(3)).map { of(NAMES) }
+    val before = maybe(TEMPOS); val night = yes()
+    say("tempos", songs.map { arrayOf(it.first, it.second, it.third) }, lead, before, night,
+      answer = QueueEnergy.arrange(songs.indices.toList(), { songs[it].first }, { songs[it].second }, lead, before, night, { songs[it].third }).items)
+  }
+
+  fun steering() {
+    val said = when (n(4)) { 0 -> null; 1 -> StyleContinuity.Override.Similar; 2 -> StyleContinuity.Override.AnyStyle; else -> StyleContinuity.Override.Exact(of(STYLES)) }
+    val styles = some(STYLES, 3)
+    say("override", styles, when (said) { null -> null; is StyleContinuity.Override.Exact -> said.style; else -> if (said == StyleContinuity.Override.Similar) "SIMILAR" else "ANY" },
+      answer = sorted(StyleContinuity.applyOverride(StyleContinuity.Target(styles.ifEmpty { null }, null, false), said).styles))
+    val extra = some(STYLES, 2) + some(setOf("new:zouk", "new:ñandú", "new:latin jazz").toList(), 2)
+    say("picker", extra, answer = MusicStyle.pickerOrder(extra))
+    val f = (0 until 4).map { yes() }
+    say("fence", f, answer = StyleContinuity.fenceOf(f[0], f[1], f[2], f[3]))
+    val kind = of(listOf("MOOD", "ARTIST", "MIX"))
+    val title = of(TITLES + NAMES + GENRES + listOf("", " ", "Entrenamiento", "Workout", "Relajación", "Dembow mix", "Salsa romántica"))
+    val language = maybe(LANGS)
+    val s = steerSearchFor(kind == "MOOD", title, AutoplayChip.Kind.entries.firstOrNull { it.name == kind }, title, null, language)
+    say("steer", kind, title, language, answer = arrayOf(s.query, s.provesFaith))
+  }
+
+  /** Pulses with noise, made the same way on both sides: only how to make them is written down. */
+  fun beats() {
+    val hops = of(listOf(1_100, 1_500, 3_000)); val period = 330 + n(560); val noise = n(40); val seed = n(1_000_000)
+    var x = seed.toLong()
+    val bass = FloatArray(hops) { i ->
+      x = (x * 1_103_515_245L + 12_345L) and 0x7fffffffL
+      val since = i * 10 % period
+      (-70.0 + maxOf(0, 200 - since) / 4.0 + (x shr 16) % (noise + 1)).toFloat()
+    }
+    say("beats", hops, period, noise, seed, answer = iad1tya.echo.music.playback.audio.DjBeatAnalysis.analyse(bass, hopMs = 10.0)?.bpm)
+  }
+
   fun model() {
     var s = QueueModel.empty()
     var losses = emptyList<Pair<Double, Double>>()
@@ -302,9 +358,10 @@ fun main(args: Array<String>) {
   File(args[0]).bufferedWriter().use { out ->
     val ask = Asker(out, Random(11))
     repeat(rounds) {
-      ask.lanes(); ask.patterns(); ask.profiles(); ask.faith(); ask.session(); ask.moments()
+      ask.lanes(); ask.patterns(); ask.profiles(); ask.faith(); ask.session(); ask.moments(); ask.chosen(); ask.steering()
       if (it % 4 == 0) { ask.model(); ask.memories(); ask.taste() }
       if (it % 20 == 0) ask.map()
+      if (it % 8 == 0) ask.beats()
     }
   }
 }

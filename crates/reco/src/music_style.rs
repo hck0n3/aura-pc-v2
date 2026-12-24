@@ -128,6 +128,25 @@ pub fn display_name(id: &str) -> String {
     chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
 }
 
+/// Every style and the learned ones given, by the name a person reads, from A to Z in Spanish.
+pub fn picker_order<'a>(learned: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let learned = learned.into_iter().filter(|id| is_learned(id));
+    let mut seen = HashSet::new();
+    let mut ids: Vec<String> = ALL
+        .iter()
+        .map(|s| s.id)
+        .chain(learned)
+        .filter(|id| seen.insert(*id))
+        .map(str::to_owned)
+        .collect();
+    // Spanish sorts ñ right after n, and spaces and hyphens do not count.
+    ids.sort_by_cached_key(|id| {
+        let name = display_name(id).to_lowercase().replace('ñ', "n\u{10ffff}");
+        crate::text::unaccent(&name).replace([' ', '-'], "")
+    });
+    ids
+}
+
 /// The families of these styles, their parents and their related styles. Pop and folk/bolero/flamenco are
 /// neighbours: iTunes files singers of one under the other.
 pub fn neighbour_families(styles: &Styles) -> IndexSet<&'static str> {

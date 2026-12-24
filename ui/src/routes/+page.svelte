@@ -269,6 +269,12 @@
 	// One key per view of the feed — the base feed, or this mood chip's filter of it.
 	const homeKey = () => (selected ? `home:${selected}` : 'home');
 
+	/** The queue follows the mood too, until another chip or none is chosen. */
+	function pickMood(chip: { params: string; title: string } | null) {
+		api.setMood(chip?.params, chip?.title).catch(() => {});
+		load(chip?.params ?? null);
+	}
+
 	async function load(params: string | null = selected) {
 		selected = params;
 		const key = homeKey();
@@ -459,10 +465,10 @@
 				<div class="rail flex gap-2 overflow-x-auto">
 					<!-- An explicit "All" is the way out of a filter. Clicking the active chip again also
 					     clears it, but nobody discovers that, and nothing else on screen says you're filtered. -->
-					<button onclick={() => load(null)} class={chipClass(!selected)}>{t('common.all')}</button>
+					<button onclick={() => pickMood(null)} class={chipClass(!selected)}>{t('common.all')}</button>
 					{#each chips as chip (chip.params)}
 						<button
-							onclick={() => load(selected === chip.params ? null : chip.params)}
+							onclick={() => pickMood(selected === chip.params ? null : chip)}
 							class={chipClass(selected === chip.params)}
 						>
 							{chip.title}

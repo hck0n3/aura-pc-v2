@@ -65,6 +65,27 @@ pub struct BrowseItem {
     pub explicit: bool,
 }
 
+impl BrowseItem {
+    /// The track of a song card.
+    pub fn into_song(self) -> SongItem {
+        SongItem {
+            video_id: self.id,
+            title: self.title,
+            artists: self.subtitle.unwrap_or_default(),
+            artist_id: self.artist_runs.iter().find_map(|r| r.id.clone()),
+            artist_runs: self.artist_runs,
+            album_id: self.album_id,
+            duration: self.duration,
+            play_count: self.play_count,
+            thumbnail: self.thumbnail,
+            is_video: self.is_video,
+            is_upload: self.is_upload,
+            explicit: self.explicit,
+            ..SongItem::default()
+        }
+    }
+}
+
 /// A titled row of cards on the home feed.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1177,7 +1198,7 @@ pub(crate) fn is_signed_out(root: &Value) -> bool {
 
 /// A carousel content node is a two-row card, a track row, or a podcast episode (the home
 /// Podcasts feed, #286).
-fn parse_carousel_item(node: &Value) -> Option<BrowseItem> {
+pub(crate) fn parse_carousel_item(node: &Value) -> Option<BrowseItem> {
     if let Some(tr) = node.get("musicTwoRowItemRenderer") {
         return parse_two_row_item(tr);
     }
@@ -1202,7 +1223,7 @@ fn parse_carousel_item(node: &Value) -> Option<BrowseItem> {
 }
 
 /// A `musicTwoRowItemRenderer` → one card. Kind inferred from its navigation endpoint.
-fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
+pub(crate) fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
     let title = runs_text(node.get("title"))?;
     let subtitle = runs_text(node.get("subtitle"));
     let thumbnail = last_thumbnail(node);
