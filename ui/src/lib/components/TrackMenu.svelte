@@ -24,6 +24,7 @@
 		Vynil02Icon,
 		DashboardSquare02Icon,
 		Share08Icon,
+		Download04Icon,
 		PreferenceVerticalIcon,
 		PencilEdit02Icon,
 		PodcastIcon
@@ -56,6 +57,7 @@
 		toggleSongLibrary,
 		ui
 	} from '$lib/player.svelte';
+	import { openDownload } from '$lib/downloads.svelte';
 	import { lastfm } from '$lib/lastfm.svelte';
 	import { listenbrainz } from '$lib/listenbrainz.svelte';
 	import { t } from '$lib/i18n.svelte';
@@ -394,6 +396,12 @@
 			{isPick ? t('home.remove_shortcut') : t('home.add_shortcut')}
 		</button>
 		{#if !isLocal}
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => openDownload([song], song.title))}
+			>
+				<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" /> {t('downloads.action')}
+			</button>
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={(e) =>

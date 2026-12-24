@@ -17,7 +17,7 @@ mod video;
 pub use video::{GlDisplay, Thumbnail, VideoRenderer};
 
 mod decode;
-pub use decode::decode_to_wav;
+pub use decode::{decode_file, decode_to_wav, DecodeOptions};
 
 mod starve;
 

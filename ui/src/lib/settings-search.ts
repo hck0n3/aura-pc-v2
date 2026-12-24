@@ -269,6 +269,15 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	],
 	[
 		'data',
+		'settings.sections.downloads',
+		[
+			['downloads.settings.folder', 'downloads.settings.folder_hint'],
+			['downloads.settings.subfolders', 'downloads.settings.subfolders_hint'],
+			['downloads.settings.on_like', 'downloads.settings.on_like_hint']
+		]
+	],
+	[
+		'data',
 		'settings.sections.storage',
 		[
 			['settings.data.used', 'settings.data.used_hint'],

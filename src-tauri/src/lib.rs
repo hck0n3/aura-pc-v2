@@ -12,6 +12,7 @@ mod db;
 mod devicesync;
 mod diagnostics;
 mod discover;
+mod downloads;
 mod home_taste;
 mod hotkeys;
 mod http;
@@ -1396,6 +1397,8 @@ pub fn run() {
             app.manage(karaoke_engine);
             app_state.spawn_karaoke_listener();
 
+            downloads::start(app_state.clone(), &data_dir);
+
             // A custom app icon (#173) has to be pushed at each surface every launch, since only
             // the .exe/.desktop icon is baked in and that one we can't touch. Guarded, rather than
             // unconditional: with no custom icon there is nothing to restore, and on Windows
@@ -1625,6 +1628,16 @@ pub fn run() {
             commands::set_karaoke,
             commands::get_queue,
             commands::get_playback,
+            downloads::downloads_list,
+            downloads::downloads_add,
+            downloads::downloads_remove,
+            downloads::downloads_retry,
+            downloads::download_folder,
+            downloads::open_download_folder,
+            downloads::open_download,
+            downloads::download_liked,
+            downloads::auto_download_playlists,
+            downloads::set_auto_download_playlist,
             commands::video_stream,
             commands::forget_video_stream,
             commands::native_video_rect,

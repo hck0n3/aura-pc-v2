@@ -41,6 +41,7 @@
 	import SettingsDialog from '$lib/components/SettingsDialog.svelte';
 	import TempoPitchDialog from '$lib/components/TempoPitchDialog.svelte';
 	import ShareDialog from '$lib/components/ShareDialog.svelte';
+	import DownloadDialog from '$lib/components/DownloadDialog.svelte';
 	import ChannelPicker from '$lib/components/ChannelPicker.svelte';
 	import ShuffleMemoryDialog from '$lib/components/discover/ShuffleMemoryDialog.svelte';
 	import LinkDialog from '$lib/components/LinkDialog.svelte';
@@ -416,6 +417,7 @@
 	<AddToPlaylist />
 	<NewPlaylistDialog />
 	<ShareDialog />
+	<DownloadDialog />
 	<SettingsDialog />
 	<TempoPitchDialog bind:open={ui.tempoPitchOpen} />
 	<ChannelPicker />

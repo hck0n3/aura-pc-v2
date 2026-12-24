@@ -1,4 +1,4 @@
-# Third-party notices: karaoke
+# Third-party notices: karaoke and downloads
 
 Limusic itself is GPL-3.0 ([LICENSE](LICENSE)). The karaoke feature (vocal removal) uses the
 components below. The models, ONNX Runtime and DirectML are not part of the app’s executable or installer:
@@ -66,3 +66,10 @@ on Linux/macOS next to the library in `<app data dir>/runtime/onnxruntime-1.24.4
 ## Home: "Top Picks for You" (all platforms)
 
 - The choice of cards, the moods by hour of day, the emblems and the mood station follow Aura Hi-Res for Android, which adapted them from BitChord (kushagrasinghx/bitchord, commit 06b6585, GPL-3.0) and Levyra-deepsound (LUC4N3X/Levyra-deepsound, commit 704cef8, GPL-3.0-only). Rewritten here in TypeScript and Svelte under this repository's GPL-3.0 license (`ui/src/lib/toppicks.ts`, `ui/src/lib/components/MoodArt.svelte`, `ui/src/lib/components/TopPickCard.svelte`).
+
+## LAME (saving songs as MP3)
+
+- [LAME](https://lame.sourceforge.io/) by the LAME developers, GNU Library General Public License
+  version 2 or later. Compiled from unmodified source into the app through the
+  [`mp3lame-sys`](https://crates.io/crates/mp3lame-sys) crate (LGPL-3.0), whose package holds that source and its
+  licence text (`COPYING`).

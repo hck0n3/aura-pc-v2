@@ -329,7 +329,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 33] = [
+pub(crate) const UI_SETTINGS: [&str; 36] = [
     "volume",
     "proxy",
     "quality",
@@ -363,6 +363,9 @@ pub(crate) const UI_SETTINGS: [&str; 33] = [
     "crossfade_secs",
     "locale",
     "radar_notifications",
+    crate::downloads::FOLDER_SETTING,
+    crate::downloads::SUBFOLDERS_SETTING,
+    crate::downloads::ON_LIKE_SETTING,
 ];
 
 /// Resolve the music video for `video_id` and hand back a `auravideo://` URL the player view
@@ -1754,6 +1757,31 @@ pub async fn get_playlist_more(
     .map_err(|e| e.to_string())
 }
 
+/// Every song of a playlist, all its pages.
+pub(crate) async fn playlist_songs(
+    state: &Arc<AppState>,
+    id: &str,
+) -> Result<Vec<SongItem>, String> {
+    if is_local_playlist(id) {
+        return Ok(local_playlist_page(state, id)?.items);
+    }
+    let client = metadata_client(state)?;
+    // Edits name a playlist by its bare id, pages by `VL` + id.
+    let id = if id.starts_with("VL") { id.to_owned() } else { format!("VL{id}") };
+    let page = state.it.playlist(client, &id, None).await.map_err(|e| e.to_string())?;
+    let (mut items, mut next) = (page.items, page.continuation);
+    while let Some(token) = next {
+        let more = state.it.playlist_continuation(client, &token).await;
+        let more = more.map_err(|e| e.to_string())?;
+        if more.items.is_empty() {
+            break;
+        }
+        items.extend(more.items);
+        next = more.continuation;
+    }
+    Ok(items)
+}
+
 /// A batch of suggestions for a playlist you own (#395). `token` is the page's `suggestions`, the
 /// previous batch's `refresh`, or nothing (see `InnerTube::playlist_suggestions`).
 #[tauri::command]
@@ -2226,6 +2254,7 @@ pub async fn add_to_playlist(
             }
         });
     }
+    crate::downloads::playlist_changed(&state, &playlist_id);
     Ok(added)
 }
 
@@ -2843,7 +2872,9 @@ pub async fn add_to_local_playlist(
             Ok((song.video_id, json))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    state.db.add_local_playlist_tracks(key, &rows, crate::db::now_secs()).map_err(db_err)
+    let added = state.db.add_local_playlist_tracks(key, &rows, crate::db::now_secs());
+    crate::downloads::playlist_changed(&state, &playlist_id);
+    added.map_err(db_err)
 }
 
 #[tauri::command]

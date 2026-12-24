@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/export",
     "crates/innertube",
     "crates/player",
     "crates/karaoke",
@@ -49,4 +50,8 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.ort]
+opt-level = 3
+
+# LAME, the same reason: an exported song would take minutes.
+[profile.dev.package.mp3lame-sys]
 opt-level = 3
