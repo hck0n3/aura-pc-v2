@@ -7,6 +7,7 @@ mod karaoke;
 mod listener;
 mod produce;
 mod search;
+pub mod session;
 pub mod targets;
 mod years;
 pub mod youtube;
@@ -30,7 +31,7 @@ mod tests {
         let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let youtube = YouTube::new(it, innertube::Clients::bundled(), db);
         let taste = Taste::read(&youtube.db);
-        let ctx = Ctx { youtube: &youtube, taste: &taste, year: 2026 };
+        let ctx = Ctx { youtube: &youtube, taste: &taste, year: 2026, on_found: &|| {} };
         let asked = std::env::var("ASK").unwrap_or("rock en español de los 80".into());
         for asked in asked.split('|') {
             let from = std::time::Instant::now();
@@ -44,7 +45,7 @@ mod tests {
                 found.karaoke
             );
             for song in &found.songs {
-                println!("   {} - {}", song.names().join(", "), song.title);
+                println!("   {} - {} ({})", song.names().join(", "), song.title, song.id);
             }
             assert!(!found.songs.is_empty(), "nothing for {asked}");
         }

@@ -48,6 +48,8 @@ pub struct Ctx<'a> {
     pub youtube: &'a YouTube,
     pub taste: &'a Taste,
     pub year: i32,
+    /// Told of each song of the AI's answer as it is found.
+    pub on_found: &'a (dyn Fn() + Sync),
 }
 
 impl Ctx<'_> {
@@ -285,7 +287,7 @@ async fn resolve(
     target: usize,
     christian: bool,
 ) -> Vec<Song> {
-    let allowed = |t: &Track| solo.is_none_or(|solo| artist_matches(&t.artist, solo));
+    let allowed = solo.is_none_or(|solo| artist_matches(&t.artist, solo));
     let tracks = tracks.into_iter().filter(allowed);
     let faithful = |s: &Song| {
         moods::looks_christian(&s.title) || s.names().into_iter().any(moods::looks_christian_artist)
@@ -295,6 +297,7 @@ async fn resolve(
         .buffered(AI_LOOKUPS)
         .filter_map(|song| async move {
             song.filter(|s| solo_primary_match(&s.names(), solo) && (!christian || faithful(s)))
+                .inspect(|_| (ctx.on_found)())
         })
         .take(target)
         .collect()

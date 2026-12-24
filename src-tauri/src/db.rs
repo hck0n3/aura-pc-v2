@@ -1026,6 +1026,13 @@ impl Db {
         conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0)
     }
 
+    /// The year on this computer's calendar.
+    pub fn this_year(&self) -> i32 {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT CAST(strftime('%Y', 'now', 'localtime') AS INTEGER)";
+        conn.query_row(sql, [], |r| r.get(0)).expect("SQLite tells the time")
+    }
+
     // --- likes ----------------------------------------------------------------------------------
 
     /// `(song_json, liked_at)`, newest first.

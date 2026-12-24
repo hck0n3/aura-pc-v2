@@ -20,6 +20,7 @@ use tokio::sync::Mutex;
 use crate::db::{now_secs, Db, StoredAccount};
 use crate::media::MediaHandle;
 use crate::orchestrator::{Orchestrator, PlaybackData, PlaybackPing, ResolveError};
+use crate::request::targets;
 use crate::watchtime::{Target, Watch};
 
 /// Synthetic browseId for the On Repeat playlist. Not a YouTube id: `get_playlist` intercepts it
@@ -1577,6 +1578,88 @@ impl AppState {
             let me = self.clone();
             tokio::spawn(async move { me.fill_playlist(epoch, gen, token, Fill::Playing).await });
         }
+    }
+
+    /// The song playing (or waiting to), and the list its queue came from.
+    pub async fn playing_from(&self) -> Option<(SongItem, Option<String>)> {
+        let q = self.queue.lock().await;
+        Some((q.items.get(q.current)?.clone(), q.source_id.clone()))
+    }
+
+    /// Whether anything was sounding.
+    pub fn silence(&self) -> bool {
+        let sounding = !self.player.is_idle() && !self.player.is_paused();
+        if sounding {
+            let _ = self.player.pause();
+        }
+        sounding
+    }
+
+    /// The list of a music request asked again another way: while the queue is still the `old`
+    /// request's, the song playing goes on and the new list follows it. Answers with that song;
+    /// `None` when something else is playing by now.
+    pub async fn follow_request(
+        self: &std::sync::Arc<Self>,
+        old: &str,
+        items: &[SongItem],
+        source_id: String,
+        name: String,
+    ) -> Option<SongItem> {
+        let playing = {
+            let mut q = self.queue.lock().await;
+            if !q.source_id.as_deref().is_some_and(|id| targets::is_of(id, old)) {
+                return None;
+            }
+            let playing = q.items.get(q.current)?.clone();
+            if !self.sticky_shuffle() {
+                q.shuffle_orig = None;
+            }
+            follow_with(&mut q, crate::request::session::others(&playing, items), source_id, name);
+            if q.lookahead_loaded.take().is_some() {
+                let _ = self.player.clear_playlist();
+            }
+            playing
+        };
+        self.emit_queue().await;
+        self.persist_queue().await;
+        let me = self.clone();
+        tokio::spawn(async move {
+            me.prime_lookahead(me.generation.load(Ordering::SeqCst)).await;
+        });
+        Some(playing)
+    }
+
+    /// The rest of a music request, found while its first songs already play. Nothing when another
+    /// queue is playing by now.
+    pub async fn append_to_request(
+        self: &std::sync::Arc<Self>,
+        source_id: &str,
+        mut items: Vec<SongItem>,
+    ) {
+        {
+            let mut q = self.queue.lock().await;
+            if q.source_id.as_deref() != Some(source_id) {
+                return;
+            }
+            let queued: HashSet<&str> = q.items.iter().map(|i| i.video_id.as_str()).collect();
+            items.retain(|i| !queued.contains(i.video_id.as_str()));
+            if items.is_empty() {
+                return;
+            }
+            let before = q.items.get(q.current + 1).map(|i| i.video_id.clone());
+            let whole = self.shuffle_whole_queue();
+            append_page(&mut q, items, true, whole);
+            // As in `fill_playlist`: what mpv holds as the next song may no longer be it.
+            let expected = next_index(q.items.len(), q.current, q.repeat);
+            let after = q.items.get(q.current + 1).map(|i| i.video_id.clone());
+            if q.lookahead_loaded.is_some() && (q.lookahead_loaded != expected || before != after) {
+                q.lookahead_loaded = None;
+                let _ = self.player.clear_playlist();
+            }
+        }
+        self.emit_queue().await;
+        self.persist_queue().await;
+        self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
     }
 
     /// Start a radio (context/08): an endless YouTube-generated queue seeded on a song, artist,
@@ -4919,7 +5002,8 @@ fn play_next_index(items: &[SongItem], current: usize) -> usize {
 /// time instead. A playlist on this machine has no YouTube radio, so it gets no seed either, while
 /// keeping its `source_id` (that is what the player's "Remove from this playlist" writes to).
 fn radio_seed_for(source_id: Option<String>) -> Option<String> {
-    source_id.filter(|id| !is_local_playlist(id)).map(|id| {
+    let ours = |id: &String| is_local_playlist(id) || targets::is_request(id);
+    source_id.filter(|id| !ours(id)).map(|id| {
         let id = id.strip_prefix("VL").unwrap_or(&id);
         // A mix id already *is* a radio playlist; wrapping it in another `RDAMPL` asks for a
         // playlist YouTube has never heard of. This is the seed that continues a mix past the page
@@ -4963,6 +5047,18 @@ fn splice_radio_into(
         // A radio's adds already sit right behind the playing track, pinned either way.
         shuffle_upcoming(&mut q.items, cur, false);
     }
+}
+
+/// The song playing, then a music request's list.
+fn follow_with(q: &mut QueueState, items: Vec<SongItem>, source_id: String, name: String) {
+    q.items.drain(..q.current);
+    q.current = 0;
+    splice_radio_into(q, items, String::new(), Some(name));
+    q.epoch += 1;
+    q.radio_seed = None;
+    q.radio = false;
+    q.source_id = Some(source_id);
+    q.hydrating = None;
 }
 
 /// How many already-played rows an endlessly-extending queue keeps behind the play pointer.
@@ -5199,7 +5295,7 @@ fn is_mix(source_id: Option<&str>) -> bool {
 /// on this machine, nor a mix (YouTube generated its rows), nor an album, whose page already
 /// pairs its rows (`InnerTube::album`).
 fn playlist_context(source_id: Option<&str>) -> Option<String> {
-    let id = source_id.filter(|id| !is_local_playlist(id))?;
+    let id = source_id.filter(|id| !is_local_playlist(id) && !targets::is_request(id))?;
     let id = id.strip_prefix("VL").unwrap_or(id);
     (!id.starts_with("RD") && !id.starts_with("OLAK5uy_")).then(|| id.to_owned())
 }
@@ -6169,6 +6265,29 @@ mod tests {
         assert_eq!(q.source_name.as_deref(), Some("Now Radio"));
         // Radio tracks are the queue, not autoplay filler — no "Autoplay" divider under them.
         assert!(q.items.iter().all(|i| !i.autoplay));
+    }
+
+    #[test]
+    fn a_request_asked_another_way_follows_the_song_playing() {
+        let mut q = QueueState {
+            items: vec![song("done", None), song("now", None), song("old", None)],
+            current: 1,
+            source_id: Some("MR:1".into()),
+            ..QueueState::default()
+        };
+        let list = vec![song("done", None), song("r1", None)];
+        super::follow_with(&mut q, list, "MR:2".into(), "Rock".into());
+
+        let ids: Vec<_> = q.items.iter().map(|i| i.video_id.as_str()).collect();
+        assert_eq!(ids, ["now", "done", "r1"]);
+        assert_eq!((q.current, q.source_id.as_deref()), (0, Some("MR:2")));
+        assert!(q.radio_seed.is_none() && !q.radio);
+    }
+
+    #[test]
+    fn a_request_is_no_youtube_playlist() {
+        assert_eq!(radio_seed_for(Some("MR:1".into())), None);
+        assert_eq!(playlist_context(Some("MR:1:alt")), None);
     }
 
     #[test]

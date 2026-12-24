@@ -220,12 +220,12 @@ fn many(name: &str, input: &[&str]) -> String {
             let i = intent::parse(q, YEAR);
             let key = |n: usize| a[n].trim().to_lowercase();
             let mut k = Knowledge::default();
-            for n in 0..a.len() {
+            for (n, text) in t.iter().enumerate().take(a.len()) {
                 k.listeners.insert(key(n), n as i64 * 40);
                 if n % 3 == 0 {
-                    k.genres.insert(key(n), t[n].to_string());
+                    k.genres.insert(key(n), text.to_string());
                 }
-                if let Some(s) = style::from_text(t[n]).filter(|_| n % 4 == 1) {
+                if let Some(s) = style::from_text(text).filter(|_| n % 4 == 1) {
                     k.tags.insert(key(n), s.to_string());
                 }
             }

@@ -34,6 +34,7 @@
 		compact = false,
 		showPlayCount = false,
 		columns,
+		note,
 		hideRating = false,
 		onplay,
 		onAdd,
@@ -71,6 +72,8 @@
 		 * the artist, as the header has no column for it.
 		 */
 		columns?: TrackColumn[];
+		/** Said after the artists ("New to you"). */
+		note?: string;
 		/**
 		 * The narrow queue-panel variant: drops the inline thumbs and the explicit mark. Two buttons
 		 * plus the duration leave nothing for the title and artists at that width, and the queue is
@@ -323,6 +326,9 @@
 					<ExplicitIcon class="mr-0.5 h-3.5 w-3.5 shrink-0" />
 				{/if}
 				<ArtistLine runs={song.artist_runs} text={song.artists} />
+				{#if note}
+					<span class="shrink-0">· {note}</span>
+				{/if}
 				{#if compact && duration}
 					<!-- No leading dot with nothing before it: a search row can come back artist-less
 					     (YouTube drops the name when the query is the artist), leaving the length alone

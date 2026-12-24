@@ -1,11 +1,14 @@
 //! What a request was understood to mean, said back under the result.
 
+use serde::Serialize;
+
 use super::intent::{Era, Intent};
 use super::live::Pref;
 use crate::music_style;
 use crate::text::fold;
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Understood {
     pub styles: Vec<String>,
     pub excluded: Vec<String>,

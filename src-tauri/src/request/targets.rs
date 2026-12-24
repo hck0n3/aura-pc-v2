@@ -25,6 +25,11 @@ pub fn is_request(source_id: &str) -> bool {
     source_id.starts_with(PREFIX)
 }
 
+/// Whether `source_id` is the list of the request `ctx`, or its second option.
+pub fn is_of(source_id: &str, ctx: &str) -> bool {
+    source_id.strip_prefix(ctx).is_some_and(|rest| matches!(rest, "" | ":alt"))
+}
+
 pub(super) fn new_context() -> String {
     format!("{PREFIX}{:032x}", rand::random::<u128>())
 }
