@@ -1493,6 +1493,7 @@ pub fn run() {
             discography::complete_artist,
             discography::complete_guests,
             discography::complete_list,
+            discography::missing_songs,
             discography::stop_completing,
             commands::get_artist_appears_on,
             commands::get_browse_grid,

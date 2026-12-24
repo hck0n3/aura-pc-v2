@@ -8,9 +8,10 @@ use discography::engine::Engine;
 use discography::item::{Artist, Item};
 use discography::kept::{Shelf, View};
 use discography::list::Ask;
+use discography::lists::Listed;
 use discography::memory::Memory;
 use discography::page::{is_singles_shelf, Labels};
-use discography::youtube::YouTube;
+use discography::youtube::{Catalog, YouTube};
 use innertube::{Clients, InnerTube, Session, METADATA_CLIENT};
 
 fn show(label: &str, items: &[Item]) {
@@ -58,6 +59,7 @@ async fn main() {
         singles: "Singles & EPs".into(),
         live: "Live albums".into(),
         compilations: "Compilations".into(),
+        playlists: "Playlists".into(),
     };
     let last: Mutex<Option<View>> = Mutex::new(None);
     engine
@@ -67,6 +69,29 @@ async fn main() {
         })
         .await;
     let view = last.into_inner().unwrap().expect("a page");
+    let titles = |songs: &[innertube::SongItem]| {
+        songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>().join(" / ")
+    };
+    println!("popular before: {}", titles(&page.top_songs));
+    println!("popular after:  {}", titles(view.top_songs.as_deref().unwrap_or_default()));
+    let lists = view.sections.iter().flat_map(|s| &s.items);
+    for list in lists.filter(|i| i.id.starts_with(discography::lists::PREFIX)).take(2) {
+        let id = list.id.trim_start_matches(discography::lists::PREFIX);
+        let found = engine.list_page(id, 0).await;
+        let (songs, next) = found.unwrap_or_default();
+        println!("list {}: {} songs, next {next:?}: {}", list.title, songs.len(), titles(&songs));
+    }
+    if let Some(id) = &page.top_songs_id {
+        let listed: Vec<Listed> = yt
+            .playlist(id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| Listed { id: s.video_id, title: s.title, by: s.artists })
+            .collect();
+        let found = engine.missing_songs(&artist, &listed).await.unwrap_or_default();
+        println!("songs: {} listed, {} missing: {}", listed.len(), found.len(), titles(&found));
+    }
     for s in &view.sections {
         show(&s.title, &s.items.iter().map(Item::card).collect::<Vec<_>>());
     }

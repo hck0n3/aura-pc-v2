@@ -54,9 +54,12 @@
 		const have = new Set(appearsOn.map((i) => i.id));
 		return [...appearsOn, ...(found?.appearsOn ?? []).filter((i) => !have.has(i.id))];
 	});
+	const topSongs = $derived(found?.topSongs ?? artist?.topSongs ?? []);
 	let completions: Completion[] = [];
 
 	const id = $derived(page.params.id ?? '');
+	// The whole list of their songs, which the playlist page then completes.
+	const songsHref = $derived(`/playlist/${artist?.topSongsId}?artist=${id}`);
 	const nowId = $derived(playback.now?.videoId);
 	// Saved to the library on this machine (the signed-out counterpart of subscribing).
 	const savedHere = $derived(isSaved(id));
@@ -115,7 +118,8 @@
 			albums: t('artist.shelf_albums'),
 			singles: t('artist.shelf_singles'),
 			live: t('artist.shelf_live'),
-			compilations: t('artist.shelf_compilations')
+			compilations: t('artist.shelf_compilations'),
+			playlists: t('artist.shelf_playlists')
 		};
 		const run = api.completeArtist(cid, $state.snapshot(appearsOn), labels, (d) => {
 			if (cid !== id) return;
@@ -197,7 +201,7 @@
 				shuffleBusy = false;
 			}
 		}
-		if (artist.topSongs.length) playFrom(asItem(), artist.topSongs, null, undefined, true);
+		if (topSongs.length) playFrom(asItem(), topSongs, null, undefined, true);
 	}
 
 	async function toggleSub() {
@@ -333,14 +337,14 @@
 					{#if artist.topSongsId}
 						<button
 							class="min-w-0 cursor-pointer text-left hover:underline"
-							onclick={() => goto(`/playlist/${artist!.topSongsId}`)}
+							onclick={() => goto(songsHref)}
 							title={t('common.see_all')}
 						>
 							<h2 class="truncate font-heading text-xl font-bold">{t('artist.top_songs')}</h2>
 						</button>
 						<button
 							class="flex shrink-0 cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-							onclick={() => goto(`/playlist/${artist!.topSongsId}`)}
+							onclick={() => goto(songsHref)}
 						>
 							{t('common.see_all')}
 							<HugeiconsIcon icon={ArrowRight01Icon} class="h-3.5 w-3.5" />
@@ -349,12 +353,12 @@
 						<h2 class="truncate font-heading text-xl font-bold">{t('artist.top_songs')}</h2>
 					{/if}
 				</div>
-				{#each artist.topSongs as song, i (song.video_id + i)}
+				{#each topSongs as song, i (song.video_id + i)}
 					<TrackRow
 						{song}
 						showPlayCount
 						active={song.video_id === nowId}
-						onplay={() => playFrom(asItem(), artist!.topSongs, i)}
+						onplay={() => playFrom(asItem(), topSongs, i)}
 						onAdd={() => openAddToPlaylist(song)}
 					/>
 				{/each}

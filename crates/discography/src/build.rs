@@ -104,7 +104,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
 
     /// The official song that plays `track`, or, with `uploads`, a video of it when there is none.
     /// The outer `None`: YouTube Music did not answer.
-    async fn song_for(
+    pub(crate) async fn song_for(
         &self,
         track: &Track,
         artist: &Artist,

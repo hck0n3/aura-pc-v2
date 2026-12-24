@@ -17,6 +17,10 @@ const EMBED: &str = "https://open.spotify.com/embed/";
 /// Any page of theirs carries a token; an artist's is small and does not go away.
 const TOKEN_PAGE: &str = "artist/4q3ewBCX7sLwd24euuV69X";
 const PAGE: usize = 50;
+const LIST_PAGE: usize = 100;
+/// ponytail: a playlist is read this far; no artist list comes near it.
+const MAX_LIST: usize = 1_000;
+const INCLUDED_IN: usize = 10;
 
 const SEARCH: (&str, &str) =
     ("searchDesktop", "4801118d4a100f756e833d33984436a3899cff359c532f8fd3aaf174b60b3b49");
@@ -24,6 +28,8 @@ const OVERVIEW: (&str, &str) =
     ("queryArtistOverview", "5b9e64f43843fa3a9b6a98543600299b0a2cbbbccfdcdcef2402eb9c1017ca4c");
 const APPEARS_ON: (&str, &str) =
     ("queryArtistAppearsOn", "9a4bb7a20d6720fe52d7b47bc001cfa91940ddf5e7113761460b4a288d18a4c1");
+const PLAYLIST: (&str, &str) =
+    ("fetchPlaylist", "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763");
 const DISCOGRAPHY: (&str, &str) = (
     "queryArtistDiscographyAll",
     "5e07d323febb57b4a56a42abbf781490e58764aa45feb6e3dc0591564fc56599",
@@ -38,6 +44,11 @@ static NEXT_DATA: LazyLock<Regex> = LazyLock::new(|| {
 pub struct Info {
     pub releases: Vec<Release>,
     pub appears_on: Vec<Release>,
+    pub top_tracks: Vec<Track>,
+    /// "This Is …", which Spotify makes of an artist.
+    pub this_is: Option<Release>,
+    /// Playlists that include the artist.
+    pub included_in: Vec<Release>,
     pub complete: bool,
 }
 
@@ -133,7 +144,83 @@ pub async fn info(web: &impl Web, token: &Token, artist: &str) -> Option<Info> {
         rows(union, "/relatedContent/appearsOn/items").iter().filter_map(guest).collect(),
     )
     .await;
-    Some(Info { releases, appears_on, complete: whole && whole_guests })
+    let (this_is, included_in) = playlists(union, artist);
+    let top_tracks = rows(union, "/discography/topTracks/items")
+        .iter()
+        .filter_map(|i| track(i.get("track")?))
+        .collect();
+    Some(Info {
+        releases,
+        appears_on,
+        top_tracks,
+        this_is,
+        included_in,
+        complete: whole && whole_guests,
+    })
+}
+
+fn track(node: &Value) -> Option<Track> {
+    Some(Track {
+        title: text(node, "/name")?,
+        artists: rows(node, "/artists/items")
+            .iter()
+            .filter_map(|a| text(a, "/profile/name"))
+            .collect(),
+        ms: number(node, "/duration/totalMilliseconds")
+            .or_else(|| number(node, "/trackDuration/totalMilliseconds"))
+            .filter(|ms| *ms > 0),
+    })
+}
+
+/// Spotify's own "This Is <artist>" (never a user's copy of it), and the other playlists.
+fn playlists(union: &Value, artist: &str) -> (Option<Release>, Vec<Release>) {
+    let related = |k: &str| rows(union, &format!("/relatedContent/{k}/items"));
+    let all = related("featuringV2").iter().chain(related("discoveredOnV2")).filter_map(|i| {
+        let node =
+            i.get("data").filter(|d| text(d, "/__typename").as_deref() == Some("Playlist"))?;
+        let uri = text(node, "/uri")?;
+        let id = uri.rsplit(':').next()?;
+        let mut r = Release::new(format!("{SPOTIFY}{id}"), &text(node, "/name")?, None);
+        r.credit = text(node, "/ownerV2/data/name");
+        r.artwork = rows(node, "/images/items/0/sources")
+            .iter()
+            .max_by_key(|s| number(s, "/width").unwrap_or(0))
+            .and_then(|s| text(s, "/url"));
+        Some(r)
+    });
+    let mut all = distinct(all.collect(), |r: &Release| r.id.clone());
+    let wanted = fold(&format!("This Is {artist}"));
+    let at = all.iter().position(|r| {
+        fold(&r.title) == wanted
+            && r.credit.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("spotify"))
+    });
+    let this_is = at.map(|n| all.remove(n));
+    all.truncate(INCLUDED_IN);
+    (this_is, all)
+}
+
+/// Every track of a playlist; off its embed page, which has the first hundred, when Spotify
+/// refuses the query.
+pub async fn playlist_tracks(web: &impl Web, token: &Token, id: &str) -> Option<Vec<Track>> {
+    let mut out = Vec::new();
+    for offset in (0..MAX_LIST).step_by(LIST_PAGE) {
+        let vars = json!({
+            "uri": format!("spotify:playlist:{id}"), "offset": offset, "limit": LIST_PAGE,
+            "enableWatchFeedEntrypoint": false,
+        });
+        let Ok(page) = query(web, token, PLAYLIST, vars).await else { break };
+        let content = "/data/playlistV2/content";
+        let items = rows(&page, &format!("{content}/items"));
+        out.extend(items.iter().filter_map(|i| track(i.pointer("/itemV2/data")?)));
+        let total = number(&page, &format!("{content}/totalCount")).unwrap_or(0);
+        if items.is_empty() || (offset + LIST_PAGE) as u64 >= total {
+            break;
+        }
+    }
+    if out.is_empty() {
+        return embed_tracks(web, "playlist", id).await;
+    }
+    Some(out)
 }
 
 /// Every page of a list, and whether they all came. A list Spotify refuses to page at all (412) is
@@ -236,7 +323,11 @@ fn guest(item: &Value) -> Option<Release> {
 
 /// A release's tracks, off its embed page.
 pub async fn tracks(web: &impl Web, id: &str) -> Option<Vec<Track>> {
-    let state = embed(web, &format!("album/{}", urlencoding::encode(id))).await?;
+    embed_tracks(web, "album", id).await
+}
+
+async fn embed_tracks(web: &impl Web, kind: &str, id: &str) -> Option<Vec<Track>> {
+    let state = embed(web, &format!("{kind}/{}", urlencoding::encode(id))).await?;
     Some(
         rows(&state, "/data/entity/trackList")
             .iter()

@@ -16,6 +16,7 @@ use crate::apple::{artist_pages, artist_search, Page, Shelves};
 use crate::engine::{within, Engine, STORE_WAIT};
 use crate::item::{Artist, Item};
 use crate::list::is_marked;
+use crate::lists::Ranked;
 use crate::memory::Facts;
 use crate::quality::{is_complete, Quality};
 use crate::release::{distinct, Release, Track};
@@ -50,6 +51,10 @@ pub struct Extras {
     pub single_order: HashMap<String, usize>,
     /// A failing edition on the page and the whole one that takes its place.
     pub editions: HashMap<String, Item>,
+    /// What the stores made of the artist, as cards ([`crate::lists`]).
+    pub playlists: Vec<Item>,
+    /// The artist's most played songs, in order.
+    pub ranked: Vec<Ranked>,
     /// Every store and every search answered.
     pub complete: bool,
 }
@@ -84,6 +89,10 @@ impl Extras {
         join(&mut self.live, earlier.live);
         join(&mut self.compilations, earlier.compilations);
         join(&mut self.appears_on, earlier.appears_on);
+        join(&mut self.playlists, earlier.playlists);
+        if self.ranked.is_empty() {
+            self.ranked = earlier.ranked;
+        }
         for (id, item) in earlier.editions {
             self.editions.entry(id).or_insert(item);
         }
@@ -227,9 +236,9 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     }
 
     /// The artist's page on Apple Music, when its titles prove it is theirs.
-    async fn apple(&self, artist: &Artist, own: &[String], cut: &AtomicBool) -> Shelves {
+    async fn apple(&self, artist: &Artist, own: &[String], cut: &AtomicBool) -> Page {
         if let Some(known) = self.memory.apple.get(&artist.id) {
-            return known.shelves;
+            return known;
         }
         let fail = || cut.store(true, Ordering::Relaxed);
         let mut stores = self.stores();
@@ -239,7 +248,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             let search = artist_search(&artist.name, &store);
             let Some(answer) = self.memory.itunes(self.web, search).await else {
                 fail();
-                return Shelves::default();
+                return Page::default();
             };
             // iTunes has no store in some countries: a 400, and the US one still answers.
             if answer.status == 400 && store != "us" {
@@ -247,7 +256,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             }
             let Some(body) = answer.ok() else {
                 fail();
-                return Shelves::default();
+                return Page::default();
             };
             pages = artist_pages(&body, &artist.name);
             if !pages.is_empty() {
@@ -274,7 +283,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 } else {
                     fail();
                 }
-                return page.shelves;
+                return page;
             }
         }
         if answered {
@@ -282,7 +291,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         } else {
             fail();
         }
-        Shelves::default()
+        Page::default()
     }
 
     /// Complete `page`. `guests` are the titles its "Appears on" shelf already shows, and
@@ -313,16 +322,36 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         }
         let spotify = spotify.unwrap_or_default();
         let theirs = Self::proven(spotify.releases, &own, &artist.name);
+        let mut lists: Vec<Release> = Vec::new();
+        if !theirs.is_empty() {
+            lists.extend(spotify.this_is);
+        }
+        lists.extend(apple.playlists);
+        if !theirs.is_empty() {
+            lists.extend(spotify.included_in);
+        }
+        let playlists: Vec<Item> = lists.iter().map(crate::lists::card).collect();
+        let popular = if theirs.is_empty() || spotify.top_tracks.is_empty() {
+            let by = |title| Track { title, artists: vec![artist.name.clone()], ms: None };
+            apple.top_songs.into_iter().map(by).collect()
+        } else {
+            spotify.top_tracks
+        };
+        let ranked = self.ranking(page, popular).await;
+        let with_lists =
+            |e: Extras| Extras { playlists: playlists.clone(), ranked: ranked.clone(), ..e };
+        let progress = |e: &Extras| progress(&with_lists(e.clone()));
         let stores = combine(
             Sources {
-                apple,
+                apple: apple.shelves,
                 spotify_guests: if theirs.is_empty() { Vec::new() } else { spotify.appears_on },
                 spotify: theirs,
                 deezer: Self::proven(deezer.unwrap_or_default(), &own, &artist.name),
             },
             &artist.name,
         );
-        self.resolve(&run, &stores, &on_page, &catalog, page, guests, progress).await
+        let found = self.resolve(&run, &stores, &on_page, &catalog, page, guests, &progress).await;
+        with_lists(found)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -388,6 +417,8 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 live: distinct(live, |i| i.id.clone()),
                 compilations: pick(&compilations, true),
                 appears_on: guests_only(appears_on, on_page, catalog, stores, &found),
+                playlists: Vec::new(),
+                ranked: Vec::new(),
                 guests_left: Vec::new(),
                 album_order: order(&stores.albums),
                 single_order: order(&stores.singles),
@@ -843,7 +874,9 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             }
             section.items = all.iter().map(Item::to_browse).collect();
         }
-        out.into_iter().map(|(_, s)| s).collect()
+        let mut out: Vec<ArtistCarousel> = out.into_iter().map(|(_, s)| s).collect();
+        crate::lists::place(&mut out, &extras.playlists, page.name.as_deref(), &labels.playlists);
+        out
     }
 }
 
@@ -854,6 +887,7 @@ pub struct Labels {
     pub singles: String,
     pub live: String,
     pub compilations: String,
+    pub playlists: String,
 }
 
 /// Guest records without the artist's own releases among them.

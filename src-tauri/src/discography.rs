@@ -15,11 +15,12 @@ use ::discography::engine::Engine;
 use ::discography::item::{Artist, Item};
 use ::discography::kept::{Shelf, View};
 use ::discography::list::Ask;
+use ::discography::lists::{Listed, PREFIX as LIST_PREFIX};
 use ::discography::memory::Memory;
 use ::discography::page::{facts, is_singles_shelf, Labels};
 use ::discography::youtube::YouTube;
 use innertube::models::metadata::ArtistRun;
-use innertube::{AlbumPage, ArtistPage, BrowseItem};
+use innertube::{AlbumPage, ArtistPage, BrowseItem, PlaylistContinuation, PlaylistPage, SongItem};
 use serde::Deserialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -257,6 +258,95 @@ pub async fn complete_list(
     .await
 }
 
+/// The card of a page opened by an id of ours.
+async fn card(app: &AppHandle, id: &str) -> Result<Item, String> {
+    let (folder, wanted) = (folder(app), id.to_owned());
+    tokio::task::spawn_blocking(move || MEMORY.card(&Shelf(&folder), &wanted))
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "This is no longer in the artist's discography.".to_owned())
+}
+
+/// The artist's songs a search finds and their own list leaves out. `listed` is that list.
+#[tauri::command]
+pub async fn missing_songs(
+    state: St<'_>,
+    id: String,
+    listed: Vec<Listed>,
+) -> Result<Vec<SongItem>, String> {
+    let state = state.inner().clone();
+    aside(move || async move {
+        let page = page_of(&state, &id).await?;
+        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+        let engine = Engine { yt: &yt, web: crate::http::client(), memory: &*MEMORY, region: "us" };
+        let artist = Artist::new(&id, page.name.as_deref().unwrap_or_default());
+        let mut songs = engine.missing_songs(&artist, &listed).await.unwrap_or_default();
+        let video = crate::state::wants_video(&state.db);
+        for item in &mut songs {
+            crate::state::prefer_version(item, video);
+        }
+        Ok(songs)
+    })
+    .await
+}
+
+/// A playlist of Apple Music's or Spotify's, its first songs looked for on YouTube Music. The rest
+/// come through [`continuation`].
+pub async fn playlist_page(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    id: &str,
+) -> Result<PlaylistPage, String> {
+    let card = card(app, id).await?;
+    let first = list_page(state, format!("{id}#0")).await?;
+    Ok(PlaylistPage {
+        title: Some(card.title),
+        subtitle: card.subtitle,
+        thumbnail: card.thumbnail,
+        description: None,
+        privacy: None,
+        cover: None,
+        items: first.items,
+        continuation: first.continuation,
+        owned: false,
+        collaborative: false,
+        sort_menu: None, // the order is the store's, and YouTube knows nothing of it
+        suggestions: None,
+    })
+}
+
+/// The next page of a playlist, whoever's it is: a list of ours has a token of ours.
+pub async fn continuation(
+    state: &Arc<AppState>,
+    client: &innertube::YouTubeClient,
+    token: &str,
+) -> Result<PlaylistContinuation, String> {
+    if token.starts_with(LIST_PREFIX) {
+        return list_page(state, token.to_owned()).await;
+    }
+    state.it.playlist_continuation(client, token).await.map_err(|e| e.to_string())
+}
+
+/// `token` is the list's id and the track the page starts at: `AURA-LIST:sp:…#20`.
+async fn list_page(state: &Arc<AppState>, token: String) -> Result<PlaylistContinuation, String> {
+    let state = state.clone();
+    aside(move || async move {
+        let bad = || "Could not load this playlist.".to_owned();
+        let (id, at) = token.rsplit_once('#').ok_or_else(bad)?;
+        let at: usize = at.parse().map_err(|_| bad())?;
+        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+        let engine = Engine { yt: &yt, web: crate::http::client(), memory: &*MEMORY, region: "us" };
+        let store_id = id.strip_prefix(LIST_PREFIX).ok_or_else(bad)?;
+        let (mut items, next) = engine.list_page(store_id, at).await.ok_or_else(bad)?;
+        let video = crate::state::wants_video(&state.db);
+        for item in &mut items {
+            crate::state::prefer_version(item, video);
+        }
+        Ok(PlaylistContinuation { items, continuation: next.map(|n| format!("{id}#{n}")) })
+    })
+    .await
+}
+
 /// The page of a release YouTube Music has no album for: the store's track list, each track played
 /// by its song there. Tracks it doesn't have are left out.
 pub async fn album_page(
@@ -264,12 +354,7 @@ pub async fn album_page(
     state: &Arc<AppState>,
     id: &str,
 ) -> Result<AlbumPage, String> {
-    let folder = folder(app);
-    let (file, wanted) = (folder.clone(), id.to_owned());
-    let card = tokio::task::spawn_blocking(move || Shelf(&file).card(&wanted))
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("This album is no longer in the artist's discography.")?;
+    let card = card(app, id).await?;
     let by = card.credits.first();
     let artist = Artist::new(
         by.and_then(|r| r.id.as_deref()).unwrap_or_default(),

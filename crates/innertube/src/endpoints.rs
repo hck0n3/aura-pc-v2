@@ -158,6 +158,31 @@ impl InnerTube {
         Ok(r)
     }
 
+    /// The first two pages of a song search, for a caller that wants more than the best few. The
+    /// second is a bonus: when it doesn't come, the first is the answer.
+    pub async fn search_songs_twice(
+        &self,
+        client: &YouTubeClient,
+        query: &str,
+    ) -> Result<Vec<SongItem>, Error> {
+        #[derive(Serialize)]
+        struct ContinuationBody {
+            context: Context,
+        }
+        let first = self.search_raw(client, query, Some(FILTER_SONG), false).await?;
+        let mut items = metadata::parse_search(&first).items;
+        if let Some(token) = browse::continuation_token(&first) {
+            let enc = urlencoding::encode(&token);
+            let path = format!("search?ctoken={enc}&continuation={enc}&type=next");
+            let body = ContinuationBody { context: self.context_anonymous(client) };
+            if let Ok(more) = self.post(&path, client, &body, false).await {
+                items.extend(metadata::parse_search(&more).items);
+            }
+        }
+        self.drop_video_songs(&mut items);
+        Ok(items)
+    }
+
     /// Search video uploads only (`FILTER_VIDEO`): the covers, live sets and remixes that never
     /// got an official release, which `FILTER_SONG` cannot return by definition (#209, #266).
     /// context/08.

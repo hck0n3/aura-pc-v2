@@ -8,7 +8,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::itunes::{parse, CAP};
-use crate::release::{distinct, rows, text, year, Release, APPLE};
+use crate::release::{distinct, rows, text, year, Release, Track, APPLE};
 use crate::titles::{
     album_key, credit_head, credit_names, display_title, fold, has_words, is_compilation_title,
     is_ep_or_single, is_live, looks_like_compilation, LIVE_MARKER,
@@ -68,6 +68,9 @@ const SHELVES: [(Shelf, &str, &str); 5] = [
 #[derive(Clone, Debug, Default)]
 pub struct Page {
     pub shelves: Shelves,
+    /// Apple's editorial playlists of the artist, by whom in `credit`.
+    pub playlists: Vec<Release>,
+    pub top_songs: Vec<String>,
     /// Every shelf was read to its end.
     pub complete: bool,
 }
@@ -144,6 +147,154 @@ fn artwork(template: &str) -> Option<String> {
             .replace("{c}", "bb")
             .replace("{f}", "jpg")
     })
+}
+
+fn playlist(item: &Value, store: &str) -> Option<Release> {
+    if text(item, "/contentDescriptor/kind").as_deref() != Some("playlist") {
+        return None;
+    }
+    let id = text(item, "/contentDescriptor/identifiers/storeAdamID")?;
+    let title = text(item, "/titleLinks/0/title").or_else(|| text(item, "/title"))?;
+    let mut r = Release::new(format!("{APPLE}{store}:{id}"), &title, None);
+    r.credit = text(item, "/subtitleLinks/0/title");
+    r.artwork = text(item, "/artwork/dictionary/url").as_deref().and_then(artwork);
+    Some(r)
+}
+
+/// The editorial playlists and the "Top Songs" of the page, and whether there are more playlists.
+fn parse_extras(html: &str, store: &str) -> (Vec<Release>, Vec<String>, bool) {
+    let Some(data) = server_data(html) else { return Default::default() };
+    let (mut playlists, mut songs, mut more) = (Vec::new(), Vec::new(), false);
+    for section in rows(&data, "/sections") {
+        let id = text(section, "/id").unwrap_or_default();
+        let items = rows(section, "/items");
+        if id.contains(".marker.ArtistPlaylists") {
+            more = text(section, "/header/item/titleLink/url").is_some();
+            playlists.extend(items.iter().filter_map(|i| playlist(i, store)));
+        } else if id.contains(".marker.shelfgroup.") {
+            let tracks = items.iter().flat_map(|i| rows(i, "/tracks"));
+            songs.extend(tracks.filter_map(|t| text(t, "/title")));
+        }
+    }
+    (distinct(playlists, |r| r.id.clone()), distinct(songs, String::clone), more)
+}
+
+/// Every playlist of the artist: the page's, those behind its "See All", and when Apple cuts that
+/// short, the ones its search page has.
+async fn all_playlists(
+    web: &impl Web,
+    url: &str,
+    name: &str,
+    shown: Vec<Release>,
+) -> (Vec<Release>, bool) {
+    let (store, _) = ids(url);
+    let Some(answer) = web.send(Request::get(format!("{url}/playlists"))).await else {
+        return (shown, false);
+    };
+    let Some(data) = answer.ok().as_deref().and_then(server_data) else { return (shown, false) };
+    // There, the line under the title is the playlist's description, not who made it.
+    let by = |id: &str| shown.iter().find(|s| s.id == id).and_then(|s| s.credit.clone());
+    let read = rows(&data, "/sections")
+        .iter()
+        .flat_map(|s| rows(s, "/items"))
+        .filter_map(|i| playlist(i, store))
+        .map(|r| Release { credit: by(&r.id).or(Some("Apple Music".to_owned())), ..r });
+    let mut all: Vec<Release> = read.collect();
+    all.extend(shown);
+    let mut complete = true;
+    if data.get("nextIntent").is_some_and(Value::is_object) {
+        let search = format!("{SITE}{store}/search?term={}", urlencoding::encode(name));
+        match web.send(Request::get(search)).await.and_then(|a| a.ok()) {
+            Some(html) => all.extend(searched_playlists(&html, store, name)),
+            None => complete = false,
+        }
+    }
+    (distinct(all, |r| r.id.clone()), complete)
+}
+
+/// The playlists of a search page that Apple made and named after this very artist.
+fn searched_playlists(html: &str, store: &str, name: &str) -> Vec<Release> {
+    let Some(data) = server_data(html) else { return Vec::new() };
+    let wanted = fold(name);
+    let shelf = |kind: &'static str| {
+        rows(&data, "/sections")
+            .iter()
+            .filter(move |s| text(s, "/id").is_some_and(|id| id.contains(kind)))
+            .flat_map(|s| rows(s, "/items"))
+    };
+    // "Prince" is not "Prince Royce".
+    let longer: Vec<String> = shelf("artist")
+        .filter_map(|i| text(i, "/title").or_else(|| text(i, "/titleLinks/0/title")))
+        .map(|n| fold(&n))
+        .filter(|n| *n != wanted && has_words(n, &wanted))
+        .collect();
+    shelf("playlist")
+        .filter_map(|i| playlist(i, store))
+        .filter(|r| r.credit.as_deref().is_some_and(|c| c.starts_with("Apple Music")))
+        .filter(|r| leads_with(&r.title, &wanted))
+        .filter(|r| !longer.iter().any(|l| has_words(&fold(&r.title), l)))
+        .collect()
+}
+
+/// What may follow an artist's name in the title of one of Apple's playlists.
+const AFTER_ARTIST: [&str; 19] = [
+    "essentials",
+    "essential",
+    "esenciales",
+    "esencial",
+    "imprescindibles",
+    "video",
+    "videos",
+    "radio",
+    "live",
+    "hits",
+    "exitos",
+    "love",
+    "deep",
+    "set",
+    "setlist",
+    "playlist",
+    "mix",
+    "en",
+    "s",
+];
+
+/// "Selena Essentials" starts with Selena; "Selena Gomez Essentials" does not.
+fn leads_with(title: &str, artist: &str) -> bool {
+    if artist.is_empty() {
+        return false;
+    }
+    let before_colon = title.split_once(':').is_some_and(|(head, _)| fold(head) == artist);
+    let folded = fold(title);
+    let Some(rest) = folded.strip_prefix(artist) else { return false };
+    let next = rest.split_whitespace().next();
+    before_colon
+        || (rest.is_empty() || rest.starts_with(' '))
+            && next.is_none_or(|w| AFTER_ARTIST.contains(&w))
+}
+
+/// The tracks of one of Apple's playlists.
+pub async fn playlist_tracks(web: &impl Web, store: &str, id: &str) -> Option<Vec<Track>> {
+    let url = format!("{SITE}{store}/playlist/{}", urlencoding::encode(id));
+    let data = server_data(&web.send(Request::get(url)).await?.ok()?)?;
+    let list = rows(&data, "/sections")
+        .iter()
+        .find(|s| text(s, "/itemKind").as_deref() == Some("trackLockup"))?;
+    Some(
+        rows(list, "/items")
+            .iter()
+            .filter_map(|i| {
+                Some(Track {
+                    title: text(i, "/title")?,
+                    artists: rows(i, "/subtitleLinks")
+                        .iter()
+                        .filter_map(|a| text(a, "/title"))
+                        .collect(),
+                    ms: crate::release::number(i, "/duration").filter(|ms| *ms > 0),
+                })
+            })
+            .collect(),
+    )
 }
 
 /// The page's own shelves, and which of them say there is more behind a "See All".
@@ -242,7 +393,13 @@ where
         }
         from_lookup(&mut shelves, &short, artist_id, store, name, &bodies);
     }
-    Some(Page { shelves, complete })
+    let (mut playlists, top_songs, more) = parse_extras(&html, store);
+    if more {
+        let whole;
+        (playlists, whole) = all_playlists(web, url, name, playlists).await;
+        complete &= whole;
+    }
+    Some(Page { shelves, playlists, top_songs, complete })
 }
 
 fn collections(body: &str) -> usize {
@@ -361,6 +518,16 @@ mod tests {
         assert_eq!(titles(&out.albums), ["Known", "Old Album"]);
         assert_eq!(titles(&out.compilations), ["Grandes Éxitos"]);
         assert!(out.singles.is_empty() && out.appears_on.is_empty());
+    }
+
+    #[test]
+    fn a_playlist_is_the_artists_only_when_its_title_starts_with_their_name() {
+        for yes in ["Selena Essentials", "Selena: Deep Cuts", "Selena’s Set List", "Selena"] {
+            assert!(leads_with(yes, "selena"), "{yes}");
+        }
+        for no in ["Selena Gomez Essentials", "Selenas Essentials", "Para Selena"] {
+            assert!(!leads_with(no, "selena"), "{no}");
+        }
     }
 
     #[test]

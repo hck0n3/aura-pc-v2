@@ -1766,7 +1766,7 @@ impl AppState {
         // `webview.eval` if each one is announced. The final state is emitted after the loop.
         let mut last_emit: Option<std::time::Instant> = None;
         for _ in 0..MAX_PAGES {
-            let page = match self.it.playlist_continuation(client, &token).await {
+            let page = match crate::discography::continuation(self, client, &token).await {
                 Ok(page) => page,
                 // A page that fails ends the walk — better a short queue than a stalled one.
                 Err(e) => {

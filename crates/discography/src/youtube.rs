@@ -18,6 +18,8 @@ pub trait Catalog: Send + Sync {
     fn albums(&self, query: &str) -> impl Future<Output = Option<Vec<Item>>> + Send;
     fn playlists(&self, query: &str) -> impl Future<Output = Option<Vec<Item>>> + Send;
     fn songs(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
+    /// More of the same search than [`Self::songs`] reads.
+    fn many_songs(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
     fn videos(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
     fn album(&self, id: &str) -> impl Future<Output = Option<AlbumRead>> + Send;
     fn playlist(&self, id: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
@@ -46,6 +48,10 @@ impl Catalog for YouTube<'_> {
 
     async fn songs(&self, query: &str) -> Option<Vec<SongItem>> {
         Some(self.it.search_songs(self.client, query, false).await.ok()?.items)
+    }
+
+    async fn many_songs(&self, query: &str) -> Option<Vec<SongItem>> {
+        self.it.search_songs_twice(self.client, query).await.ok()
     }
 
     async fn videos(&self, query: &str) -> Option<Vec<SongItem>> {

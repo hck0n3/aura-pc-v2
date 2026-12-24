@@ -12,6 +12,7 @@ pub mod item;
 pub mod itunes;
 pub mod kept;
 pub mod list;
+pub mod lists;
 pub mod memory;
 pub mod page;
 pub mod quality;

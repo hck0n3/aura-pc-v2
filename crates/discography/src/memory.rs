@@ -72,6 +72,8 @@ pub struct Memory {
     pub apple: Memo<crate::apple::Page>,
     pub extras: Memo<Extras>,
     pub tracks: Memo<Vec<Track>>,
+    /// The cards of built releases and stores' lists shown so far: their pages open by id alone.
+    pub cards: Memo<Item>,
     /// What each release turned out to be on YouTube Music, `None` when it is not there.
     pub matches: Memo<Option<Item>>,
     /// The song each built track plays.
@@ -93,6 +95,7 @@ impl Default for Memory {
             apple: Memo::new(32),
             extras: Memo::new(60),
             tracks: Memo::new(500),
+            cards: Memo::new(5_000),
             matches: Memo::new(3_000),
             songs: Memo::new(3_000),
             token: Token::default(),

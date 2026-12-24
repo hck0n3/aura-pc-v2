@@ -12,6 +12,7 @@ use crate::dedupe::with_new;
 use crate::engine::Engine;
 use crate::item::{Artist, Item};
 use crate::list::{Ask, Finished, OPEN, REPAIR};
+use crate::memory::Memory;
 use crate::page::{Extras, Labels};
 use crate::web::Web;
 use crate::youtube::Catalog;
@@ -47,7 +48,14 @@ struct Kept {
     albums: Option<KeptList>,
     #[serde(default)]
     singles: Option<KeptList>,
+    /// The cards of pages opened by an id of ours (only in [`OPENED`]).
+    #[serde(default)]
+    opened: Vec<Item>,
 }
+
+/// The file those cards are in: a pinned one opens long after its artist's file changed.
+const OPENED: &str = "opened";
+const MAX_OPENED: usize = 500;
 
 /// The folder of kept discographies, one file per artist.
 pub struct Shelf<'a>(pub &'a Path);
@@ -78,13 +86,31 @@ impl Shelf<'_> {
                     text.contains(id).then(|| serde_json::from_str(&text).ok()).flatten()?;
                 let extras = kept.extras.map(|e| e.1).unwrap_or_default();
                 let lists = [kept.albums, kept.singles].into_iter().flatten();
-                [extras.albums, extras.singles, extras.live, extras.compilations, extras.appears_on]
-                    .into_iter()
-                    .chain(lists.map(|l| l.list.items))
-                    .flatten()
-                    .find(|i| i.id == id)
+                [
+                    extras.albums,
+                    extras.singles,
+                    extras.live,
+                    extras.compilations,
+                    extras.appears_on,
+                    extras.playlists,
+                    kept.opened,
+                ]
+                .into_iter()
+                .chain(lists.map(|l| l.list.items))
+                .flatten()
+                .find(|i| i.id == id)
             },
         )
+    }
+
+    /// Remember a card whose page was opened.
+    pub fn opened(&self, card: Item) {
+        self.change(OPENED, |k| {
+            k.opened.retain(|i| i.id != card.id);
+            k.opened.push(card);
+            let over = k.opened.len().saturating_sub(MAX_OPENED);
+            k.opened.drain(..over);
+        });
     }
 
     /// Change one part of an artist's file, leaving what another screen wrote of it.
@@ -113,18 +139,43 @@ fn now() -> u64 {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
+    /// The popular songs in the order they are really played, in place of the page's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_songs: Option<Vec<innertube::SongItem>>,
     pub sections: Vec<ArtistCarousel>,
     pub appears_on: Vec<innertube::BrowseItem>,
     /// There are guest records left to look for.
     pub more_guests: bool,
 }
 
+impl Memory {
+    /// The card of a page opened by an id of ours. Reads the disk.
+    pub fn card(&self, shelf: &Shelf<'_>, id: &str) -> Option<Item> {
+        let card = self.cards.get(id).or_else(|| shelf.card(id))?;
+        shelf.opened(card.clone());
+        Some(card)
+    }
+}
+
 impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     fn view(&self, artist: &Artist, page: &ArtistPage, extras: &Extras, labels: &Labels) -> View {
+        for list in
+            [&extras.albums, &extras.singles, &extras.live, &extras.compilations, &extras.playlists]
+        {
+            self.note(list);
+        }
         View {
+            top_songs: extras.top_songs(page),
             sections: self.merge(&artist.id, page, extras, labels),
             appears_on: extras.appears_on.iter().map(Item::to_browse).collect(),
             more_guests: !extras.guests_left.is_empty(),
+        }
+    }
+
+    /// Keep the cards YouTube Music knows nothing of, to open their pages by.
+    fn note(&self, items: &[Item]) {
+        for i in items.iter().filter(|i| i.id.starts_with("AURA-")) {
+            self.memory.cards.put(&i.id, i.clone());
         }
     }
 
@@ -205,7 +256,10 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         let id = &ask.artist.id;
         let facts = self.memory.facts.get(id).unwrap_or_default();
         let extras = self.known_extras(shelf, id).unwrap_or_default();
-        let show = |items: Vec<Item>| emit(self.present(items, ask, &facts, &extras));
+        let show = |items: Vec<Item>| {
+            self.note(&items);
+            emit(self.present(items, ask, &facts, &extras));
+        };
         let file = shelf.read(id);
         let kept = if ask.singles { file.singles } else { file.albums };
         let keep = |list: &KeptList| {
@@ -274,6 +328,8 @@ mod tests {
         assert_eq!(shelf.read("UCx").albums.unwrap().list.items, list.list.items);
         assert_eq!(shelf.card("a"), Some(album("a", "A", Some(2020))));
         assert_eq!(shelf.card("b"), None);
+        shelf.opened(album("AURA-REL:x", "X", None));
+        assert!(shelf.card("AURA-REL:x").is_some());
         shelf.change("../UCx", |k| k.albums = None);
         assert!(shelf.read("UCx").albums.is_some());
         let _ = std::fs::remove_dir_all(&dir);

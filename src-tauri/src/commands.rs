@@ -1410,6 +1410,7 @@ pub async fn get_library_subscriptions(state: St<'_>) -> Result<Vec<BrowseItem>,
 /// already has the list in, which is what a fresh visit wants (it matches YouTube Music).
 #[tauri::command]
 pub async fn get_playlist(
+    app: tauri::AppHandle,
     state: St<'_>,
     id: String,
     sort: Option<PlaylistSort>,
@@ -1434,6 +1435,10 @@ pub async fn get_playlist(
     }
     if is_local_playlist(&id) {
         return local_playlist_page(&state, &id);
+    }
+    // Apple Music's or Spotify's list of an artist (discography.rs).
+    if id.starts_with(::discography::lists::PREFIX) {
+        return crate::discography::playlist_page(&app, &state, &id).await;
     }
     let client = metadata_client(&state)?;
     let sort = sort.map(|s| (s, desc.unwrap_or(false)));
@@ -1542,11 +1547,12 @@ pub async fn get_playlist_more(
     total: Option<usize>,
 ) -> Result<PlaylistContinuation, String> {
     let client = metadata_client(&state)?;
-    match total {
-        Some(total) => state.it.playlist_pages(client, &token, total).await,
-        None => state.it.playlist_continuation(client, &token).await,
+    match total.filter(|_| !token.starts_with(::discography::lists::PREFIX)) {
+        Some(total) => {
+            state.it.playlist_pages(client, &token, total).await.map_err(|e| e.to_string())
+        }
+        None => crate::discography::continuation(&state, client, &token).await,
     }
-    .map_err(|e| e.to_string())
 }
 
 /// A batch of suggestions for a playlist you own (#395). `token` is the page's `suggestions`, the

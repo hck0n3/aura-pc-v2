@@ -229,7 +229,8 @@
 		"shelf_albums": "Álbumes",
 		"shelf_singles": "Sencillos y EP",
 		"shelf_live": "Álbumes en vivo",
-		"shelf_compilations": "Recopilaciones"
+		"shelf_compilations": "Recopilaciones",
+		"shelf_playlists": "Listas"
 	},
 	"library": {
 		"title": "Biblioteca",

@@ -236,6 +236,10 @@ export const isLocalPlaylist = (id: string | undefined | null): boolean =>
  * radio from.
  */
 export const BUILT_ALBUM_PREFIX = 'AURA-REL:';
+/** A playlist Apple Music or Spotify makes of an artist, its songs found on YouTube Music. */
+export const STORE_LIST_PREFIX = 'AURA-LIST:';
+export const isStoreList = (id: string | undefined | null): boolean =>
+	!!id && id.startsWith(STORE_LIST_PREFIX);
 /** Anything with no YouTube item behind it: nothing to share, no radio, no account to save it to. */
 export const isLocalId = (id: string | undefined | null): boolean =>
 	!!id &&
@@ -243,6 +247,7 @@ export const isLocalId = (id: string | undefined | null): boolean =>
 		id.startsWith(LOCAL_ALBUM_PREFIX) ||
 		id.startsWith(LOCAL_ARTIST_PREFIX) ||
 		id.startsWith(BUILT_ALBUM_PREFIX) ||
+		id.startsWith(STORE_LIST_PREFIX) ||
 		id.startsWith(LOCAL_PLAYLIST_PREFIX));
 
 export interface LocalLibrary {
@@ -978,6 +983,8 @@ export const getArtistAppearsOn = (id: string, songsId: string) =>
 	invoke<BrowseItem[]>('get_artist_appears_on', { id, songsId });
 /** An artist page completed with what the other stores list (Rust `discography.rs`). */
 export interface Discography {
+	/** The popular songs in the order they are really played, in place of the page's. */
+	topSongs?: SongItem[];
 	/** The page's shelves, in place of its own. */
 	sections: ArtistPage['sections'];
 	/** Guest records to add after the ones "Appears on" already shows. */
@@ -1023,7 +1030,7 @@ function completing<T>(command: string, args: object, onfound: (found: T) => voi
 export const completeArtist = (
 	id: string,
 	guests: BrowseItem[],
-	labels: { albums: string; singles: string; live: string; compilations: string },
+	labels: { albums: string; singles: string; live: string; compilations: string; playlists: string },
 	onfound: (found: Discography) => void
 ) => completing('complete_artist', { id, guests, labels }, onfound);
 /** Look for the guest records `completeArtist` left. Each batch is of new ones only. */
@@ -1036,6 +1043,16 @@ export const completeList = (
 	base: BrowseItem[],
 	onfound: (found: BrowseItem[]) => void
 ) => completing('complete_list', { id, title, base }, onfound);
+/** The artist's songs that a search finds and `listed`, their own list, leaves out. */
+export const missingSongs = (id: string, listed: SongItem[]) =>
+	invoke<SongItem[]>('missing_songs', {
+		id,
+		listed: listed.map((s) => ({
+			id: s.video_id,
+			title: s.title,
+			by: s.artist_runs?.[0]?.text ?? s.artists
+		}))
+	});
 /** A Moods & Genres tile. `params` browses `MOODS_CATEGORY_ID` into that mood's playlists. */
 export interface Mood {
 	title: string;
