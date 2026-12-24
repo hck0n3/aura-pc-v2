@@ -44,6 +44,11 @@ export function toKeep(key: string, data: unknown): { data: unknown; part: boole
 	return { data, part: false };
 }
 
+/** Not for a guest: both profiles have the same IndexedDB, so they would find the owner's pages in it
+ *  and leave theirs behind (`guest.ts`). */
+const usable = (): boolean =>
+	typeof indexedDB !== 'undefined' && (globalThis as { __auraGuest?: boolean }).__auraGuest !== true;
+
 let opening: Promise<IDBDatabase | null> | null = null;
 /** Null where the webview has no IndexedDB: pages then load as they always did. */
 function open(): Promise<IDBDatabase | null> {
@@ -87,7 +92,7 @@ let writes = 0;
 let epoch = 0;
 
 export function keepPage(key: string, data: unknown): void {
-	if (!keeps(key) || typeof indexedDB === 'undefined') return;
+	if (!keeps(key) || !usable()) return;
 	clearTimeout(waiting.get(key));
 	// A long list is put once for every page it walks in: only the last one is written.
 	waiting.set(
@@ -106,7 +111,7 @@ export function keepPage(key: string, data: unknown): void {
 }
 
 export async function keptPage<T>(key: string): Promise<KeptPage<T> | null> {
-	if (!keeps(key) || typeof indexedDB === 'undefined') return null;
+	if (!keeps(key) || !usable()) return null;
 	const row = await on<{ at: number; part: boolean; text: string }>('readonly', (s) => s.get(key));
 	if (!row || Date.now() - row.at > MAX_AGE_MS) return null;
 	try {
@@ -124,7 +129,7 @@ export function dropPage(key: string): void {
 			waiting.delete(k);
 		}
 	}
-	if (!keeps(key) || typeof indexedDB === 'undefined') return;
+	if (!keeps(key) || !usable()) return;
 	on('readwrite', (s) => {
 		s.delete(key);
 		s.delete(IDBKeyRange.bound(`${key}:`, `${key}:\uffff`));
@@ -135,7 +140,7 @@ export function forgetPages(): void {
 	epoch++;
 	for (const w of waiting.values()) clearTimeout(w);
 	waiting.clear();
-	if (typeof indexedDB !== 'undefined') on('readwrite', (s) => void s.clear());
+	if (usable()) on('readwrite', (s) => void s.clear());
 }
 
 /** The oldest pages past `MAX_PAGES` go. */
