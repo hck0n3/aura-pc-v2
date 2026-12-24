@@ -208,6 +208,7 @@ pub(crate) fn cover_url(url: &str) -> String {
 /// async work on the Tauri runtime (the callback fires on souvlaki's own thread, and on Windows
 /// also on the UI thread via the taskbar toolbar).
 pub(crate) fn handle_event(app: &AppHandle, event: MediaControlEvent) {
+    use crate::devicesync::{redirect, Order};
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let Some(state) = app.try_state::<Arc<AppState>>() else { return };
@@ -215,14 +216,16 @@ pub(crate) fn handle_event(app: &AppHandle, event: MediaControlEvent) {
         match event {
             MediaControlEvent::Play | MediaControlEvent::Toggle => state.resume_or_toggle().await,
             MediaControlEvent::Pause | MediaControlEvent::Stop => {
-                let _ = state.player.pause();
+                if !redirect(Order::Pause) {
+                    let _ = state.player.pause();
+                }
             }
             // GNOME's panel media widget calls MPRIS Raise when the entry itself is clicked.
             MediaControlEvent::Raise => crate::tray::show_main(&app),
             MediaControlEvent::Next => state.next_in_queue().await,
             MediaControlEvent::Previous => state.prev_in_queue().await,
             MediaControlEvent::SetPosition(MediaPosition(pos)) => {
-                let _ = state.player.seek(pos.as_secs_f64() * state.player.speed());
+                let _ = state.user_seek(pos.as_secs_f64() * state.player.speed()).await;
             }
             MediaControlEvent::SeekBy(dir, by) => {
                 let delta = if matches!(dir, SeekDirection::Forward) {
@@ -230,18 +233,19 @@ pub(crate) fn handle_event(app: &AppHandle, event: MediaControlEvent) {
                 } else {
                     -by.as_secs_f64()
                 };
-                let delta = delta * state.player.speed();
-                let _ = state.player.seek((state.current_position() + delta).max(0.0));
+                state.seek_by(delta * state.player.speed()).await;
             }
             MediaControlEvent::Seek(dir) => {
                 let delta = if matches!(dir, SeekDirection::Forward) { 10.0 } else { -10.0 };
-                let delta = delta * state.player.speed();
-                let _ = state.player.seek((state.current_position() + delta).max(0.0));
+                state.seek_by(delta * state.player.speed()).await;
             }
             // An MPRIS widget or KDE Connect (#220). Same path as a volume hotkey, which also
             // pushes the new level back: without that the widget snaps to the old one.
             MediaControlEvent::SetVolume(v) => {
-                crate::hotkeys::change_volume(&state, &app, |_| (v * 100.0).round() as i64)
+                let level = (v * 1_000.0).round() as i64;
+                if !redirect(Order::Volume { level }) {
+                    crate::hotkeys::change_volume(&state, &app, |_| (v * 100.0).round() as i64)
+                }
             }
             _ => {}
         }

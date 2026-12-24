@@ -7,6 +7,7 @@ mod blocked;
 mod cipher;
 mod commands;
 mod db;
+mod devicesync;
 mod diagnostics;
 mod hotkeys;
 mod http;
@@ -1135,6 +1136,9 @@ pub fn run() {
             ));
             app.manage(app_state.clone());
 
+            // The user's other Aura devices: what they play, and control both ways.
+            devicesync::spawn(app_state.clone());
+
             app_state.set_auto_pause_enabled(
                 app_state.db.get_setting("auto_pause_other_audio").as_deref() == Some("true"),
             );
@@ -1546,6 +1550,13 @@ pub fn run() {
             commands::diagnostics_summary,
             commands::save_diagnostics,
             commands::log_ui,
+            commands::device_sync_status,
+            commands::device_sync_set_code,
+            commands::device_sync_new_code,
+            commands::device_sync_configure,
+            commands::device_sync_control,
+            commands::device_sync_take,
+            commands::device_sync_send,
         ]))
         .on_window_event(|window, event| {
             // Close-to-tray: ✕ hides the main window and playback keeps running; real quit is

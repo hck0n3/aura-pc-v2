@@ -92,6 +92,7 @@ pub async fn play(state: St<'_>, item: SongItem) -> Result<(), String> {
 #[tauri::command]
 pub async fn play_index(state: St<'_>, index: usize, start: Option<f64>) -> Result<(), String> {
     let state = state.inner().clone();
+    crate::devicesync::note_user_start();
     state.play_index_at(index, start).await;
     Ok(())
 }
@@ -172,6 +173,7 @@ pub async fn prev_track(state: St<'_>) -> Result<(), String> {
 /// point of the line, so it doesn't rewind first.
 #[tauri::command]
 pub async fn back_to_previous(state: St<'_>) -> Result<(), String> {
+    crate::devicesync::note_user_start();
     state.inner().clone().restore_prev_context().await;
     Ok(())
 }
@@ -210,6 +212,10 @@ pub async fn seek(state: St<'_>, position: f64) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn set_volume(state: St<'_>, volume: i64) -> Result<(), String> {
+    use crate::devicesync::{redirect, Order};
+    if redirect(Order::Volume { level: volume * 10 }) {
+        return Ok(());
+    }
     state.player.set_volume(volume).map_err(|e| e.to_string())?;
     if volume > 0 {
         crate::hotkeys::LAST_NONZERO_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
@@ -3361,4 +3367,73 @@ mod tests {
         );
         assert_eq!(row.title, played.title, "the song itself survives");
     }
+}
+
+// --- the user's other devices (devicesync) --------------------------------------------------
+
+/// The link, the devices in the room and the one in charge; `null` until the first look.
+#[tauri::command]
+pub fn device_sync_status() -> serde_json::Value {
+    crate::devicesync::status()
+}
+
+/// Join the devices that share `code` (typed, or the link inside a pairing QR). Empty leaves them.
+#[tauri::command]
+pub fn device_sync_set_code(state: St<'_>, code: String) -> Result<(), String> {
+    use crate::devicesync::{code as sync_code, host};
+    if code.trim().is_empty() {
+        state.db.delete_setting(host::CODE);
+    } else {
+        let code = sync_code::normalize(&code).ok_or("invalid code")?;
+        state.db.set_setting(host::CODE, &code);
+    }
+    crate::devicesync::refresh();
+    Ok(())
+}
+
+/// Start a group of its own, for the other devices to join.
+#[tauri::command]
+pub fn device_sync_new_code(state: St<'_>) {
+    use crate::devicesync::{code as sync_code, host};
+    state.db.set_setting(host::CODE, &sync_code::generate());
+    crate::devicesync::refresh();
+}
+
+/// The pairing's settings. A field left out stays as it is; an empty name goes back to the
+/// computer's own.
+#[tauri::command]
+pub fn device_sync_configure(
+    state: St<'_>,
+    name: Option<String>,
+    auto: Option<bool>,
+    handoff: Option<bool>,
+) {
+    use crate::devicesync::host;
+    if let Some(name) = name {
+        state.db.set_setting(host::NAME, name.trim());
+    }
+    for (key, on) in [(host::AUTO, auto), (host::HANDOFF, handoff)] {
+        if let Some(on) = on {
+            state.db.set_setting(key, if on { "true" } else { "false" });
+        }
+    }
+    crate::devicesync::refresh();
+}
+
+/// An order for the device in charge, from its bar.
+#[tauri::command]
+pub fn device_sync_control(order: crate::devicesync::Order) {
+    crate::devicesync::redirect(order);
+}
+
+/// "Continue here": bring over what `device` plays.
+#[tauri::command]
+pub fn device_sync_take(device: String) {
+    crate::devicesync::take_from(device);
+}
+
+/// Send what plays here to `device`.
+#[tauri::command]
+pub fn device_sync_send(device: String) {
+    crate::devicesync::send_to(device);
 }

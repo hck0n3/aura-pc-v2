@@ -1368,7 +1368,17 @@ impl AppState {
 
     /// Start a fresh queue from one track (a search-result click), then hydrate the radio via
     /// `next` (skipped when autoplay is off) and prime the gapless lookahead.
+    ///
+    /// While another device of the user's is in charge, that one plays it (devicesync).
     pub async fn play_song(self: &std::sync::Arc<Self>, seed: SongItem) {
+        if self.start_on_remote(std::slice::from_ref(&seed), 0, 0.0, None, false) {
+            return;
+        }
+        crate::devicesync::note_user_start();
+        self.play_song_here(seed).await;
+    }
+
+    async fn play_song_here(self: &std::sync::Arc<Self>, seed: SongItem) {
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let video_id = seed.video_id.clone();
         let sticky = self.sticky_shuffle();
@@ -1500,8 +1510,143 @@ impl AppState {
     /// from the tracks the page had loaded and the rest is walked in the background
     /// ([`Self::fill_playlist`]) so a long playlist starts playing now instead of after ~50
     /// chained round trips.
+    ///
+    /// While another device of the user's is in charge, that one plays them (devicesync).
     #[allow(clippy::too_many_arguments)]
     pub async fn play_tracks(
+        self: &std::sync::Arc<Self>,
+        mut items: Vec<SongItem>,
+        mut start: Option<usize>,
+        source_id: Option<String>,
+        source_name: Option<String>,
+        shuffle: bool,
+        continuation: Option<String>,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        if crate::devicesync::remote_in_charge() {
+            // The other device plays the list in the order it is given.
+            if shuffle {
+                let any = || rand::Rng::gen_range(&mut rand::thread_rng(), 0..items.len());
+                let first = start.unwrap_or_else(any).min(items.len() - 1);
+                start = Some(shuffle_new_queue(&mut items, first));
+            }
+            let more = continuation.is_some();
+            if self.start_on_remote(&items, start.unwrap_or(0), 0.0, source_id.as_deref(), more) {
+                return;
+            }
+        }
+        crate::devicesync::note_user_start();
+        self.play_tracks_here(items, start, source_id, source_name, shuffle, continuation).await;
+    }
+
+    /// Send a queue being started here to the device in charge. False when there is none, or when
+    /// the song is a file on this computer, which nothing else can play.
+    fn start_on_remote(
+        &self,
+        items: &[SongItem],
+        start: usize,
+        at_secs: f64,
+        source_id: Option<&str>,
+        more: bool,
+    ) -> bool {
+        if !crate::devicesync::remote_in_charge() {
+            return false;
+        }
+        let start = start.min(items.len().saturating_sub(1));
+        let sendable = |i: &&SongItem| !crate::local::is_local_song(&i.video_id);
+        if items.get(start).filter(sendable).is_none() {
+            return false;
+        }
+        crate::devicesync::redirect(crate::devicesync::Order::Start {
+            index: items[..start].iter().filter(sendable).count(),
+            items: items.iter().filter(sendable).map(crate::devicesync::host::wire_item).collect(),
+            position_ms: (at_secs.max(0.0) * 1_000.0) as i64,
+            context_id: source_id.and_then(crate::devicesync::host::context_id),
+            more,
+        })
+    }
+
+    /// Carry on here with what another device was playing.
+    pub(crate) async fn take_over(
+        self: &std::sync::Arc<Self>,
+        items: Vec<SongItem>,
+        start: usize,
+        at_secs: f64,
+        source_id: Option<String>,
+        source_name: Option<String>,
+    ) {
+        let Some(first) = items.get(start).map(|i| i.video_id.clone()) else { return };
+        {
+            // The queue comes as it was over there: this one's shuffle and manual adds stay with
+            // the queue it replaces.
+            let mut q = self.queue.lock().await;
+            q.shuffle_orig = None;
+            for i in q.items.iter_mut() {
+                i.queued = false;
+                i.queued_end = false;
+            }
+        }
+        *self.pending_seek.lock().unwrap() = (at_secs > 1.0).then_some((first, at_secs));
+        self.play_tracks_here(items, Some(start), source_id, source_name, false, None).await;
+    }
+
+    /// The rows around the playing one, for the other devices. `None` with nothing queued.
+    pub(crate) async fn sync_queue(
+        &self,
+        behind: usize,
+        ahead: usize,
+    ) -> Option<crate::devicesync::host::QueueWindow> {
+        let q = self.queue.lock().await;
+        q.items.get(q.current)?;
+        let first = q.current.saturating_sub(behind);
+        let last = (q.current + ahead + 1).min(q.items.len());
+        Some(crate::devicesync::host::QueueWindow {
+            items: q.items[first..last].to_vec(),
+            index: q.current - first,
+            more: last < q.items.len(),
+            shuffled: q.shuffle_orig.is_some(),
+            source_id: q.source_id.clone(),
+            duration: q.duration,
+        })
+    }
+
+    pub(crate) fn is_playing(&self) -> bool {
+        self.is_playing.load(Ordering::Relaxed)
+    }
+
+    pub(crate) async fn is_current(&self, video_id: &str) -> bool {
+        self.current_item().await.is_some_and(|i| i.video_id == video_id)
+    }
+
+    /// Another device picked a row of this queue. The nearest copy ahead wins over an older one.
+    pub(crate) async fn play_queued_here(self: &std::sync::Arc<Self>, video_id: &str) {
+        let at = {
+            let q = self.queue.lock().await;
+            let is = |i: &SongItem| i.video_id == video_id;
+            let ahead = q.items.iter().skip(q.current).position(is).map(|i| i + q.current);
+            ahead.or_else(|| q.items.iter().position(is))
+        };
+        if let Some(i) = at {
+            self.play_index(i).await;
+        }
+    }
+
+    /// A rating asked for by another device of the user's.
+    pub(crate) async fn sync_rate(&self, video_id: &str, rating: innertube::Rating) {
+        if !self.it.is_logged_in() || crate::local::is_local_song(video_id) {
+            return;
+        }
+        let Some(client) = self.clients.get(innertube::METADATA_CLIENT) else { return };
+        self.rate_epoch.fetch_add(1, Ordering::SeqCst);
+        if let Err(e) = self.it.rate(client, video_id, rating).await {
+            tracing::warn!(error = %e, "rating from another device failed");
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn play_tracks_here(
         self: &std::sync::Arc<Self>,
         items: Vec<SongItem>,
         start: Option<usize>,
@@ -1649,10 +1794,14 @@ impl AppState {
         };
         // A shared link's `t=`: only a song radio has a seed track to start partway into.
         let start = start.filter(|s| kind == "song" && s.is_finite() && *s > 0.0);
+        let seed_index = seed_at.unwrap_or(0);
+        if self.start_on_remote(&items, seed_index, start.unwrap_or(0.0), None, true) {
+            return Ok(());
+        }
         if playing_seed && !self.player.is_idle() {
             self.splice_radio(items, seed, title).await;
             if let Some(pos) = start {
-                self.user_seek(pos).await?;
+                self.user_seek_here(pos).await?;
             }
             return Ok(());
         }
@@ -1663,7 +1812,7 @@ impl AppState {
         if let (Some(pos), Some(vid), Some(_)) = (start, video_id.as_ref(), seed_at) {
             *self.pending_seek.lock().unwrap() = Some((vid.clone(), pos));
         }
-        self.play_tracks(items, Some(seed_at.unwrap_or(0)), Some(seed), title, false, None).await;
+        self.play_tracks(items, Some(seed_index), Some(seed), title, false, None).await;
         self.queue.lock().await.radio = true;
         Ok(())
     }
@@ -1840,6 +1989,14 @@ impl AppState {
     /// loaded but the queue is non-empty, load the current track (applying any resume position);
     /// otherwise just toggle mpv. Keeps the UI's single play/pause button working after a restart.
     pub async fn resume_or_toggle(self: &std::sync::Arc<Self>) {
+        if crate::devicesync::redirect(crate::devicesync::Order::Toggle) {
+            return;
+        }
+        crate::devicesync::note_user_start();
+        self.resume_or_toggle_here().await;
+    }
+
+    pub(crate) async fn resume_or_toggle_here(self: &std::sync::Arc<Self>) {
         if self.player.is_idle() {
             let (idx, has_items) = {
                 let q = self.queue.lock().await;
@@ -3398,6 +3555,7 @@ impl AppState {
     }
 
     fn emit_now_playing(&self, item: &SongItem, stream_client: &str, live: bool) {
+        crate::devicesync::poke();
         let _ = self.app.emit("now-playing", Self::now_playing_json(item, stream_client, live));
         let _ = self.app.emit("playback-state", "playing");
         // Push the same metadata to the OS media widget (context/16).
@@ -3439,6 +3597,7 @@ impl AppState {
 
     /// Push the volume to MPRIS (#220). Called after every change, wherever it came from.
     pub fn media_set_volume(&self, volume: i64) {
+        crate::devicesync::poke();
         if let Some(m) = &self.media {
             m.set_volume(volume);
         }
@@ -3517,6 +3676,7 @@ impl AppState {
             self.auto_paused.store(false, Ordering::Relaxed);
         }
         self.is_playing.store(playing, Ordering::Relaxed);
+        crate::devicesync::poke();
         if let Some(m) = &self.media {
             let pos = self.current_position();
             // Record what the controls now hold, or the next tick would repeat this very push.
@@ -3588,7 +3748,10 @@ impl AppState {
             }
             self.auto_paused.store(true, Ordering::Relaxed);
             let _ = self.player.pause();
-        } else if self.auto_paused.swap(false, Ordering::Relaxed) && self.player.is_paused() {
+        } else if self.auto_paused.swap(false, Ordering::Relaxed)
+            && self.player.is_paused()
+            && !crate::devicesync::remote_in_charge()
+        {
             let _ = self.player.play();
         }
     }
@@ -3619,6 +3782,12 @@ impl AppState {
 
     /// Advance/rewind the queue (OS "next"/"previous" keys + the UI's skip buttons).
     pub async fn next_in_queue(self: &std::sync::Arc<Self>) {
+        if !crate::devicesync::redirect(crate::devicesync::Order::Next) {
+            self.next_in_queue_here().await;
+        }
+    }
+
+    pub(crate) async fn next_in_queue_here(self: &std::sync::Arc<Self>) {
         let i = {
             let q = self.queue.lock().await;
             // Manual next escapes a repeat-one loop (the next track then loops too), so treat One
@@ -3646,8 +3815,14 @@ impl AppState {
     /// track, Previous restarts it, the convention every other transport follows, so reaching the
     /// earlier track means pressing it again from the top.
     pub async fn prev_in_queue(self: &std::sync::Arc<Self>) {
+        if !crate::devicesync::redirect(crate::devicesync::Order::Prev) {
+            self.prev_in_queue_here().await;
+        }
+    }
+
+    pub(crate) async fn prev_in_queue_here(self: &std::sync::Arc<Self>) {
         if self.current_position() > PREV_REWIND_SECS {
-            let _ = self.user_seek(0.0).await;
+            let _ = self.user_seek_here(0.0).await;
             return;
         }
         // Nothing in front of the head of the queue, so the last thing actually played is in
@@ -3701,6 +3876,7 @@ impl AppState {
     /// all, so when the track list is unchanged this sends a few hundred bytes instead. The UI
     /// keeps the array it already holds (`player.svelte.ts`, `onQueueIndex`).
     async fn emit_queue(&self) {
+        crate::devicesync::poke();
         let q = self.queue.lock().await;
         let fingerprint = queue_fingerprint(&q.items);
         let unchanged =
@@ -3944,6 +4120,7 @@ impl AppState {
     pub async fn on_duration(&self, secs: f64) {
         if secs.is_finite() && secs > 0.0 {
             self.queue.lock().await.duration = secs;
+            crate::devicesync::poke();
             let speed = self.player.speed();
             if let Some(m) = &self.media {
                 m.set_duration(secs, speed);
@@ -4418,8 +4595,24 @@ impl AppState {
         self.player.set_crossfade(saved_crossfade(&self.db));
     }
 
+    /// Skip `secs` forward (or back), on whichever device is in charge.
+    pub async fn seek_by(&self, secs: f64) {
+        let ms = (secs * 1_000.0) as i64;
+        if !crate::devicesync::redirect(crate::devicesync::Order::SeekBy { ms }) {
+            let _ = self.user_seek_here((self.current_position() + secs).max(0.0)).await;
+        }
+    }
+
     /// User seek from the UI.
     pub async fn user_seek(&self, position: f64) -> Result<(), String> {
+        let ms = (position.max(0.0) * 1_000.0) as i64;
+        if crate::devicesync::redirect(crate::devicesync::Order::Seek { ms }) {
+            return Ok(());
+        }
+        self.user_seek_here(position).await
+    }
+
+    pub(crate) async fn user_seek_here(&self, position: f64) -> Result<(), String> {
         if self.player.is_idle() {
             // Nothing loaded to seek, as with a track restored at launch: move where it will
             // start instead, which an exit before play also saves (#502).
@@ -4439,6 +4632,12 @@ impl AppState {
     /// ponytail: OFF restores from the snapshot — tracks added while shuffled are dropped from the
     /// restored order (still playing/played fine; snapshot semantics).
     pub async fn toggle_shuffle(self: &std::sync::Arc<Self>) {
+        if !crate::devicesync::redirect(crate::devicesync::Order::Shuffle { on: None }) {
+            self.toggle_shuffle_here().await;
+        }
+    }
+
+    pub(crate) async fn toggle_shuffle_here(self: &std::sync::Arc<Self>) {
         {
             let mut q = self.queue.lock().await;
             if q.items.is_empty() {
@@ -4519,6 +4718,16 @@ impl AppState {
         items: Vec<SongItem>,
         from: Option<String>,
     ) {
+        if !queue_on_remote(&items, true) {
+            self.play_next_here(items, from).await;
+        }
+    }
+
+    pub(crate) async fn play_next_here(
+        self: &std::sync::Arc<Self>,
+        items: Vec<SongItem>,
+        from: Option<String>,
+    ) {
         self.enqueue(items, true, from, None).await;
     }
 
@@ -4526,6 +4735,17 @@ impl AppState {
     /// and ahead of autoplay (see [`enqueue_at`]). `continuation` is the next-page token: the rest
     /// of a long playlist is walked in the background instead of adding only page one.
     pub async fn add_to_queue(
+        self: &std::sync::Arc<Self>,
+        items: Vec<SongItem>,
+        from: Option<String>,
+        continuation: Option<String>,
+    ) {
+        if !queue_on_remote(&items, false) {
+            self.add_to_queue_here(items, from, continuation).await;
+        }
+    }
+
+    pub(crate) async fn add_to_queue_here(
         self: &std::sync::Arc<Self>,
         items: Vec<SongItem>,
         from: Option<String>,
@@ -4731,7 +4951,7 @@ impl AppState {
         }
         // After the purge, so the skip cannot land on another blocked track.
         if playing_blocked && !self.player.is_idle() {
-            self.next_in_queue().await;
+            self.next_in_queue_here().await;
             // The purge can empty the tail: with repeat off and autoplay dead there is nothing to
             // advance into, and `next_in_queue` leaves the blocked track playing. Pausing is the
             // honest end of a queue that now holds nobody the user still wants to hear.
@@ -4900,6 +5120,21 @@ fn retain_upcoming(q: &mut QueueState, keep: impl Fn(&SongItem) -> bool) -> bool
         orig.retain(|item| keep(item) || left.contains(item.video_id.as_str()));
     }
     true
+}
+
+/// Songs added by hand while another device is in charge go into that one's queue. False when they
+/// belong here: nothing else is in charge, or they are all files on this computer.
+fn queue_on_remote(items: &[SongItem], next: bool) -> bool {
+    if !crate::devicesync::remote_in_charge() {
+        return false;
+    }
+    let items: Vec<_> = items
+        .iter()
+        .filter(|i| !crate::local::is_local_song(&i.video_id))
+        .map(crate::devicesync::host::wire_item)
+        .collect();
+    !items.is_empty()
+        && crate::devicesync::redirect(crate::devicesync::Order::Queue { items, next })
 }
 
 /// Where a "Play next" track goes: right after the current song, behind any earlier "Play next"
