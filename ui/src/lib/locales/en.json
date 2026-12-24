@@ -892,6 +892,8 @@
 			"autoplay_hint": "Continuously play recommended tracks when the queue finishes.",
 			"crossfade": "Crossfade",
 			"crossfade_hint": "Fade the end of each track into the start of the next one. Runs a second audio decoder while tracks overlap, so it uses a little more memory.",
+			"dj": "DJ transition",
+			"dj_hint": "The song that ends leaves on an effect (filter, echo, reverb, brake or loop) while the next one comes in without its bass, as on a DJ mixer, on the beat when both tempos allow it. Also when you change songs by hand.",
 			"crossfade_duration": "Crossfade duration",
 			"crossfade_duration_hint": "How long the overlap lasts. Short tracks fade for less, so a fade never starts before the one before it has finished.",
 			"crossfade_seconds": "{secs}s",

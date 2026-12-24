@@ -563,6 +563,8 @@
 			"lastfm_primary_strict_hint": "“Future y Metro Boomin” se scrobblea como “Future”. Los dúos con “y” en el nombre también quedan acortados.",
 			"crossfade": "Crossfade",
 			"crossfade_hint": "Desvanece el final de cada pista al inicio de la siguiente. Ejecuta un segundo decodificador de audio cuando las pistas se superponen, así que usa un poco más de memoria.",
+			"dj": "Transición DJ",
+			"dj_hint": "La canción que termina sale con un efecto (filtro, eco, reverberación, freno o repetición) mientras la siguiente entra sin graves, como en una mesa de DJ, y al mismo ritmo cuando las dos lo permiten. También al cambiar de canción a mano.",
 			"crossfade_duration": "Duración del crossfade",
 			"crossfade_duration_hint": "Las pistas cortas tienen un desvanecimiento más breve, para que nunca comience uno antes de que termine el anterior.",
 			"crossfade_seconds": "{secs}s",
