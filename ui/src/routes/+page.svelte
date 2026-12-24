@@ -5,6 +5,7 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		ArrowUpBigIcon,
+		Calendar03Icon,
 		DashboardSquareEditIcon,
 		HistoryIcon,
 		IterationCcwIcon,
@@ -614,7 +615,12 @@
 					{#if mixes.length}<DayMixes {mixes} />{/if}
 				{:else if isSmartKey(block.key)}
 					{#each shelvesOf(block.key) as shelf (`${shelf.id}:${shelf.name}`)}
-						<Shelf title={shelfTitle(shelf)} items={shelf.items} size={personal.home.cards} />
+						<Shelf
+							title={shelfTitle(shelf)}
+							items={shelf.items}
+							size={personal.home.cards}
+							icon={shelf.id === 'seasonal' ? Calendar03Icon : undefined}
+						/>
 					{/each}
 				{:else if forgotten}
 					<ForgottenFavourites

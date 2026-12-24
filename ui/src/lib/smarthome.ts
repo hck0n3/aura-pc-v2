@@ -34,7 +34,6 @@ export function blockOf(shelf: SmartShelf): string {
 
 /** The sections that trade places from one day to the next. */
 const FREE = new Set([
-	'@mixes',
 	'@day_mix',
 	'@on_repeat',
 	'@style_mix',
@@ -53,19 +52,14 @@ function draw(key: string, day: number): number {
 }
 
 /**
- * Today's order: the free sections shuffled among their own places, the rest where they were, and
- * the time of the year always right after the mixes.
+ * Today's order: the free sections shuffled among their own places, the rest where they were. The
+ * mixes and the time of the year never move, so they are always near the top.
  */
 export function rotate<T extends { key: string }>(blocks: T[], day: number): T[] {
 	const turned = blocks
 		.filter((b) => FREE.has(b.key))
 		.sort((a, b) => draw(a.key, day) - draw(b.key, day));
-	const out = blocks.map((b) => (FREE.has(b.key) ? turned.shift()! : b));
-	const season = out.find((b) => b.key === '@seasonal');
-	if (!season || !out.some((b) => b.key === '@mixes')) return out;
-	const rest = out.filter((b) => b !== season);
-	rest.splice(rest.findIndex((b) => b.key === '@mixes') + 1, 0, season);
-	return rest;
+	return blocks.map((b) => (FREE.has(b.key) ? turned.shift()! : b));
 }
 
 /** "es-HN" says Honduras; a bare "es" says nothing. */
