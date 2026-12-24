@@ -665,6 +665,8 @@
 		"about_songs": "{name} is a music artist. Popular songs: {songs}."
 	},
 	"library": {
+		"suggestion_reject": "Don't suggest {title} for this playlist",
+		"suggestion_rejected": "It won't be suggested for this playlist again",
 		"title": "Library",
 		"songs_tab": "Songs",
 		"playlists_tab": "Playlists",
@@ -1156,6 +1158,10 @@
 			"lb_open_profile": "Open your ListenBrainz profile",
 			"lb_disconnected": "Connect your ListenBrainz account to send it what you play.",
 			"lb_validating": "Checking that token with ListenBrainz.",
+			"lb_taste": "Improve recommendations with ListenBrainz",
+			"lb_taste_hint": "Uses your ListenBrainz top artists and loved songs to fine-tune your recommendations. What you play in Aura always comes first.",
+			"lb_taste_unread": "Not read yet. It is read when you turn it on and once a day.",
+			"lb_taste_read": "Last read: {date}. {count} artists in use.",
 			"lb_token_hint": "Paste your user token here. You can copy it from your ListenBrainz settings page.",
 			"lb_open_settings": "Open ListenBrainz settings",
 			"lb_token_placeholder": "ListenBrainz user token",
@@ -1990,6 +1996,44 @@
 		"copied": "Code copied."
 	},
 	"discover": {
+		"genres": {
+			"pop": "Pop",
+			"rock": "Rock",
+			"hip_hop": "Hip-hop / Rap",
+			"rnb": "R&B",
+			"electronic": "Electronic",
+			"reggaeton": "Reggaeton",
+			"latin": "Latin",
+			"trap": "Trap",
+			"kpop": "K-pop",
+			"indie": "Indie",
+			"jazz": "Jazz",
+			"classical": "Classical",
+			"country": "Country",
+			"metal": "Metal",
+			"christian": "Christian / Gospel",
+			"salsa": "Salsa",
+			"bachata": "Bachata",
+			"banda": "Banda / Regional",
+			"blues": "Blues",
+			"folk": "Folk",
+			"punk": "Punk",
+			"soul": "Soul",
+			"funk": "Funk",
+			"lofi": "Lo-fi"
+		},
+		"liked": {
+			"title": "What music do you like?",
+			"hint": "Optional. It gives Aura a start, and what you play always counts more.",
+			"artists": "Artists you may like",
+			"follow": "Follow {count}",
+			"done": "Done. Aura already takes it into account.",
+			"failed": "Couldn't look for artists. Try again in a moment.",
+			"home_title": "Tell Aura what you like",
+			"home_note": "Pick a few genres and artists and your recommendations start with them.",
+			"home_go": "Choose",
+			"home_later": "Not now"
+		},
 		"title": "Discover",
 		"tabs": {
 			"releases": "New releases",
@@ -2007,6 +2051,7 @@
 			"count_hint": "Shuffle doesn't repeat a song until all of them have played"
 		},
 		"mix": {
+			"remove_one": "Remove suggestion",
 			"name": "Smart mix",
 			"desc": "Shuffle with new songs that fit this list",
 			"making": "Looking for songs that fit…",

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::blocked::{self, BlockedArtist};
 use crate::db::Db;
 use crate::music_facts::{self, now_ms};
+use crate::{liked_genres, listenbrainz_taste};
 
 const DISLIKES: &str = "dislikes";
 const HIDDEN_NAMES: &str = "hidden_names";
@@ -381,6 +382,8 @@ pub fn profile(db: &Db) -> TasteProfile {
         disliked_songs,
         soft_likes: soft_likes(db),
         edits: edits(db),
+        onboarding_genres: liked_genres::for_taste(db),
+        external_artist_weights: listenbrainz_taste::weights(db),
         ..Inputs::default()
     };
     affinity_engine::build_profile(inputs, clock(db))

@@ -33,7 +33,9 @@ mod karaoke_model;
 mod karaoke_runtime;
 mod lastfm;
 mod license;
+mod liked_genres;
 mod listenbrainz;
+mod listenbrainz_taste;
 mod local;
 mod lyrics;
 mod matugen;
@@ -62,6 +64,7 @@ mod sponsorblock;
 mod spotify;
 mod state;
 mod stats;
+mod suggestion_memory;
 #[cfg(target_os = "windows")]
 mod taskbar;
 mod taste;
@@ -1452,6 +1455,7 @@ pub fn run() {
             // It ends in a notice, and the guest will be gone by the next one.
             if !guest::active() {
                 tauri::async_runtime::spawn(discover::radar::watch(app_state.clone()));
+                tauri::async_runtime::spawn(listenbrainz_taste::watch(app_state.clone()));
             }
 
             // First-run visitorData bootstrap, off the startup path. `set_visitor_data` writes
@@ -1781,6 +1785,15 @@ pub fn run() {
             search_memory::search_opened,
             search_memory::search_forgotten,
             search_memory::search_seed,
+            suggestion_memory::suggestion_rejected,
+            suggestion_memory::suggestion_forgiven,
+            suggestion_memory::suggestions_seen,
+            liked_genres::liked_genres,
+            liked_genres::set_liked_genres,
+            liked_genres::artists_of_genres,
+            liked_genres::follow_for_taste,
+            listenbrainz_taste::listenbrainz_taste,
+            listenbrainz_taste::set_listenbrainz_taste,
             smart_home::home_shelves,
             smart_home::home_ranked,
             smart_home::home_shown,

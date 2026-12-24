@@ -47,6 +47,7 @@ const NEXT_WEB: &str = "guest-next-web.json";
 const PERSONAL: &[&str] = &[
     "blocked_artists",
     "lastfm_config",
+    "onboarding_genres",
     "pinnedPodcasts",
     "podcastProgress",
     "podcastSpeeds",

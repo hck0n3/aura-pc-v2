@@ -205,6 +205,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			// The account cards have no title of their own; these read as one in a result.
 			['integrations.lastfm_scrobble_to', 'settings.scrobbling.account_disconnected'],
 			['settings.scrobbling.lb_token_placeholder', 'settings.scrobbling.lb_disconnected'],
+			['settings.scrobbling.lb_taste', 'settings.scrobbling.lb_taste_hint'],
 			['settings.scrobbling.enable', 'settings.scrobbling.enable_hint'],
 			['settings.scrobbling.now_playing', 'settings.scrobbling.now_playing_hint']
 		]

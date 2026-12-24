@@ -504,7 +504,7 @@ impl AppState {
     }
 
     /// The queue and the interface follow what was just changed.
-    fn taste_changed_here(&self) {
+    pub fn taste_changed_here(&self) {
         self.smart.taste_changed();
         let _ = self.app.emit("hidden-changed", ());
     }

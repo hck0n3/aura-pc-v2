@@ -74,6 +74,13 @@
 
 	// One list in play order, autoplay's continuation under its own divider (`queue.ts`).
 	const view = $derived(queueView(playback.queue));
+	/** A song the smart mix brought in is not brought for that list again. */
+	function remove(item: api.SongItem, index: number) {
+		const list = playback.queue.sourceId;
+		if (item.suggested != null && list)
+			api.suggestionRejected(list, item.video_id).catch(() => {});
+		return api.removeFromQueue(index);
+	}
 	/** The smart mix still has suggestions coming up. */
 	const suggestions = $derived(
 		playback.queue.items.some((s, i) => s.suggested != null && i > playback.queue.currentIndex)
@@ -302,9 +309,11 @@
 					onplay={() => play(i)}
 					onAdd={() => openAddToPlaylist(item)}
 					onRemove={i !== playback.queue.currentIndex
-						? () => api.removeFromQueue(i)
+						? () => remove(item, i)
 						: undefined}
-					removeLabel={t('player.remove_from_queue')}
+					removeLabel={item.suggested != null
+						? t('discover.mix.remove_one')
+						: t('player.remove_from_queue')}
 					playlistId={playback.queue.sourceId}
 					queueIndex={i}
 					trailing={item.suggested != null ? mark : undefined}
