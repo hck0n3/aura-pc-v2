@@ -21,8 +21,15 @@ $env:RUST_LOG = 'info,app_lib=debug'
 $fake = "--use-fake-device-for-media-stream --use-file-for-fake-audio-capture=$wav"
 foreach ($mode in 'granted', 'asked') {
   $extra = if ($mode -eq 'granted') { '--use-fake-ui-for-media-stream' } else { '' }
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222 --autoplay-policy=no-user-gesture-required $fake $extra"
+  # The runner is elevated, and an elevated WebView2 only listens to the machine's policy.
+  $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+  New-Item -Path $key -Force | Out-Null
+  $browser = "--remote-debugging-port=9222 --remote-allow-origins=* $fake $extra"
+  Set-ItemProperty -Path $key -Name 'aura-app.exe' -Value $browser
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $browser
   $app = Start-Process $exe.FullName -PassThru
+  Start-Sleep 8
+  Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Select-Object -First 1 -ExpandProperty CommandLine | Write-Host
   node .github/request-e2e/drive.mjs $mode
   Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
   Start-Sleep 4
