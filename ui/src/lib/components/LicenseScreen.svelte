@@ -109,7 +109,7 @@
 		<header class="flex flex-col items-center text-center">
 			<LogoMark class="size-11 text-primary" />
 			<h1 class="mt-3 font-heading text-2xl font-bold">{heading.title}</h1>
-			<p class="mt-1.5 max-w-lg text-sm leading-relaxed text-muted-foreground">{heading.body}</p>
+			<p class="mt-1.5 max-w-lg text-balance text-sm leading-relaxed text-muted-foreground">{heading.body}</p>
 			{#if offline || view === 'expired'}
 				<div class="mt-4 flex flex-wrap justify-center gap-2">
 					{#if view === 'expired'}

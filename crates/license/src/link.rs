@@ -205,7 +205,7 @@ pub fn qr_path(text: &str) -> Option<(String, i32)> {
 mod tests {
     use super::*;
 
-    /// The phone's half, as `TvLinkSessionSeal.seal` does it.
+    /// The phone's half, sealed the way the Android app does it.
     fn phone_seal(code: &str, tv_public: &PublicKey, plain: &[u8]) -> String {
         let phone = Code { text: code.into(), secret: SecretKey::random(&mut OsRng) };
         let shared =
