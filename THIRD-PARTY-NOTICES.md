@@ -73,3 +73,17 @@ on Linux/macOS next to the library in `<app data dir>/runtime/onnxruntime-1.24.4
   version 2 or later. Compiled from unmodified source into the app through the
   [`mp3lame-sys`](https://crates.io/crates/mp3lame-sys) crate (LGPL-3.0), whose package holds that source and its
   licence text (`COPYING`).
+
+## AI artist list (`src-tauri/assets/ai_artists.txt`)
+
+YouTube channel ids of artists that publish AI-generated music, copied unmodified from Aura Hi-Res for
+Android, which compiled it from three public lists (ids only, filtered and merged; no names are shipped)
+and from what YouTube itself marks as AI on each artist's page:
+
+- [Soul Over AI](https://souloverai.com) ([xoundbyte/soul-over-ai](https://github.com/xoundbyte/soul-over-ai)),
+  data provided by Soul Over AI, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [mankidev/aimusic-blocklist](https://github.com/mankidev/aimusic-blocklist), Copyright (c) 2026
+  mankidev, MIT.
+- [CennoxX/spotify-ai-blocker](https://github.com/CennoxX/spotify-ai-blocker), Copyright (c) 2026
+  CennoxX, MIT. It includes entries of [loved.music](https://loved.music) (CC BY 4.0) and of
+  eye-wave/spotify-ai-blocklist (GPL-3.0).

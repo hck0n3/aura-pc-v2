@@ -108,7 +108,7 @@ async fn radio(state: &Arc<AppState>, artist_id: &str) -> Result<Vec<SongItem>, 
     let client = state.clients.get(innertube::METADATA_CLIENT).ok_or("no metadata client")?;
     let page = state.it.artist(client, artist_id).await.map_err(|e| e.to_string())?;
     let radio = page.radio_playlist_id.ok_or("This artist has no radio.")?;
-    Ok(state.fetch_radio(None, &radio).await?.0)
+    Ok(state.fetch_radio(None, &radio).await?.items)
 }
 
 /// The songs of "X y artistas similares". Answered rather than played, like the station below, so

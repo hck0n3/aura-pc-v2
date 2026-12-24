@@ -40,6 +40,7 @@
 	import NewPlaylistDialog from '$lib/components/NewPlaylistDialog.svelte';
 	import SettingsDialog from '$lib/components/SettingsDialog.svelte';
 	import TempoPitchDialog from '$lib/components/TempoPitchDialog.svelte';
+	import DislikeDialog from '$lib/components/DislikeDialog.svelte';
 	import ShareDialog from '$lib/components/ShareDialog.svelte';
 	import DownloadDialog from '$lib/components/DownloadDialog.svelte';
 	import ChannelPicker from '$lib/components/ChannelPicker.svelte';
@@ -64,7 +65,7 @@
 	import KeyboardShortcuts from '$lib/components/KeyboardShortcuts.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { auth, initApp, np, pageCover, playback, prefs, toast, ui } from '$lib/player.svelte';
-	import { diagnostics, isLocalId } from '$lib/api';
+	import { diagnostics, isLocalId, noteSoftLike } from '$lib/api';
 	import { copyText } from '$lib/clipboard';
 	import { video } from '$lib/video.svelte';
 	import { initWin, windowCorners } from '$lib/win.svelte';
@@ -156,6 +157,14 @@
 	const showQueue = $derived(queueOpen && !tabbed);
 	const showLyrics = $derived(lyricsOpen && !tabbed);
 	const showComments = $derived(commentsOpen && !tabbed);
+	// Opening the lyrics of a song says something about it. The moment they open, not lyrics left
+	// open while the songs change.
+	const readingLyrics = $derived(showLyrics || (tabbed && np.open && np.tab === 'lyrics'));
+	$effect(() => {
+		if (!readingLyrics) return;
+		const id = untrack(() => playback.now?.videoId);
+		if (id) void noteSoftLike(id, 'lyrics');
+	});
 	// A local file has no YouTube comments, and the bar and the view hide their comments buttons for
 	// it, so nothing could close them: comments count as closed. Docked, the panel goes; tabbed, the
 	// view goes back to the tab that was open before comments. Opened again on a YouTube track as usual.
@@ -418,6 +427,7 @@
 	<NewPlaylistDialog />
 	<ShareDialog />
 	<DownloadDialog />
+	<DislikeDialog />
 	<SettingsDialog />
 	<TempoPitchDialog bind:open={ui.tempoPitchOpen} />
 	<ChannelPicker />

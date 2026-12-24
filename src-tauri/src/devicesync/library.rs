@@ -58,6 +58,13 @@ pub enum Event {
     },
 }
 
+/// Where a like or a dislike from another device goes. Each call has written it by the time it
+/// returns: the library is read again right after, and must not look changed.
+pub trait Taste: Send + Sync {
+    fn like(&self, song: SongItem, at_ms: i64, on: bool);
+    fn dislike(&self, kind: Kind, id: &str, on: bool);
+}
+
 /// What the sync tells the engine.
 pub enum Out {
     Send(Value),
@@ -70,6 +77,7 @@ pub enum Out {
 
 pub struct Library {
     db: Arc<Db>,
+    taste: Arc<dyn Taste>,
     out: Box<dyn Fn(Out) + Send + Sync>,
     room: Option<String>,
     ledger: Ledger,
@@ -91,10 +99,15 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn new(db: Arc<Db>, out: impl Fn(Out) + Send + Sync + 'static) -> Self {
+    pub fn new(
+        db: Arc<Db>,
+        taste: Arc<dyn Taste>,
+        out: impl Fn(Out) + Send + Sync + 'static,
+    ) -> Self {
         let clock = db.get_setting(CLOCK).and_then(|s| s.parse().ok()).unwrap_or(0);
         Self {
             db,
+            taste,
             out: Box::new(out),
             room: None,
             ledger: Ledger::new(),
@@ -376,7 +389,7 @@ impl Library {
             let sent = regs.iter().find(|r| r.key == key).or_else(|| self.ledger.get(&key));
             sent.and_then(|r| reg::decode_song(&r.value))
         };
-        let (changed, unplaced) = write_library(&self.db, regs, before, after, song)?;
+        let (changed, unplaced) = write_library(&self.db, &*self.taste, regs, before, after, song)?;
         if changed {
             (self.out)(Out::Applied);
         }
@@ -587,6 +600,7 @@ fn read_library(db: &Db, ids: &PlaylistIds, known: &Ledger) -> rusqlite::Result<
 /// registers that found no place.
 fn write_library(
     db: &Db,
+    taste: &dyn Taste,
     regs: &[Reg],
     before: &PlaylistIds,
     after: &PlaylistIds,
@@ -777,25 +791,27 @@ fn write_library(
         let item = json.as_deref().and_then(|j| serde_json::from_str::<SongItem>(j).ok());
         changed += 1;
         match (kind, item) {
-            (None, Some(item)) if on => taste::like(db, &item, r.ts),
             (None, None) if on => {
                 unplaced.insert(r.key.clone());
             }
-            (None, _) => db.set_liked(&id, None),
-            (Some(Kind::Song), Some(item)) if on => {
-                let same = taste::same_song(&item.title, Some(&item.artists));
-                let name = taste::HiddenName {
-                    title: item.title,
-                    subtitle: Some(item.artists).filter(|a| !a.is_empty()),
-                    thumbnail: item.thumbnail,
-                };
-                taste::remember_name(db, Kind::Song, &id, &name);
-                taste::edit_dislikes(db, |d| d.dislike_song(&id, same));
+            (None, item) => {
+                let item = item.unwrap_or(SongItem { video_id: id, ..SongItem::default() });
+                taste.like(item, r.ts, on);
             }
-            (Some(kind), _) if on => taste::edit_dislikes(db, |d| d.add(kind, &id)),
-            (Some(kind), _) => {
-                taste::edit_dislikes(db, |d| d.remove(kind, &id));
-                if kind == Kind::Artist {
+            (Some(kind), item) => {
+                if let Some(item) = item.filter(|_| on && kind == Kind::Song) {
+                    // Never heard here, perhaps: this is all this computer will know of it.
+                    let same = taste::same_song(&item.title, Some(&item.artists));
+                    let name = taste::HiddenName {
+                        title: item.title,
+                        subtitle: Some(item.artists).filter(|a| !a.is_empty()),
+                        thumbnail: item.thumbnail,
+                    };
+                    taste::remember_name(db, kind, &id, &name);
+                    taste::edit_dislikes(db, |d| d.dislike_song(&id, same));
+                }
+                taste.dislike(kind, &id, on);
+                if kind == Kind::Artist && !on {
                     // Taken back over there: a later undo here must not bring the likes back.
                     taste::forget_drop(db, &id);
                 }
@@ -1001,6 +1017,19 @@ mod tests {
         }
     }
 
+    impl Taste for Db {
+        fn like(&self, song: SongItem, at_ms: i64, on: bool) {
+            if on {
+                taste::like(self, &song, at_ms);
+            } else {
+                self.set_liked(&song.video_id, None);
+            }
+        }
+        fn dislike(&self, kind: Kind, id: &str, on: bool) {
+            taste::edit_dislikes(self, |d| if on { d.add(kind, id) } else { d.remove(kind, id) });
+        }
+    }
+
     struct Pc {
         db: Arc<Db>,
         lib: Library,
@@ -1011,7 +1040,7 @@ mod tests {
         let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let sent = Arc::new(Mutex::new(Vec::new()));
         let to = sent.clone();
-        let mut lib = Library::new(db.clone(), move |o| {
+        let mut lib = Library::new(db.clone(), db.clone(), move |o| {
             if let Out::Send(m) = o {
                 to.lock().unwrap().push(m);
             }

@@ -136,6 +136,7 @@
 		copyText(url).then(
 			() => {
 				copied = true;
+				if (ui.share?.kind === 'song') void api.noteSoftLike(ui.share.id, 'share');
 				setTimeout(() => (copied = false), 1500);
 			},
 			() => toast.error(t('toasts.could_not_copy_link'))

@@ -26,7 +26,6 @@
 	import type { ArtistPage, BrowseItem, Completion, Discography, PlaylistPage } from '$lib/api';
 	import {
 		addPick,
-		blockArtist,
 		openShare,
 		auth,
 		isSaved,
@@ -40,6 +39,7 @@
 	} from '$lib/player.svelte';
 	import { getCached, putCached } from '$lib/pagecache';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
+	import { askHideArtist, isHidden, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 
 	let artist = $state<ArtistPage | null>(null);
@@ -64,6 +64,7 @@
 	const id = $derived(page.params.id ?? '');
 	// The whole list of their songs, which the playlist page then completes.
 	const songsHref = $derived(`/playlist/${artist?.topSongsId}?artist=${id}`);
+	const hiddenHere = $derived(isHidden('artist', id));
 	const nowId = $derived(playback.now?.videoId);
 	// Saved to the library on this machine (the signed-out counterpart of subscribing).
 	const savedHere = $derived(isSaved(id));
@@ -220,7 +221,7 @@
 		subBusy = true;
 		subscribed = next; // optimistic
 		try {
-			await api.subscribe(who.channelId, next);
+			await api.subscribe(who.channelId, next, who.name);
 			putCached(`artist:${cid}`, { ...who, subscribed: next }); // keep the cache truthful
 			if (cid === id) subscribed = next; // left and came back: `load` repainted the old answer
 			noteLibrary(item, next); // so every card's menu agrees the artist is in the library
@@ -448,10 +449,11 @@
 				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={() => {
 					menuOpen = false;
-					blockArtist(id, artist!.name!);
+					if (hiddenHere) unhide('artist', id);
+					else askHideArtist({ id, name: artist!.name! });
 				}}
 			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
+				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t(hiddenHere ? 'hidden.recommend_again' : 'hidden.not_interested')}
 			</button>
 		{/if}
 	</div>

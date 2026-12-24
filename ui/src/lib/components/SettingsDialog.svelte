@@ -10,8 +10,6 @@
 		Database02Icon,
 		InformationCircleIcon,
 		KeyboardIcon,
-		Cancel01Icon as RemoveIcon,
-		Copy01Icon,
 		LastFmIcon,
 		Globe02Icon,
 		ArrowDown01Icon,
@@ -33,7 +31,8 @@
 	import { appearance, setAppearance } from '$lib/theme.svelte';
 	import * as api from '$lib/api';
 	import { license } from '$lib/license.svelte';
-	import { blocked, karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, ui, toast, unblockArtist, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
+	import HiddenList from './HiddenList.svelte';
+	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
 	import BackupSettings from '$lib/components/BackupSettings.svelte';
@@ -89,20 +88,14 @@
 	let settings = $state<Record<string, string>>({});
 	let clients = $state<string[]>([]);
 	let proxyInput = $state('');
-	/// How many blocked artists the section shows before the "show all" toggle. The list is never
-	/// truncated, only collapsed: a long one would otherwise push Lyrics and Advanced off the tab.
-	const BLOCKED_PREVIEW = 5;
-	let showAllBlocked = $state(false);
-	/// Export: the stored value verbatim, so it can be pasted into another player or back into a
-	/// fresh install. No file format for a list of a dozen names.
-	async function copyBlocked() {
-		try {
-			await copyText(JSON.stringify(blocked.artists, null, 2));
-			toast(t('toasts.blocked_copied', { count: blocked.artists.length }));
-		} catch {
-			toast(t('toasts.could_not_copy_link'));
-		}
-	}
+	const QUEUE_FOCUS = [
+		{ value: 'FAMILIAR', label: 'hidden.focus.familiar' },
+		{ value: 'BALANCED', label: 'hidden.focus.balanced' },
+		{ value: 'DISCOVER', label: 'hidden.focus.discover' }
+	] as const;
+	const queueFocus = $derived(
+		QUEUE_FOCUS.find((f) => f.value === settings.queue_focus)?.value ?? 'BALANCED'
+	);
 	let loaded = $state(false);
 	let clearing = $state(false);
 	let version = $state('');
@@ -1062,6 +1055,11 @@
 									control: autoplaySwitch
 								})}
 								{@render row({
+									title: t('hidden.focus.title'),
+									desc: t('hidden.focus.desc'),
+									control: queueFocusSelect
+								})}
+								{@render row({
 									title: t('settings.playback.crossfade'),
 									badge: t('settings.themes.experimental'),
 									desc: t('settings.playback.crossfade_hint'),
@@ -1152,12 +1150,12 @@
 							</div>
 						</section>
 						<section class={GROUP}>
-							<h3 class={LABEL}>{t('settings.sections.blocked')}</h3>
+							<h3 class={LABEL}>{t('hidden.title')}</h3>
 							<div data-settings-card class={CARD}>
 								{@render row({
-									title: t('settings.playback.blocked_artists'),
-									desc: t('settings.playback.blocked_artists_hint'),
-									below: blockedList
+									title: t('hidden.title'),
+									desc: t('hidden.desc'),
+									below: hiddenList
 								})}
 							</div>
 						</section>
@@ -1480,6 +1478,27 @@
 		checked={systemTitlebarOn}
 		onCheckedChange={setSystemTitlebar}
 	/>{/snippet}
+{#snippet queueFocusSelect()}
+	<Select.Root
+		type="single"
+		value={queueFocus}
+		onValueChange={(v) => {
+			settings.queue_focus = v;
+			api.setSetting('queue_focus', v).catch((e) => toast.error(String(e)));
+		}}
+	>
+		<Select.Trigger class="w-48 shrink-0" aria-label={t('hidden.focus.title')}>
+			<span class="flex-1 truncate text-left">
+				{t(QUEUE_FOCUS.find((f) => f.value === queueFocus)!.label)}
+			</span>
+		</Select.Trigger>
+		<Select.Content>
+			{#each QUEUE_FOCUS as f (f.value)}
+				<Select.Item value={f.value} label={t(f.label)}>{t(f.label)}</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+{/snippet}
 {#snippet autoplaySwitch()}<Switch checked={prefs.autoplay} onCheckedChange={setAutoplay} />{/snippet}
 
 {#snippet crossfadeSwitch()}<Switch checked={crossfadeOn} onCheckedChange={setCrossfade} />{/snippet}
@@ -1605,48 +1624,7 @@
 	</div>
 {/snippet}
 
-{#snippet blockedList()}
-	{#if !blocked.artists.length}
-		<p class="text-xs leading-relaxed text-muted-foreground">
-			{t('settings.playback.blocked_artists_empty')}
-		</p>
-	{:else}
-		<div class="flex flex-col gap-2">
-			{#each showAllBlocked ? blocked.artists : blocked.artists.slice(0, BLOCKED_PREVIEW) as entry (entry.id ?? entry.name)}
-				<div class="flex items-center justify-between gap-2 rounded-lg bg-muted/60 py-1.5 pr-1.5 pl-3">
-					<span class="truncate text-xs">{entry.name}</span>
-					<Button
-						variant="ghost"
-						size="icon"
-						class="h-7 w-7 shrink-0"
-						aria-label={t('settings.playback.blocked_artists_remove', { name: entry.name })}
-						onclick={() => unblockArtist(entry)}
-					>
-						<HugeiconsIcon icon={RemoveIcon} class="h-3.5 w-3.5" />
-					</Button>
-				</div>
-			{/each}
-		</div>
-		<div class="mt-2 flex items-center gap-1">
-			{#if blocked.artists.length > BLOCKED_PREVIEW}
-				<Button
-					variant="ghost"
-					size="sm"
-					class="h-7 px-2 text-xs"
-					onclick={() => (showAllBlocked = !showAllBlocked)}
-				>
-					{showAllBlocked
-						? t('settings.playback.blocked_artists_show_less')
-						: t('settings.playback.blocked_artists_show_all', { count: blocked.artists.length })}
-				</Button>
-			{/if}
-			<Button variant="ghost" size="sm" class="ml-auto h-7 gap-1.5 px-2 text-xs" onclick={copyBlocked}>
-				<HugeiconsIcon icon={Copy01Icon} class="h-3.5 w-3.5" />
-				{t('settings.playback.blocked_artists_copy')}
-			</Button>
-		</div>
-	{/if}
-{/snippet}
+{#snippet hiddenList()}<HiddenList />{/snippet}
 
 {#snippet proxyForm()}
 	<form

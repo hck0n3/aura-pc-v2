@@ -40,7 +40,7 @@ const AUTO_LAST: &str = "backup_last_at";
 const AUTO_OUTCOME: &str = "backup_outcome";
 
 /// The user's own rows. A table this build doesn't have is skipped, both ways.
-const TABLES: [(&str, &str); 7] = [
+const TABLES: [(&str, &str); 13] = [
     ("local_playlists", "1"),
     ("local_playlist_tracks", "1"),
     ("listens", "1"),
@@ -48,10 +48,24 @@ const TABLES: [(&str, &str); 7] = [
     ("liked_songs", "1"),
     ("lyrics_cache", "json_valid(lyrics) AND json_extract(lyrics, '$.pinned') IS 1"),
     ("import_matches", "manual = 1"),
+    // What the queue learned about the listener. The rest of the table can be looked up again, or
+    // belongs to an account (what is waiting to be sent to it, whose likes were taken away).
+    (
+        "reco_store",
+        "name IN ('dislikes', 'hidden_names', 'artist_taste_edits', 'followed_artists', \
+         'soft_like_log', 'quick_skip_log', 'song_chain_memory', 'continuation_skip_memory', \
+         'route_taste', 'queue_model', 'queue_tuning', 'queue_hit_stats', 'user_artist_faith')",
+    ),
+    ("shuffle_laps", "1"),
+    ("shuffle_heard", "1"),
+    ("live_stations", "1"),
+    ("recognitions", "1"),
+    ("auto_download_playlists", "1"),
 ];
 
 const SETTINGS: &[&str] = &[
     "ambient_light",
+    "animated_covers",
     "auto_pause_other_audio",
     "autoplay",
     "blocked_artists",
@@ -59,6 +73,8 @@ const SETTINGS: &[&str] = &[
     "crossfade",
     "crossfade_secs",
     "disabled_stream_clients",
+    "download_on_like",
+    "download_subfolders",
     "dsp",
     "dsp_profiles",
     "enable_history",
@@ -86,7 +102,11 @@ const SETTINGS: &[&str] = &[
     "podcastVideos",
     "prevent_duplicates",
     "quality",
+    "queue_focus",
+    "radar_followed",
+    "radar_notifications",
     "shuffle_whole_queue",
+    "sponsorblock",
     "start_minimized",
     "sticky_shuffle",
     "system_titlebar",
@@ -103,6 +123,7 @@ const WEB_KEYS: &[&str] = &[
     "appearance",
     "aura:effect-presets",
     "aura:personal",
+    "aura_design",
     "aura_locale",
     "custom-theme",
     "lyrics_romanized",

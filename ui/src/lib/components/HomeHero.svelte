@@ -5,6 +5,7 @@
 	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
 	import { ChampionIcon, Download04Icon, FavouriteIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
+	import RequestTile from '$lib/components/RequestTile.svelte';
 	import { forYou, playToday } from '$lib/foryou.svelte';
 	import { scallop } from '$lib/homehero';
 	import { auth, library, personal } from '$lib/player.svelte';
@@ -189,4 +190,5 @@
 			</div>
 		{/if}
 	</div>
+	<div class="px-6 pb-4"><RequestTile /></div>
 </header>

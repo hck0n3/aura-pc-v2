@@ -9,7 +9,8 @@ use crate::tables::intent as t;
 use crate::text::{captures, fold, has, has_any, hit, padded, words};
 use crate::title_language as lang;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Era {
     Old,
     New,

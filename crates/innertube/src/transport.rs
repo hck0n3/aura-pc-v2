@@ -253,6 +253,13 @@ impl InnerTube {
         })
     }
 
+    /// The same client with no account, asking in another language and country. What is hidden or
+    /// blocked stays so.
+    pub fn anonymous_in(&self, locale: Locale) -> InnerTube {
+        let session = Session { locale, ..Session::default() };
+        InnerTube { session: Arc::new(RwLock::new(session)), ..self.clone() }
+    }
+
     /// Point `post` somewhere else (a local test server).
     #[cfg(test)]
     pub(crate) fn set_base_url(&mut self, url: &str) {

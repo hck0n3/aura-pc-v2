@@ -92,6 +92,7 @@ export async function openDownloadList(
 export async function download(songs: SongItem[], kind: DownloadKind) {
 	try {
 		const { added, already } = await api.downloadsAdd(songs, kind, songs.length === 1);
+		if (songs.length === 1 && added) void api.noteSoftLike(songs[0].video_id, 'download');
 		if (added === 1) toast(t('downloads.started_one'));
 		else if (added) toast(t('downloads.started', { count: added }));
 		else if (already) toast(t('downloads.already'));

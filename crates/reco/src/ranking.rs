@@ -187,7 +187,7 @@ struct Scored {
 pub fn order(
     candidates: Vec<Candidate>,
     signals: &Signals,
-    same_song: impl Fn(&Song) -> Option<String>,
+    same_song: impl Fn(&Song) -> String,
     rng: &mut impl Rng,
 ) -> Vec<Ranked> {
     let pattern = signals
@@ -203,10 +203,8 @@ pub fn order(
     scored.sort_by(|a, b| a.at.total_cmp(&b.at));
     let mut ids = HashSet::new();
     let mut keys = HashSet::new();
-    scored.retain(|s| {
-        ids.insert(s.ranked.song.id.clone())
-            && same_song(&s.ranked.song).is_none_or(|k| keys.insert(k))
-    });
+    scored
+        .retain(|s| ids.insert(s.ranked.song.id.clone()) && keys.insert(same_song(&s.ranked.song)));
     let nobody = HashSet::new();
     let exempt = signals.context.as_ref().map_or(&nobody, |c| &c.profile.artist_set);
     let artist = |s: &Scored| name_key(s.ranked.song.primary());
@@ -374,4 +372,111 @@ fn score(index: usize, c: Candidate, s: &Signals, pattern: bool, rng: &mut impl 
 fn is_liked(artist: &str, profile: Option<&TasteProfile>) -> bool {
     let Some(p) = profile else { return false };
     artist_variants(artist).any(|a| p.artist_weight(a) >= LIKED_MIN_WEIGHT)
+}
+
+#[cfg(test)]
+mod tests {
+    use rand::rngs::StdRng;
+    use rand::SeedableRng;
+
+    use super::*;
+    use crate::affinity_engine::{build_profile, Inputs};
+    use crate::types::{Artist, Clock, Play, DAY_MS};
+
+    fn song(id: &str, singer: &str) -> Song {
+        let artists = vec![Artist { id: Some(format!("UC{singer}")), name: singer.into() }];
+        Song { id: id.into(), title: format!("Title {id}"), artists, ..Song::default() }
+    }
+
+    fn candidate(song: Song) -> Candidate {
+        Candidate { song, aura: false, heard: false, sunk: false, off_faith: false, pace: None }
+    }
+
+    /// A batch of ten singers, and the order `change` gives it.
+    fn ids(change: impl FnOnce(&mut Vec<Candidate>, &mut Signals)) -> Vec<String> {
+        let mut batch: Vec<_> =
+            (0..10).map(|i| candidate(song(&i.to_string(), &format!("S{i}")))).collect();
+        let (nobody, disliked, none) = (HashSet::new(), Disliked::default(), HashMap::new());
+        let (outcomes, chain, model, skips) =
+            (HashMap::new(), Learned::default(), Model::default(), SessionSkips::default());
+        let mut signals = Signals {
+            profile: None,
+            disliked: &disliked,
+            co_related: &none,
+            outcomes: &outcomes,
+            chain: &chain,
+            route: None,
+            hour_artists: &nobody,
+            moment: None,
+            related: [&nobody, &nobody],
+            map: None,
+            model: &model,
+            model_on: false,
+            skips: &skips,
+            context: None,
+            focus: Focus::Balanced,
+            derivative_mood: false,
+            night: false,
+            tail_artists: &[],
+        };
+        change(&mut batch, &mut signals);
+        let mut rng = StdRng::seed_from_u64(1);
+        let ranked = order(batch, &signals, |s| s.title.clone(), &mut rng);
+        ranked.into_iter().map(|r| r.song.id).collect()
+    }
+
+    #[test]
+    fn keeps_the_given_order_when_nothing_is_known() {
+        assert_eq!(ids(|_, _| {}), (0..10).map(|i| i.to_string()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn leaves_out_what_was_heard_and_a_third_song_of_one_singer() {
+        let left = ids(|batch, _| {
+            batch[0].heard = true;
+            for i in [4, 5, 6] {
+                batch[i].song = song(&i.to_string(), "Same");
+            }
+        });
+        assert!(!left.contains(&"0".into()) && !left.contains(&"6".into()), "{left:?}");
+        assert_eq!(left.len(), 8);
+    }
+
+    #[test]
+    fn a_skipped_singer_karaoke_and_less_of_this_go_down() {
+        let mut skips = SessionSkips::default();
+        skips.record(Some("S0"));
+        skips.record(Some("S0"));
+        let disliked = Disliked { soft_songs: ["2".to_owned()].into(), ..Disliked::default() };
+        // Leaked so they outlive the batch: this is a test.
+        let (skips, disliked) = (Box::leak(Box::new(skips)), Box::leak(Box::new(disliked)));
+        let left = ids(|batch, s| {
+            batch[1].song.title = "Title (Karaoke)".into();
+            s.skips = skips;
+            s.disliked = disliked;
+        });
+        assert_eq!(left[7..], ["2", "0", "1"], "{left:?}");
+    }
+
+    #[test]
+    fn a_favourite_singer_goes_first_and_discover_sends_them_back() {
+        let clock = Clock { now_ms: 400 * DAY_MS, offset_ms: 0 };
+        let liked = Song { liked: true, ..song("old", "S9") };
+        let events: Vec<Play> = (1..20)
+            .map(|d| Play { song: liked.clone(), at_ms: clock.now_ms - d * DAY_MS, play_ms: 1 })
+            .collect();
+        let profile = build_profile(Inputs { events: &events, ..Inputs::default() }, clock);
+        let profile: &TasteProfile = Box::leak(Box::new(profile));
+        assert_eq!(ids(|_, s| s.profile = Some(profile))[0], "9");
+        let found = ids(|_, s| {
+            s.profile = Some(profile);
+            s.focus = Focus::Discover;
+        });
+        let familiar = ids(|_, s| {
+            s.profile = Some(profile);
+            s.focus = Focus::Familiar;
+        });
+        let place = |ids: &[String]| ids.iter().position(|i| i == "9");
+        assert!(place(&found) > place(&familiar), "{found:?} {familiar:?}");
+    }
 }

@@ -90,6 +90,7 @@ strsim = "0.11"
 # Podcast feeds (podcast.rs). Already in the lockfile.
 quick-xml = "0.39"
 unicode-normalization = "0.1"
+sys-locale = "0.3"
 
 [dev-dependencies]
 # Mock runtime for the IPC guard test (lib.rs `only_ui`).

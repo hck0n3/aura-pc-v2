@@ -29,7 +29,7 @@ pub type Features = [f64; SIZE];
 
 const LEARNING_RATE: f64 = 0.05;
 const L2: f64 = 0.001;
-const MIN_EXAMPLES: u32 = 40;
+pub const MIN_EXAMPLES: u32 = 40;
 const SCALE: f64 = 10.0;
 const MAX_RANKS: f64 = 4.0;
 const CHECK_WINDOW: usize = 200;

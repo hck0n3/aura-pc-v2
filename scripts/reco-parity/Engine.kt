@@ -1,0 +1,310 @@
+package iad1tya.echo.music.playback
+// Questions for the smart queue: made up from a fixed seed, answered by Android's own code. Lists join with
+// "|", the fields of one item with ",", nothing is "~". See crates/reco/tests/engine_parity.rs.
+import android.content.Context
+import android.content.SharedPreferences
+import iad1tya.echo.music.db.entities.*
+import iad1tya.echo.music.dislike.DislikeStore
+import iad1tya.echo.music.reco.*
+import java.io.File
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.util.Random
+import kotlinx.coroutines.runBlocking
+
+class Memory : SharedPreferences, SharedPreferences.Editor {
+  override val all = LinkedHashMap<String, Any?>()
+  override fun edit() = this
+  override fun getString(a: String, b: String?) = all[a] as? String ?: b
+  override fun getBoolean(a: String, b: Boolean) = all[a] as? Boolean ?: b
+  override fun getInt(a: String, b: Int) = all[a] as? Int ?: b
+  override fun getLong(a: String, b: Long) = all[a] as? Long ?: b
+  override fun contains(a: String) = a in all
+  override fun putString(a: String, b: String?) = apply { all[a] = b }
+  override fun putBoolean(a: String, b: Boolean) = apply { all[a] = b }
+  override fun putInt(a: String, b: Int) = apply { all[a] = b }
+  override fun putLong(a: String, b: Long) = apply { all[a] = b }
+  override fun remove(a: String) = apply { all.remove(a) }
+  override fun clear() = apply { all.clear() }
+  override fun apply() {}
+  override fun commit() = true
+}
+class Phone : Context() {
+  private val stores = HashMap<String, Memory>()
+  override fun getSharedPreferences(a: String, b: Int): SharedPreferences = stores.getOrPut(a) { Memory() }
+}
+
+const val NOW = 1_790_000_000_000L
+const val HOUR = 3_600_000L
+val STYLES = listOf("salsa", "bachata", "cumbia", "worship", "reggaeton", "rock", "pop", "corridos", "balada", "trap")
+val FAMILIES = listOf("latin", "urban", "rock", "pop")
+val NAMES = listOf("Ana", "Beto", "Caro", "Dani", "Eva", "Fito", "Gala", "Hugo", " ANA ", "Marcos Witt", "Lilly Goodman")
+val GENRES = listOf("Salsa y Tropical", "Christian & Gospel", "Rock", "Pop Latino", "Hip-Hop/Rap", "Música Mexicana", "Dance", "Worship", "Urbano latino", "Alternative")
+val TITLES = listOf("Amor eterno", "Love me now", "Dios es bueno", "Holy is the Lord", "Noche de salsa", "Fuego (En Vivo)", "Baila bachata", "Heart of rock", "Mi corazón", "Jesús te ama", "Perreo", "One")
+val LANGS = listOf("es", "en", "pt", "x")
+
+fun t(x: Any?): String = when (x) {
+  null -> "~"
+  is Boolean -> if (x) "1" else "0"
+  is Pair<*, *> -> t(x.first) + "," + t(x.second)
+  is Collection<*> -> x.joinToString("|") { t(it) }
+  is Array<*> -> x.joinToString(",") { t(it) }
+  else -> x.toString()
+}
+fun sorted(x: Collection<String>?) = t(x.orEmpty().sorted())
+
+class Asker(private val out: java.io.Writer, private val r: Random) {
+  fun say(name: String, vararg input: Any?, answer: Any?) =
+    out.write(name + "\u001f" + input.joinToString("\u001e") { t(it) } + "\u001f" + t(answer) + "\n")
+  fun n(max: Int) = r.nextInt(max)
+  fun yes(oneIn: Int = 2) = r.nextInt(oneIn) == 0
+  fun <T> of(x: List<T>) = x[r.nextInt(x.size)]
+  fun <T> maybe(x: List<T>, oneIn: Int = 3): T? = if (yes(oneIn)) null else of(x)
+  fun <T> some(x: List<T>, max: Int) = (0 until n(max + 1)).map { of(x) }.toCollection(LinkedHashSet())
+  fun said(): Boolean? = listOf(null, true, false)[n(3)]
+
+  fun lanes() {
+    val lane = ContextLane.Lane(maybe(listOf("es", "en")), yes(), yes(4), some(FAMILIES, 2), yes(), yes())
+    val c = ContextLane.Candidate(of(StyleContinuity.Verdict.entries), ContextLane.LangEvidence(maybe(LANGS), yes()), maybe(FAMILIES), yes(), yes(4), yes(4))
+    say("tier", lane.language, lane.mixed, lane.christian, lane.families, lane.stylesKnown, lane.familyFromSeed,
+      c.verdict, c.language.code, c.language.strong, c.family, c.christian, c.genericUnknown, c.languageOnly, answer = ContextLane.tier(lane, c))
+    val heard = (0 until n(9)).map { ContextLane.LangEvidence(maybe(listOf("es", "es", "es", "en", "x")), yes()) }
+    val min = n(4)
+    val l = ContextLane.contextLanguage(heard, min)
+    say("context_language", heard.map { it.code to it.strong }, min, answer = arrayOf(l.code, l.mixed, l.weak))
+    val near = maybe(listOf(1, 2, 3)) ?: 10
+    val known = (0 until n(6)).map { maybe(STYLES.take(near)) }
+    say("few_known", known, answer = sorted(ContextLane.fewKnownStyles(known)))
+    val styles = some(STYLES, 1)
+    val families = (0 until n(8)).map { maybe(FAMILIES) }
+    say("family_hint", styles, families, answer = sorted(ContextLane.familyHint(styles, families)))
+    val songs = (0 until n(12)).map { listOf(of(NAMES)) to maybe(FAMILIES.take(2)) }
+    val circle = some(NAMES, 6).map { it.trim().lowercase() }.toSet()
+    say("circle_families", songs.map { it.first[0] to it.second }, circle, answer = sorted(ContextLane.circleFamilies(songs, circle, 8, 3, 0.6)))
+    val tiers = (0 until n(10)).map { maybe(listOf(0, 1, 2, 3, 4), 5) }
+    val ids = tiers.indices.toList()
+    val enough = n(8)
+    say("cap_unproven", tiers, enough, answer = ContextLane.capUnproven(ids, { tiers[it] }, enough))
+    val faith = tiers.map { yes() }
+    say("choose", tiers, faith, enough, answer = ContextLane.choose(ids, tiers, faith, enough))
+    val steps = tiers.map { it ?: 0 }
+    val staying = n(4)
+    say("weakest", steps, faith, staying, enough, answer = ContextLane.weakestToDrop(steps, faith, staying, enough).sorted())
+    val start = tiers.map { yes(3) }
+    val spare = (10 until 10 + n(4)).toList()
+    val hold = yes()
+    say("keep_style", tiers, start, spare, hold, answer = ContextLane.keepStyle(ids, { tiers.getOrNull(it) }, { start.getOrElse(it) { i -> i % 2 == 0 } }, spare, hold))
+  }
+
+  fun patterns() {
+    val shares = some(STYLES, 5).associateWith { n(20) / 20.0 }
+    val told = shares.map { it.key to it.value }
+    say("pattern_shares", told, answer = ContextPattern.patternShares(shares))
+    val length = n(12)
+    say("seed_lanes", told, length, answer = ContextPattern.seedLanes(shares, length))
+    val songs = (0 until n(14)).map { Triple(maybe(STYLES), yes(3), maybe(NAMES, 6)) }
+    say("pattern", told, songs.map { arrayOf(it.first, it.second, it.third) },
+      answer = ContextPattern.arrange(songs.indices.toList(), shares, { songs[it].first }, { songs[it].second }, { songs[it].third }))
+    val seeds = (0 until 3).map { maybe(STYLES) }
+    val pages = (0 until 3).map { (0 until n(6)).map { "s${n(9)}" } }
+    say("inherited", seeds, pages[0], pages[1], pages[2], answer = ContextPattern.inheritedLanes(seeds, pages).toSortedMap().map { it.key to it.value })
+    val singers = (0 until n(12)).map { of(NAMES) }
+    val limit = n(6)
+    say("study_artists", singers, limit, answer = ContextPattern.studyArtists(singers, limit))
+    val spaced = (0 until n(14)).map { maybe(NAMES.take(6), 6)?.lowercase() }
+    val lead = (0 until n(3)).map { of(NAMES) }
+    say("space", spaced, lead, answer = ArtistSpacing.space(spaced.indices.toList(), { spaced[it] }, lead))
+    val exempt = some(NAMES, 1).map { it.trim().lowercase() }.toSet()
+    say("cap_artist", spaced, exempt, answer = ArtistSpacing.capPerArtist(spaced.indices.toList(), { spaced[it] }, exempt = exempt))
+  }
+
+  fun genres() = some(NAMES, 6).associate { it.trim().lowercase() to of(GENRES) }
+
+  fun profiles() {
+    val known = genres()
+    val pool = (0 until n(12)).map { ContextProfile.Track(listOf(of(NAMES)) + some(NAMES, 1), of(TITLES)) }
+    val artists = listOf(of(NAMES))
+    val genre = maybe(GENRES.map { it.lowercase() } + listOf("worship"))
+    val p = ContextProfile.build(pool, known)
+    say("profile", known.map { it.key to it.value }, pool.map { (listOf(it.title) + it.artists).toTypedArray() }, artists, genre,
+      answer = p?.let {
+        arrayOf(it.active, it.knownArtists, it.languageHint != null, it.coverage, ContextProfile.steerTerm(it, artists, genre)) .toList() +
+          it.genreShare.toSortedMap().flatMap { g -> listOf(g.key, g.value) } + it.artistSet.sorted()
+      })
+  }
+
+  fun evidence() = ArtistFaith.FaithEvidence(said(), said(), said(), said(), null, if (yes(8)) said() else null)
+  fun told(e: ArtistFaith.FaithEvidence) = arrayOf(e.itunesAlbums, e.itunesArtist, e.study, e.musicBrainz, e.user)
+
+  fun faith() {
+    val e = evidence()
+    val genre = maybe(GENRES)
+    say("faith_vote", told(e), genre, answer = listOf(ArtistFaith.vote(e), ArtistFaith.onlyHints(e), ArtistFaith.strongConflict(e), ArtistFaith.searchVouchRevoked(e, genre), ArtistFaith.fromGenre(genre)))
+    val circle = (0 until n(9)).map { evidence() }
+    say("faith_circle", circle.map { told(it) }, answer = ArtistFaith.ofCircle(circle))
+    val albums = (0 until n(6)).map { SeedSongFaith.Album(of(TITLES), maybe(GENRES), maybe(listOf("1999-01-01", "2005-05-05", "2012-10-10", "2020-02-02"))) }
+    val told = listOf(if (yes(6)) said() else null, said(), said())
+    val hint = yes(); val past = yes()
+    val title = of(TITLES); val album = maybe(TITLES)
+    val other = of(TITLES); val otherAlbum = maybe(TITLES); val guests = (0 until n(3)).map { said() }
+    val f = SeedSongFaith(told[0], told[1], told[2], hint, title, album, past, albums)
+    say("seed_song_faith", told, hint, past, title, album, albums.map { arrayOf(it.title, it.genre, it.released) }, other, otherAlbum, guests,
+      answer = arrayOf(f.queueChristian, f.fits(other, otherAlbum, guests)))
+  }
+
+  fun session() {
+    val plays = (0 until n(10)).map { SessionStyle.Play("s${n(8)}", maybe(NAMES)?.trim()?.lowercase(), maybe(STYLES.take(4)), maybe(FAMILIES), !yes(3), !yes(3)) }
+    val told = plays.map { arrayOf(it.id, it.artistKey, it.style, it.family, it.kept, it.chosen) }
+    val styles = some(STYLES.take(4), 2)
+    val families = some(FAMILIES, 1)
+    val own = some(NAMES, 1).map { it.trim().lowercase() }.toSet()
+    say("joined", told, styles, answer = sorted(SessionStyle.joined(plays, styles)))
+    val seeds = SessionStyle.keptSeeds(plays, styles, families, own)
+    say("kept_seeds", told, styles, families, own, answer = seeds)
+    val used = (0 until n(6)).map { "s${n(8)}" }
+    say("drift_seed", seeds, used, answer = SessionStyle.driftProofSeed("now", seeds, used))
+    val queued = plays.map { SessionStyle.Queued(it.id, it.style, yes(4)) }
+    say("off_style", queued.map { arrayOf(it.id, it.style, it.ownArtist) }, styles, answer = sorted(SessionStyle.offStyleQueued(queued, styles)))
+    val run = (0 until n(4)).map { maybe(STYLES.take(2), 6) }
+    say("skipped_style", run, styles, answer = SkipRunStyle.excluded(run, styles))
+    val hour = n(24)
+    say("hour_bucket", hour, answer = TimeOfDayTaste.bucketOf(hour))
+    val songs = (0 until n(8)).map { maybe(STYLES.take(3)) to arrayOf(yes(), yes(4)) }
+    say("artist_first", songs.map { arrayOf(it.first, it.second[0], it.second[1]) }, styles,
+      answer = SeedArtistFirst.pick(songs.indices.toList(), styles, { songs[it].first }, { songs[it].second[0] }, { songs[it].second[1] }))
+    val title = of(TITLES); val album = maybe(TITLES + listOf("Pistas", "Karaoke Hits"))
+    say("backing", title, album, answer = SeedArtistFirst.isBackingTrack(title, album))
+    say("style_named", title, album, styles, answer = SeedArtistFirst.styleNamed(title, album, styles))
+  }
+
+  fun moments() {
+    val tracker = SessionMoment.Tracker()
+    val burst = BrowseBurst.Tracker()
+    var at = NOW
+    val steps = (0 until 14).map { i ->
+      at += if (yes(9)) HOUR else 200_000L
+      val pace = maybe(listOf(SessionMoment.Pace.FAST, SessionMoment.Pace.CALM), 6)
+      val heard = !yes(3); val hour = n(24); val speaker = yes()
+      tracker.onSong(pace, heard, hour, speaker, at)
+      val skip = !yes(3); val natural = !skip && yes(); val ms = of(listOf(0L, 3_000L, 9_999L, 10_000L, 29_999L, 30_000L, 200_000L)); val neutral = yes(6)
+      val before = burst.streakBefore("s$i")
+      val kind = burst.onEnded("s$i", skip, natural, ms, neutral)
+      arrayOf(pace, heard, hour, speaker, at) to (tracker.moment to (arrayOf(skip, natural, ms, neutral) to arrayOf(kind, before)))
+    }
+    say("moment", steps.map { it.first }, answer = steps.map { it.second.first })
+    say("burst", steps.map { it.second.second.first }, answer = steps.map { it.second.second.second })
+    val classes = (0 until n(10)).map { listOf(null, DjGenreTable.GenreClass.SOFT, DjGenreTable.GenreClass.ENERGETIC)[n(3)] }
+    val singers = classes.map { maybe(NAMES.take(5), 6)?.lowercase() }
+    val lead = (0 until n(3)).map { of(NAMES) }
+    val night = yes()
+    say("energy", classes.indices.map { arrayOf(classes[it]?.let { c -> if (c == DjGenreTable.GenreClass.SOFT) "CALM" else "FAST" }, singers[it]) }, lead, night,
+      answer = QueueEnergy.arrange(classes.indices.toList(), { QueueEnergy.classStep(classes[it]) }, { singers[it] }, lead, null, night).items)
+    val slots = (0 until n(10)).map { TailRerank.Slot(3 + it, !yes(4), yes(5), yes(6), (n(400) - 200) / 20.0) }
+    val size = 3 + slots.size + n(3); val reorder = !yes(4)
+    say("tail", size, slots.map { arrayOf(it.index, it.smart, it.fixed, it.drop, it.shift) }, reorder,
+      answer = TailRerank.plan(size, slots, reorder)?.let { arrayOf(it.reordered, it.dropped).toList() + it.target.toList() })
+    val tastes = (0 until 2).map { if (yes(8)) null else (n(60) - 30) / 10.0 }
+    val co = (0 until 2).map { n(6) }
+    say("pull_delta", tastes, co, answer = TailRerank.pullDelta(tastes[0], tastes[1], co[0], co[1]))
+  }
+
+  fun model() {
+    var s = QueueModel.empty()
+    var losses = emptyList<Pair<Double, Double>>()
+    val steps = (0 until 30 + n(60)).map {
+      val x = QueueModel.features(QueueModel.Feature.entries.filter { yes(3) }.associateWith { (n(30) - 15) / 10.0 })
+      val heard = if (yes(3)) yes() else x[1] > 0
+      val weight = of(listOf(1.0, 1.0, 0.5, 2.0))
+      val judged = !yes(8)
+      if (judged) losses = QueueModel.checked(losses, QueueModel.predictions(s, x), heard)
+      s = QueueModel.trained(s, x, heard, weight)
+      arrayOf(heard, weight, judged) to x.toTypedArray()
+    }
+    val s2 = s.copy(trusted = QueueModel.checkOf(losses).trusted)
+    val ask = QueueModel.features(QueueModel.Feature.entries.associateWith { (n(20) - 10) / 10.0 })
+    say("model", steps.map { it.first.toList() .plus(it.second).toTypedArray() }, ask.toTypedArray(),
+      answer = listOf(s2.trusted, QueueModel.predict(s2, ask), QueueModel.ranks(s2, ask)))
+  }
+
+  fun memories() {
+    val phone = Phone()
+    val genres = genres()
+    val steps = (0 until 40).map {
+      val a = of(NAMES); val b = of(NAMES); val x = "s${n(4)}"; val y = "s${n(4)}"; val full = !yes(3); val now = NOW - n(200) * 24 * HOUR
+      arrayOf(x, a, y, b, full, now)
+    }.sortedBy { it[5] as Long }
+    for (s in steps) {
+      SongChainMemory.record(phone, s[0] as String, s[1] as String, s[2] as String, s[3] as String, "UC" + (s[3] as String).trim().lowercase(), s[5] as Long)
+      RouteTaste.record(phone, RouteTaste.Route.SPEAKER, s[3] as String, s[4] as Boolean, s[5] as Long)
+    }
+    RouteTaste.current = RouteTaste.Route.SPEAKER
+    val bias = RouteTaste.biasNow(phone, genres)
+    val learned = SongChainMemory.learnedAfter(phone, "s1", "Ana", NOW)
+    val asks = (0 until 6).map { arrayOf("s${n(4)}", of(NAMES), of(TITLES)) }
+    say("memories", steps, genres.map { it.key to it.value }, asks, answer = listOf(
+      learned.songs.sorted().joinToString(";"), learned.artists.sorted().joinToString(";")) + asks.map {
+        arrayOf(SongChainMemory.ranks(learned, it[0], listOf(it[1])), bias?.lean(it[1], it[2], null) ?: 0.0) })
+  }
+
+  fun map() {
+    var at = NOW
+    val plays = (0 until 260).map { at += if (yes(12)) 3 * HOUR else 200_000L; SongMap.Play("s${if (yes()) n(35) else 35 + n(35)}", at, 180_000) }
+    val skips = (0 until 40).map { SongMap.Skip("s${n(80)}", NOW + n(300) * 200_000L) }
+    val by = (0 until 80).associate { "s$it" to "singer ${it % 9}" }
+    val v = SongMap.train(plays, skips, by)
+    val last = (0 until 3).map { "s${n(70)}" to "singer ${n(9)}" }
+    val here = SongMap.here(v, last)
+    val asks = (0 until 12).map { "s${n(90)}" to of(listOf(null, "Singer 3", "nobody")) }
+    say("song_map", plays.map { arrayOf(it.songId, it.endMs, it.playMs) }, skips.map { it.songId to it.atMs }, last, asks,
+      answer = asks.map { here?.homeLift(it.first, it.second) ?: 0.0 })
+  }
+
+  fun time(ms: Long): LocalDateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneOffset.UTC)
+
+  fun taste() {
+    val singers = NAMES.map { ArtistEntity("UC" + it.trim().lowercase(), it.trim()) }.distinctBy { it.id } + ArtistEntity("UC2", "Ana")
+    val catalogue = (0 until 14).map { i ->
+      Song(SongEntity("s$i", of(TITLES), listOf(0, 180, 240)[n(3)], yes(4), if (yes()) "al${n(5)}" else null, if (yes()) time(NOW - n(100) * 24 * HOUR) else null),
+        listOf(of(singers)) + (if (yes(4)) listOf(of(singers)) else emptyList()))
+    }
+    fun song(s: Song) = arrayOf(s.song.id, s.song.title, s.song.duration, s.song.liked, s.song.albumId, s.song.inLibrary?.toInstant(ZoneOffset.UTC)?.toEpochMilli(),
+      s.artists.joinToString(";") { it.id + ":" + it.name })
+    fun ids(max: Int) = some(catalogue.map { it.song.id }, max)
+    fun who(max: Int) = some(singers, max).map { it.id }.toSet()
+    val events = (0 until n(40)).map { EventWithSong(Event(time(NOW - n(90 * 24) * HOUR), n(260_000).toLong()), of(catalogue)) }
+    val hidden = DislikeStore.Disliked(ids(1), who(1), some(listOf("al0", "al1"), 1), emptySet(), ids(1), who(1))
+    val quick = (0 until n(10)).map { val a = of(singers); QuickSkipLog.Entry("s${n(14)}", if (yes(5)) null else a.id, a.name, NOW - n(60 * 24) * HOUR, n(60_000).toLong(), 180_000) }
+    val soft = (0 until n(10)).map { val a = of(singers); SoftLikeLog.Entry("s${n(14)}", if (yes(5)) null else a.id, a.name, NOW - n(60 * 24) * HOUR, SoftLikeLog.Source.SHARE) }
+    val followed = some(singers, 2).map { it.copy(followedByUserAt = if (yes()) time(NOW - 24 * HOUR * n(50)) else null) }
+    val edits = ArtistTasteEdits.Edits(
+      some(singers, 1).map { ArtistTasteEdits.Entry(if (yes()) null else it.id, it.name, NOW) },
+      some(singers, 1).map { ArtistTasteEdits.Entry(if (yes()) null else it.id, it.name, NOW - n(40) * 24 * HOUR) })
+    val genres = genres()
+    val gone = catalogue.filter { it.song.id in hidden.songs }
+    val p = runBlocking {
+      AffinityEngine.buildProfile(events, hidden, NOW, genres, emptyList(), catalogue.take(8), followed, emptyMap(), quick, gone, soft, edits)
+    }
+    fun entry(e: ArtistTasteEdits.Entry) = arrayOf(e.id, e.name, e.atMs)
+    say("taste", catalogue.map { song(it) }, events.map { arrayOf(it.song.song.id, it.event.timestamp.toInstant(ZoneOffset.UTC).toEpochMilli(), it.event.playTime) },
+      hidden.songs, hidden.artists, hidden.albums, hidden.softSongs, hidden.softArtists,
+      quick.map { arrayOf(it.songId, it.artistId, it.artistName, it.atMs, it.listenedMs, it.durationMs) },
+      soft.map { arrayOf(it.songId, it.artistId, it.artistName, it.atMs) },
+      followed.map { arrayOf(it.id, it.name, it.followedByUserAt?.toInstant(ZoneOffset.UTC)?.toEpochMilli()) },
+      edits.pins.map { entry(it) }, edits.forgotten.map { entry(it) }, genres.map { it.key to it.value },
+      answer = catalogue.map { p.score(it) } + catalogue.map { p.scoreNames(it.artists.map { a -> a.name }, it.song.title) } +
+        NAMES.map { p.artistWeight(it) } + catalogue.map { p.softPenalty(it.song.id, it.artists.map { a -> a.id }, it.artists.map { a -> a.name }) })
+  }
+}
+
+fun main(args: Array<String>) {
+  val rounds = args[1].toInt()
+  File(args[0]).bufferedWriter().use { out ->
+    val ask = Asker(out, Random(11))
+    repeat(rounds) {
+      ask.lanes(); ask.patterns(); ask.profiles(); ask.faith(); ask.session(); ask.moments()
+      if (it % 4 == 0) { ask.model(); ask.memories(); ask.taste() }
+      if (it % 20 == 0) ask.map()
+    }
+  }
+}

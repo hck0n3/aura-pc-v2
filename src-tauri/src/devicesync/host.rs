@@ -82,6 +82,16 @@ fn on(state: &AppState, key: &str) -> bool {
     state.db.get_setting(key).as_deref() != Some("false")
 }
 
+impl super::library::Taste for AppHost {
+    fn like(&self, song: SongItem, at_ms: i64, on: bool) {
+        self.0.apply_remote_like(song, at_ms, on);
+    }
+
+    fn dislike(&self, kind: aura_reco::dislikes::Kind, id: &str, on: bool) {
+        self.0.apply_remote_dislike(kind, id, on);
+    }
+}
+
 impl Host for AppHost {
     fn now(&self, ahead: usize, max_chars: usize) -> Boxed<Option<NowState>> {
         let state = self.0.clone();
@@ -135,11 +145,15 @@ impl Host for AppHost {
                 Order::Volume { level } => set_volume(&state, |_| level),
                 Order::VolumeBy { delta } => set_volume(&state, |v| v + delta),
                 Order::PlayItem { id } => state.play_queued_here(&id).await,
-                Order::Like { id } => state.sync_rate(&id, innertube::Rating::Like).await,
-                Order::Dislike { id } => {
-                    state.sync_rate(&id, innertube::Rating::Dislike).await;
+                // Meant for the song the other device was showing; by now it may be over.
+                Order::Like { id } => {
                     if state.is_current(&id).await {
-                        state.next_in_queue_here().await;
+                        state.like_current().await;
+                    }
+                }
+                Order::Dislike { id } => {
+                    if state.is_current(&id).await {
+                        state.dislike_current().await;
                     }
                 }
                 Order::Queue { items, next } => {

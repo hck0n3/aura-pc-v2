@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::commands::{
-    db_err, editable_playlist, local_key, playlist_row, write_rating, GONE, LIKED_MUSIC_ID,
+    db_err, editable_playlist, local_key, playlist_row, GONE, LIKED_MUSIC_ID,
     PLAYLIST_INDEX_MAX_PAGES,
 };
 use crate::db::Db;
@@ -392,18 +392,20 @@ async fn toggle_liked_music(
     state: &Arc<AppState>,
     song: &SongItem,
 ) -> Result<(bool, String), String> {
-    if crate::local::is_local_song(&song.video_id) {
+    if crate::local::off_youtube(&song.video_id) {
         return Err("Local files can only be added to local playlists.".into());
     }
     let liked = match song.rating {
         Some(Rating::Like) => true,
         Some(_) => false,
-        None => state.db.has_playlist_track(LIKED_MUSIC_ID, &song.video_id),
+        None => {
+            state.db.is_liked(&song.video_id)
+                || state.db.has_playlist_track(LIKED_MUSIC_ID, &song.video_id)
+        }
     };
     let next = if liked { Rating::Indifferent } else { Rating::Like };
-    write_rating(state, &song.video_id, next).await?;
+    state.set_rating(song.clone(), next).await;
     let added = next == Rating::Like;
-    let _ = app.emit("rating", serde_json::json!({ "videoId": song.video_id, "rating": next }));
     emit_playlist_toggle(app, LIKED_MUSIC_ID, song, added, None);
     Ok((added, "Liked Music".into()))
 }
@@ -416,7 +418,7 @@ async fn toggle_youtube_playlist(
     song: &SongItem,
 ) -> Result<(bool, String), String> {
     let vid = &song.video_id;
-    if crate::local::is_local_song(vid) {
+    if crate::local::off_youtube(vid) {
         return Err("Local files can only be added to local playlists.".into());
     }
     let client = editable_playlist(state, playlist_id)?;

@@ -113,7 +113,7 @@
 		subBusy = a.channelId;
 		subs = { ...subs, [a.channelId]: next };
 		try {
-			await api.subscribe(a.channelId, next);
+			await api.subscribe(a.channelId, next, a.name);
 			putCached(`artist:${a.browseId}`, { ...a, subscribed: next }); // keep the cache truthful
 			toast.success(next ? t('artist.subscribed') : t('artist.subscribe'));
 		} catch (e) {
