@@ -15,8 +15,6 @@ pub mod youtube;
 mod tests {
     use std::sync::Arc;
 
-    use aura_reco::dislikes::Disliked;
-
     use super::listener::Taste;
     use super::produce::{produce, Ctx};
     use super::youtube::YouTube;
@@ -26,10 +24,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "asks YouTube Music"]
     async fn live_requests() {
-        let it = innertube::InnerTube::new(innertube::Session::default(), None).unwrap();
+        let locale = innertube::Locale { gl: "HN".into(), hl: "es".into() };
+        let session = innertube::Session { locale, ..Default::default() };
+        let it = innertube::InnerTube::new(session, None).unwrap();
         let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let youtube = YouTube::new(it, innertube::Clients::bundled(), db);
-        let taste = Taste { profile: None, disliked: Disliked::default() };
+        let taste = Taste::read(&youtube.db);
         let ctx = Ctx { youtube: &youtube, taste: &taste, year: 2026 };
         let asked = std::env::var("ASK").unwrap_or("rock en español de los 80".into());
         for asked in asked.split('|') {

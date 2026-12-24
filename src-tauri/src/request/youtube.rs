@@ -8,7 +8,7 @@ use aura_reco::request::artist::{admits, same_name, Lock};
 use aura_reco::request::era::Range;
 use aura_reco::request::song::{Artist, Song};
 use aura_reco::request::titles::pick_search_hit;
-use innertube::{Clients, InnerTube, SongItem, YouTubeClient};
+use innertube::{Clients, InnerTube, Locale, SongItem, YouTubeClient};
 use tokio::time::{Duration, Instant};
 
 use crate::db::Db;
@@ -45,7 +45,8 @@ impl YouTube {
     }
 
     pub fn of(state: &AppState) -> Self {
-        Self::new(state.it.clone(), state.clients.clone(), state.db.clone())
+        let it = state.it.anonymous_in(locale(&state.db));
+        Self::new(it, state.clients.clone(), state.db.clone())
     }
 
     fn client(&self) -> Option<&YouTubeClient> {
@@ -89,7 +90,9 @@ impl YouTube {
             self.it.search_cards(client, query, "featured_playlists"),
             self.it.search_cards(client, query, "playlists"),
         );
-        let first = |cards: Result<Vec<innertube::BrowseItem>, _>| logged(cards).into_iter().filter_map(list_of).take(each);
+        let first = |cards: Result<Vec<innertube::BrowseItem>, _>| {
+            logged(cards).into_iter().filter_map(list_of).take(each)
+        };
         first(featured).chain(first(community)).collect()
     }
 
@@ -187,11 +190,6 @@ impl YouTube {
         Some((self.keep(page.items), year))
     }
 
-    pub async fn charts(&self) -> Vec<Song> {
-        let Some(client) = self.client() else { return Vec::new() };
-        self.keep(logged(self.it.chart_songs(client).await))
-    }
-
     /// The names and keys of YouTube Music's moods and genres.
     pub async fn categories(&self) -> Vec<(String, String)> {
         type Cached = Option<(Instant, Vec<(String, String)>)>;
@@ -239,6 +237,27 @@ pub async fn find_song(state: &AppState, title: &str, artist: &str) -> Option<So
     let youtube = YouTube::of(state);
     let song = youtube.find(title, artist).await?;
     youtube.items(&[song]).pop()
+}
+
+/// The app's language and the computer's country: "rock de los 80" in English finds other lists, and
+/// a country has its own charts. The rest of the app asks YouTube in English.
+fn locale(db: &Db) -> Locale {
+    let system = sys_locale::get_locale();
+    locale_from(db.get_setting("locale").as_deref(), system.as_deref())
+}
+
+fn locale_from(app: Option<&str>, system: Option<&str>) -> Locale {
+    let system: Vec<&str> = system.unwrap_or_default().split(['-', '_', '.']).collect();
+    let mut subtags = system.iter().skip(1);
+    let country = subtags.find(|t| t.len() == 2 && t.bytes().all(|b| b.is_ascii_uppercase()));
+    let hl = match app.filter(|l| !l.is_empty()).unwrap_or(system[0]) {
+        "" => "en",
+        "zh_Hans" => "zh-CN",
+        "zh_Hant" => "zh-TW",
+        "he" => "iw",
+        other => other.split(['-', '_']).next().unwrap_or(other),
+    };
+    Locale { gl: country.map_or("US", |c| c).into(), hl: hl.into() }
 }
 
 fn logged<T: Default>(answer: Result<T, innertube::Error>) -> T {
@@ -292,6 +311,18 @@ mod tests {
         assert_eq!(year_in(Some("Album • Queen • 1975")), Some(1975));
         assert_eq!(year_in(Some("1999 • Prince")), Some(1999));
         assert_eq!(year_in(Some("Single • Abba")), None);
+    }
+
+    #[test]
+    fn asks_in_the_listeners_language_and_country() {
+        let of = |app, system| {
+            let l = locale_from(app, system);
+            format!("{}/{}", l.hl, l.gl)
+        };
+        assert_eq!(of(Some("es"), Some("es-HN")), "es/HN");
+        assert_eq!(of(Some("pt_BR"), Some("en-US")), "pt/US");
+        assert_eq!(of(None, Some("zh-Hans-CN")), "zh/CN");
+        assert_eq!(of(None, None), "en/US");
     }
 
     #[test]

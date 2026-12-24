@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use aura_reco::affinity_engine::TasteProfile;
+use aura_reco::artist_taste_edits::name_key;
 use aura_reco::dislikes::Disliked;
 use aura_reco::no_repeat_key;
 use aura_reco::request::focus::{artist_variants, song_key, Focus, Listener};
@@ -12,9 +13,10 @@ use innertube::SongItem;
 
 use super::youtube::song_of;
 use crate::db::{now_secs, Db};
+use crate::taste;
 
 pub struct Taste {
-    pub profile: Option<TasteProfile>,
+    pub profile: TasteProfile,
     pub disliked: Disliked,
 }
 
@@ -34,22 +36,20 @@ fn artists(song: &Song) -> Vec<types::Artist> {
 }
 
 impl Taste {
-    pub fn read(_db: &Db) -> Self {
-        Self { profile: None, disliked: Disliked::default() }
+    pub fn read(db: &Db) -> Self {
+        Self { profile: taste::profile(db), disliked: taste::dislikes(db) }
     }
 
     /// How much the song is to their taste. [`aura_reco::affinity_engine::AVOID`] for one to avoid.
     pub fn score(&self, song: &Song) -> f64 {
-        let Some(profile) = &self.profile else { return 0.0 };
         let names: Vec<String> = song.names().into_iter().map(String::from).collect();
-        profile.score_names(&names, Some(&song.title))
-            - profile.soft_penalty(Some(&song.id), &artists(song))
+        self.profile.score_names(&names, Some(&song.title))
+            - self.profile.soft_penalty(Some(&song.id), &artists(song))
     }
 
     pub fn hides(&self, song: &Song) -> bool {
-        let same = no_repeat_key::version_or_none(&song.title, song.primary());
-        let none = HashSet::new();
-        let names = self.profile.as_ref().map_or(&none, |p| &p.disliked_names);
+        let same = taste::same_song(&song.title, song.primary());
+        let names = &self.profile.disliked_names;
         self.disliked.hides(&as_types(song), same.as_deref())
             || song
                 .artists
@@ -75,17 +75,22 @@ pub struct Who {
     ids: HashSet<String>,
     keys: HashSet<String>,
     played_artists: HashSet<String>,
+    /// Artists they asked Aura to forget: not new to them.
+    forgotten: HashSet<String>,
 }
 
 impl Who {
     pub fn read(db: &Db, focus: Focus) -> Self {
         let heard: Vec<Song> = most_heard(db).iter().map(|(item, _)| song_of(item)).collect();
+        let forgotten = taste::edits(db).forgotten;
+        let forgotten = forgotten.iter().filter_map(|f| name_key(Some(&f.name))).collect();
         let played = heard.iter().filter_map(|s| s.primary());
         Self {
             taste: Taste::read(db),
             focus,
             ids: heard.iter().map(|s| s.id.clone()).collect(),
             keys: heard.iter().map(song_key).collect(),
+            forgotten,
             played_artists: played.map(no_repeat_key::normalize_artist).collect(),
         }
     }
@@ -93,12 +98,13 @@ impl Who {
 
 impl Listener for Who {
     fn is_familiar(&self, song: &Song) -> bool {
-        let Some(profile) = &self.taste.profile else { return false };
+        let profile = &self.taste.profile;
         song.artists.iter().flat_map(|a| artist_variants(&a.name)).any(|name| {
             profile.is_known_artist(&name)
                 || (self.focus == Focus::Discover
                     && self.played_artists.contains(&no_repeat_key::normalize_artist(&name))
-                    && profile.has_heard_artist(&name))
+                    && (profile.has_heard_artist(&name)
+                        || name_key(Some(&name)).is_some_and(|k| self.forgotten.contains(&k))))
         })
     }
 

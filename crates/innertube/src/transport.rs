@@ -246,6 +246,13 @@ impl InnerTube {
         })
     }
 
+    /// The same client with no account, asking in another language and country. What is hidden or
+    /// blocked stays so.
+    pub fn anonymous_in(&self, locale: Locale) -> InnerTube {
+        let session = Session { locale, ..Session::default() };
+        InnerTube { session: Arc::new(RwLock::new(session)), ..self.clone() }
+    }
+
     /// Point `post` somewhere else (a local test server).
     #[cfg(test)]
     pub(crate) fn set_base_url(&mut self, url: &str) {
@@ -568,22 +575,6 @@ impl InnerTube {
                 Err(e) => return Err(e.into()),
             }
         }
-    }
-
-    /// An anonymous POST that asks for only the `mask` fields, and hands the answer back as text.
-    /// Once: it is for questions the app can do without.
-    pub(crate) async fn post_masked<B: Serialize>(
-        &self,
-        path: &str,
-        client: &YouTubeClient,
-        body: &B,
-        mask: &'static str,
-    ) -> Result<String, Error> {
-        let mut headers = self.headers(client, false);
-        headers.insert(HeaderName::from_static("x-goog-fieldmask"), HeaderValue::from_static(mask));
-        let request = self.http.post(format!("{}{path}?prettyPrint=false", self.base_url));
-        let request = request.headers(headers).timeout(Duration::from_secs(8)).json(body);
-        Ok(request.send().await?.error_for_status()?.text().await?)
     }
 
     /// POST raw bytes to a path on the same origin that is *not* under `/youtubei`, with this

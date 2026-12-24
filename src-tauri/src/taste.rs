@@ -279,7 +279,7 @@ pub fn follows(db: &Db, id: &str) -> bool {
     db.reco_get(FOLLOWED, id).is_some()
 }
 
-fn followed(db: &Db) -> Vec<affinity_engine::Followed> {
+pub fn followed(db: &Db) -> Vec<affinity_engine::Followed> {
     db.reco(FOLLOWED)
         .into_iter()
         .filter_map(|(id, v)| {

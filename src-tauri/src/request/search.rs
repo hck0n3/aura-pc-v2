@@ -528,20 +528,15 @@ impl Search<'_> {
             && intent.like_artist.is_none()
             && free
             && !has_substance;
-        if newest_only && self.in_budget() {
-            let charts = self.youtube.charts().await;
-            self.absorb(charts).await;
-        }
         self.drop_ai_between_steps().await;
         let by_lists = self.parsed.prefer_playlists || !intent.styles.is_empty() || theme;
         if by_lists && self.solo.is_none() && self.in_budget() {
             self.matching_lists().await;
         }
         self.drop_ai_between_steps().await;
-        let enough_new = |s: &Self| newest_only && !s.pool.is_empty();
         let may_search =
             |s: &Self| (s.in_budget() || s.nothing_found()) && !s.query.trim().is_empty();
-        if self.room() && may_search(&self) && !enough_new(&self) {
+        if self.room() && may_search(&self) {
             let songs = match song_search.take() {
                 Some(songs) => songs,
                 None => self.youtube.songs(&self.query).await,
@@ -560,7 +555,7 @@ impl Search<'_> {
         } else {
             self.pool.len() < self.target
         };
-        if few && may_search(&self) && !enough_new(&self) {
+        if few && may_search(&self) {
             let videos = self.youtube.videos(&self.query).await;
             self.absorb_faithful(videos).await;
         }
@@ -629,12 +624,8 @@ impl Search<'_> {
         }
     }
 
-    /// The charts, the lists of the mood, and the lists whose title answers the request.
+    /// The lists of the mood, and the lists whose title answers the request.
     async fn matching_lists(&mut self) {
-        if self.parsed.trending && self.room() {
-            let charts = self.youtube.charts().await;
-            self.absorb_faithful(charts).await;
-        }
         let mut lists = self.category_lists().await;
         lists.retain(|l| !self.names_excluded(&l.title));
         for list in lists.into_iter().take(LISTS_USED) {

@@ -40,11 +40,13 @@ fn artists(song: &Song) -> Vec<Artist> {
 /// What is known now, without asking anyone.
 pub fn known(db: &Db) -> Knowledge<'static> {
     let notes = db.reco(NOTES).into_iter().filter_map(|(id, row)| Some((id, decode(&row)?)));
+    let followed = crate::taste::followed(db).into_iter().map(|f| f.artist);
     let kept: Vec<Artist> = db
         .kept_songs()
         .iter()
         .filter_map(|json| serde_json::from_str::<SongItem>(json).ok())
         .flat_map(|item| artists(&song_of(&item)))
+        .chain(followed)
         .collect();
     Knowledge::new(&LISTED, notes.collect(), Own::new(&kept))
 }
@@ -98,7 +100,7 @@ async fn ask_all(it: InnerTube, clients: Clients, db: Arc<Db>, songs: Vec<Song>,
         let mut answers = futures_util::stream::iter(songs)
             .map(|song| {
                 let it = it.clone();
-                async move { (it.made_with_ai(web, &song.id).await.ok(), song) }
+                async move { (it.made_with_ai(web, &song.id).await.ok().flatten(), song) }
             })
             .buffer_unordered(AT_ONCE);
         while let Some((ai, song)) = answers.next().await {
