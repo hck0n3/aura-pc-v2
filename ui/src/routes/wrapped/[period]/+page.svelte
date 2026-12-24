@@ -3,7 +3,7 @@
 	// and under it the period's most played songs as a list to play or keep. Counted on this computer.
 	import { page } from '$app/state';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { PlayIcon, Playlist02Icon, SparklesIcon } from '@hugeicons/core-free-icons';
+	import { Image01Icon, PlayIcon, Playlist02Icon, SparklesIcon } from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import ErrorState from '$lib/components/ErrorState.svelte';
@@ -13,7 +13,7 @@
 	import * as api from '$lib/api';
 	import { artistPage } from '$lib/browse';
 	import { currentLocale, t } from '$lib/i18n.svelte';
-	import { openAddToPlaylist, openNewPlaylist, openPlayer, playback } from '$lib/player.svelte';
+	import { openAddToPlaylist, openNewPlaylist, openPlayer, playback, ui } from '$lib/player.svelte';
 	import { tagOf } from '$lib/stats';
 	import {
 		MIN_MINUTES,
@@ -89,9 +89,20 @@
 			<p class="mt-3 text-muted-foreground">
 				{t(period.month === undefined ? 'wrapped.hero_year' : 'wrapped.hero_month')}
 			</p>
-			<Button class="mt-5 gap-2 rounded-full" onclick={() => (open = true)}>
-				<HugeiconsIcon icon={SparklesIcon} class="h-4 w-4" /> {t('wrapped.start')}
-			</Button>
+			<!-- A year has the Recap, told with its music; its cards stay one click away as pictures. -->
+			<div class="mt-5 flex flex-wrap gap-2">
+				<Button
+					class="gap-2 rounded-full"
+					onclick={() => (period.month === undefined ? (ui.recapOpen = period.year) : (open = true))}
+				>
+					<HugeiconsIcon icon={SparklesIcon} class="h-4 w-4" /> {t('wrapped.start')}
+				</Button>
+				{#if period.month === undefined}
+					<Button variant="outline" class="gap-2 rounded-full" onclick={() => (open = true)}>
+						<HugeiconsIcon icon={Image01Icon} class="h-4 w-4" /> {t('wrapped.cards')}
+					</Button>
+				{/if}
+			</div>
 		{/if}
 	</header>
 

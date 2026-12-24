@@ -826,7 +826,6 @@
 		"translation": "Übersetzung",
 		"translation_hint": "Zeigt Übersetzungen an, die von manchen Quellen unter jeder Zeile bereitgestellt werden",
 		"about": {
-			"boidu": "Die Better Lyrics-Datenbank: Wort für Wort synchronisiert für zuvor nachgeschlagene Titel.",
 			"lyricsplus": "Apple Music-Songtexte: Wort für Wort synchronisiert mit offizieller Romanisierung.",
 			"lrclib": "Offene Datenbank für synchronisierte Songtexte mit der größten Gesamtabdeckung.",
 			"youtube": "Offizielle Songtexte von YouTube Music, sofern lizenziert.",
@@ -1213,7 +1212,42 @@
 			"slot_ready": "Bereit",
 			"slot_failed": "Vorbereitung nicht möglich",
 			"quality": "Qualität",
-			"settings": "Karaoke-Einstellungen"
+			"settings": "Karaoke-Einstellungen",
+			"slot_waiting": "Warten"
+		},
+		"setup": {
+			"title": "Einstellungen Karaoke",
+			"desc": "Aura entfernt lokal auf diesem Computer den Gesang des Songs. In welcher Qualität soll heruntergalden werden? Dies kannst du später ändern.",
+			"local": "Songs werden lokal auf diesem Computer verarbeitet.",
+			"cache": "Bereits verarbeitete Songs werden lokal gespeichert und können beim nächsten mal sofort wiedergegeben werden.",
+			"download": "Herunterladen {size}",
+			"downloaded": "Heruntergeladen",
+			"progress": "{done} von {total} MB"
+		},
+		"unavailable": {
+			"not_installed": "Karaoke ist in dieser Version von Aura nicht inkludiert.",
+			"corrupt": "Beschädigte Karaoke Dateien gefunden. Versuche Karaoke wieder zu aktivieren; Sollte dies das Problem nicht lösen installiere Aura neu.",
+			"vc_runtime": "Um Karaoke verwenden zu können benötigst du eine neuere Version von Microsoft Visual C++ Redistributable (14.44 oder neuer).",
+			"load_failed": "Karaoke konnte auf diesem Computer nicht gestartet werden.",
+			"proxy": "Karaoke kann nicht mit gesetzten Proxy Einstellungen verwendet werden.",
+			"stopped": "Karaoke ist abgestürzt. Starte Aura neu um das Problem zu beheben."
+		},
+		"error": {
+			"incomplete_download": "Die Song Audio wurde noch nicht vollständig heruntergeladen. Versuche es später erneut.",
+			"failed": "Der Gesang konnte aus dem Song nicht entfernt werden."
+		},
+		"download_error": {
+			"network": "Das Herunterladen ist fehlgeschlagen. Überprüfe deine Verbindung und versuche es erneut."
+		},
+		"download": "Herunterladen",
+		"cancel": "Abbrechen",
+		"retry": "Neu versuchen",
+		"not_now": "Nicht jetzt",
+		"settings": {
+			"title": "Karaoke",
+			"model": "KI Model",
+			"model_desc": "Wähle ein KI Model zum entfernen des Gesangs. Einmal herunterladen, funktioniert offline.",
+			"model_light": "Leicht"
 		}
 	}
 }

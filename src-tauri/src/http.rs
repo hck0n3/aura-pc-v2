@@ -40,7 +40,8 @@ pub fn has_proxy() -> bool {
     PROXY.get().is_some()
 }
 
-/// The user's proxy, for a program of ours that opens its own connections (rclone).
+/// The user's proxy itself, for what opens its own connections: rclone, and an mpv built after
+/// startup (the Recap's preview player).
 pub fn proxy() -> Option<&'static str> {
     PROXY.get().map(String::as_str)
 }

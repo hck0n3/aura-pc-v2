@@ -8,9 +8,6 @@
 		Copy01Icon,
 		Image01Icon
 	} from '@hugeicons/core-free-icons';
-	import { Image } from '@tauri-apps/api/image';
-	import { writeImage } from '@tauri-apps/plugin-clipboard-manager';
-	import { save } from '@tauri-apps/plugin-dialog';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as api from '$lib/api';
@@ -55,19 +52,11 @@
 		try {
 			const bytes = new Uint8Array(await (await drawCard(card)).arrayBuffer());
 			if (how === 'copy') {
-				await writeImage(await Image.fromBytes(bytes));
+				await api.copyRecapCard(bytes);
 				toast.success(t('wrapped.image_copied'));
 				return;
 			}
-			const path = await save({
-				defaultPath: imageName(period, at),
-				filters: [{ name: 'PNG', extensions: ['png'] }]
-			});
-			if (!path) return;
-			let raw = '';
-			for (let i = 0; i < bytes.length; i += 0x8000)
-				raw += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-			await api.wrappedSaveImage(path, btoa(raw));
+			if (!(await api.saveRecapCard(bytes, imageName(period, at)))) return;
 			toast.success(t('wrapped.image_saved'));
 		} catch {
 			toast.error(t('wrapped.image_failed'));

@@ -21,7 +21,7 @@
 		"songs": "Músicas",
 		"albums": "Álbuns",
 		"artists": "Artistas",
-		"playlists": "Listas de reprodução",
+		"playlists": "Playlists",
 		"song_singular": "Música",
 		"album_singular": "Álbum",
 		"artist_singular": "Artista",
@@ -30,7 +30,7 @@
 		"top_results": "Principais resultados",
 		"results": "Resultados",
 		"searching": "Buscando...",
-		"shuffle": "Aleatório",
+		"shuffle": "Ordem aleatória",
 		"radio": "Rádio",
 		"search_prompt": "Busque por uma música, álbum, artista ou playlist.",
 		"no_results": "Nenhum resultado para “{query}”.",
@@ -40,8 +40,8 @@
 		"see_all": "Ver tudo",
 		"more": "Mais",
 		"less": "Menos",
-		"like": "Curtir",
-		"dislike": "Não curtir",
+		"like": "Gostei",
+		"dislike": "Não gostei",
 		"minimize": "Minimizar",
 		"maximize": "Maximizar",
 		"try_again": "Tentar novamente",
@@ -95,7 +95,7 @@
 		"pause": "Pausar",
 		"next": "Próxima",
 		"previous": "Anterior",
-		"shuffle": "Aleatório",
+		"shuffle": "Ordem aleatória",
 		"repeat_off": "Repetição desativada",
 		"repeat_all": "Repetir tudo",
 		"repeat_one": "Repetir uma só",
@@ -135,7 +135,7 @@
 		"add_to_shortcuts": "Adicionar aos atalhos",
 		"edit_playlist": "Editar playlist",
 		"delete_playlist": "Excluir playlist",
-		"remove_dislike": "Remover descurtida",
+		"remove_dislike": "Remover \"Não gostei\"",
 		"add_to_playlist": "Adicionar à playlist",
 		"pin_to_top": "Fixar no topo",
 		"unpin": "Desafixar",
@@ -164,7 +164,11 @@
 		"link_continue_here": "Continuar aqui",
 		"this_computer": "Este computador",
 		"karaoke": "Karaokê: remover vocais",
-		"live": "Ao vivo"
+		"live": "Ao vivo",
+		"shuffle_hint": "Essas músicas em ordem aleatória",
+		"dynamic_shuffle": "Ordem aleatória inteligente",
+		"dynamic_shuffle_hint": "Misturado com músicas que você pode gostar",
+		"suggested": "Sugerida pela ordem aleatória inteligente"
 	},
 	"home": {
 		"good_morning": "Bom dia",
@@ -467,7 +471,9 @@
 			"theater_clock_format_12": "12 horas",
 			"theater_clock_format_24": "24 horas",
 			"cover_lyric": "Letra da música abaixo da capa",
-			"cover_lyric_hint": "Exibe o trecho que está sendo cantado entre a capa e o título da música, para músicas com letras sincronizadas. Ao clicar no trecho exibido, a letra completa será aberta. Disponível apenas no novo layout."
+			"cover_lyric_hint": "Exibe o trecho que está sendo cantado entre a capa e o título da música, para músicas com letras sincronizadas. Ao clicar no trecho exibido, a letra completa será aberta. Disponível apenas no novo layout.",
+			"player_album": "Álbum e ano sob o título",
+			"player_album_hint": "Mostra o álbum da música e seu ano de lançamento após o nome dos artistas. Ao clicar no álbum, ele será aberto. Disponível apenas no novo layout."
 		},
 		"playback": {
 			"audio_quality": "Qualidade de áudio",
@@ -479,8 +485,8 @@
 			"autoplay_hint": "Tocar faixas recomendadas continuamente quando a fila terminar.",
 			"prevent_duplicates": "Evitar músicas duplicadas na fila",
 			"prevent_duplicates_hint": "Evita adicionar músicas que já estão na fila atual.",
-			"sticky_shuffle": "Manter aleatório entre filas",
-			"sticky_shuffle_hint": "Desativado, o aleatório vale só para o que está tocando: ao abrir um álbum ou playlist depois, toca em ordem.",
+			"sticky_shuffle": "Manter ordem aleatória entre filas",
+			"sticky_shuffle_hint": "Quando ativado, a ordem aleatória será mantida em novas filas. Quando desativado, a ordem aleatória será aplicado somente à fila atual, e novos álbuns ou playlists serão reproduzidos em ordem.",
 			"play_history_hint": "Lembrar faixas tocadas recentemente para recomendações personalizadas.",
 			"music_videos": "Ativar videoclipes",
 			"music_videos_hint": "Mostrar stream de vídeo quando disponível em vez de apenas áudio.",
@@ -523,7 +529,9 @@
 			"lyrics_prefer_words": "Preferir letras palavra por palavra",
 			"lyrics_prefer_words_hint": "Letras palavra por palavra de qualquer fonte têm prioridade sobre as linha por linha de uma fonte acima. Na primeira vez que uma música toca, a letra pode demorar alguns segundos a mais para aparecer.",
 			"auto_pause_other_audio": "Pausar quando outros aplicativos reproduzirem mídia",
-			"auto_pause_other_audio_hint": "Pausa enquanto outro aplicativo, como uma aba do navegador ou um reprodutor de vídeo, reproduz mídia, e retoma quando ele para. Sons de notificação e jogos não contam."
+			"auto_pause_other_audio_hint": "Pausa enquanto outro aplicativo, como uma aba do navegador ou um reprodutor de vídeo, reproduz mídia, e retoma quando ele para. Sons de notificação e jogos não contam.",
+			"lyrics_whole_line": "Destacar linhas inteiras",
+			"lyrics_whole_line_hint": "A frase inteira se ilumina à medida que é cantada, em vez de cada palavra individualmente."
 		},
 		"data": {
 			"clear_cache_button": "Limpar cache",
@@ -576,7 +584,7 @@
 			"off": "Desativado",
 			"rebind": "Alterar atalho",
 			"recording": "Segure uma tecla modificadora e pressione uma tecla...",
-			"wayland_hint": "Pode não funcionar no GNOME (Wayland).",
+			"wayland_hint": "No Wayland, esses comandos só funcionam enquanto o Aura estiver em foco. Para usar um deles em qualquer lugar, copie o comando e associe uma tecla a ele nas configurações da sua área de trabalho.",
 			"clear": "Limpar atalho",
 			"reset": "Redefinir para o padrão",
 			"conflict": "Este atalho já está atribuído a \"{action}\"",
@@ -601,11 +609,22 @@
 			"action_seek_backward": "Retroceder",
 			"action_seek_backward_hint": "Retrocede 10 segundos na faixa.",
 			"action_toggle_shuffle": "Alternar ordem aleatória",
-			"action_toggle_shuffle_hint": "Ativa ou desativa a ordem aleatória da fila.",
+			"action_toggle_shuffle_hint": "Alterne a fila entre ordem aleatória, ordem aleatória inteligente e desligado.",
 			"action_toggle_repeat": "Alternar repetição",
 			"action_toggle_repeat_hint": "Percorre o modo de repetição: desativado, tudo, uma.",
 			"action_show_app": "Mostrar aplicativo",
-			"action_show_app_hint": "Traz a janela do Aura para o primeiro plano."
+			"action_show_app_hint": "Traz a janela do Aura para o primeiro plano.",
+			"hyprland_hint": "No Hyprland, esses comandos só funcionam enquanto o Aura estiver em foco. Para usar um deles em qualquer lugar, copie a linha correspondente para o arquivo hyprland.lua.",
+			"copy_command": "Copiar comando",
+			"copied": "Copiado",
+			"section_library": "Biblioteca",
+			"action_toggle_playlist": "Adicionar / remover da playlist",
+			"action_toggle_playlist_hint": "Adicione a música que está tocando à playlist desejada ou pressione novamente para removê-la.",
+			"target_playlist": "Playlist alvo",
+			"target_playlist_hint": "Playlist usada pelo atalho de adicionar / remover.",
+			"target_playlist_none": "Nenhum",
+			"playlist_notify": "Mostrar notificação",
+			"playlist_notify_hint": "Mostrar uma notificação na área de trabalho quando uma música for adicionada ou removida."
 		},
 		"scrobbling": {
 			"account_disconnected": "Conecte sua conta do Last.fm para registrar o que você ouve.",
@@ -719,7 +738,14 @@
 			"artwork_note": "A capa aplica aqui na hora e envia para o YouTube Music em segundo plano. JPEG ou PNG quadrado funciona melhor.",
 			"pick_artwork": "Escolher capa da playlist",
 			"image_filter": "Imagens",
-			"local_artwork_note": "A capa permanece neste computador. O ideal é usar JPEG ou PNG quadrado."
+			"local_artwork_note": "A capa permanece neste computador. O ideal é usar JPEG ou PNG quadrado.",
+			"public_unlisted": "Apenas pessoas com o link podem ver esta playlist.",
+			"collaborate": "Colaborar",
+			"collaborate_on": "Pessoas com o link de convite podem adicionar músicas a esta playlist.",
+			"collaborate_off": "Permita que outros adicionem músicas com um link de convite.",
+			"collaborate_private_note": "Outras pessoas podem adicionar músicas por meio de um link de convite. Ao ativar essa opção, a playlist ficará não listada.",
+			"get_invite_link": "Obter link de convite",
+			"invite_link": "Link de convite"
 		},
 		"share": {
 			"title": "Compartilhar",
@@ -834,6 +860,15 @@
 			"device_desc": "Não precisa de conta, fica neste computador",
 			"device_only": "Fica neste computador, sem necessidade de conta. Faça login para criar playlists no YouTube Music.",
 			"local_files": "Músicas do seu computador só podem ser adicionadas a uma playlist neste dispositivo."
+		},
+		"collab_invite": {
+			"desc": "Você foi convidado a colaborar nesta playlist. Juntar permite adicionar músicas e salvá-las na sua biblioteca.",
+			"fallback_title": "Playlist colaborativa",
+			"loading": "Carregando detalhes da playlist…",
+			"sign_in_required": "Entre na sua conta do YouTube Music para se juntar a esta playlist como colaborador.",
+			"view_only": "Visualizar",
+			"join": "Entrar e colaborar",
+			"joining": "Entrando…"
 		}
 	},
 	"integrations": {
@@ -891,7 +926,8 @@
 		"show_video": "Mostrar vídeo",
 		"zoom": "Escala da interface",
 		"close_comments": "Fechar comentários",
-		"share_start_time": "Tempo de início"
+		"share_start_time": "Tempo de início",
+		"collaborate_playlist": "Colaborar na playlist"
 	},
 	"lyrics": {
 		"title": "Letra",
@@ -934,14 +970,14 @@
 		"translation": "Tradução",
 		"translation_hint": "Mostrar a tradução que algumas fontes adicionam abaixo de cada verso",
 		"about": {
-			"boidu": "Banco de dados Better Lyrics. Palavra por palavra, para músicas que alguém já pesquisou.",
 			"lyricsplus": "Letras do Apple Music, palavra por palavra, com a romanização própria da Apple.",
 			"lrclib": "Biblioteca aberta de letras sincronizadas. A maior abrangência.",
 			"youtube": "Letras próprias do YouTube Music, quando licenciadas.",
 			"netease": "Grande catálogo chinês. Adiciona traduções em chinês abaixo de muitas músicas.",
 			"qq": "Catálogo chinês, forte em Mandopop e Cantopop.",
 			"kugou": "Catálogo chinês, para faixas mais raras.",
-			"unison": "Letras da comunidade Better Lyrics, na maioria palavra por palavra, sincronizadas com o vídeo exato."
+			"unison": "Letras da comunidade Better Lyrics, na maioria palavra por palavra, sincronizadas com o vídeo exato.",
+			"lrcred": "Letras sincronizadas por faixa, palavra por palavra."
 		},
 		"text_size": "Tamanho do texto",
 		"text_size_hint": "Aumente ou diminua o tamanho do texto",
@@ -949,7 +985,8 @@
 		"text_size_smaller": "Texto menor",
 		"unison_rate": "Avalie estas letras no Unison",
 		"rate": "Estas letras estão boas?",
-		"rate_hint": "Privado, sem necessidade de login."
+		"rate_hint": "Privado, sem necessidade de login.",
+		"lrcred_view": "Letra de Lrc.Red"
 	},
 	"queue": {
 		"title": "Fila"
@@ -1022,7 +1059,7 @@
 		"added_to_queue_one": "Adicionado à fila",
 		"added_to_queue": "{count} músicas adicionadas à fila",
 		"liked": "Adicionada às músicas curtidas",
-		"disliked": "Marcada como não gostei",
+		"disliked": "Marcada como \"Não gostei\"",
 		"rating_removed": "Avaliação removida",
 		"subscribed": "Inscrito em {name}",
 		"unsubscribed": "Inscrição cancelada",
@@ -1041,7 +1078,13 @@
 		"comment_posted": "Publicado. Ele aparecerá na próxima vez que os comentários forem carregados.",
 		"comment_delete_failed": "Não foi possível excluir. Verifique sua conexão e tente novamente.",
 		"comment_gone": "Esse comentário não existe mais.",
-		"playlist_not_editable": "Apenas o dono de {playlist} pode adicionar músicas a ela."
+		"playlist_not_editable": "Apenas o dono de {playlist} pode adicionar músicas a ela.",
+		"collab_disabled": "Colaboração desativada",
+		"collab_refused": "O YouTube Music não forneceu um link de convite para esta playlist.",
+		"collab_left_unlisted": "A colaboração não foi ativada e a playlist agora está como não listada em vez de privada.",
+		"collab_joined": "Entrou na playlist colaborativa",
+		"collab_already_joined": "Você já é um colaborador desta playlist.",
+		"collab_invite_invalid": "Este link de convite não funciona mais. O proprietário pode ter desativado a colaboração."
 	},
 	"history": {
 		"title": "Histórico",
@@ -1082,7 +1125,7 @@
 		"generic_title": "Algo deu errado"
 	},
 	"search": {
-		"recent": "Pesquisas recentes",
+		"recent": "Buscas recentes",
 		"clear_recent": "Limpar",
 		"forget": "Remover \"{query}\" das pesquisas recentes",
 		"filters": "Tipos de resultados"
@@ -1234,8 +1277,8 @@
 		"vote": "Seu voto",
 		"like": "Curtir",
 		"remove_like": "Remover curtida",
-		"dislike": "Não curtir",
-		"remove_dislike": "Remover não curtida",
+		"dislike": "Não gostei",
+		"remove_dislike": "Remover \"Não gostei\"",
 		"reload_needed": "Estes comentários estão desatualizados. Recarregue-os para continuar.",
 		"reload": "Recarregar",
 		"composer_label": "Escrever um comentário",
@@ -1439,5 +1482,113 @@
 			"credit": "Créditos do modelo"
 		},
 		"lyrics_hint": "Letras. O karaokê está ativado e o botão dele fica na parte inferior da letra."
+	},
+	"recap": {
+		"title": "Recap {year}",
+		"close": "Fechar Recap",
+		"previous": "Anterior",
+		"next": "Próximo",
+		"go_to": "Slide {n}",
+		"sound_on": "Tocar a trilha sonora",
+		"sound_off": "Silenciar a trilha sonora",
+		"volume": "Volume da trilha sonora",
+		"intro_kicker": "Aura Recap",
+		"intro_title": "Seu ano, em replay.",
+		"intro_partial": "Contabilizado desde a primeira reprodução do Aura em {date}.",
+		"intro_sticker": "{count} músicas",
+		"start": "Vamos lá",
+		"first_kicker": "Dia um",
+		"first_lead": "Tudo começou com",
+		"time_lead": "Este ano você ouviu músicas por",
+		"time_repeat": "Tempo suficiente para ouvir \"{song}\" {count} vezes seguidas.",
+		"time_hours": "Isso é {hours} de música.",
+		"active_days": "Dias com música",
+		"active_days_of": "de {count}",
+		"every_day": "Todos os dias.",
+		"weekday_line": "Seu dia mais movimentado da semana: {day}.",
+		"peak_hour": "Sua hora de pico",
+		"part_songs": {
+			"morning": "Sua trilha sonora da manhã",
+			"afternoon": "As músicas da sua tarde",
+			"evening": "As músicas do início de sua noite",
+			"night": "As músicas da sua noite"
+		},
+		"longest_streak": "Maior sequência",
+		"biggest_day": "Maior dia",
+		"biggest_day_hint": "O que aconteceu nesse dia?",
+		"guess_kicker": "Pergunta rápida",
+		"guess_title": "Qual foi a sua música do ano?",
+		"guess_right": "Acertou em cheio. Você se conhece bem.",
+		"guess_wrong": "Quase! Foi esta aqui.",
+		"guess_reveal": "Ver mais",
+		"song_kicker": "Música do ano",
+		"song_lead": "A que você não conseguiu parar de tocar",
+		"song_fact": "{plays}, {time} com esta única música.",
+		"song_grid": "Dia a dia",
+		"song_days": "Tocado em {days}",
+		"song_streak": "{days} seguidos no seu pico",
+		"runners_up": "Também em repetição",
+		"artist_kicker": "Artista mais ouvido",
+		"artist_lead": "Você não se cansava de",
+		"artist_fact": "{time} no total, {percent} de tudo que você ouviu.",
+		"album_kicker": "Em rotação intensa",
+		"album_lead": "Seu álbum do ano",
+		"share_line": {
+			"morning": "{percent} do seu tempo ouvindo música ocorreu pela manhã.",
+			"afternoon": "{percent} do seu tempo ouvindo música ocorreu pela tarde.",
+			"evening": "{percent} do seu tempo ouvindo música ocorreu no início da noite.",
+			"night": "{percent} do seu tempo ouvindo música ocorreu na noite."
+		},
+		"persona_line": {
+			"morning": "Café em uma mão, música na outra.",
+			"afternoon": "Suas músicas atingem o ápice depois do almoço.",
+			"evening": "Hora dourada, playlist dourada.",
+			"night": "O mundo fica em silêncio. Você aperta o play."
+		},
+		"type_kicker": "Seu tipo de ouvinte",
+		"types": {
+			"loyalist": {
+				"name": "O Lealista",
+				"line": "Quando você encontra seu artista, você fica. {artist} teve {percent} do seu ano.",
+				"meaning": "Os Lealistas encontram seus artistas e permanecem fiéis. Um artista ocupou pelo menos um quarto do seu tempo de audição."
+			},
+			"replayer": {
+				"name": "O Repetidor",
+				"line": "Por que procurar um novo favorito quando o antigo ainda faz sucesso? “{song}”: {plays}.",
+				"meaning": "Os Repetidores sabem o que gostam e continuam tocando. Algumas músicas continuaram voltando o ano todo."
+			},
+			"explorer": {
+				"name": "O Explorador",
+				"line": "{songs} músicas diferentes. Você nunca parou de cavar.",
+				"meaning": "Os Exploradores estão sempre em busca da próxima música. A maior parte do que você tocou, você tocou uma ou duas vezes."
+			},
+			"curator": {
+				"name": "O Curador",
+				"line": "{artists} artistas e {songs} músicas, perfeitamente equilibrados.",
+				"meaning": "Os Curadores mantêm o equilíbrio. Nenhum artista ou música em particular dominou o seu ano."
+			}
+		},
+		"type_means": "O que significa",
+		"type_all": "Os quatro tipos",
+		"outro_kicker": "Este é o recap de {year}",
+		"outro_title": "Leve ele com você",
+		"outro_body": "Compartilhe seu cartão ou guarde suas músicas favoritas como uma playlist.",
+		"save_image": "Salvar imagem",
+		"copy_image": "Copiar imagem",
+		"saved": "Imagem do seu recap salva",
+		"copied": "Imagem do seu recap copiada",
+		"save_playlist": "Salve suas músicas favoritas como uma playlist",
+		"play_top": "Tocar suas músicas favoritas",
+		"playlist_name": "Minhas músicas favoritas de {year}",
+		"again": "Ver novamente",
+		"card_alt": "Seu cartão do Recap",
+		"card_song": "Música do ano",
+		"card_minutes": "minutos escutados",
+		"empty_title": "Nada para recordar ainda",
+		"empty": "Toque algumas músicas no Aura e seu Recap de {year} será preenchido aqui."
+	},
+	"recovery": {
+		"crashed": "A janela do Aura parou de responder e foi recarregada. Sua música continuou tocando.",
+		"unresponsive": "A janela do Aura parou de responder e foi recarregada. Sua música continuou tocando."
 	}
 }

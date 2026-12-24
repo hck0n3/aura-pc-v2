@@ -72,15 +72,9 @@ pub fn recap(db: &Db, since: i64, until: i64, before: (i64, i64)) -> Recap {
         .collect();
     fresh.sort_by(|a, b| b.secs.cmp(&a.secs).then(b.plays.cmp(&a.plays)));
 
-    let first_song = db
-        .first_listens(since, until, 20)
-        .into_iter()
-        .filter_map(|(json, at)| Some((serde_json::from_str::<SongItem>(&json).ok()?, at)))
-        .find(|(s, _)| stats::is_song(s));
-
     songs.sort_by(|a, b| b.plays.cmp(&a.plays).then(b.secs.cmp(&a.secs)));
     songs.truncate(TOP_SONGS);
-    let shaped = stats::shape(raw, true);
+    let shaped = stats::shape(raw, true, stats::TOP_SONGS);
     Recap {
         secs: shaped.secs,
         plays: shaped.plays,
@@ -93,7 +87,7 @@ pub fn recap(db: &Db, since: i64, until: i64, before: (i64, i64)) -> Recap {
         top_albums: shaped.top_albums,
         new_artists: fresh.len(),
         top_new_artist: fresh.into_iter().next(),
-        first_song,
+        first_song: shaped.first_song.map(|f| (f.song, f.at)),
         sources,
         before: db.heard(before.0, before.1),
         first_at: shaped.first_at,

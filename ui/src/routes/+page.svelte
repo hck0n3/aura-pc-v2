@@ -551,6 +551,7 @@
 	</div>
 </div>
 
+
 {#if scrolled}
 	<!-- Clears the player bar when there is one. z-10 keeps it under the queue/lyrics overlays. -->
 	<button

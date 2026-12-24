@@ -15,6 +15,9 @@ mod http;
 mod import;
 #[cfg(target_os = "linux")]
 mod inhibit;
+#[cfg(windows)]
+#[path = "inhibit_windows.rs"]
+mod inhibit;
 mod karaoke;
 mod karaoke_model;
 mod karaoke_runtime;
@@ -33,6 +36,7 @@ mod nativevideo;
 mod notify;
 mod orchestrator;
 mod potoken;
+mod preview;
 mod romanize;
 mod session;
 mod sources;
@@ -44,6 +48,7 @@ mod taskbar;
 mod tray;
 mod videoproxy;
 mod watchtime;
+mod webhealth;
 mod webview;
 mod windowtitle;
 mod wrapped;
@@ -170,6 +175,9 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
         }
         Err(e) => tracing::warn!(label, error = %e, "webkit tuning failed (continuing)"),
     }
+    // Once per webview, like the tuning: a dead or hung web process is logged and the page given
+    // back (#807).
+    webhealth::watch(win);
 }
 
 /// Turns WebKit runtime features off by identifier. Returns whether any was on.
@@ -390,20 +398,30 @@ fn relaunch_on_x11(env: Vec<(std::ffi::OsString, std::ffi::OsString)>) {
 /// effect. wry starts that load inside `build()`, before tauri hands the webview over, so the
 /// process is killed and the same URL loaded again. `reload()` would not do: the first load has
 /// usually not committed yet, and a reload of nothing paints nothing. A later crash is not ours to
-/// answer, hence the reason check.
+/// answer, hence the reason check, and the handler goes after its one load: a later kill is
+/// `webhealth`'s (#807), which reloads by itself, and two loads would race.
 #[cfg(target_os = "linux")]
 fn restart_web_process(view: &webkit2gtk::WebView) {
+    use gtk::glib::{prelude::ObjectExt, SignalHandlerId};
+    use std::{cell::RefCell, rc::Rc};
     use webkit2gtk::{WebProcessTerminationReason, WebViewExt};
 
     let Some(uri) = view.uri() else {
         tracing::warn!("webkit: no GL in GTK and no URI to rebuild the page with (#728)");
         return;
     };
-    view.connect_web_process_terminated(move |view, reason| {
+    let handler: Rc<RefCell<Option<SignalHandlerId>>> = Rc::default();
+    let own = handler.clone();
+    let id = view.connect_web_process_terminated(move |view, reason| {
         if reason == WebProcessTerminationReason::TerminatedByApi {
             view.load_uri(&uri);
+            let id = own.borrow_mut().take();
+            if let Some(id) = id {
+                view.disconnect(id);
+            }
         }
     });
+    *handler.borrow_mut() = Some(id);
     view.terminate_web_process();
     tracing::info!("webkit: no GL in GTK, opaque background, page rebuilt (#728)");
 }
@@ -462,20 +480,50 @@ fn release_on_destroy(webview: &tauri::Webview) {
 /// places the window there, so the bug cannot happen.
 fn keep_on_screen(w: &tauri::WebviewWindow) {
     let (Ok(p), Ok(size)) = (w.outer_position(), w.outer_size()) else { return };
-    if mini::on_a_display(w, p, size) {
+    if !mini::on_a_display(w, p, size) {
+        tracing::info!(x = p.x, y = p.y, "main window restored off-screen, centering it");
+        // A maximized window has to come back to its normal size to move: maximizing again then
+        // fills the display it was centered on.
+        let maximized = w.is_maximized().unwrap_or(false);
+        if maximized {
+            let _ = w.unmaximize();
+        }
+        let _ = w.center();
+        if maximized {
+            let _ = w.maximize();
+        }
+    }
+    fit_on_display(w);
+}
+
+/// Shrink the main window onto its display if the window-state plugin restored it bigger than
+/// that display (#984). The plugin puts the saved size back without checking it against any
+/// monitor, and the middle-of-the-window test above passes a window stretched across two
+/// displays, so it opened that way on every launch until the user snapped it. A maximized window
+/// is left alone: maximizing already fits it to one display.
+fn fit_on_display(w: &tauri::WebviewWindow) {
+    if w.is_maximized().unwrap_or(false) {
         return;
     }
-    tracing::info!(x = p.x, y = p.y, "main window restored off-screen, centering it");
-    // A maximized window has to come back to its normal size to move: maximizing again then fills
-    // the display it was centered on.
-    let maximized = w.is_maximized().unwrap_or(false);
-    if maximized {
-        let _ = w.unmaximize();
-    }
-    let _ = w.center();
-    if maximized {
-        let _ = w.maximize();
-    }
+    let (Ok(outer), Ok(inner), Ok(Some(m))) = (w.outer_size(), w.inner_size(), w.current_monitor())
+    else {
+        return;
+    };
+    let area = m.work_area();
+    let Some((at, fit)) = mini::fit_into(outer, *m.size(), area.position, area.size) else {
+        return;
+    };
+    tracing::info!(
+        width = outer.width,
+        height = outer.height,
+        "main window restored bigger than its display, shrinking it"
+    );
+    // set_size takes the inner size; the outer one can carry a frame or shadow on top.
+    let _ = w.set_size(tauri::PhysicalSize::new(
+        fit.width.saturating_sub(outer.width.saturating_sub(inner.width)),
+        fit.height.saturating_sub(outer.height.saturating_sub(inner.height)),
+    ));
+    let _ = w.set_position(at);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -670,6 +718,26 @@ fn fatal(what: &str, detail: &str) -> ! {
     std::process::exit(1)
 }
 
+/// The main window's WebView2 did not start (#933: a Windows reset can leave the runtime
+/// registered with its files gone, and creating it fails with 0x80070002). Tauri only logs that
+/// and `build` still returns Ok, so without this the process lives on with no window, holds the
+/// single-instance name, and every later launch hands off to it and does nothing.
+/// `MessageBoxW` runs its own modal loop, so it is the dialog path `fatal` says is missing.
+/// English only: the translations live in the webview that just failed.
+#[cfg(windows)]
+fn webview2_failed() -> ! {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let text = HSTRING::from(
+        "Aura could not open its window because Microsoft Edge WebView2 failed to start. \
+         Its install may be damaged, which can happen after a Windows reset.\n\n\
+         To repair it: open Settings > Apps > Installed apps, find \"Microsoft Edge WebView2 \
+         Runtime\", choose Modify, then Repair. Then start Aura again.",
+    );
+    unsafe { MessageBoxW(None, &text, &HSTRING::from("Aura"), MB_OK | MB_ICONERROR) };
+    fatal("the main window's WebView2 did not start", "see the WebView2 error above")
+}
+
 /// Whether the OS launched us at login, through the autostart entry's `--autostart`.
 ///
 /// Not the argument alone: Tauri restarts (the update banner's relaunch, the tray's Restart) hand
@@ -678,18 +746,51 @@ fn fatal(what: &str, detail: &str) -> ! {
 /// which `run` sets once it has read this. Windows keeps it too: the updater starts the per-user
 /// NSIS installer with a plain ShellExecute, and the installer starts the new version the same way.
 static AUTOSTARTED: AtomicBool = AtomicBool::new(false);
-const RESTARTED_ENV: &str = "AURA_RESTARTED";
+pub(crate) const RESTARTED_ENV: &str = "AURA_RESTARTED";
 
 /// What a cold launch was given, so `aura-app 'https://music.youtube.com/watch?v=…'` opens the
-/// link once the SPA has mounted (#348). Taken once by `take_launch_args`. A launch while we are
-/// already running reaches the single-instance callback instead, which emits `open-link`. Raw
-/// strings either way: `parseYtLink` in the UI decides what is a link, so there is one parser.
-pub(crate) static LAUNCH_ARGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// link once the SPA has mounted (#348). Taken once by
+/// `take_launch_args`, which flips this to `None`; any link arriving after that is emitted
+/// directly as `open-link`. Raw strings either way: the UI decides what is a link, so there is
+/// one parser.
+pub(crate) static LAUNCH_ARGS: std::sync::Mutex<Option<Vec<String>>> =
+    std::sync::Mutex::new(Some(Vec::new()));
+
+/// Hand external launch arguments to the UI: queued in [`LAUNCH_ARGS`] until the SPA
+/// has taken its launch args, emitted as `open-link` after. Only the second case shows the window:
+/// before the SPA mounts, `show_main` would show it blank.
+fn dispatch_open_links(app: &tauri::AppHandle, args: Vec<String>) {
+    if args.is_empty() {
+        return;
+    }
+    let emit = {
+        let mut pending = LAUNCH_ARGS.lock().unwrap();
+        if let Some(buf) = pending.as_mut() {
+            buf.extend(args);
+            None
+        } else {
+            Some(args)
+        }
+    };
+    if let Some(args) = emit {
+        tray::show_main(app);
+        let _ = app.emit_to("main", "open-link", &args);
+    }
+}
 
 /// Raised by `show_main` once the SPA has mounted, whether it shows the window or stays in the
 /// tray. `play_on_start` waits for it: started off the setup timeline, the music began while the
 /// window was still coming up.
 pub(crate) static UI_MOUNTED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// When `run` started, for the uptime in `webhealth`'s lines and for whether a diagnostics report
+/// should carry the previous run's log too (#807).
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// How long this process has run. `None` before `run` (in tests).
+pub(crate) fn uptime() -> Option<Duration> {
+    STARTED.get().map(|t| t.elapsed())
+}
 
 /// Stay in the tray instead of showing the window: launched at login with "Start minimized to
 /// tray" on, and a tray icon to come back from. Asked by the startup safety net and by
@@ -700,10 +801,31 @@ fn should_start_minimized(db: &Db) -> bool {
         && tray::available()
 }
 
+/// Whether the login entry is gone although nobody turned it off (#789). Running a new setup.exe
+/// over an installed copy first runs the old uninstaller (the setup's default, "Uninstall before
+/// installing"), and that deletes our `Run` value but keeps the app data, so the switch still reads
+/// on. The in-app update passes `/UPDATE`, which skips the uninstaller. A Task Manager disable
+/// keeps the `Run` value and marks the name in `StartupApproved\Run` instead, and that mark
+/// survives the uninstaller, so a disabled entry is never counted as lost. The disabled test is
+/// the one `auto-launch` uses for `is_enabled`: the last eight bytes are not all zero.
+#[cfg(windows)]
+fn autostart_entry_lost(name: &str) -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let value = |key: &str| hkcu.open_subkey(key).and_then(|k| k.get_raw_value(name)).ok();
+    if value(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run").is_some() {
+        return false;
+    }
+    let disabled = value(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run")
+        .is_some_and(|v| v.bytes.len() >= 8 && v.bytes.iter().rev().take(8).any(|b| *b != 0));
+    !disabled
+}
+
 /// Tauri entry point. Applies the platform boot fixes (open-fd limit, NVIDIA/WebKit env), restores
 /// the persisted session, wires every command and plugin, and runs the event loop. context/01
 /// §startup.
 pub fn run() {
+    let _ = STARTED.set(std::time::Instant::now());
     // Must happen before any webview exists: the limit is inherited by the web processes WebKit
     // forks, and cannot be raised for them afterwards.
     #[cfg(target_os = "linux")]
@@ -721,8 +843,12 @@ pub fn run() {
     // Not on a restart either: the relaunch replays argv, so the linked song would start over after
     // every update. `args_os`, because `args` panics on an argument that is not UTF-8.
     if std::env::var_os(RESTARTED_ENV).is_none() {
-        *LAUNCH_ARGS.lock().unwrap() =
+        let args: Vec<String> =
             std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+        // A desktop-bound hotkey that found Aura closed just opens it: its action is no link.
+        if hotkeys::action_from_args(&args).is_none() {
+            *LAUNCH_ARGS.lock().unwrap() = Some(args);
+        }
     }
     std::env::set_var(RESTARTED_ENV, "1");
 
@@ -750,9 +876,9 @@ pub fn run() {
         }
         // On XWayland the proprietary driver cannot back the DMABUF renderer at all: "Failed to
         // create GBM buffer of size WxH: Invalid argument", zero frames, the window never paints.
-        // Any build lands there on an X11 session or with `AURA_GDK_BACKEND=x11`, except where
-        // WebKit has switched acceleration off by itself (the AppImage's does on X11, see
-        // WEBKIT_FORCE_DMABUF_RENDERER below), which makes this a no-op.
+        // Any build lands there on an X11 session or with `AURA_GDK_BACKEND=x11`. It was a
+        // no-op there at first, because the AppImage's WebKitGTK switched acceleration off by
+        // itself; WEBKIT_FORCE_DMABUF_RENDERER below turns it back on there too (#936).
         // `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` keeps the renderer, and the GPU, while
         // bypassing GBM. It costs about half the CPU of software rendering: 10% vs 18% on one
         // composited animation in `ui/perf/renderprobe.py`. A/B under `GDK_BACKEND=x11` on
@@ -812,12 +938,21 @@ pub fn run() {
         // 20 ms, the lyrics sweep 6% -> 2%, all within 2 points and 3 ms of `cargo tauri dev`
         // (docs/UI-PERF-COMPLAINTS.md, 2026-11-15).
         //
-        // Not on X11, where forcing it lands on the SHM path above: that fixes the transitions
-        // too, but every steady animation then costs 25 points of a core more than the software
-        // path it replaces (hovering a shelf 31% -> 57%). On Wayland it is the DMABUF path that
-        // Fedora and Arch users on NVIDIA already run. With Intel drawing on a hybrid laptop the
-        // patch sees Mesa and stands down by itself, so this changes nothing there.
-        if !on_x11 && nvidia_draws && std::env::var_os("WEBKIT_FORCE_DMABUF_RENDERER").is_none() {
+        // X11 gets it too (#936). Painted in software there, the music video flickers wherever the
+        // page repaints over its hole (the command palette, a hover, any overlay): the mpv surface
+        // under the webview (nativevideo.rs) and the page are no longer presented together. Why
+        // exactly is not pinned down; forced, the flicker is gone (RTX 4090, 595.112.07, Zorin
+        // X11, 1.5.0). It lands on the SHM path above, which Fedora and Arch users on X11 and
+        // NVIDIA already run. The price is every steady animation: 25 points of a core more than
+        // software painting (hovering a shelf 31% -> 57%), measured through XWayland, where 12-15
+        // of those points are Xwayland's own; on Xorg it is unmeasured. Transitions get the
+        // Wayland gain in the same move (navigation p95 40 -> 38 ms, opening the player 14% -> 6%
+        // of frames over 20 ms). On Wayland it is the DMABUF path that Fedora and Arch users on
+        // NVIDIA already run. With Intel drawing on a hybrid laptop the patch sees Mesa and stands
+        // down by itself, so this changes nothing there.
+        //
+        // ponytail: buy back the X11 points the day the driver backs GBM there.
+        if nvidia_draws && std::env::var_os("WEBKIT_FORCE_DMABUF_RENDERER").is_none() {
             std::env::set_var("WEBKIT_FORCE_DMABUF_RENDERER", "1");
         }
 
@@ -873,10 +1008,15 @@ pub fn run() {
     //     AURA_MULTI=1 XDG_DATA_HOME=/tmp/aura-b ./target/debug/aura-app
     if std::env::var_os("AURA_MULTI").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A hotkey bound in the desktop's own settings: run it, leave the window where it is.
+            if let Some(action) = hotkeys::action_from_args(&args) {
+                hotkeys::execute_action(app, action);
+                return;
+            }
             tray::show_main(app);
             // `aura-app <link>` against this instance (#348). argv[0] leads on every platform.
             if args.len() > 1 {
-                let _ = app.emit_to("main", "open-link", &args[1..]);
+                dispatch_open_links(app, args[1..].to_vec());
             }
         }));
     }
@@ -955,12 +1095,22 @@ pub fn run() {
             let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir());
             std::fs::create_dir_all(&data_dir).ok();
             init_logging(&data_dir);
+            // Last.fm's API key and secret, read once here: the environment, then
+            // `<config dir>/lastfm.keys`, then whatever this build baked in. A distro package
+            // cannot ship a secret, so the same binary has to find one on the machine (see
+            // `lastfm::init_keys`, and `AURA_PROXY` below for the same env-first shape).
+            lastfm::init_keys(&app.path().app_config_dir().unwrap_or_else(|_| data_dir.clone()));
             // Which display GDK actually opened: a Wayland connection that fails falls back to X11
             // without a word, and a report's log tail should say which one it was.
             #[cfg(target_os = "linux")]
             if let Some(d) = gtk::gdk::Display::default() {
                 tracing::info!(display = %gtk::glib::prelude::ObjectExt::type_(&d).name(), "gdk");
             }
+            #[cfg(target_os = "linux")]
+            webhealth::log_fd_limit();
+            // Every platform, so `take_web_recovery` always has its state; only Linux fills it.
+            app.manage(webhealth::RecoverySlot::default());
+            app.manage(preview::Preview::default());
             let cache_dir = data_dir.join("audio-cache");
             std::fs::create_dir_all(&cache_dir).ok();
 
@@ -1012,6 +1162,12 @@ pub fn run() {
                 let w =
                     http::proxied(tauri::WebviewWindowBuilder::from_config(&handle, config)?)
                         .build()?;
+                // On the main thread a failed window is handled synchronously and only logged,
+                // so a getter on a window the runtime never kept errors right away.
+                #[cfg(windows)]
+                if w.hwnd().is_err() {
+                    webview2_failed();
+                }
                 keep_on_screen(&w);
             }
             let cookie = db.get_setting("session_cookie").filter(|s| !s.is_empty());
@@ -1075,15 +1231,6 @@ pub fn run() {
                 hotkeys::LAST_NONZERO_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
             }
             player.set_crossfade(state::saved_crossfade(&db));
-            // A device saved and since unplugged falls back to the system default.
-            if let Err(e) = player.set_audio_device(&db.get_setting("audio_device").unwrap_or_default()) {
-                tracing::warn!(error = %e, "saved output device not applied");
-            }
-            // The listener's DSP, before the first track. A refusal (a filter this libmpv lacks)
-            // only costs the DSP: the app plays without it.
-            if let Err(e) = player.set_dsp(state::saved_dsp(&db)) {
-                tracing::warn!(error = %e, "saved DSP not applied");
-            }
             let events = match player.take_events() {
                 Some(ev) => ev,
                 None => fatal(
@@ -1167,11 +1314,20 @@ pub fn run() {
             // window, "Could not connect to localhost". An AppImage moved after enabling leaves it
             // pointing at nothing. So an installed build repoints an existing entry at itself.
             // Only an existing one: `is_enabled` is false after a Task Manager disable on Windows,
-            // and that choice is the user's.
+            // and that choice is the user's. The one exception is an entry the installer deleted
+            // while the switch stayed on (`autostart_entry_lost`).
             if !tauri::is_dev() {
                 use tauri_plugin_autostart::ManagerExt;
                 let al = app.autolaunch();
-                if al.is_enabled().unwrap_or(false) {
+                #[cfg(windows)]
+                let lost = app_state.db.get_setting("autostart").as_deref() == Some("true")
+                    && autostart_entry_lost(&app.package_info().name);
+                #[cfg(not(windows))]
+                let lost = false;
+                if lost {
+                    tracing::info!("autostart is on but its login entry was gone, registering it again");
+                }
+                if lost || al.is_enabled().unwrap_or(false) {
                     if let Err(e) = al.enable() {
                         tracing::warn!(error = %e, "could not repoint the autostart entry");
                     }
@@ -1376,6 +1532,7 @@ pub fn run() {
                     nativevideo::install(&w, video_state);
                 }
                 spawn_heap_trimmer();
+                webhealth::spawn(app.handle().clone());
             }
             #[cfg(windows)]
             {
@@ -1405,15 +1562,13 @@ pub fn run() {
             commands::prev_track,
             commands::back_to_previous,
             commands::toggle_shuffle,
+            commands::set_shuffle,
             commands::set_repeat,
             commands::toggle_pause,
             commands::seek,
             commands::playback_clock,
             commands::set_volume,
             commands::set_playback_params,
-            commands::get_dsp,
-            commands::audio_devices,
-            commands::set_dsp,
             commands::set_karaoke,
             commands::get_queue,
             commands::get_playback,
@@ -1461,6 +1616,7 @@ pub fn run() {
             commands::karaoke_cache_limit_mb,
             commands::karaoke_set_cache_limit_mb,
             commands::take_launch_args,
+            commands::take_web_recovery,
             commands::get_home,
             commands::network_reachable,
             commands::get_home_more,
@@ -1486,7 +1642,13 @@ pub fn run() {
             commands::play_counts,
             commands::listening_stats,
             commands::wrapped,
-            commands::wrapped_save_image,
+            commands::recap_hour_songs,
+            commands::recap_song_days,
+            commands::save_recap_card,
+            commands::copy_recap_card,
+            preview::preview_play,
+            preview::preview_stop,
+            preview::preview_volume,
             commands::top_artists,
             commands::clear_listening_history,
             commands::get_album,
@@ -1516,6 +1678,9 @@ pub fn run() {
             commands::move_in_playlist,
             commands::create_playlist,
             commands::edit_playlist_details,
+            commands::set_playlist_collaboration,
+            commands::playlist_invite_link,
+            commands::join_playlist_collaboration,
             commands::set_playlist_cover,
             commands::set_playlist_sort,
             commands::delete_playlist,
@@ -1572,6 +1737,14 @@ pub fn run() {
             commands::backup_auto,
         ]))
         .on_window_event(|window, event| {
+            // Windows/Linux do not tell the page about minimize/restore.
+            match event {
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
+                    tray::sync_main_visible(window);
+                }
+                _ => {}
+            }
+
             // Close-to-tray: ✕ hides the main window and playback keeps running; real quit is
             // the tray's Quit item (or the "close_to_tray=false" setting). Label-gated: the
             // hidden cipher/PoToken webviews are windows too and must close normally.
@@ -1766,6 +1939,7 @@ fn spawn_event_pump(
                     state.on_lookahead_failed().await;
                 }
                 PlayerEvent::VideoFailed(audio) => state.on_video_failed(&audio).await,
+                PlayerEvent::Starving(path) => state.on_starving(&path).await,
                 PlayerEvent::Error(msg) => {
                     tracing::error!(error = %msg, "player error");
                     let _ = app.emit("playback-error", serde_json::json!({ "message": msg }));
