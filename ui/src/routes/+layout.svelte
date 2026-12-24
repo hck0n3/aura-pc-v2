@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { pageTop, topMark } from '$lib/topglass.svelte';
 	import './layout.css';
 	import favicon from '$lib/assets/favicon.png';
 	import { ModeWatcher, mode } from 'mode-watcher';
@@ -311,7 +312,7 @@
 	<div
 		data-app-shell
 		data-video-hole={video.hole ? '' : undefined}
-		data-bleed={page.url.pathname === '/' ? '' : undefined}
+		data-scrolled={pageTop.scrolled ? '' : undefined}
 		data-has-bar={playback.now ? '' : undefined}
 		data-rail-wide={ui.sidebarCollapsed ? undefined : ''}
 		class="relative flex h-screen flex-col overflow-hidden text-foreground [--rail:4rem] {ui.sidebarCollapsed
@@ -352,6 +353,7 @@
 				bind:this={scroller}
 				{@attach dragScroll}
 			>
+				<div class="top-mark" {@attach topMark}></div>
 				<!-- Remount the current page on sign-in/out so it refetches with the new account, and on
 				     a refresh (titlebar button / F5), which drops the browse cache first. -->
 				{#key `${auth.epoch}:${ui.epoch}`}

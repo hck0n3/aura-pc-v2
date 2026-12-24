@@ -53,6 +53,7 @@
 </script>
 
 <script lang="ts">
+	import { pinned } from '$lib/topglass.svelte';
 	import { setWebPref } from '$lib/webprefs';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { ArrowDown01Icon, Clock01Icon } from '@hugeicons/core-free-icons';
@@ -88,7 +89,8 @@
 <svelte:window onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
 
 <div
-	class="sticky top-0 z-10 flex items-center gap-3 border-b bg-background px-2 py-1.5 text-xs font-medium text-muted-foreground"
+	{@attach pinned}
+	class="top-glass top-glass-slim sticky top-0 z-10 flex items-center gap-3 border-b px-2 py-1.5 text-xs font-medium text-muted-foreground"
 >
 	{#if selecting}
 		<span class="w-4 shrink-0"></span>

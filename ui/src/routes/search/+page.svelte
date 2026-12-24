@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+	import { pinned } from '$lib/topglass.svelte';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { afterNavigate, goto } from '$app/navigation';
@@ -367,18 +368,6 @@
 				? 'bg-primary text-primary-foreground'
 				: 'bg-foreground/5 text-foreground/75 hover:bg-foreground/10 hover:text-foreground'
 		}`;
-
-	// The field sits on the header's wash until it pins to the top, and only then needs a
-	// background of its own (home's chip bar does the same).
-	let stuck = $state(false);
-	function stickWatch(node: HTMLElement) {
-		const io = new IntersectionObserver(
-			([e]) => (stuck = !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0)),
-			{ root: node.closest('main') }
-		);
-		io.observe(node);
-		return () => io.disconnect();
-	}
 </script>
 
 {#snippet rows(list: SongItem[], sel: TrackSelection)}
@@ -432,11 +421,9 @@
 
 	<h1 class="px-6 pt-10 font-heading text-4xl font-bold tracking-tight">{t('common.search')}</h1>
 
-	<div class="h-px" {@attach stickWatch}></div>
 	<div
-		class="sticky top-0 z-20 px-6 pb-3 pt-4 transition-colors duration-200 {stuck
-			? 'bg-background'
-			: ''}"
+		{@attach pinned}
+		class="top-glass sticky top-0 z-20 px-6 pb-3 pt-4"
 	>
 		<form
 			id="search-form"
@@ -496,11 +483,6 @@
 					<TrackSelectButton selection={videoSelection} />
 				{/if}
 			</div>
-		{/if}
-		{#if stuck}
-			<div
-				class="pointer-events-none absolute inset-x-0 top-full h-5 bg-gradient-to-b from-background to-transparent"
-			></div>
 		{/if}
 	</div>
 

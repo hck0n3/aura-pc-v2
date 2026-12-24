@@ -4,6 +4,7 @@
 	// Deliberately not YouTube Music's flat table: the day is the thing you actually navigate by, so
 	// each bucket keeps a sticky heading with its own count and the rows sit under it as ordinary
 	// TrackRows. One queue is built from every bucket at once, so Play all runs the whole history.
+	import { pinned } from '$lib/topglass.svelte';
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { HistoryIcon, PlayIcon, ShuffleIcon } from '@hugeicons/core-free-icons';
@@ -191,7 +192,8 @@
 					<!-- Sticky per bucket, so the day you are reading stays named while you scroll it. The
 					     blur is what keeps the rows legible as they pass underneath. -->
 					<h2
-						class="sticky top-0 z-10 mb-1 flex items-baseline gap-3 bg-background/85 py-2 backdrop-blur"
+						{@attach pinned}
+						class="top-glass top-glass-slim sticky top-0 z-10 mb-1 flex items-baseline gap-3 py-2"
 					>
 						<span class="font-heading text-lg font-bold tracking-tight">{group.title}</span>
 						<span class="h-px flex-1 bg-border"></span>

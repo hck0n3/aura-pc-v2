@@ -266,7 +266,7 @@
             ></div>
         </div>
 
-        <div class="absolute right-6 top-6 z-10">
+        <div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))] z-10">
             <TrackFilter bind:value={query} placeholder={t("common.search_this_album")} />
         </div>
 

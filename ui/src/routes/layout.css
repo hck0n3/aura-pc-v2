@@ -24,14 +24,43 @@
    regardless of the pointer heuristic. (This is a desktop app; hover always applies.) */
 @custom-variant hover (&:hover);
 
-/* A page header with a picture, and a wash behind one. --bleed is how much of the page's left edge
-   lies under floating chrome: 0 but in the Aura theme. --pad is the header's own left padding. */
+/* A page header with a picture, and a wash behind one. --bleed and --chrome-top are how much of the
+   page's left and top edges lies under floating chrome: 0 but in the Aura theme. --pad is the
+   header's own padding there. */
 .page-hero {
+	margin-top: calc(-1 * var(--chrome-top, 0px));
 	margin-left: calc(-1 * var(--bleed, 0px));
+	padding-top: calc(var(--chrome-top, 0px) + var(--pad, 0px));
 	padding-left: calc(var(--bleed, 0px) + var(--pad, 0px));
 }
 .page-wash {
+	margin-top: calc(-1 * var(--chrome-top, 0px));
 	left: calc(-1 * var(--bleed, 0px));
+}
+
+/* Takes no room: at the window's top edge while the page is at its own. */
+.top-mark {
+	height: 1px;
+	margin-top: calc(-1 * var(--chrome-top, 0px));
+	margin-bottom: calc(var(--chrome-top, 0px) - 1px);
+}
+
+/* A bar that stays at the top while the page scrolls under it, dressed only while `data-stuck`: plain
+   background here, glass that dissolves downwards in the Aura theme. --tail: how far that reaches
+   below the bar. */
+.top-glass {
+	transition: background-color 200ms;
+}
+.top-glass[data-stuck] {
+	background: var(--background);
+}
+.top-glass:not(.top-glass-slim)[data-stuck]::after {
+	content: '';
+	position: absolute;
+	inset: 100% 0 auto;
+	height: 1.25rem;
+	pointer-events: none;
+	background: linear-gradient(var(--background), transparent);
 }
 
 /* `.theme-default` as well as :root, so the default palette can be put on an element the way the
@@ -577,7 +606,7 @@
    chrome is laid over it, so four lengths say how much of the page it covers:
      --rail         the rail's column (set for every theme in +layout)
      --bar          what the floating player bar takes off the bottom, 0 with nothing playing
-     --chrome-top   the titlebar's height where the page runs under it (home), else 0
+     --chrome-top   the titlebar's height: every page runs under it
      --above-bar    where a floating control has to sit to clear the bar */
 .theme-aura {
 	--background: #000;
@@ -660,13 +689,10 @@ html.chromium.theme-aura [data-slot='popover-content'] {
 .theme-aura [data-app-shell] {
 	--rail: 5.5rem;
 	--bar: 0px;
-	--chrome-top: 0px;
+	--chrome-top: 2.25rem;
 }
 .theme-aura [data-app-shell][data-has-bar] {
 	--bar: 6.75rem;
-}
-.theme-aura [data-app-shell][data-bleed] {
-	--chrome-top: 2.25rem;
 }
 @media (min-width: 64rem) {
 	.theme-aura [data-app-shell][data-rail-wide] {
@@ -674,12 +700,12 @@ html.chromium.theme-aura [data-slot='popover-content'] {
 	}
 }
 
-/* --- titlebar: only its buttons; home's photo runs behind it --- */
+/* --- titlebar: only its buttons; the page runs behind it --- */
 .theme-aura header[data-tauri-drag-region] {
 	background: transparent;
 	border-bottom-color: transparent;
 }
-.theme-aura [data-bleed] > header[data-tauri-drag-region] {
+.theme-aura [data-app-shell] > header[data-tauri-drag-region] {
 	position: absolute;
 	inset-inline: 0;
 	top: 0;
@@ -688,25 +714,75 @@ html.chromium.theme-aura [data-slot='popover-content'] {
 	display: none; /* the rail carries the name */
 }
 
-/* Every page reaches under the rail, so a header's picture runs behind the glass. The page gives that
-   width back to everything else, and `.page-hero` / `.page-wash` are what may use it. */
+/* Every page reaches under the rail and the titlebar, so a header's picture runs behind the glass. The
+   page gives that room back to everything else, and `.page-hero` / `.page-wash` are what may use it. */
 .theme-aura [data-app-main] {
 	--bleed: calc(var(--rail) - 0.5rem);
 	margin-left: calc(-1 * var(--rail));
+	padding-top: var(--chrome-top);
 	padding-left: var(--bleed);
 	padding-bottom: var(--bar);
 }
-/* Off home the titlebar is its own black strip, and a wash that starts at full strength right under it
-   draws a line across the window. */
-.theme-aura [data-app-shell]:not([data-bleed]) .page-wash::after {
+/* What scrolls out under the titlebar and under a pinned bar goes behind glass that dissolves: a layer
+   whose mask takes blur and tint away together, so it has no edge to see. The titlebar has its own,
+   there once the page has moved; a pinned bar's starts at the window's top too, and runs behind the
+   rail, so the two read as one. */
+.theme-aura {
+	--top-tint: linear-gradient(rgb(0 0 0 / 0.94), rgb(0 0 0 / 0.86));
+}
+html.chromium.theme-aura {
+	--top-tint: linear-gradient(rgb(6 8 12 / 0.55), rgb(6 8 12 / 0.4));
+}
+.theme-aura [data-app-body]::before,
+.theme-aura .top-glass::before {
 	content: '';
 	position: absolute;
+	pointer-events: none;
+	background: var(--top-tint);
+	backdrop-filter: var(--glass-blur, none);
+	mask-image: linear-gradient(
+		#000 calc(100% - 2 * var(--tail)),
+		rgb(0 0 0 / 0.55) calc(100% - var(--tail)),
+		transparent
+	);
+	opacity: 0;
+	transition: opacity 250ms;
+}
+.theme-aura [data-app-body]::before {
+	--tail: 1rem;
+	z-index: 1;
 	inset: 0 0 auto;
-	height: 5rem;
-	background: linear-gradient(var(--background), transparent);
+	height: calc(var(--chrome-top) + var(--tail));
+}
+.theme-aura .top-glass {
+	--tail: 2.5rem;
+	border-bottom-color: transparent;
+}
+/* Over a list: its own rows start right under it, so it lets go sooner. --gutter: the page's padding,
+   which the glass crosses to the window's edges. */
+.theme-aura .top-glass-slim {
+	--tail: 0.75rem;
+	--gutter: 1.5rem;
+}
+.theme-aura .top-glass::before {
+	z-index: -1;
+	inset: calc(-1 * var(--chrome-top)) calc(-1 * var(--gutter, 0px)) calc(-1 * var(--tail))
+		calc(-1 * var(--bleed, 0px) - var(--gutter, 0px));
+}
+.theme-aura .top-glass[data-stuck] {
+	background: none;
+}
+.theme-aura .top-glass[data-stuck]::after {
+	display: none;
+}
+.theme-aura [data-scrolled] [data-app-body]::before,
+.theme-aura .top-glass[data-stuck]::before {
+	opacity: 1;
 }
 /* The playlist page is its own scroller (it shows a pill over its foot), so it does the same. */
 .theme-aura [data-page-scroller] {
+	margin-top: calc(-1 * var(--chrome-top));
+	padding-top: var(--chrome-top);
 	margin-left: calc(-1 * var(--bleed));
 	padding-left: var(--bleed);
 }
@@ -789,13 +865,17 @@ html.chromium.theme-aura [data-slot='popover-content'] {
 }
 .theme-aura [data-player-bar] {
 	pointer-events: auto;
-	max-width: 74rem;
+	max-width: 88rem;
 	height: 4.875rem;
 	margin-inline: auto;
 	padding-block: 0;
 	padding-inline: 0.875rem 1.25rem;
 	border-top-width: 0;
 	border-radius: 9999px;
+}
+/* A fixed middle: what it does not need goes to the song's name. */
+.theme-aura [data-player-transport] {
+	flex: 0 1 clamp(16rem, 28vw, 26rem);
 }
 .theme-aura [data-player-art] {
 	width: 3.125rem;

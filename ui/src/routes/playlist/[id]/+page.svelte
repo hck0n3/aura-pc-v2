@@ -48,6 +48,7 @@
 	import AiEditDialog from '$lib/components/discover/AiEditDialog.svelte';
 	import ShuffleCount from '$lib/components/discover/ShuffleCount.svelte';
 	import EditPlaylistDialog from '$lib/components/EditPlaylistDialog.svelte';
+	import { topMark } from '$lib/topglass.svelte';
 	import TrackFilter, { filterTracks } from '$lib/components/TrackFilter.svelte';
 	import PlaylistSuggestions from '$lib/components/PlaylistSuggestions.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
@@ -1301,6 +1302,7 @@
 			{@attach sc.attach}
 			{@attach (node) => dragScroll(node, PLAYLIST_ROW_MIME)}
 		>
+			<div class="top-mark" {@attach topMark}></div>
 			<div class="page-hero relative flex min-h-[38vh] shrink-0 [--pad:1.5rem] items-end gap-6 overflow-hidden p-6">
 				<!-- The backdrop and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->
 				<div class="art-wash pointer-events-none absolute inset-0 overflow-hidden">
@@ -1498,7 +1500,7 @@
 						</div>
 					</div>
 				</div>
-				<div class="absolute right-6 top-6">
+				<div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))]">
 					<TrackFilter
 						bind:value={query}
 						placeholder={t('common.search_this_playlist')}
