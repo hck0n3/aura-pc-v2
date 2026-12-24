@@ -1226,8 +1226,8 @@ impl Db {
     }
 
     /// The most-played songs since `since`, as `(song_json, play_count)` ranked by plays and then
-    /// by recency. Local files are left out: this is On Repeat, a YouTube Music playlist, and a row
-    /// pointing at a path on this disk doesn't belong in it.
+    /// by recency. Local files and podcast episodes (whose id is an address) are left out: this is
+    /// On Repeat, a YouTube Music playlist, and a row pointing elsewhere doesn't belong in it.
     pub fn top_plays(&self, since: i64, limit: usize) -> Vec<(String, i64)> {
         let conn = self.0.lock().unwrap();
         let mut out = Vec::new();
@@ -1235,6 +1235,7 @@ impl Db {
             "SELECT s.song_json, COUNT(*) AS plays, MAX(l.played_at) AS last
              FROM listens l JOIN listen_songs s ON s.video_id = l.video_id
              WHERE l.played_at >= ?1 AND l.video_id NOT LIKE 'LOCAL:%'
+               AND l.video_id NOT LIKE 'http%://%'
              GROUP BY l.video_id
              ORDER BY plays DESC, last DESC
              LIMIT ?2",

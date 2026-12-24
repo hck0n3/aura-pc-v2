@@ -245,7 +245,9 @@ export const isLocalId = (id: string | undefined | null): boolean =>
 		isStationId(id) ||
 		id.startsWith(LOCAL_ALBUM_PREFIX) ||
 		id.startsWith(LOCAL_ARTIST_PREFIX) ||
-		id.startsWith(LOCAL_PLAYLIST_PREFIX));
+		id.startsWith(LOCAL_PLAYLIST_PREFIX) ||
+		// A podcast episode's id is the address of its audio (podcast.rs).
+		/^https?:\/\//i.test(id));
 
 export interface LocalLibrary {
 	/** Watched folders, as absolute paths. */
@@ -1913,3 +1915,61 @@ export const myTaste = () => invoke<MyTaste>('my_taste');
 /** `null` when no more artists can be pinned. */
 export const correctTaste = (artist: TasteArtist, correction: TasteCorrection) =>
 	invoke<MyTaste | null>('correct_taste', { id: artist.id, name: artist.name, correction });
+
+// --- Podcasts (podcast.rs) ------------------------------------------------------------------
+/** `Show` in podcast.rs. `id` is the feed's address too; `artworkUrl` is empty when unknown. */
+export interface PodcastShow {
+	id: string;
+	title: string;
+	author: string;
+	artworkUrl: string;
+	feedUrl: string;
+}
+export interface PodcastEpisode {
+	/** The audio's address, which is also the episode's song id once it plays. */
+	id: string;
+	title: string;
+	videoUrl?: string | null;
+	artworkUrl: string;
+	durationSec?: number | null;
+	season?: number | null;
+	episode?: number | null;
+}
+/** How far an episode was heard. */
+export interface PodcastProgress {
+	audioUrl: string;
+	positionMs: number;
+	durationMs: number;
+	finished: boolean;
+	updatedAt: number;
+	title: string;
+	showTitle: string;
+	artworkUrl: string;
+	feedUrl: string;
+}
+export interface PodcastState {
+	pinned: PodcastShow[];
+	/** Newest first. */
+	progress: PodcastProgress[];
+	/** The country picked for the charts, or null until one is. */
+	region: string | null;
+}
+export const podcastState = () => invoke<PodcastState>('podcast_state');
+export const podcastSearch = (query: string) => invoke<PodcastShow[]>('podcast_search', { query });
+/** The most played shows of an Apple genre in a two-letter country. */
+export const podcastTop = (genre: number, country: string) =>
+	invoke<PodcastShow[]>('podcast_top', { genre, country });
+/** A show's episodes; `show` comes back with what the feed knew and we didn't. */
+export const podcastEpisodes = (show: PodcastShow) =>
+	invoke<{ show: PodcastShow; episodes: PodcastEpisode[] }>('podcast_episodes', { show });
+/** Saves the show or takes it out. Resolves to the saved shows. */
+export const podcastTogglePin = (show: PodcastShow) =>
+	invoke<PodcastShow[]>('podcast_toggle_pin', { show });
+export const podcastSetRegion = (code: string) => invoke<void>('podcast_set_region', { code });
+/** Plays the show from `episodes[index]`, where it was left, and on through the rest. */
+export const podcastPlay = (show: PodcastShow, episodes: PodcastEpisode[], index: number) =>
+	invoke<void>('podcast_play', { show, episodes, index });
+/** Plays one episode that was started before, from its minute. */
+export const podcastResume = (url: string) => invoke<void>('podcast_resume', { url });
+export const onPodcastsChanged = (cb: () => void): Promise<UnlistenFn> =>
+	listen('podcasts-changed', () => cb());

@@ -309,7 +309,7 @@ async fn preview_as(
 /// available. Same for the album: a play from search has none, and LRCLIB's exact match keys on it.
 ///
 /// `Ok(None)` for a local file: its duration came off the file itself, and YouTube has nothing for
-/// it. `Err` when `next()` failed, which is not the same as YouTube having no lyrics.
+/// it, nor for a podcast's address. `Err` when `next()` failed, which is not the same as YouTube having no lyrics.
 async fn resolve(state: &AppState, req: &mut LyricsRequest) -> Result<Option<NextResult>, String> {
     if crate::local::off_youtube(&req.video_id) {
         return Ok(None);

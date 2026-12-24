@@ -82,6 +82,8 @@ notify-rust = "4"
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 csv = "1"
 strsim = "0.11"
+# Podcast feeds (podcast.rs). Already in the lockfile.
+quick-xml = "0.39"
 unicode-normalization = "0.1"
 
 [dev-dependencies]

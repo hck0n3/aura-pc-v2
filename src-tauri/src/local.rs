@@ -53,9 +53,12 @@ pub fn is_local_song(video_id: &str) -> bool {
     video_id.starts_with(SONG_PREFIX)
 }
 
-/// Whether YouTube knows nothing of this id: a file on this computer, or a radio station on air.
+/// Whether YouTube knows nothing of this id: a file on this computer, a radio station on air, or a
+/// podcast episode.
 pub fn off_youtube(video_id: &str) -> bool {
-    is_local_song(video_id) || crate::discover::live_radio::is_station(video_id)
+    is_local_song(video_id)
+        || crate::discover::live_radio::is_station(video_id)
+        || crate::podcast::is_url_id(video_id)
 }
 
 /// The file behind a local videoId, or `None` when this isn't one.

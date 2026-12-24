@@ -7,6 +7,7 @@ import type { ArtistPage, BrowseItem, SongItem } from './api';
 import { getCached, putCached } from './pagecache';
 import { t } from './i18n.svelte';
 import { enqueue, openAddManyToPlaylist, playFrom, playSong, toast, touchPick } from './player.svelte';
+import { artistHref } from './podcasts';
 
 /**
  * A song card carries everything a queue entry needs; the ⋯ menus take this shape. The one mapping
@@ -40,7 +41,7 @@ export const hrefFor = (i: BrowseItem): string =>
 	i.id.startsWith(api.LOCAL_ARTIST_PREFIX)
 		? `/album/${encodeURIComponent(i.id)}`
 		: i.kind === 'artist'
-			? `/artist/${encodeURIComponent(i.id)}`
+			? artistHref(i.id)
 			: i.kind === 'album'
 				? `/album/${encodeURIComponent(i.id)}`
 				: `/playlist/${encodeURIComponent(i.id)}`;

@@ -341,7 +341,8 @@ impl From<&SongItem> for Track {
                 item.artists.clone()
             },
             album: item.album.clone(),
-            is_video: item.is_video,
+            // An episode's title is a title: "Host - Guest" in it is not an artist and a song.
+            is_video: item.is_video && !crate::podcast::is_episode(item),
             artist_runs: item.artist_runs.clone(),
             counterpart: item.counterpart.clone(),
         }

@@ -8,6 +8,7 @@
 		DashboardSquareEditIcon,
 		IterationCcwIcon,
 		MusicNote01Icon,
+		PodcastIcon,
 		ViewOffSlashIcon
 	} from '@hugeicons/core-free-icons';
 	import { Skeleton } from '$lib/components/ui/skeleton';
@@ -22,6 +23,7 @@
 	import Shelf from '$lib/components/Shelf.svelte';
 	import ForgottenFavourites from '$lib/components/ForgottenFavourites.svelte';
 	import FamiliarArtists from '$lib/components/FamiliarArtists.svelte';
+	import PodcastRail from '$lib/components/PodcastRail.svelte';
 	import LiveNow from '$lib/components/LiveNow.svelte';
 	import HomeLayoutDialog from '$lib/components/HomeLayoutDialog.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
@@ -46,6 +48,7 @@
 		recentItems
 	} from '$lib/personal';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { podcasts, watchPodcasts } from '$lib/podcasts.svelte';
 
 	const FORGOTTEN_KEY = 'home:forgotten';
 
@@ -122,6 +125,7 @@
 	const SHORTCUTS = '@shortcuts';
 	const RECENT = '@recent';
 	const FAMILIAR = '@familiar';
+	const PODCASTS = '@podcasts';
 	const LIVE = '@live';
 	const FORGOTTEN = '@forgotten';
 	type Block =
@@ -134,6 +138,7 @@
 		{ id: SHORTCUTS, key: SHORTCUTS, title: t('home.shortcuts') },
 		{ id: RECENT, key: RECENT, title: t('home.jump_back_in') },
 		{ id: FAMILIAR, key: FAMILIAR, title: t('home.familiar_artists') },
+		{ id: PODCASTS, key: PODCASTS, title: t('podcasts.yours') },
 		{ id: FORGOTTEN, key: FORGOTTEN, title: t('home.forgotten_favourites') }
 	]);
 	/** Below the feed until the user moves it. */
@@ -203,7 +208,15 @@
 		const order = personal.home.order;
 		if (!order.length) return false;
 		const rank = new Map(order.map((k, i) => [k, i]));
-		const here = new Set([SHORTCUTS, RECENT, FAMILIAR, LIVE, FORGOTTEN, ...feed.map((s) => s.kind)]);
+		const here = new Set([
+			SHORTCUTS,
+			RECENT,
+			FAMILIAR,
+			PODCASTS,
+			LIVE,
+			FORGOTTEN,
+			...feed.map((s) => s.kind)
+		]);
 		let deepest = -1;
 		for (const [k, r] of rank) if (here.has(k) && r > deepest) deepest = r;
 		// Kinds only: a title key left from another language would never arrive.
@@ -368,6 +381,7 @@
 	});
 
 	onMount(() => load(null));
+	onMount(watchPodcasts);
 
 	// On Repeat crosses its threshold while you listen, so re-check on every track change rather
 	// than once per visit: sitting on home through your fifth song should be enough to see the tile.
@@ -478,6 +492,15 @@
 					{#if recent.length}<RecentRail items={recent} />{/if}
 				{:else if block.key === FAMILIAR}
 					<FamiliarArtists />
+				{:else if block.key === PODCASTS}
+					{#if podcasts.pinned.length}
+						<PodcastRail
+							title={t('podcasts.yours')}
+							icon={PodcastIcon}
+							shows={podcasts.pinned}
+							onMore={() => goto('/podcasts')}
+						/>
+					{/if}
 				{:else if block.key === LIVE}
 					<LiveNow />
 				{:else if forgotten}
