@@ -779,6 +779,45 @@ fn webview2_failed() -> ! {
     fatal("the main window's WebView2 did not start", "see the WebView2 error above")
 }
 
+/// The webview's own question, "http://tauri.localhost wants to use your microphones", is in the
+/// language of Windows, and answering "Block" once is for ever: there is nowhere in the app to take
+/// it back. The page only opens the microphone when its button is pressed, and Windows' privacy
+/// settings still rule over it.
+#[cfg(windows)]
+fn allow_microphone(win: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Profile4, ICoreWebView2_13, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+    };
+    use webview2_com::SetPermissionStateCompletedHandler;
+    use windows::core::{Interface, HSTRING};
+    let Some(origin) = win.url().ok().map(|u| u.origin().ascii_serialization()) else { return };
+    let set = move |wv: tauri::webview::PlatformWebview| -> windows::core::Result<()> {
+        let done = SetPermissionStateCompletedHandler::create(Box::new(|result| {
+            if let Err(e) = result {
+                tracing::warn!(error = %e, "could not allow the microphone");
+            }
+            Ok(())
+        }));
+        // SAFETY: COM calls on the webview's own thread, where `with_webview` runs this.
+        unsafe {
+            let profile = wv.controller().CoreWebView2()?.cast::<ICoreWebView2_13>()?.Profile()?;
+            profile.cast::<ICoreWebView2Profile4>()?.SetPermissionState(
+                COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+                &HSTRING::from(origin),
+                COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                &done,
+            )
+        }
+    };
+    // An older WebView2 goes on asking.
+    let _ = win.with_webview(move |wv| {
+        if let Err(e) = set(wv) {
+            tracing::warn!(error = %e, "the webview will ask for the microphone");
+        }
+    });
+}
+
 /// Whether the OS launched us at login, through the autostart entry's `--autostart`.
 ///
 /// Not the argument alone: Tauri restarts (the update banner's relaunch, the tray's Restart) hand
@@ -1209,6 +1248,8 @@ pub fn run() {
                 if w.hwnd().is_err() {
                     webview2_failed();
                 }
+                #[cfg(windows)]
+                allow_microphone(&w);
                 keep_on_screen(&w);
             }
             let cookie = db.get_setting("session_cookie").filter(|s| !s.is_empty());
