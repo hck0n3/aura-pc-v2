@@ -70,6 +70,11 @@ pub fn says_christian(parts: &[Option<&str>]) -> bool {
     hit(&CHRISTIAN_MARKER, &without_cristiano_name(&joined.join(" ").to_lowercase()))
 }
 
+/// What the words alone say, with no genre on file: [`CHRISTIAN`] or nothing.
+pub fn lane_of(parts: &[Option<&str>]) -> Option<&'static str> {
+    says_christian(parts).then_some(CHRISTIAN)
+}
+
 /// [`CHRISTIAN`], the artist's own genre, or nothing known.
 pub fn lane_of_track(
     genres: &Genres,

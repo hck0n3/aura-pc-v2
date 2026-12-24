@@ -1,8 +1,9 @@
 //! The language each artist's titles are written in. Port of the pure part of
 //! `reco/ArtistLanguageMemory.kt`.
 
+pub use crate::artist_style_memory::decode;
 pub use crate::artist_style_memory::Memory;
-use crate::artist_style_memory::{decode, encode, key, leader, merged, MAX_ARTISTS};
+use crate::artist_style_memory::{encode, key, leader, merged, MAX_ARTISTS};
 use std::collections::HashMap;
 
 pub fn language_of(memory: &Memory, artist: Option<&str>) -> Option<String> {
