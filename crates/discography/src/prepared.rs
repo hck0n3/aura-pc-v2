@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use innertube::SongItem;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
+use tokio::time::{Duration, Instant};
 
 use crate::build::song_query;
 use crate::engine::Engine;
@@ -29,6 +30,8 @@ const OPEN_SEARCHES: usize = 6;
 const QUIET_SEARCHES: usize = 3;
 /// Songs a queue takes at a time.
 const PAGE: usize = 20;
+/// How long searches are left alone after YouTube refused one.
+const REFUSED_FOR: Duration = Duration::from_secs(10 * 60);
 /// Found songs between two writes of a list.
 const WRITE_EVERY: usize = 20;
 /// Lists kept on disk; the longest unopened goes first.
@@ -56,6 +59,8 @@ pub struct Searches {
     going: Arc<Mutex<HashMap<String, Going>>>,
     open: tokio::sync::Semaphore,
     quiet: tokio::sync::Semaphore,
+    /// When YouTube last refused a search.
+    refused: Mutex<Option<Instant>>,
 }
 
 impl Default for Searches {
@@ -64,6 +69,7 @@ impl Default for Searches {
             going: Arc::default(),
             open: tokio::sync::Semaphore::new(OPEN_SEARCHES),
             quiet: tokio::sync::Semaphore::new(QUIET_SEARCHES),
+            refused: Mutex::default(),
         }
     }
 }
@@ -96,6 +102,16 @@ impl Searches {
         }
         going.insert(id.to_owned(), Going { upto, heard: watch::Sender::new(0) });
         Some(Job { id: id.to_owned(), going: self.going.clone() })
+    }
+
+    /// Searches were refused a moment ago: another would wait for nothing and be refused too.
+    pub(crate) fn refused(&self) -> bool {
+        lock(&self.refused).is_some_and(|at| at.elapsed() < REFUSED_FOR)
+    }
+
+    pub(crate) fn refuse(&self) {
+        tracing::warn!("lists: YouTube refuses the searches, going by the search box alone");
+        *lock(&self.refused) = Some(Instant::now());
     }
 
     fn listen(&self, id: &str) -> Option<watch::Receiver<u64>> {
@@ -299,7 +315,13 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     }
 
     fn keep(&self, lists: &Lists<'_>, id: &str, at: u64, tracks: Vec<Track>) {
-        let songs = tracks.iter().map(|t| self.memory.known(t)).collect();
+        let songs = tracks
+            .iter()
+            .map(|t| {
+                let unsure = self.memory.unsure.get(&song_query(t, "", false)) == Some(true);
+                self.memory.known(t).filter(|_| !unsure)
+            })
+            .collect();
         lists.write(id, &KeptList { version: VERSION, at, tracks, songs });
     }
 
@@ -403,13 +425,14 @@ mod tests {
     use crate::web::{Answer, Request};
     use crate::youtube::AlbumRead;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     /// Finds "T<n>" after 100 ms, save every fifth, and says nothing from `mute` on.
     #[derive(Default)]
     struct Fake {
         asked: AtomicUsize,
         mute: Option<usize>,
+        /// The search box offers every even one.
+        offers: bool,
     }
 
     impl Catalog for Fake {
@@ -427,6 +450,16 @@ mod tests {
                 ..SongItem::default()
             };
             Some(if n % 5 == 4 { Vec::new() } else { vec![song] })
+        }
+        async fn suggested(&self, query: &str) -> Option<Vec<SongItem>> {
+            let n: usize = query.strip_prefix("Me T").filter(|_| self.offers)?.parse().ok()?;
+            let song = SongItem {
+                video_id: format!("s{n}"),
+                title: format!("T{n}"),
+                artists: "Me".into(),
+                ..SongItem::default()
+            };
+            Some(if n % 2 == 0 { vec![song] } else { Vec::new() })
         }
         async fn albums(&self, _: &str) -> Option<Vec<Item>> {
             None
@@ -542,6 +575,22 @@ mod tests {
         assert!(page(&e, &dir, 3, Wait::First).await.is_none());
         let yt = Fake::default();
         assert!(page(&engine(&yt, &memory), &dir, 3, Wait::First).await.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refused_searches_leave_what_the_search_box_offers() {
+        let yt = Fake { mute: Some(0), offers: true, ..Fake::default() };
+        let (memory, dir) = (Memory::default(), folder("refused"));
+        memory.lists.put(ID, (now(), tracks(30)));
+        let e = engine(&yt, &memory);
+        e.search(&Lists(&dir), memory.searches.claim(ID, 0).unwrap()).await;
+        let (songs, next) = memory.list_page(ID, 0, Wait::First).await.unwrap();
+        assert_eq!((songs.len(), next), (15, None));
+        assert!(yt.asked.load(Ordering::Relaxed) <= OPEN_SEARCHES);
+        // The rest is not taken for missing: the next session looks for it.
+        let kept = Lists(&dir).read(ID).unwrap();
+        assert_eq!(kept.songs.iter().filter(|s| s.is_none()).count(), 15);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

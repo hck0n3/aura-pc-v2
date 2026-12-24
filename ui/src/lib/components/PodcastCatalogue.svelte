@@ -118,7 +118,7 @@
 
 <div class="relative isolate">
 	<div
-		class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 overflow-hidden"
+		class="page-wash pointer-events-none absolute right-0 top-0 -z-10 h-72 overflow-hidden"
 		aria-hidden="true"
 	>
 		<div

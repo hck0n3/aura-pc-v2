@@ -79,7 +79,7 @@
 
 <div class="relative isolate p-6">
 	<div
-		class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[28rem] opacity-20"
+		class="page-wash pointer-events-none absolute right-0 top-0 -z-10 h-[28rem] opacity-20"
 		style="background:radial-gradient(90% 75% at 90% 0%, var(--primary) 0%, transparent 70%)"
 	></div>
 	<header class="pb-10 pt-6">
