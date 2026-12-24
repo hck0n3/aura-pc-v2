@@ -1070,6 +1070,8 @@ export interface Download extends DownloadTarget {
 	song: SongItem;
 	path?: string | null;
 	bytes: number;
+	/** The owner's, lent to a guest: it plays, but isn't theirs to delete. */
+	borrowed: boolean;
 	/** Why it failed, as a code: `failureReason` words it. */
 	error?: string | null;
 	addedAt: number;

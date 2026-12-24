@@ -339,6 +339,8 @@ impl Db {
         )?;
         conn.execute_batch(discover::SCHEMA)?;
         conn.execute_batch(crate::downloads::SCHEMA)?;
+        let _ = conn
+            .execute("ALTER TABLE downloads ADD COLUMN borrowed INTEGER NOT NULL DEFAULT 0", []);
         // Migrate pre-Phase-4 DBs that predate the loudness_db column. Errors ("duplicate column")
         // on fresh DBs are expected and ignored — the cache is disposable anyway.
         let _ = conn.execute("ALTER TABLE stream_url_cache ADD COLUMN loudness_db REAL", []);

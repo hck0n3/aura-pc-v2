@@ -47,7 +47,13 @@
 	/** What the chosen format can take. */
 	const songs = $derived(kind === 'video' ? videos : dlg.songs);
 
-	const offline = $derived(dlg.songs.filter((s) => downloads.get(s.video_id, 'offline')));
+	/** The offline copies that can be removed: a guest can't take away the owner's. */
+	const offline = $derived(
+		dlg.songs.filter((s) => {
+			const d = downloads.get(s.video_id, 'offline');
+			return d && !(d.borrowed && d.status === 'done');
+		})
+	);
 	const offlineBusy = $derived(
 		!!single &&
 			['queued', 'running'].includes(downloads.get(single.video_id, 'offline')?.status ?? '')
