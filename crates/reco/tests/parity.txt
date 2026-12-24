@@ -1638,6 +1638,7 @@ wordslistOfNotNull(radioAnchorMetadata, player.currentMetadata)listOfNotNull(r
 phrases_inlistSongs += songs[]
 type_aheadlistSongs += songs[listSongs += songs]
 styles_inlista VACÍA, que no pagina pero tampoco es la cola que suena[]
+variantslistenTogetherManager.isInRoom && !listenTogetherManager.isHost[listenTogetherManager.isInRoom && !listenTogetherManager.isHost]
 style_familylisten_countlisten_count
 evidencelisten_count~
 live_preflo mejor de Marcos Witt~;lo mejor de Marcos Witt;lo mejor de Marcos Witt

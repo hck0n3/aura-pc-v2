@@ -8,6 +8,7 @@ use aura_reco::affinity_engine::{build_profile, Followed, Inputs};
 use aura_reco::artist_faith::{self, Evidence};
 use aura_reco::artist_spacing;
 use aura_reco::artist_taste_edits::{self, Edits};
+use aura_reco::beats;
 use aura_reco::browse_burst::{self, Kind};
 use aura_reco::context_lane::{self as lane, Candidate, Lane, LangEvidence};
 use aura_reco::context_pattern;
@@ -20,12 +21,12 @@ use aura_reco::quick_skip_log;
 use aura_reco::route_taste::{self, Bias, Route};
 use aura_reco::seed_artist_first;
 use aura_reco::seed_song_faith::{Album, Chosen, Known, SeedSongFaith};
-use aura_reco::session_moment::{self, Moment, Pace};
+use aura_reco::session_moment::{self, Lead, Moment, Pace};
 use aura_reco::session_style::{self, Play as Heard, Queued};
 use aura_reco::soft_like_log;
 use aura_reco::song_chain;
 use aura_reco::song_map;
-use aura_reco::style_continuity::Verdict;
+use aura_reco::style_continuity::{self, Override, Steer, Target, Verdict};
 use aura_reco::tail_rerank::{self, Slot};
 use aura_reco::types::{Artist, Clock, Play, Prefs, Song};
 
@@ -106,6 +107,17 @@ fn pace(t: &str) -> Option<Pace> {
         "FAST" => Some(Pace::Fast),
         "CALM" => Some(Pace::Calm),
         _ => None,
+    }
+}
+fn maybe_num(t: &str) -> Option<f64> {
+    some(t).map(|t| num(&t))
+}
+fn moment(m: Moment) -> &'static str {
+    match m {
+        Moment::Exercise => "EXERCISE",
+        Moment::Party => "PARTY",
+        Moment::Focus => "FOCUS",
+        Moment::Relax => "RELAX",
     }
 }
 fn evidence(r: &[&str]) -> Evidence {
@@ -357,12 +369,7 @@ fn moments(name: &str, a: &Args) -> Option<String> {
             let mut tracker = session_moment::Tracker::default();
             join(a.rows().into_iter().map(|r| {
                 tracker.on_song(pace(r[0]), r[1] == "1", num(r[2]), r[3] == "1", num(r[4]));
-                opt(tracker.moment().map(|m| match m {
-                    Moment::Exercise => "EXERCISE",
-                    Moment::Party => "PARTY",
-                    Moment::Focus => "FOCUS",
-                    Moment::Relax => "RELAX",
-                }))
+                opt(tracker.moment().map(moment))
             }))
         }
         "burst" => {
@@ -387,10 +394,10 @@ fn moments(name: &str, a: &Args) -> Option<String> {
             let (lead, night): (Vec<String>, _) = (a.strings(), a.yes());
             join(session_moment::arrange(
                 (0..songs.len()).collect(),
-                |i| pace(songs[*i][0]),
+                |i| session_moment::pace_step(pace(songs[*i][0])),
                 |i| some(songs[*i][1]),
-                &lead,
-                night,
+                |_| false,
+                Lead { artists: &lead, tempo: None, night },
             ))
         }
         "tail" => {
@@ -413,6 +420,81 @@ fn moments(name: &str, a: &Args) -> Option<String> {
                 a.list().into_iter().map(|t| some(t).map(|t| num(&t))).collect();
             let co = a.nums();
             tail_rerank::pull_delta(taste[0], taste[1], co[0], co[1]).to_string()
+        }
+        _ => return None,
+    })
+}
+
+fn steering(name: &str, a: &Args) -> Option<String> {
+    Some(match name {
+        "chosen_moment" => {
+            let mut tracker = session_moment::Tracker::default();
+            join(a.rows().into_iter().map(|r| {
+                let (style, tempo, at) = (pace(r[0]), maybe_num(r[1]), num(r[5]));
+                if r[6] == "~" {
+                    let pace = session_moment::voted_pace(style, tempo);
+                    tracker.on_song(pace, r[2] == "1", num(r[3]), r[4] == "1", at);
+                } else {
+                    let all = [Moment::Exercise, Moment::Party, Moment::Focus, Moment::Relax];
+                    tracker.choose(all.into_iter().find(|m| moment(*m) == r[6]), at);
+                }
+                let now = tracker.moment();
+                format!("{},{}", opt(now.map(moment)), opt(now.map(|m| m.fit(style, tempo))))
+            }))
+        }
+        "tempo_of" => opt(session_moment::tempo_of(a.num(), a.num())),
+        "artist_tempos" => {
+            let rows: Vec<_> = a.rows().iter().map(|r| (some(r[0]), num(r[1]))).collect();
+            let usual = session_moment::artist_tempos(rows.iter().map(|(n, t)| (n.as_deref(), *t)));
+            sorted(usual.into_iter().map(|(n, t)| format!("{n},{t:?}")))
+        }
+        "tempos" => {
+            let songs = a.rows();
+            let lead: Vec<String> = a.strings();
+            let (tempo, night) = (maybe_num(a.text()), a.yes());
+            join(session_moment::arrange(
+                (0..songs.len()).collect(),
+                |i| maybe_num(songs[*i][0]),
+                |i| some(songs[*i][1]),
+                |i| songs[*i][2] == "1",
+                Lead { artists: &lead, tempo, night },
+            ))
+        }
+        "override" => {
+            let target = Target { styles: a.strings(), ..Target::default() };
+            let said = a.maybe().map(|s| match s.as_str() {
+                "SIMILAR" => Override::Similar,
+                "ANY" => Override::AnyStyle,
+                _ => Override::Exact(s),
+            });
+            sorted(style_continuity::apply_override(target, said.as_ref()).styles)
+        }
+        "fence" => {
+            let f = a.flags();
+            format!("{:?}", style_continuity::fence_of(f[0], f[1], f[2], f[3])).to_uppercase()
+        }
+        "steer" => {
+            let (kind, title, language) = (a.text(), a.text().to_owned(), a.maybe());
+            let steer = match kind {
+                "MOOD" => Steer::Mood(title),
+                "ARTIST" => Steer::Artist(title),
+                _ => Steer::Mix(title),
+            };
+            let search = style_continuity::steer_search(&steer, language.as_deref());
+            format!("{},{}", opt(search.words), flag(search.proves_faith))
+        }
+        "beats" => {
+            let (hops, period, noise): (i64, i64, i64) = (a.num(), a.num(), a.num());
+            let mut x: i64 = a.num();
+            let bass: Vec<f32> = (0..hops)
+                .map(|i| {
+                    x = (x * 1_103_515_245 + 12_345) & 0x7fff_ffff;
+                    let since = i * 10 % period;
+                    let pulse = (200 - since).max(0) as f64 / 4.0;
+                    (-70.0 + pulse + ((x >> 16) % (noise + 1)) as f64) as f32
+                })
+                .collect();
+            opt(beats::tempo(&bass, 10.0))
         }
         _ => return None,
     })
@@ -601,7 +683,7 @@ fn the_smart_queue_answers_what_android_answers() {
         let parts: Vec<&str> = line.split('\u{1f}').collect();
         let [name, input, expected] = parts[..] else { panic!("a whole line: {line}") };
         let args = || Args(RefCell::new(input.split('\u{1e}').collect::<Vec<_>>().into_iter()));
-        let got = [lanes, patterns, faith, session, moments, memories]
+        let got = [lanes, patterns, faith, session, moments, steering, memories]
             .iter()
             .find_map(|ask| ask(name, &args()))
             .unwrap_or_else(|| panic!("unknown question {name}"));

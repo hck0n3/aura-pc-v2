@@ -38,6 +38,50 @@ impl Target {
     }
 }
 
+/// What the listener steers the queue to, away from what it started from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Steer {
+    /// A mood of the Home page, by its title.
+    Mood(String),
+    /// An artist's radio, by name.
+    Artist(String),
+    /// A list's radio, by title.
+    Mix(String),
+}
+
+/// Words that find more songs of a steered queue. `proves_faith`: what answers is Christian.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SteerSearch {
+    pub words: Option<String>,
+    pub proves_faith: bool,
+}
+
+/// Only a Christian queue is searched for when it is steered.
+pub fn steer_search(steer: &Steer, language: Option<&str>) -> SteerSearch {
+    let faithful = |words: &str| {
+        let style = music_style::from_text(words);
+        style.and_then(|s| search_query(s, language, true, &[])).or_else(|| {
+            let faith = match language {
+                Some("es") => "cristiano",
+                Some("pt") => "gospel",
+                _ => "christian",
+            };
+            match words.trim() {
+                "" => christian_query(language).map(str::to_owned),
+                words => Some(format!("{words} {faith}")),
+            }
+        })
+    };
+    match steer {
+        Steer::Mood(title) => SteerSearch { words: faithful(title), proves_faith: true },
+        Steer::Artist(name) => SteerSearch { words: faithful(name), proves_faith: false },
+        Steer::Mix(title) => SteerSearch {
+            words: music_style::from_text(title).and_then(|s| search_query(s, language, true, &[])),
+            proves_faith: true,
+        },
+    }
+}
+
 /// What is known about one song.
 #[derive(Debug, Clone, Default)]
 pub struct Candidate {
@@ -206,7 +250,8 @@ pub fn collection_styles(track_styles: &[Option<String>], name_style: Option<&st
 }
 
 /// What the person chose by hand for the queue.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "style", rename_all = "snake_case")]
 pub enum Override {
     Exact(String),
     Similar,
@@ -229,8 +274,10 @@ pub fn apply_override(target: Target, chosen: Option<&Override>) -> Target {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Fence {
+    #[default]
     Style,
     Family,
     None,

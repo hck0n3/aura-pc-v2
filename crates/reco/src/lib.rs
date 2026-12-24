@@ -27,6 +27,7 @@ pub mod artist_sources;
 pub mod artist_spacing;
 pub mod artist_taste_edits;
 pub mod aura_candidates;
+pub mod beats;
 pub mod browse_burst;
 pub mod collection_continuation;
 pub mod context_lane;

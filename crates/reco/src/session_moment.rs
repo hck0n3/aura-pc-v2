@@ -1,9 +1,8 @@
-//! Exercise, party, focus or relax, read from the last songs, and a smooth order for the batch. Port
-//! of `playback/SessionMoment.kt`, `playback/QueueEnergy.kt` and the class table of
-//! `playback/DjStylePicker.kt`. Android also measures each song's tempo for its DJ mixes; without
-//! that measure both work, as they do here, from the song's style alone.
+//! Exercise, party, focus or relax, read from the last songs or chosen by the listener, and a smooth
+//! order for the batch. Port of `playback/SessionMoment.kt`, `playback/QueueEnergy.kt` and the class
+//! table of `playback/DjStylePicker.kt`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use crate::artist_spacing::WINDOW as ARTIST_WINDOW;
 use crate::types::name_key;
@@ -54,6 +53,57 @@ const ENERGETIC_STYLES: [&str; 11] = [
     "phonk",
 ];
 
+const FAST_BPM: f64 = 118.0;
+const CALM_BPM: f64 = 100.0;
+const CALM_LIFT_BPM: f64 = 85.0;
+/// Two readings of one song further apart than this share are not one tempo.
+const TEMPO_AGREE: f64 = 0.04;
+const MIN_ARTIST_SONGS: usize = 2;
+
+/// One tempo for a song, from those of its start and its end. Zero or less: not known.
+pub fn tempo_of(start: f64, end: f64) -> Option<f64> {
+    match (start > 0.0, end > 0.0) {
+        (true, true) => {
+            ((start - end).abs() <= TEMPO_AGREE * start.max(end)).then_some((start + end) / 2.0)
+        }
+        (true, false) => Some(start),
+        (false, true) => Some(end),
+        (false, false) => None,
+    }
+}
+
+/// The usual tempo of each singer, by key, from their measured songs.
+pub fn artist_tempos<'a>(
+    measured: impl IntoIterator<Item = (Option<&'a str>, f64)>,
+) -> HashMap<String, f64> {
+    let mut by_artist: HashMap<String, Vec<f64>> = HashMap::new();
+    for (artist, tempo) in measured {
+        if let Some(artist) = name_key(artist).filter(|_| tempo > 0.0) {
+            by_artist.entry(artist).or_default().push(tempo);
+        }
+    }
+    by_artist.retain(|_, tempos| tempos.len() >= MIN_ARTIST_SONGS);
+    let middle = |mut tempos: Vec<f64>| {
+        tempos.sort_by(f64::total_cmp);
+        let mid = tempos.len() / 2;
+        if tempos.len() % 2 == 1 {
+            tempos[mid]
+        } else {
+            (tempos[mid - 1] + tempos[mid]) / 2.0
+        }
+    };
+    by_artist.into_iter().map(|(artist, tempos)| (artist, middle(tempos))).collect()
+}
+
+/// The pace a song votes for: its style's, or else its tempo's.
+pub fn voted_pace(style: Option<Pace>, tempo: Option<f64>) -> Option<Pace> {
+    style.or_else(|| match tempo.filter(|t| *t > 0.0)? {
+        t if t >= FAST_BPM => Some(Pace::Fast),
+        t if t <= CALM_BPM => Some(Pace::Calm),
+        _ => None,
+    })
+}
+
 pub fn pace_of(style: Option<&str>, family: Option<&str>) -> Option<Pace> {
     if let Some(style) = style {
         if SOFT_STYLES.contains(&style) {
@@ -72,7 +122,8 @@ pub fn pace_of(style: Option<&str>, family: Option<&str>) -> Option<Pace> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Moment {
     Exercise,
     Party,
@@ -99,8 +150,14 @@ impl Moment {
         }
     }
 
-    pub fn fit(self, pace: Option<Pace>) -> f64 {
-        f64::from(u8::from(pace == Some(self.pace())))
+    pub fn fit(self, pace: Option<Pace>, tempo: Option<f64>) -> f64 {
+        let fits = match (pace, tempo.filter(|t| *t > 0.0)) {
+            (Some(pace), _) => pace == self.pace(),
+            (None, Some(tempo)) if self.pace() == Pace::Fast => tempo >= FAST_BPM,
+            (None, Some(tempo)) => tempo <= CALM_LIFT_BPM,
+            (None, None) => false,
+        };
+        f64::from(u8::from(fits))
     }
 
     fn of(pace: Pace, hour: i64, speaker: bool) -> Self {
@@ -119,11 +176,30 @@ pub struct Tracker {
     votes: VecDeque<(Pace, bool)>,
     last_at_ms: Option<i64>,
     moment: Option<Moment>,
+    /// The listener said which one, or that there is none: the songs have no say until they rest.
+    settled: bool,
 }
 
 impl Tracker {
     pub fn moment(&self) -> Option<Moment> {
         self.moment
+    }
+
+    /// Time passes: after a long rest nothing of the last session counts.
+    pub fn touch(&mut self, now_ms: i64) {
+        if self.last_at_ms.is_some_and(|at| now_ms - at > SESSION_GAP_MS) {
+            self.votes.clear();
+            self.moment = None;
+            self.settled = false;
+        }
+        self.last_at_ms = Some(now_ms);
+    }
+
+    /// `None`: no moment, and none is guessed.
+    pub fn choose(&mut self, moment: Option<Moment>, now_ms: i64) {
+        self.touch(now_ms);
+        self.settled = true;
+        self.moment = moment;
     }
 
     /// Finishing a song votes for its pace, skipping it for the other one.
@@ -135,11 +211,7 @@ impl Tracker {
         speaker: bool,
         now_ms: i64,
     ) {
-        if self.last_at_ms.is_some_and(|at| now_ms - at > SESSION_GAP_MS) {
-            self.votes.clear();
-            self.moment = None;
-        }
-        self.last_at_ms = Some(now_ms);
+        self.touch(now_ms);
         let Some(pace) = pace else { return };
         let vote = match (pace, heard) {
             (p, true) => p,
@@ -150,7 +222,9 @@ impl Tracker {
         if self.votes.len() > WINDOW {
             self.votes.pop_front();
         }
-        self.moment = self.decide(hour, speaker);
+        if !self.settled {
+            self.moment = self.decide(hour, speaker);
+        }
     }
 
     fn decide(&self, hour: i64, speaker: bool) -> Option<Moment> {
@@ -172,17 +246,32 @@ impl Tracker {
 /// No song moves further than this.
 const MAX_SHIFT: usize = 3;
 
-/// Swaps neighbours so the pace does not jump back and forth, or so it only winds down at night,
-/// without ever putting the same singer closer together.
+/// A tempo for songs of which only the pace is known, good to compare them with each other.
+pub fn pace_step(pace: Option<Pace>) -> Option<f64> {
+    pace.map(|p| if p == Pace::Calm { 1.0 } else { 2.0 })
+}
+
+/// What comes before a batch, and the hour it is for.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Lead<'a> {
+    pub artists: &'a [String],
+    pub tempo: Option<f64>,
+    /// The tempo only winds down.
+    pub night: bool,
+}
+
+/// Swaps neighbours so the tempo does not jump back and forth, or so it only winds down at night,
+/// without ever putting the same singer closer together. `sunk` songs stay behind the others.
 pub fn arrange<T>(
     items: Vec<T>,
-    pace_of: impl Fn(&T) -> Option<Pace>,
+    tempo_of: impl Fn(&T) -> Option<f64>,
     artist_of: impl Fn(&T) -> Option<String>,
-    leading: &[String],
-    night: bool,
+    sunk: impl Fn(&T) -> bool,
+    lead: Lead,
 ) -> Vec<T> {
-    let steps: Vec<Option<f64>> =
-        items.iter().map(|i| pace_of(i).map(|p| if p == Pace::Calm { 1.0 } else { 2.0 })).collect();
+    let Lead { artists: leading, tempo: before, night } = lead;
+    let steps: Vec<Option<f64>> = items.iter().map(tempo_of).collect();
+    let sunk: Vec<bool> = items.iter().map(sunk).collect();
     let slots: Vec<usize> = (0..items.len()).filter(|i| steps[*i].is_some()).collect();
     if slots.len() < 2 {
         return items;
@@ -192,7 +281,9 @@ pub fn arrange<T>(
         leading.iter().filter_map(|a| name_key(Some(a))).map(Some).collect();
     let lead = &lead[lead.len().saturating_sub(ARTIST_WINDOW)..];
     let jumps = |order: &[usize]| -> f64 {
-        order.windows(2).filter_map(|w| Some((steps[w[1]]? - steps[w[0]]?).abs())).sum()
+        let first = order.first().and_then(|i| Some((steps[*i]? - before?).abs()));
+        let rest = order.windows(2).filter_map(|w| Some((steps[w[1]]? - steps[w[0]]?).abs()));
+        first.into_iter().chain(rest).sum()
     };
     let spacing = |order: &[usize]| -> (usize, usize) {
         let mut placed: Vec<&Option<String>> = lead.iter().collect();
@@ -216,6 +307,9 @@ pub fn arrange<T>(
             let (a, b) = (pair[0], pair[1]);
             let (ia, ib) = (order[a], order[b]);
             if ia.abs_diff(b) > MAX_SHIFT || ib.abs_diff(a) > MAX_SHIFT {
+                continue;
+            }
+            if order[a..=b].iter().any(|i| sunk[*i] != sunk[ia]) {
                 continue;
             }
             let (Some(ta), Some(tb)) = (steps[ia], steps[ib]) else { continue };
@@ -266,11 +360,31 @@ mod tests {
     }
 
     #[test]
+    fn what_the_listener_chose_stays_until_they_rest() {
+        let mut t = Tracker::default();
+        t.choose(Some(Moment::Focus), 0);
+        for i in 1..8 {
+            t.on_song(Some(Pace::Fast), true, 12, false, i);
+        }
+        assert_eq!(t.moment(), Some(Moment::Focus));
+        t.choose(None, 8);
+        t.on_song(Some(Pace::Fast), true, 12, false, 9);
+        assert_eq!(t.moment(), None);
+        let later = 10 + SESSION_GAP_MS;
+        for i in 0..4 {
+            t.on_song(Some(Pace::Fast), true, 12, false, later + i);
+        }
+        assert_eq!(t.moment(), Some(Moment::Exercise));
+    }
+
+    #[test]
     fn groups_the_pace_and_winds_down_at_night() {
         let items =
             vec![('a', Pace::Fast), ('b', Pace::Calm), ('c', Pace::Fast), ('d', Pace::Calm)];
         let go = |night| -> String {
-            arrange(items.clone(), |i| Some(i.1), |i| Some(i.0.to_string()), &[], night)
+            let lead = Lead { night, ..Lead::default() };
+            let tempo = |i: &(char, Pace)| pace_step(Some(i.1));
+            arrange(items.clone(), tempo, |i| Some(i.0.to_string()), |_| false, lead)
                 .iter()
                 .map(|i| i.0)
                 .collect()

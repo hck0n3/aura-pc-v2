@@ -61,6 +61,7 @@ ENGINE = {
     "playback/SessionMoment.kt": None,
     "playback/QueueEnergy.kt": None,
     "playback/DjStylePicker.kt": "\ninternal enum class DjPairFit(",
+    "playback/audio/DjBeatAnalysis.kt": None,
 }
 PHONE_IMPORTS = ("iad1tya.echo.music.applicationScope", "iad1tya.echo.music.utils.dataStore")
 MEMORY = "Map<String, Map<String, Int>>"
@@ -117,6 +118,13 @@ def main():
             (src / Path(name).name).write_text(text)
         for i, stub in enumerate((HERE / "stubs.txt").read_text().split("//--\n")):
             (src / f"Stub{i}.kt").write_text(stub)
+        gate = (main_kt / "playback/ExactStyleGate.kt").read_text()
+        steer = gate[gate.index("internal fun steerFaithQuery(") : gate.index("internal suspend fun MusicService.continuationSearchPage")]
+        (src / "Steer.kt").write_text(
+            "package iad1tya.echo.music.playback\nimport iad1tya.echo.music.reco.*\n"
+            ""
+            "class AutoplayChip { enum class Kind { RELATED, ARTIST, MIX } }\n" + steer[: steer.rindex("}") + 1] + "\n"
+        )
         generator = body(main_kt / "playlistimport/AiPlaylistGenerator.kt", "internal fun soloIdMatch(")
         resolver = body(main_kt / "playlistimport/SongResolver.kt", "internal fun pickSearchHit(")
         (src / "Gen.kt").write_text(
