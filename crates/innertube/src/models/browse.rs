@@ -246,7 +246,7 @@ pub struct PlaylistSuggestions {
 }
 
 /// An artist detail page (`browse` on a `UC…` channel id). context/08.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtistPage {
     pub name: Option<String>,
@@ -279,6 +279,9 @@ pub struct ArtistPage {
     pub top_songs_id: Option<String>,
     /// Card carousels (Albums / Singles / Videos / …), each with an optional "More" browse target.
     pub sections: Vec<ArtistCarousel>,
+    /// The ids of the page's videos that YouTube says a user uploaded, not the artist.
+    #[serde(skip)]
+    pub user_videos: Vec<String>,
 }
 
 /// One titled card row on an artist page, plus where its "More" button navigates.
@@ -1031,6 +1034,7 @@ pub fn parse_artist(root: &Value, browse_id: &str) -> ArtistPage {
         top_songs,
         top_songs_id,
         sections,
+        user_videos: super::metadata::videos_of_type(root, super::metadata::USER_VIDEO_TYPE),
     }
 }
 

@@ -201,6 +201,37 @@ impl InnerTube {
         Ok(metadata::parse_search(&value))
     }
 
+    /// [`Self::search_videos`] without what users uploaded, each with whether it is the artist's own
+    /// music video.
+    pub async fn search_official_videos(
+        &self,
+        client: &YouTubeClient,
+        query: &str,
+    ) -> Result<Vec<(SongItem, bool)>, Error> {
+        if self.hide_videos() {
+            return Ok(Vec::new());
+        }
+        let value = self.search_raw(client, query, Some(FILTER_VIDEO), false).await?;
+        let of = |kind| metadata::videos_of_type(&value, kind);
+        let (official, users) = (of(metadata::OFFICIAL_VIDEO_TYPE), of(metadata::USER_VIDEO_TYPE));
+        Ok(metadata::parse_search(&value)
+            .items
+            .into_iter()
+            .filter(|s| !users.contains(&s.video_id))
+            .map(|s| {
+                let is_official = official.contains(&s.video_id);
+                (s, is_official)
+            })
+            .collect())
+    }
+
+    /// Whether the user's settings let a card kept from another day be shown: no music video when
+    /// they are hidden, no artist they blocked since.
+    pub fn may_show(&self, card: &BrowseItem) -> bool {
+        !(card.is_video && self.hide_videos())
+            && !(card.kind == "artist" && self.blocked().blocks_card(card))
+    }
+
     /// Unfiltered search → categorized sections (top / songs / albums / artists / playlists).
     pub async fn search_all(
         &self,

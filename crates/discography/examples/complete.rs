@@ -34,6 +34,8 @@ async fn main() {
     let folder =
         args.next().map_or_else(|| std::env::temp_dir().join("aura-discography"), Into::into);
 
+    let language = std::env::var("AURA_LANG").unwrap_or_else(|_| "en".to_owned());
+
     let it = InnerTube::new(Session::default(), None).unwrap();
     let visitor_data = it.fetch_visitor_data().await.ok();
     let it = InnerTube::new(Session { visitor_data, ..Session::default() }, None).unwrap();
@@ -48,7 +50,8 @@ async fn main() {
     let memory = Memory::default();
     let web = reqwest::Client::new();
     let yt = YouTube { it: &it, client };
-    let engine = Engine { yt: &yt, web: &web, memory: &memory, region: &region };
+    let engine =
+        Engine { yt: &yt, web: &web, memory: &memory, region: &region, language: &language };
     let shelf = Shelf(&folder);
     for s in &page.sections {
         println!("  shelf {:<30} {}", s.title, s.items.len());
@@ -60,6 +63,8 @@ async fn main() {
         live: "Live albums".into(),
         compilations: "Compilations".into(),
         playlists: "Playlists".into(),
+        videos: "Music videos".into(),
+        similar: "Fans might also like".into(),
     };
     let last: Mutex<Option<View>> = Mutex::new(None);
     engine
@@ -92,7 +97,15 @@ async fn main() {
         let found = engine.missing_songs(&artist, &listed).await.unwrap_or_default();
         println!("songs: {} listed, {} missing: {}", listed.len(), found.len(), titles(&found));
     }
-    for s in &view.sections {
+    println!("latest: {:?}", view.latest.as_ref().map(|l| (&l.title, &l.subtitle, &l.id)));
+    for e in &view.essentials {
+        println!("essential: {} ({}): {:?}", e.item.title, e.item.id, e.note);
+    }
+    println!("bio (settled: {}): {:?}", view.bio_settled, view.bio);
+    for (n, s) in view.sections.iter().enumerate() {
+        if n == view.tail {
+            println!("\n-- Appears on goes here --");
+        }
         show(&s.title, &s.items.iter().map(Item::card).collect::<Vec<_>>());
     }
     show("Appears on", &view.appears_on.iter().map(Item::card).collect::<Vec<_>>());

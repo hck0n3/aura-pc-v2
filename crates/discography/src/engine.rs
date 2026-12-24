@@ -23,6 +23,8 @@ pub struct Engine<'a, Y, W> {
     pub memory: &'a Memory,
     /// The user's country, lowercase ("hn"): their store may have what the US one lacks.
     pub region: &'a str,
+    /// The app's language ("es", "pt-BR"): what the stores write is asked for in it.
+    pub language: &'a str,
 }
 
 /// `f` within `time`, noting in `cut` when it ran out. The result alone can't say: a lookup that

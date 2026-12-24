@@ -18,6 +18,9 @@
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
+	import ArtistBio from '$lib/components/ArtistBio.svelte';
+	import ArtistPinned from '$lib/components/ArtistPinned.svelte';
+	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
 	import * as api from '$lib/api';
 	import type { ArtistPage, BrowseItem, Completion, Discography, PlaylistPage } from '$lib/api';
@@ -42,7 +45,6 @@
 	let artist = $state<ArtistPage | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
-	let expanded = $state(false);
 	let subscribed = $state(false);
 	let subBusy = $state(false);
 	let shuffleBusy = $state(false);
@@ -54,6 +56,8 @@
 		const have = new Set(appearsOn.map((i) => i.id));
 		return [...appearsOn, ...(found?.appearsOn ?? []).filter((i) => !have.has(i.id))];
 	});
+	const sections = $derived(found?.sections ?? artist?.sections ?? []);
+	const tail = $derived(found?.tail ?? sections.length);
 	const topSongs = $derived(found?.topSongs ?? artist?.topSongs ?? []);
 	let completions: Completion[] = [];
 
@@ -76,7 +80,6 @@
 			artist = null;
 		}
 		error = null;
-		expanded = false;
 		const shown = getCached<BrowseItem[]>(`appears:${cid}`) ?? [];
 		appearsOn = shown;
 		found = getCached<Discography>(`discography:${cid}`);
@@ -119,7 +122,9 @@
 			singles: t('artist.shelf_singles'),
 			live: t('artist.shelf_live'),
 			compilations: t('artist.shelf_compilations'),
-			playlists: t('artist.shelf_playlists')
+			playlists: t('artist.shelf_playlists'),
+			videos: t('artist.shelf_videos'),
+			similar: t('artist.shelf_similar')
 		};
 		const run = api.completeArtist(cid, $state.snapshot(appearsOn), labels, (d) => {
 			if (cid !== id) return;
@@ -237,6 +242,16 @@
 	}
 </script>
 
+{#snippet shelves(list: ArtistPage['sections'])}
+	{#each list as section, i (i + ':' + section.title)}
+		<Shelf
+			title={section.title}
+			items={section.items}
+			onMore={section.moreBrowseId ? () => showMore(section) : undefined}
+		/>
+	{/each}
+{/snippet}
+
 {#if loading}
 	<div class="flex h-full items-center justify-center"><AuraLoader /></div>
 {:else if error}
@@ -259,17 +274,13 @@
 					{#if artist.monthlyListeners}{artist.monthlyListeners}{/if}
 				</p>
 			{/if}
-			{#if artist.description}
-				<p class="mt-3 max-w-2xl text-sm text-foreground/80 {expanded ? '' : 'line-clamp-2'}">
-					{artist.description}
-				</p>
-				<button
-					class="mt-1 text-xs font-semibold uppercase text-muted-foreground hover:text-foreground"
-					onclick={() => (expanded = !expanded)}
-				>
-					{expanded ? t('common.less') : t('common.more')}
-				</button>
-			{/if}
+			<ArtistBio
+				name={artist.name}
+				own={artist.description}
+				bio={found?.bio}
+				settled={foundAll && (found?.bioSettled ?? false)}
+				songs={topSongs}
+			/>
 			<div class="mt-5 flex items-center gap-3">
 				<button
 					class="flex items-center gap-2 rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition hover:opacity-90 disabled:opacity-50"
@@ -365,13 +376,27 @@
 			</section>
 		{/if}
 
-		{#each found?.sections ?? artist.sections as section, i (i + ':' + section.title)}
-			<Shelf
-				title={section.title}
-				items={section.items}
-				onMore={section.moreBrowseId ? () => showMore(section) : undefined}
-			/>
-		{/each}
+		{#if found?.latest}
+			<section>
+				<SectionHeading title={t('artist.latest_release')} />
+				<div class="max-w-xl">
+					<ArtistPinned item={found.latest} above={found.latest.subtitle} />
+				</div>
+			</section>
+		{/if}
+
+		{#if found?.essentials.length}
+			<section>
+				<SectionHeading title={t('artist.essential_albums')} />
+				<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+					{#each found.essentials as { item, note } (item.id)}
+						<ArtistPinned {item} below={note} />
+					{/each}
+				</div>
+			</section>
+		{/if}
+
+		{@render shelves(sections.slice(0, tail))}
 
 		{#if guests.length}
 			<Shelf
@@ -380,6 +405,8 @@
 				onMore={foundAll && found?.moreGuests ? moreGuests : undefined}
 			/>
 		{/if}
+
+		{@render shelves(sections.slice(tail))}
 	</div>
 {/if}
 

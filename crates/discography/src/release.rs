@@ -94,3 +94,40 @@ pub(crate) fn distinct<T, K: std::hash::Hash + Eq>(items: Vec<T>, key: impl Fn(&
     let mut seen = std::collections::HashSet::new();
     items.into_iter().filter(|i| seen.insert(key(i))).collect()
 }
+
+/// Whether a release dated `date` can be heard today: the stores list albums months before they are
+/// out. One with no day is taken as out.
+pub(crate) fn is_out(date: Option<&str>) -> bool {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    is_out_on(date, now.map_or(0, |d| d.as_secs() / 86_400))
+}
+
+fn is_out_on(date: Option<&str>, today: u64) -> bool {
+    date.and_then(|d| d.get(..10)).is_none_or(|d| d <= iso_day(today).as_str())
+}
+
+/// The ISO date `days` after 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn iso_day(days: u64) -> String {
+    let z = days + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    format!("{:04}-{month:02}-{day:02}", yoe + era * 400 + u64::from(month <= 2))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_album_announced_for_later_is_not_out() {
+        assert_eq!((iso_day(0).as_str(), iso_day(11_016).as_str()), ("1970-01-01", "2000-02-29"));
+        let today = 20_811; // 2026-12-24
+        assert_eq!(iso_day(today), "2026-12-24");
+        assert!(!is_out_on(Some("2027-02-12T08:00:00Z"), today));
+        assert!(is_out_on(Some("2026-12-24T08:00:00Z"), today));
+        assert!(is_out_on(Some("2027"), today) && is_out_on(None, today));
+    }
+}

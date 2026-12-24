@@ -8,6 +8,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::itunes::{parse, CAP};
+use crate::latest::Essential;
 use crate::release::{distinct, rows, text, year, Release, Track, APPLE};
 use crate::titles::{
     album_key, credit_head, credit_names, display_title, fold, has_words, is_compilation_title,
@@ -16,6 +17,11 @@ use crate::titles::{
 use crate::web::{Request, Web};
 
 const SITE: &str = "https://music.apple.com/";
+
+static HTML_LANG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"<html[^>]*\slang="([^"]+)"#).expect("a constant"));
+static YEAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?:19|20)\d{2}\b").expect("a constant"));
 
 static SERVER_DATA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?s)<script[^>]*id="serialized-server-data"[^>]*>(.*?)</script>"#)
@@ -71,6 +77,13 @@ pub struct Page {
     /// Apple's editorial playlists of the artist, by whom in `credit`.
     pub playlists: Vec<Release>,
     pub top_songs: Vec<String>,
+    pub bio: crate::about::AppleBio,
+    /// What Apple pins as the latest release. Its date is the page's words, so only the year.
+    pub latest: Option<Release>,
+    pub essentials: Vec<Essential>,
+    /// The titles of the music videos, and the names of the similar artists.
+    pub videos: Vec<String>,
+    pub similar: Vec<String>,
     /// Every shelf was read to its end.
     pub complete: bool,
 }
@@ -161,9 +174,55 @@ fn playlist(item: &Value, store: &str) -> Option<Release> {
     Some(r)
 }
 
-/// The editorial playlists and the "Top Songs" of the page, and whether there are more playlists.
-fn parse_extras(html: &str, store: &str) -> (Vec<Release>, Vec<String>, bool) {
+/// `url` in the user's language.
+fn localized(url: &str, language: &str) -> String {
+    let language = match language {
+        "en" => "en-US",
+        other => other,
+    };
+    format!("{url}?l={language}")
+}
+
+/// The biography of a page and the language the page came in.
+fn biography(html: &str, data: &Value) -> Option<(String, String)> {
+    let header = rows(data, "/sections")
+        .iter()
+        .find(|s| text(s, "/id").is_some_and(|id| id.contains("ArtistDetailHeader")))?;
+    let language = HTML_LANG.captures(html).map_or("en", |c| c.get(1).map_or("en", |m| m.as_str()));
+    Some((text(header, "/items/0/bio")?, language.to_owned()))
+}
+
+/// The biography at `url` in `language`, if it has one, and the language it came in. The outer
+/// `None`: Apple did not answer.
+pub async fn bio_in(web: &impl Web, url: &str, language: &str) -> Option<Option<(String, String)>> {
+    let answer = web.send(Request::get(localized(url, language))).await?;
+    if answer.status == 404 {
+        return Some(None);
+    }
+    let html = answer.ok()?;
+    Some(server_data(&html).and_then(|data| biography(&html, &data)))
+}
+
+/// The card Apple pins as the latest release.
+fn latest(item: &Value, store: &str) -> Option<Release> {
+    let card = item.get("featuredContent")?;
+    if text(card, "/contentDescriptor/kind").as_deref() != Some("album") {
+        return None;
+    }
+    let id = text(card, "/contentDescriptor/identifiers/storeAdamID")?;
+    let when = text(card, "/detailText/headline");
+    let when = when.as_deref().and_then(|w| YEAR.find(w)).and_then(|y| year(y.as_str()));
+    let mut r =
+        Release::new(format!("{APPLE}{store}:{id}"), &text(card, "/detailText/title")?, when);
+    r.artwork = text(card, "/artwork/dictionary/url").as_deref().and_then(artwork);
+    Some(r)
+}
+
+/// What the page has besides its shelves of releases, and whether there are more playlists.
+fn parse_extras(html: &str, store: &str) -> (Page, bool) {
     let Some(data) = server_data(html) else { return Default::default() };
+    let mut page = Page::default();
+    page.bio.bio = biography(html, &data);
     let (mut playlists, mut songs, mut more) = (Vec::new(), Vec::new(), false);
     for section in rows(&data, "/sections") {
         let id = text(section, "/id").unwrap_or_default();
@@ -174,9 +233,26 @@ fn parse_extras(html: &str, store: &str) -> (Vec<Release>, Vec<String>, bool) {
         } else if id.contains(".marker.shelfgroup.") {
             let tracks = items.iter().flat_map(|i| rows(i, "/tracks"));
             songs.extend(tracks.filter_map(|t| text(t, "/title")));
+            page.latest = items
+                .iter()
+                .find(|i| text(i, "/id").is_some_and(|id| id.contains("LatestRelease")))
+                .and_then(|i| latest(i, store));
+        } else if id.contains(".marker.Essentials") {
+            page.essentials.extend(items.iter().filter_map(|i| {
+                let card = i.get("horizontalLockup")?;
+                let r = album(card, store, false)?;
+                let note = text(card, "/subtitle");
+                Some(Essential { id: r.id, title: r.title, note, year: r.year })
+            }));
+        } else if id.contains(".marker.MusicVideos") {
+            page.videos.extend(items.iter().filter_map(|i| text(i, "/titleLinks/0/title")));
+        } else if id.contains(".marker.SimilarArtists") {
+            page.similar.extend(items.iter().filter_map(|i| text(i, "/title")));
         }
     }
-    (distinct(playlists, |r| r.id.clone()), distinct(songs, String::clone), more)
+    page.playlists = distinct(playlists, |r| r.id.clone());
+    page.top_songs = distinct(songs, String::clone);
+    (page, more)
 }
 
 /// Every playlist of the artist: the page's, those behind its "See All", and when Apple cuts that
@@ -331,14 +407,20 @@ fn whole(shown: &mut Vec<Release>, mut read: Vec<Release>) {
 
 /// An artist's page with every shelf whole. `lookup` is the iTunes request that finishes a shelf
 /// Apple cuts short, made by the caller, who paces iTunes. `None` when Apple did not answer.
-pub async fn page<W, F, Fut>(web: &W, url: &str, name: &str, lookup_body: F) -> Option<Page>
+pub async fn page<W, F, Fut>(
+    web: &W,
+    url: &str,
+    name: &str,
+    language: &str,
+    lookup_body: F,
+) -> Option<Page>
 where
     W: Web,
     F: Fn(Request) -> Fut,
     Fut: std::future::Future<Output = Option<String>>,
 {
     let (store, artist_id) = ids(url);
-    let answer = web.send(Request::get(url)).await?;
+    let answer = web.send(Request::get(localized(url, language))).await?;
     // A page Apple no longer serves (404) still has a catalogue in the lookup.
     let gone = answer.status == 404;
     let html = if gone { String::new() } else { answer.ok()? };
@@ -393,13 +475,21 @@ where
         }
         from_lookup(&mut shelves, &short, artist_id, store, name, &bodies);
     }
-    let (mut playlists, top_songs, more) = parse_extras(&html, store);
+    let (mut page, more) = parse_extras(&html, store);
     if more {
         let whole;
-        (playlists, whole) = all_playlists(web, url, name, playlists).await;
+        (page.playlists, whole) = all_playlists(web, url, name, page.playlists).await;
         complete &= whole;
     }
-    Some(Page { shelves, playlists, top_songs, complete })
+    let dated = |id: &str| shelves.own().find(|r| r.id == id).cloned();
+    for e in &mut page.essentials {
+        e.year = e.year.or(dated(&e.id).and_then(|r| r.year));
+    }
+    if let Some(known) = page.latest.as_mut() {
+        known.date = dated(&known.id).and_then(|r| r.date);
+    }
+    page.bio.url = Some(url.to_owned());
+    Some(Page { shelves, complete, ..page })
 }
 
 fn collections(body: &str) -> usize {
@@ -533,5 +623,42 @@ mod tests {
     #[test]
     fn a_page_address_gives_its_store_and_artist() {
         assert_eq!(ids("https://music.apple.com/hn/artist/x/123"), ("hn", "123"));
+    }
+
+    #[test]
+    fn the_rest_of_an_artists_page_is_read() {
+        let album = |id: &str, title: &str| {
+            serde_json::json!({ "contentDescriptor": { "kind": "album",
+                "identifiers": { "storeAdamID": id } }, "titleLinks": [{ "title": title }] })
+        };
+        let mut essential = album("5", "Look Up Child");
+        essential["subtitle"] = "Her best.".into();
+        let mut pinned = album("9", "");
+        pinned["detailText"] =
+            serde_json::json!({ "headline": "30 oct 2026", "title": "Navidad - Single" });
+        let section =
+            |marker: &str, items: Value| serde_json::json!({ "id": marker, "items": items });
+        let data = serde_json::json!({ "data": [{ "data": { "sections": [
+            section("artist-ArtistDetailHeader-1", serde_json::json!([{ "bio": "Una cantante." }])),
+            section("x.marker.shelfgroup.1", serde_json::json!([
+                { "id": "y.marker.selective.LatestReleaseFallback", "featuredContent": pinned },
+                { "tracks": [{ "title": "You Say" }] },
+            ])),
+            section("x.marker.Essentials-1", serde_json::json!([{ "horizontalLockup": essential }])),
+            section("x.marker.MusicVideos-1", serde_json::json!([{ "titleLinks": [{ "title": "Rescue" }] }])),
+            section("x.marker.SimilarArtists-1", serde_json::json!([{ "title": "Mandisa" }])),
+        ] } }] });
+        let html = format!(
+            r#"<html dir="ltr" lang="es-MX"><script type="application/json" id="serialized-server-data">{data}</script>"#
+        );
+        let (page, more) = parse_extras(&html, "us");
+        assert!(!more);
+        assert_eq!(page.bio.bio, Some(("Una cantante.".into(), "es-MX".into())));
+        let latest = page.latest.unwrap();
+        assert_eq!((latest.id.as_str(), latest.year), ("ap:us:9", Some(2026)));
+        assert_eq!(page.essentials[0].id, "ap:us:5");
+        assert_eq!(page.essentials[0].note.as_deref(), Some("Her best."));
+        assert_eq!((page.videos[0].as_str(), page.similar[0].as_str()), ("Rescue", "Mandisa"));
+        assert_eq!(page.top_songs, ["You Say"]);
     }
 }

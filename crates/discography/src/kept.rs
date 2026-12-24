@@ -8,6 +8,7 @@ use futures_util::StreamExt;
 use innertube::{ArtistCarousel, ArtistPage};
 use serde::{Deserialize, Serialize};
 
+use crate::about::Bio;
 use crate::dedupe::with_new;
 use crate::engine::Engine;
 use crate::item::{Artist, Item};
@@ -85,6 +86,8 @@ impl Shelf<'_> {
                 let kept: Kept =
                     text.contains(id).then(|| serde_json::from_str(&text).ok()).flatten()?;
                 let extras = kept.extras.map(|e| e.1).unwrap_or_default();
+                let latest = [extras.side.apple_latest, extras.side.spotify_latest];
+                let latest = latest.into_iter().flatten().map(|l| l.item).collect();
                 let lists = [kept.albums, kept.singles].into_iter().flatten();
                 [
                     extras.albums,
@@ -93,6 +96,7 @@ impl Shelf<'_> {
                     extras.compilations,
                     extras.appears_on,
                     extras.playlists,
+                    latest,
                     kept.opened,
                 ]
                 .into_iter()
@@ -135,6 +139,13 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+/// One of Apple's essential albums, as the page has it, and Apple's line about it.
+#[derive(Clone, Debug, Serialize)]
+pub struct Essential {
+    pub item: innertube::BrowseItem,
+    pub note: Option<String>,
+}
+
 /// An artist's page as it stands: its shelves, and the guest records found for "Appears on".
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -142,7 +153,16 @@ pub struct View {
     /// The popular songs in the order they are really played, in place of the page's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub top_songs: Option<Vec<innertube::SongItem>>,
+    /// The release to pin above the rest, its year as subtitle.
+    pub latest: Option<innertube::BrowseItem>,
+    pub essentials: Vec<Essential>,
     pub sections: Vec<ArtistCarousel>,
+    /// Where among `sections` the "Appears on" shelf goes.
+    pub tail: usize,
+    /// Who the artist is, when YouTube Music doesn't say.
+    pub bio: Option<Bio>,
+    /// Everyone was asked for it.
+    pub bio_settled: bool,
     pub appears_on: Vec<innertube::BrowseItem>,
     /// There are guest records left to look for.
     pub more_guests: bool,
@@ -164,9 +184,26 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         {
             self.note(list);
         }
+        let side = &extras.side;
+        for pinned in [&side.apple_latest, &side.spotify_latest].into_iter().flatten() {
+            self.note(std::slice::from_ref(&pinned.item));
+        }
+        let layout = self.merge(&artist.id, page, extras, labels);
+        let latest = layout.latest.map(|i| {
+            let year = i.year.map(|y| y.to_string());
+            Item { subtitle: year.or(i.subtitle.clone()), ..i }.to_browse()
+        });
+        let essentials = layout.essentials.into_iter();
         View {
             top_songs: extras.top_songs(page),
-            sections: self.merge(&artist.id, page, extras, labels),
+            latest,
+            essentials: essentials
+                .map(|(item, note)| Essential { item: item.to_browse(), note })
+                .collect(),
+            sections: layout.sections,
+            tail: layout.tail,
+            bio: side.bio.clone(),
+            bio_settled: side.bio_settled,
             appears_on: extras.appears_on.iter().map(Item::to_browse).collect(),
             more_guests: !extras.guests_left.is_empty(),
         }
@@ -198,6 +235,9 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             if age < RETRY || (extras.complete && age < DAY) {
                 return;
             }
+        } else {
+            // The page alone already says which release is the latest.
+            emit(self.view(artist, page, &Extras::default(), labels));
         }
         let show = |e: &Extras| {
             emit(self.view(artist, page, &e.clone().over(earlier.clone()), labels));

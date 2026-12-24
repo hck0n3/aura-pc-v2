@@ -43,7 +43,10 @@ impl Web for reqwest::Client {
             Some(body) => self.post(&r.url).header("Content-Type", "application/json").body(body),
             None => self.get(&r.url),
         };
-        b = b.header("User-Agent", UA).timeout(Duration::from_secs(15));
+        b = b.timeout(Duration::from_secs(15));
+        if !r.headers.iter().any(|(name, _)| *name == "User-Agent") {
+            b = b.header("User-Agent", UA);
+        }
         for (name, value) in r.headers {
             b = b.header(name, value);
         }

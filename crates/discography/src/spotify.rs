@@ -49,6 +49,10 @@ pub struct Info {
     pub this_is: Option<Release>,
     /// Playlists that include the artist.
     pub included_in: Vec<Release>,
+    /// What it says of the artist, as HTML.
+    pub biography: Option<String>,
+    /// The names of the artists it calls similar.
+    pub similar: Vec<String>,
     pub complete: bool,
 }
 
@@ -155,6 +159,11 @@ pub async fn info(web: &impl Web, token: &Token, artist: &str) -> Option<Info> {
         top_tracks,
         this_is,
         included_in,
+        biography: text(union, "/profile/biography/text"),
+        similar: rows(union, "/relatedContent/relatedArtists/items")
+            .iter()
+            .filter_map(|a| text(a, "/profile/name"))
+            .collect(),
         complete: whole && whole_guests,
     })
 }

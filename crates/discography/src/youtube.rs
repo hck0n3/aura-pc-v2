@@ -21,6 +21,12 @@ pub trait Catalog: Send + Sync {
     /// More of the same search than [`Self::songs`] reads.
     fn many_songs(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
     fn videos(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
+    /// [`Self::videos`] without users' uploads, each with whether it is an official music video.
+    fn official_videos(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Option<Vec<(SongItem, bool)>>> + Send;
+    fn artists(&self, query: &str) -> impl Future<Output = Option<Vec<Item>>> + Send;
     fn album(&self, id: &str) -> impl Future<Output = Option<AlbumRead>> + Send;
     fn playlist(&self, id: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
     fn grid(
@@ -56,6 +62,15 @@ impl Catalog for YouTube<'_> {
 
     async fn videos(&self, query: &str) -> Option<Vec<SongItem>> {
         Some(self.it.search_videos(self.client, query).await.ok()?.items)
+    }
+
+    async fn official_videos(&self, query: &str) -> Option<Vec<(SongItem, bool)>> {
+        self.it.search_official_videos(self.client, query).await.ok()
+    }
+
+    async fn artists(&self, query: &str) -> Option<Vec<Item>> {
+        let found = self.it.search_cards(self.client, query, "artists").await.ok()?;
+        Some(found.iter().filter(|b| b.kind == "artist").map(Item::card).collect())
     }
 
     async fn album(&self, id: &str) -> Option<AlbumRead> {

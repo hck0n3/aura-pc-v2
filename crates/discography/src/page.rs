@@ -15,11 +15,15 @@ use crate::accept::*;
 use crate::apple::{artist_pages, artist_search, Page, Shelves};
 use crate::engine::{within, Engine, STORE_WAIT};
 use crate::item::{Artist, Item};
+use crate::itunes::Hit;
+use crate::latest::Candidate;
 use crate::list::is_marked;
 use crate::lists::Ranked;
 use crate::memory::Facts;
 use crate::quality::{is_complete, Quality};
 use crate::release::{distinct, Release, Track};
+use crate::side::Side;
+use crate::spotify::Info;
 use crate::stores::{combine, Sources};
 use crate::titles::*;
 use crate::web::Web;
@@ -55,6 +59,9 @@ pub struct Extras {
     pub playlists: Vec<Item>,
     /// The artist's most played songs, in order.
     pub ranked: Vec<Ranked>,
+    /// Which card is which of Apple's releases, by its id there.
+    pub stands: HashMap<String, String>,
+    pub side: Side,
     /// Every store and every search answered.
     pub complete: bool,
 }
@@ -93,6 +100,10 @@ impl Extras {
         if self.ranked.is_empty() {
             self.ranked = earlier.ranked;
         }
+        for (id, card) in earlier.stands {
+            self.stands.entry(id).or_insert(card);
+        }
+        self.side = self.side.over(earlier.side);
         for (id, item) in earlier.editions {
             self.editions.entry(id).or_insert(item);
         }
@@ -195,15 +206,19 @@ pub fn facts(page: &ArtistPage) -> Facts {
 
 // --- finding the releases ----------------------------------------------------------------------
 
-struct Run<'a> {
-    artist: &'a Artist,
-    cut: AtomicBool,
+pub(crate) struct Run<'a> {
+    pub artist: &'a Artist,
+    pub cut: AtomicBool,
     failures: AtomicUsize,
 }
 
-impl Run<'_> {
+impl<'a> Run<'a> {
+    pub fn new(artist: &'a Artist) -> Self {
+        Self { artist, cut: AtomicBool::new(false), failures: AtomicUsize::new(0) }
+    }
+
     /// `v` counted: past [`MAX_FAILURES`] in a row nothing more is asked.
-    fn note<T>(&self, v: Option<T>) -> Option<T> {
+    pub fn note<T>(&self, v: Option<T>) -> Option<T> {
         match v {
             Some(_) => self.failures.store(0, Ordering::Relaxed),
             None => {
@@ -214,7 +229,7 @@ impl Run<'_> {
         v
     }
 
-    fn down(&self) -> bool {
+    pub fn down(&self) -> bool {
         let down = self.failures.load(Ordering::Relaxed) >= MAX_FAILURES;
         if down {
             self.cut.store(true, Ordering::Relaxed);
@@ -237,7 +252,8 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
 
     /// The artist's page on Apple Music, when its titles prove it is theirs.
     async fn apple(&self, artist: &Artist, own: &[String], cut: &AtomicBool) -> Page {
-        if let Some(known) = self.memory.apple.get(&artist.id) {
+        let key = format!("{}|{}", artist.id, self.language);
+        if let Some(known) = self.memory.apple.get(&key) {
             return known;
         }
         let fail = || cut.store(true, Ordering::Relaxed);
@@ -267,7 +283,9 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         for url in pages.iter().take(1 + NAMESAKE_PAGES) {
             let lookup =
                 |r| async move { self.memory.itunes(self.web, r).await.and_then(|a| a.ok()) };
-            let Some(page) = crate::apple::page(self.web, url, &artist.name, lookup).await else {
+            let Some(page) =
+                crate::apple::page(self.web, url, &artist.name, self.language, lookup).await
+            else {
                 answered = false;
                 break;
             };
@@ -279,7 +297,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             );
             if his {
                 if page.complete {
-                    self.memory.apple.put(&artist.id, page.clone());
+                    self.memory.apple.put(&key, page.clone());
                 } else {
                     fail();
                 }
@@ -287,7 +305,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             }
         }
         if answered {
-            self.memory.apple.put(&artist.id, Page { complete: true, ..Page::default() });
+            self.memory.apple.put(&key, Page { complete: true, ..Page::default() });
         } else {
             fail();
         }
@@ -303,7 +321,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         guests: &[Item],
         progress: &(dyn Fn(&Extras) + Send + Sync),
     ) -> Extras {
-        let run = Run { artist, cut: AtomicBool::new(false), failures: AtomicUsize::new(0) };
+        let run = Run::new(artist);
         let mut known = facts(page);
         let on_page = known.releases.clone();
         let catalog = self.own_catalog(page).await;
@@ -320,38 +338,71 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         if spotify.as_ref().is_none_or(|s| !s.complete) || deezer.is_none() {
             run.cut.store(true, Ordering::Relaxed);
         }
-        let spotify = spotify.unwrap_or_default();
-        let theirs = Self::proven(spotify.releases, &own, &artist.name);
+        let mut spotify = spotify.unwrap_or_default();
+        let theirs = Self::proven(std::mem::take(&mut spotify.releases), &own, &artist.name);
         let mut lists: Vec<Release> = Vec::new();
         if !theirs.is_empty() {
-            lists.extend(spotify.this_is);
+            lists.extend(spotify.this_is.clone());
         }
-        lists.extend(apple.playlists);
+        lists.extend(apple.playlists.iter().cloned());
         if !theirs.is_empty() {
-            lists.extend(spotify.included_in);
+            lists.extend(spotify.included_in.iter().cloned());
         }
         let playlists: Vec<Item> = lists.iter().map(crate::lists::card).collect();
         let popular = if theirs.is_empty() || spotify.top_tracks.is_empty() {
             let by = |title| Track { title, artists: vec![artist.name.clone()], ms: None };
-            apple.top_songs.into_iter().map(by).collect()
+            apple.top_songs.iter().cloned().map(by).collect()
         } else {
-            spotify.top_tracks
+            spotify.top_tracks.clone()
         };
         let ranked = self.ranking(page, popular).await;
-        let with_lists =
-            |e: Extras| Extras { playlists: playlists.clone(), ranked: ranked.clone(), ..e };
-        let progress = |e: &Extras| progress(&with_lists(e.clone()));
+        let side = Mutex::new(Side::default());
+        let main = Mutex::new(Extras::default());
+        let all = || Extras {
+            playlists: playlists.clone(),
+            ranked: ranked.clone(),
+            side: side.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            ..main.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        };
+        let found = |e: &Extras| {
+            main.lock().unwrap_or_else(|e| e.into_inner()).clone_from(e);
+            progress(&all());
+        };
+        let note = |change: &dyn Fn(&mut Side)| {
+            change(&mut side.lock().unwrap_or_else(|e| e.into_inner()));
+            progress(&all());
+        };
         let stores = combine(
             Sources {
-                apple: apple.shelves,
-                spotify_guests: if theirs.is_empty() { Vec::new() } else { spotify.appears_on },
-                spotify: theirs,
+                apple: apple.shelves.clone(),
+                spotify_guests: if theirs.is_empty() {
+                    Vec::new()
+                } else {
+                    std::mem::take(&mut spotify.appears_on)
+                },
+                spotify: theirs.clone(),
                 deezer: Self::proven(deezer.unwrap_or_default(), &own, &artist.name),
             },
             &artist.name,
         );
-        let found = self.resolve(&run, &stores, &on_page, &catalog, page, guests, &progress).await;
-        with_lists(found)
+        // A namesake's words and friends are not the artist's.
+        let spotify = if theirs.is_empty() { Info::default() } else { spotify };
+        let spotify = Info { releases: theirs, ..spotify };
+        let (releases, ()) = tokio::join!(
+            self.resolve(&run, &stores, &on_page, &catalog, page, guests, &found),
+            self.side(&run, page, &apple, &spotify, &note),
+        );
+        let complete = !run.cut.load(Ordering::Relaxed);
+        let side = std::mem::take(&mut *side.lock().unwrap_or_else(|e| e.into_inner()));
+        tracing::info!(
+            videos = side.videos.len(),
+            similar = side.similar.len(),
+            essentials = side.essentials.len(),
+            bio = side.bio.is_some(),
+            complete,
+            "completed the rest of an artist page"
+        );
+        Extras { playlists, ranked, side, complete, ..releases }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -417,13 +468,19 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 live: distinct(live, |i| i.id.clone()),
                 compilations: pick(&compilations, true),
                 appears_on: guests_only(appears_on, on_page, catalog, stores, &found),
-                playlists: Vec::new(),
-                ranked: Vec::new(),
                 guests_left: Vec::new(),
+                stands: stores
+                    .own()
+                    .filter(|r| r.store() == "ap")
+                    .filter_map(|r| {
+                        let card = shown(r).or_else(|| found.get(&r.id))?;
+                        Some((r.id.clone(), card.id.clone()))
+                    })
+                    .collect(),
                 album_order: order(&stores.albums),
                 single_order: order(&stores.singles),
                 editions: editions.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                complete: false,
+                ..Extras::default()
             }
         };
 
@@ -565,7 +622,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
 
     /// The album `pick` chooses among what `query` finds, asked once per release. The outer `None`:
     /// not answered.
-    async fn matched(
+    pub(crate) async fn matched(
         &self,
         run: &Run<'_>,
         key: &str,
@@ -599,7 +656,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         left: Vec<Release>,
         progress: &(dyn Fn(Vec<Item>) + Send + Sync),
     ) -> bool {
-        let run = Run { artist, cut: AtomicBool::new(false), failures: AtomicUsize::new(0) };
+        let run = Run::new(artist);
         let run = &run;
         futures_util::stream::iter(left)
             .map(|r| async move { self.guest(run, &r).await.flatten() })
@@ -631,7 +688,12 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
 
     /// A release with no album: built from its official songs, else a playlist that holds it, else
     /// built from uploads.
-    async fn fallback(&self, run: &Run<'_>, r: &Release, playlists: bool) -> Option<Item> {
+    pub(crate) async fn fallback(
+        &self,
+        run: &Run<'_>,
+        r: &Release,
+        playlists: bool,
+    ) -> Option<Item> {
         let key = format!("{}|fallback|{}", run.artist.id, r.id);
         if let Some(known) = self.memory.matches.get(&key) {
             return known;
@@ -766,29 +828,36 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         Some(found)
     }
 
-    /// How long the artist's releases are, from the iTunes catalogues proven theirs.
+    /// How long the artist's releases are.
     async fn counts(&self, artist: &Artist, cut: &AtomicBool) -> TrackCounts {
+        let hits = self.hits(artist, cut).await;
+        TrackCounts::of(hits.iter().map(|h| (h.title.as_str(), h.tracks)))
+    }
+
+    /// The iTunes catalogues proven the artist's.
+    pub(crate) async fn hits(&self, artist: &Artist, cut: &AtomicBool) -> Vec<Hit> {
         let own = self.memory.facts.get(&artist.id).unwrap_or_default().titles();
         let mut hits = Vec::new();
         for store in self.stores() {
             let read = within(STORE_WAIT, cut, self.catalogue(&artist.name, &store)).await;
             hits.extend(read.unwrap_or_default());
         }
-        let hits = crate::itunes::proven(hits, &own, &artist.name);
-        TrackCounts::of(hits.iter().map(|h| (h.title.as_str(), h.tracks)))
+        crate::itunes::proven(hits, &own, &artist.name)
     }
 
     // --- drawing it ----------------------------------------------------------------------------
 
-    /// The page's shelves with `extras` in them.
+    /// The page with `extras` in it, its shelves in the order of Apple Music's page.
     pub fn merge(
         &self,
         artist: &str,
         page: &ArtistPage,
         extras: &Extras,
         labels: &Labels,
-    ) -> Vec<ArtistCarousel> {
-        let kinds = shelves_of(&page.sections);
+    ) -> Layout {
+        let mut sections = page.sections.clone();
+        crate::videos::official_only(&mut sections, &page.user_videos);
+        let kinds = shelves_of(&sections);
         let hidden = self
             .memory
             .facts
@@ -806,8 +875,8 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             .map(Item::release_key)
             .collect();
         let mut out: Vec<(Shelf, ArtistCarousel)> = Vec::new();
-        for (section, kind) in page.sections.iter().zip(kinds) {
-            let mut s = section.clone();
+        for (section, kind) in sections.into_iter().zip(kinds) {
+            let mut s = section;
             if !is_guest_title(&s.title) {
                 let moves = matches!(kind, Shelf::Albums | Shelf::Singles | Shelf::Other);
                 s.items.retain(|i| {
@@ -874,9 +943,116 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             }
             section.items = all.iter().map(Item::to_browse).collect();
         }
+        let own: Vec<(Shelf, Vec<Item>)> = out
+            .iter()
+            .filter(|(k, _)| *k != Shelf::Other)
+            .map(|(k, s)| (*k, s.items.iter().map(Item::card).collect()))
+            .collect();
+        let ranks: HashMap<String, usize> =
+            out.iter().map(|(k, s)| (s.title.clone(), rank(*k, s))).collect();
         let mut out: Vec<ArtistCarousel> = out.into_iter().map(|(_, s)| s).collect();
-        crate::lists::place(&mut out, &extras.playlists, page.name.as_deref(), &labels.playlists);
-        out
+        let name = page.name.as_deref();
+        gather_playlists(&mut out, &labels.playlists);
+        crate::lists::place(&mut out, &extras.playlists, name, &labels.playlists);
+        let artist = name.unwrap_or_default();
+        crate::videos::place(&mut out, &extras.side.videos, artist, &labels.videos);
+        crate::side::place_similar(&mut out, &extras.side.similar, &labels.similar);
+        let rank_of = |s: &ArtistCarousel| {
+            ranks.get(&s.title).copied().unwrap_or_else(|| rank(Shelf::Other, s))
+        };
+        out.sort_by_key(rank_of);
+        let tail = out.iter().position(|s| rank_of(s) > GUEST_RANK).unwrap_or(out.len());
+
+        let candidates: Vec<Candidate> = own
+            .iter()
+            .flat_map(|(k, items)| {
+                items.iter().enumerate().map(|(at, i)| Candidate {
+                    item: i.clone(),
+                    singles_shelf: *k == Shelf::Singles,
+                    at,
+                })
+            })
+            // One built from its songs is there because a store lists it: the store says when.
+            .filter(|c| c.item.is_album() && !c.item.id.starts_with("AURA-"))
+            .collect();
+        let side = &extras.side;
+        let latest = crate::latest::pick(
+            &candidates,
+            &side.dates,
+            [side.apple_latest.as_ref(), side.spotify_latest.as_ref()],
+        );
+        let all: Vec<Item> = own.iter().flat_map(|(_, items)| items).cloned().collect();
+        let albums = own.iter().find(|(k, _)| *k == Shelf::Albums).map_or(&[][..], |(_, l)| l);
+        let essentials = crate::latest::essentials(&side.essentials, &extras.stands, &all, albums);
+        Layout { sections: out, tail, latest, essentials }
+    }
+}
+
+/// An artist's page as it is drawn.
+pub struct Layout {
+    pub sections: Vec<ArtistCarousel>,
+    /// Where among `sections` the "Appears on" shelf goes.
+    pub tail: usize,
+    pub latest: Option<Item>,
+    /// Apple's essential albums and its line about each.
+    pub essentials: Vec<(Item, Option<String>)>,
+}
+
+const GUEST_RANK: usize = 9;
+
+/// A shelf's place on the page (`appleArtistSectionRank`), after the songs, the latest release and
+/// the essential albums.
+fn rank(kind: Shelf, s: &ArtistCarousel) -> usize {
+    let all = |kind| s.items.iter().all(|i| i.kind == kind);
+    match kind {
+        Shelf::Albums => 3,
+        Shelf::Singles => 4,
+        Shelf::Live => 7,
+        Shelf::Compilations => 8,
+        Shelf::Other if crate::videos::is_live_videos(s) => 7,
+        Shelf::Other if crate::videos::is_music_videos(s) => 5,
+        Shelf::Other if is_guest_title(&s.title) => GUEST_RANK,
+        Shelf::Other if all("playlist") => 6,
+        Shelf::Other if all("artist") => 10,
+        Shelf::Other => 50,
+    }
+}
+
+/// Put the playlists of the guest shelves ("Featured on") with the artist's, on one shelf
+/// (`coalesceArtistPlaylistsAndAppearsOn`).
+fn gather_playlists(sections: &mut Vec<ArtistCarousel>, title: &str) {
+    let is_list = |i: &innertube::BrowseItem| i.kind == "playlist" && !i.id.starts_with("MPSP");
+    let mut lists = Vec::new();
+    let mut more = None;
+    for s in sections.iter_mut().filter(|s| is_guest_title(&s.title)) {
+        let (moved, kept) = std::mem::take(&mut s.items).into_iter().partition(is_list);
+        s.items = kept;
+        if s.items.is_empty() && more.is_none() {
+            more = s.more_browse_id.take().map(|id| (id, s.more_params.take()));
+        }
+        lists.extend::<Vec<_>>(moved);
+    }
+    if lists.is_empty() {
+        return;
+    }
+    sections.retain(|s| !s.items.is_empty());
+    let mine =
+        sections.iter().position(|s| !is_guest_title(&s.title) && s.items.iter().all(is_list));
+    let at = mine.unwrap_or_else(|| {
+        sections.push(ArtistCarousel {
+            title: title.to_owned(),
+            items: Vec::new(),
+            more_browse_id: None,
+            more_params: None,
+        });
+        sections.len() - 1
+    });
+    let shelf = &mut sections[at];
+    lists.retain(|l| !shelf.items.iter().any(|i| i.id == l.id));
+    shelf.items.extend(lists);
+    if let (None, Some((id, params))) = (&shelf.more_browse_id, more) {
+        shelf.more_browse_id = Some(id);
+        shelf.more_params = params;
     }
 }
 
@@ -888,6 +1064,8 @@ pub struct Labels {
     pub live: String,
     pub compilations: String,
     pub playlists: String,
+    pub videos: String,
+    pub similar: String,
 }
 
 /// Guest records without the artist's own releases among them.

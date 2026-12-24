@@ -78,6 +78,8 @@ pub struct Memory {
     pub matches: Memo<Option<Item>>,
     /// The song each built track plays.
     pub songs: Memo<Option<innertube::SongItem>>,
+    /// Texts translated for the user, by language and text.
+    pub translations: Memo<Option<crate::about::Translation>>,
     pub token: Token,
     itunes: tokio::sync::Mutex<Option<Instant>>,
 }
@@ -98,6 +100,7 @@ impl Default for Memory {
             cards: Memo::new(5_000),
             matches: Memo::new(3_000),
             songs: Memo::new(3_000),
+            translations: Memo::new(100),
             token: Token::default(),
             itunes: tokio::sync::Mutex::new(None),
         }

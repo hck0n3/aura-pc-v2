@@ -2,7 +2,7 @@
 // touches YouTube; everything here is a Tauri command or event payload.
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { t } from './i18n.svelte';
+import { currentLocale, t } from './i18n.svelte';
 
 /** How the signed-in user rated a track (innertube `Rating`). The three states are mutually
  *  exclusive: liking a disliked track clears the dislike, and vice versa. */
@@ -985,13 +985,33 @@ export const getArtistAppearsOn = (id: string, songsId: string) =>
 export interface Discography {
 	/** The popular songs in the order they are really played, in place of the page's. */
 	topSongs?: SongItem[];
+	/** The release to pin above the rest, its year as subtitle. */
+	latest: BrowseItem | null;
+	/** Apple Music's essential albums that the page has, with its line about each. */
+	essentials: { item: BrowseItem; note: string | null }[];
 	/** The page's shelves, in place of its own. */
 	sections: ArtistPage['sections'];
+	/** Where among `sections` the "Appears on" shelf goes. */
+	tail: number;
+	/** Who the artist is, when YouTube Music doesn't say. */
+	bio: ArtistBio | null;
+	/** Every source was asked for it. */
+	bioSettled: boolean;
 	/** Guest records to add after the ones "Appears on" already shows. */
 	appearsOn: BrowseItem[];
 	/** There are guest records left, for `completeGuests`. */
 	moreGuests: boolean;
 }
+
+/** What another source says of an artist. */
+export interface ArtistBio {
+	text: string;
+	source: 'wikipedia' | 'apple' | 'spotify';
+	language: string | null;
+}
+/** `text` in the app's language; null when it already is in it. `from` is its own, if known. */
+export const translateAbout = (text: string, language: string, from?: string | null) =>
+	invoke<{ text: string; from: string } | null>('translate_about', { text, language, from });
 
 /** The user's country, which picks the store whose catalogue is read ("es-HN" is "HN"). */
 const region = () => {
@@ -1016,7 +1036,13 @@ function completing<T>(command: string, args: object, onfound: (found: T) => voi
 	found.onmessage = (m) => {
 		if (on) onfound(m);
 	};
-	const done = invoke<void>(command, { ...args, run, region: region(), found });
+	const done = invoke<void>(command, {
+		...args,
+		run,
+		region: region(),
+		language: currentLocale.id,
+		found
+	});
 	return {
 		done,
 		stop: () => {
@@ -1030,7 +1056,10 @@ function completing<T>(command: string, args: object, onfound: (found: T) => voi
 export const completeArtist = (
 	id: string,
 	guests: BrowseItem[],
-	labels: { albums: string; singles: string; live: string; compilations: string; playlists: string },
+	labels: Record<
+		'albums' | 'singles' | 'live' | 'compilations' | 'playlists' | 'videos' | 'similar',
+		string
+	>,
 	onfound: (found: Discography) => void
 ) => completing('complete_artist', { id, guests, labels }, onfound);
 /** Look for the guest records `completeArtist` left. Each batch is of new ones only. */

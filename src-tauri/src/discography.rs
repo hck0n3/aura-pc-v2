@@ -10,6 +10,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
+use ::discography::about::{translate, Translation};
 use ::discography::build::PREFIX;
 use ::discography::engine::Engine;
 use ::discography::item::{Artist, Item};
@@ -18,6 +19,7 @@ use ::discography::list::Ask;
 use ::discography::lists::{Listed, PREFIX as LIST_PREFIX};
 use ::discography::memory::Memory;
 use ::discography::page::{facts, is_singles_shelf, Labels};
+use ::discography::videos::is_official_title;
 use ::discography::youtube::YouTube;
 use innertube::models::metadata::ArtistRun;
 use innertube::{AlbumPage, ArtistPage, BrowseItem, PlaylistContinuation, PlaylistPage, SongItem};
@@ -86,6 +88,11 @@ pub struct Card {
     artist_runs: Vec<ArtistRun>,
     #[serde(default)]
     explicit: bool,
+    #[serde(default)]
+    is_video: bool,
+    duration: Option<String>,
+    album_id: Option<String>,
+    play_count: Option<String>,
 }
 
 impl From<Card> for Item {
@@ -101,11 +108,11 @@ impl From<Card> for Item {
             title: c.title,
             subtitle: c.subtitle,
             thumbnail: c.thumbnail,
-            duration: None,
-            album_id: None,
+            duration: c.duration,
+            album_id: c.album_id,
             artist_runs: c.artist_runs,
-            play_count: None,
-            is_video: false,
+            play_count: c.play_count,
+            is_video: c.is_video,
             is_upload: false,
             explicit: c.explicit,
         })
@@ -136,6 +143,31 @@ fn country(region: &str) -> String {
     }
 }
 
+/// A language tag as the web writes it ("pt-BR"), from the app's own ("pt_BR").
+fn tag(language: &str) -> String {
+    let tag = language.trim().replace('_', "-");
+    if !tag.is_empty() && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        tag
+    } else {
+        "en".to_owned()
+    }
+}
+
+/// `view` without what the user's settings hide: it may have been kept before they were changed.
+fn screened(mut view: View, it: &innertube::InnerTube) -> View {
+    let (mut n, mut before) = (0, 0);
+    let tail = view.tail;
+    view.sections.retain_mut(|s| {
+        s.items.retain(|i| it.may_show(i));
+        let gone = s.items.is_empty();
+        before += usize::from(gone && n < tail);
+        n += 1;
+        !gone
+    });
+    view.tail = tail - before;
+    view
+}
+
 async fn page_of(state: &Arc<AppState>, id: &str) -> Result<ArtistPage, String> {
     if let Some(page) = MEMORY.pages.get(id) {
         return Ok(page);
@@ -163,26 +195,51 @@ pub async fn complete_artist(
     guests: Vec<Card>,
     labels: Labels,
     region: String,
+    language: String,
     found: Channel<View>,
 ) -> Result<(), String> {
     let state = state.inner().clone();
     until_stopped(run, move || async move {
         let page = page_of(&state, &id).await?;
         let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
-        let region = country(&region);
-        let engine =
-            Engine { yt: &yt, web: crate::http::client(), memory: &*MEMORY, region: &region };
+        let (region, language) = (country(&region), tag(&language));
+        let engine = Engine {
+            yt: &yt,
+            web: crate::http::client(),
+            memory: &*MEMORY,
+            region: &region,
+            language: &language,
+        };
         let artist = Artist::new(&id, page.name.as_deref().unwrap_or_default());
         let guests: Vec<Item> = guests.into_iter().map(Item::from).collect();
         let folder = folder(&app);
         engine
             .open_page(&Shelf(&folder), &artist, &page, &guests, &labels, &|view| {
-                let _ = found.send(view);
+                let _ = found.send(screened(view, &state.it));
             })
             .await;
         Ok(())
     })
     .await
+}
+
+/// `text` in the app's language, `None` when it already is in it. `from` is its language, if known.
+#[tauri::command]
+pub async fn translate_about(
+    text: String,
+    language: String,
+    from: Option<String>,
+) -> Result<Option<Translation>, String> {
+    let language = tag(&language);
+    let key = format!("{language}|{text}");
+    if let Some(known) = MEMORY.translations.get(&key) {
+        return Ok(known);
+    }
+    let done = translate(crate::http::client(), &text, &language, from.as_deref())
+        .await
+        .ok_or("Could not translate this text.")?;
+    MEMORY.translations.put(&key, done.clone());
+    Ok(done)
 }
 
 /// Look for the guest records the page left for its "See all".
@@ -193,15 +250,21 @@ pub async fn complete_guests(
     run: String,
     id: String,
     region: String,
+    language: String,
     found: Channel<Vec<BrowseItem>>,
 ) -> Result<(), String> {
     let state = state.inner().clone();
     until_stopped(run, move || async move {
         let page = page_of(&state, &id).await?;
         let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
-        let region = country(&region);
-        let engine =
-            Engine { yt: &yt, web: crate::http::client(), memory: &*MEMORY, region: &region };
+        let (region, language) = (country(&region), tag(&language));
+        let engine = Engine {
+            yt: &yt,
+            web: crate::http::client(),
+            memory: &*MEMORY,
+            region: &region,
+            language: &language,
+        };
         let artist = Artist::new(&id, page.name.as_deref().unwrap_or_default());
         let folder = folder(&app);
         engine
@@ -226,9 +289,17 @@ pub async fn complete_list(
     title: String,
     base: Vec<Card>,
     region: String,
+    language: String,
     found: Channel<Vec<BrowseItem>>,
 ) -> Result<(), String> {
     let base: Vec<Item> = base.into_iter().map(Item::from).collect();
+    if !base.is_empty() && base.iter().all(|i| i.is_video) {
+        // The list behind the videos holds the same lyric videos and audio uploads the shelf did.
+        let official: Vec<Item> =
+            base.into_iter().filter(|i| is_official_title(&i.title)).collect();
+        let _ = found.send(cards(&official));
+        return Ok(());
+    }
     if base.is_empty() || !base.iter().all(Item::is_album) {
         return Ok(());
     }
@@ -239,9 +310,14 @@ pub async fn complete_list(
             MEMORY.facts.put(&id, facts(&page));
         }
         let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
-        let region = country(&region);
-        let engine =
-            Engine { yt: &yt, web: crate::http::client(), memory: &*MEMORY, region: &region };
+        let (region, language) = (country(&region), tag(&language));
+        let engine = Engine {
+            yt: &yt,
+            web: crate::http::client(),
+            memory: &*MEMORY,
+            region: &region,
+            language: &language,
+        };
         let ask = Ask {
             artist: Artist::new(&id, page.name.as_deref().unwrap_or_default()),
             singles: is_singles_shelf(&page.sections, &title),
@@ -278,7 +354,13 @@ pub async fn missing_songs(
     aside(move || async move {
         let page = page_of(&state, &id).await?;
         let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
-        let engine = Engine { yt: &yt, web: crate::http::client(), memory: &*MEMORY, region: "us" };
+        let engine = Engine {
+            yt: &yt,
+            web: crate::http::client(),
+            memory: &*MEMORY,
+            region: "us",
+            language: "en",
+        };
         let artist = Artist::new(&id, page.name.as_deref().unwrap_or_default());
         let mut songs = engine.missing_songs(&artist, &listed).await.unwrap_or_default();
         let video = crate::state::wants_video(&state.db);
@@ -335,7 +417,13 @@ async fn list_page(state: &Arc<AppState>, token: String) -> Result<PlaylistConti
         let (id, at) = token.rsplit_once('#').ok_or_else(bad)?;
         let at: usize = at.parse().map_err(|_| bad())?;
         let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
-        let engine = Engine { yt: &yt, web: crate::http::client(), memory: &*MEMORY, region: "us" };
+        let engine = Engine {
+            yt: &yt,
+            web: crate::http::client(),
+            memory: &*MEMORY,
+            region: "us",
+            language: "en",
+        };
         let store_id = id.strip_prefix(LIST_PREFIX).ok_or_else(bad)?;
         let (mut items, next) = engine.list_page(store_id, at).await.ok_or_else(bad)?;
         let video = crate::state::wants_video(&state.db);
@@ -361,7 +449,13 @@ pub async fn album_page(
         by.map_or("", |r| r.text.as_str()),
     );
     let yt = YouTube { it: &state.it, client: metadata_client(state)? };
-    let engine = Engine { yt: &yt, web: crate::http::client(), memory: &*MEMORY, region: "us" };
+    let engine = Engine {
+        yt: &yt,
+        web: crate::http::client(),
+        memory: &*MEMORY,
+        region: "us",
+        language: "en",
+    };
     let store_id = id.strip_prefix(PREFIX).unwrap_or(id);
     let mut items = engine.songs_of(store_id, &artist).await.ok_or("Could not load this album.")?;
     let video = crate::state::wants_video(&state.db);
@@ -397,6 +491,14 @@ mod tests {
         assert_eq!(country("HN"), "hn");
         assert_eq!(country("419"), "us");
         assert_eq!(country(""), "us");
+    }
+
+    #[test]
+    fn the_apps_language_is_written_as_the_web_does() {
+        assert_eq!(tag("pt_BR"), "pt-BR");
+        assert_eq!(tag("es"), "es");
+        assert_eq!(tag("es&x=1"), "en");
+        assert_eq!(tag(""), "en");
     }
 
     #[test]

@@ -1495,6 +1495,7 @@ pub fn run() {
             discography::complete_list,
             discography::missing_songs,
             discography::stop_completing,
+            discography::translate_about,
             commands::get_artist_appears_on,
             commands::get_browse_grid,
             commands::get_moods,

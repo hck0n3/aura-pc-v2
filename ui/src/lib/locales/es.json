@@ -230,7 +230,17 @@
 		"shelf_singles": "Sencillos y EP",
 		"shelf_live": "Álbumes en vivo",
 		"shelf_compilations": "Recopilaciones",
-		"shelf_playlists": "Listas"
+		"shelf_playlists": "Listas",
+		"shelf_videos": "Videos musicales",
+		"shelf_similar": "A los fans también les podría interesar",
+		"latest_release": "Último lanzamiento",
+		"essential_albums": "Álbumes imprescindibles",
+		"bio_source": "Fuente: {source}",
+		"translated_from": "Traducido del {language}",
+		"show_original": "Ver original",
+		"show_translation": "Ver traducción",
+		"about": "{name} es un artista musical.",
+		"about_songs": "{name} es un artista musical. Canciones populares: {songs}."
 	},
 	"library": {
 		"title": "Biblioteca",

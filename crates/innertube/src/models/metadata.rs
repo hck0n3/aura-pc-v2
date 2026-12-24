@@ -166,6 +166,23 @@ pub(crate) const AUDIO_TRACK_TYPE: &str = "MUSIC_VIDEO_TYPE_ATV";
 /// video mode on a track that has no video at all. Issue #71.
 pub(crate) const UPLOADED_TRACK_TYPE: &str = "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK";
 
+/// The artist's own music video, and a video a user uploaded.
+pub(crate) const OFFICIAL_VIDEO_TYPE: &str = "MUSIC_VIDEO_TYPE_OMV";
+pub(crate) const USER_VIDEO_TYPE: &str = "MUSIC_VIDEO_TYPE_UGC";
+
+/// The ids `root` links to as videos of type `kind`.
+pub(crate) fn videos_of_type(root: &Value, kind: &str) -> Vec<String> {
+    find_all(root, "watchEndpoint")
+        .into_iter()
+        .filter(|e| {
+            e.pointer("/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType")
+                .and_then(Value::as_str)
+                == Some(kind)
+        })
+        .filter_map(|e| e.get("videoId")?.as_str().map(str::to_owned))
+        .collect()
+}
+
 /// A podcast episode. Still a "video" to [`is_video_type`]: a video podcast has a picture.
 pub(crate) const PODCAST_EPISODE_TYPE: &str = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE";
 
