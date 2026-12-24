@@ -3,6 +3,8 @@
 
     python3 scripts/reco-parity/run.py ../aura-hi-res-v2 /path/to/kotlinc crates/reco/tests/parity.txt
 
+The questions of engine_parity.rs (the smart queue) are answered next to it, in engine_parity.txt.
+
 Needs Java and a Kotlin compiler (https://github.com/JetBrains/kotlin/releases). The app itself is not built:
 only its pure files are, next to small stand-ins for the Android classes they name (stubs.txt). A last
 argument of 1.0 writes every answer instead of a sample; point AURA_PARITY at that file for a full check.
@@ -31,6 +33,36 @@ FILES = [f"playlistimport/MusicRequest{n}.kt" for n in REQUEST] + [
     "playback/NoRepeatKey.kt",
     "api/AiPlaylistConstraints.kt",
 ]
+# The smart queue. Where the end of a file needs the phone, only what comes before that line is taken.
+ENGINE = {
+    "reco/ContextLane.kt": None,
+    "reco/ContextPattern.kt": None,
+    "reco/ContextProfile.kt": None,
+    "reco/ArtistFaith.kt": "    /** The stored [Sources]",
+    "reco/SeedSongFaith.kt": None,
+    "reco/SeedArtistStudy.kt": None,
+    "reco/SeedArtistFirst.kt": None,
+    "reco/QueueSignals.kt": None,
+    "reco/SessionStyle.kt": None,
+    "reco/SkipRunStyle.kt": None,
+    "reco/TimeOfDayTaste.kt": None,
+    "reco/QueueModel.kt": None,
+    "reco/SongMap.kt": "    fun file(context: Context)",
+    "reco/SongChainMemory.kt": None,
+    "reco/RouteTaste.kt": None,
+    "reco/BrowseBurst.kt": None,
+    "reco/AffinityEngine.kt": None,
+    "reco/SoftDislikeRank.kt": None,
+    "reco/ArtistTasteEdits.kt": None,
+    "reco/QuickSkipLog.kt": None,
+    "reco/SoftLikeLog.kt": "    fun encode(e: Entry)",
+    "playback/ArtistSpacing.kt": None,
+    "playback/TailRerank.kt": None,
+    "playback/SessionMoment.kt": None,
+    "playback/QueueEnergy.kt": None,
+    "playback/DjStylePicker.kt": "\ninternal enum class DjPairFit(",
+}
+PHONE_IMPORTS = ("iad1tya.echo.music.applicationScope", "iad1tya.echo.music.utils.dataStore")
 MEMORY = "Map<String, Map<String, Int>>"
 
 
@@ -62,6 +94,7 @@ def literals(android):
 def main():
     android, kotlin, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]).absolute()
     sample = sys.argv[4] if len(sys.argv) > 4 else "0.012"
+    rounds = "1500" if float(sample) >= 1 else "30"
     main_kt = android / SRC
     lib = kotlin / "lib"
     with tempfile.TemporaryDirectory() as tmp:
@@ -73,6 +106,14 @@ def main():
             # Nested type aliases need a newer compiler than the last one with a standalone download.
             text = re.sub(r".*typealias Memory.*\n", "", text)
             text = re.sub(r"\b(ArtistStyleMemory\.)?Memory\b(?=[,)? ])", MEMORY, text)
+            (src / Path(name).name).write_text(text)
+        for name, stop in ENGINE.items():
+            text = (main_kt / name).read_text()
+            if stop:
+                assert stop in text, f"{name} no longer has {stop!r}"
+                text = text[: text.index(stop)] + ("}\n" if stop.startswith(" ") else "")
+            for line in PHONE_IMPORTS:
+                text = text.replace(f"import {line}\n", "")
             (src / Path(name).name).write_text(text)
         for i, stub in enumerate((HERE / "stubs.txt").read_text().split("//--\n")):
             (src / f"Stub{i}.kt").write_text(stub)
@@ -90,13 +131,18 @@ def main():
         kotlinc = kotlin / "bin/kotlinc"
         run(kotlinc, "-nowarn", src, "-cp", libs, "-d", tmp / "base.jar")
         run(
-            kotlinc, "-nowarn", HERE / "Main.kt", "-cp", f"{tmp}/base.jar:{libs}",
+            kotlinc, "-nowarn", HERE / "Main.kt", HERE / "Engine.kt", "-cp", f"{tmp}/base.jar:{libs}",
             f"-Xfriend-paths={tmp}/base.jar", "-d", tmp / "main.jar",
         )
         run(
             "java", "-cp", f"{tmp}/main.jar:{tmp}/base.jar:{lib}/kotlin-stdlib.jar:{libs}",
             "iad1tya.echo.music.playlistimport.MainKt",
             tmp / "literals.txt", HERE / "prompts.txt", out, "8000", sample,
+        )
+        run(
+            "java", "-Duser.timezone=UTC", "-cp", f"{tmp}/main.jar:{tmp}/base.jar:{lib}/kotlin-stdlib.jar:{libs}",
+            "iad1tya.echo.music.playback.EngineKt",
+            out.with_name("engine_" + out.name), rounds,
         )
 
 

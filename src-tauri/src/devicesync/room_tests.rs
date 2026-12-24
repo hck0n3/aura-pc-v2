@@ -298,7 +298,7 @@ async fn device((server, code): &(String, String), name: &str) -> Arc<FakeHost> 
     });
     let (tx, rx) = unbounded_channel();
     let _ = host.events.set(tx.clone());
-    let library = spawn_library(host.db.clone(), tx.clone());
+    let library = spawn_library(host.db.clone(), host.db.clone(), tx.clone());
     tokio::spawn(Engine::new(host.clone(), tx, library, |_, _| {}).run(rx));
     host.tell(Event::Refresh);
     until("connected", || host.status.lock().unwrap()["connection"] == "connected").await;

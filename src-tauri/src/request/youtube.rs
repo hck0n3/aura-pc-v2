@@ -1,0 +1,340 @@
+//! What a request looks up on YouTube Music, as the songs the music rules (`aura_reco`) work with.
+//! A lookup that fails is an empty answer: a request goes on with what it has.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+use aura_reco::request::artist::{admits, same_name, Lock};
+use aura_reco::request::era::Range;
+use aura_reco::request::song::{Artist, Song};
+use aura_reco::request::titles::pick_search_hit;
+use innertube::{Clients, InnerTube, Locale, SongItem, YouTubeClient};
+use tokio::time::{Duration, Instant};
+
+use crate::db::Db;
+use crate::state::AppState;
+
+const MOODS_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+const CATALOGUE_PAGES: usize = 2;
+
+/// One lookup session. It keeps the full row of every song it hands out.
+pub struct YouTube {
+    pub it: InnerTube,
+    pub clients: Clients,
+    pub db: Arc<Db>,
+    rows: Mutex<HashMap<String, SongItem>>,
+}
+
+/// A playlist a search or a category offers.
+#[derive(Debug, Clone)]
+pub struct List {
+    pub id: String,
+    pub title: String,
+}
+
+pub struct ArtistPage {
+    pub songs: Vec<Song>,
+    /// The `VL…` list with all of their songs.
+    pub all_songs: Option<String>,
+    pub similar: Vec<Artist>,
+}
+
+impl YouTube {
+    pub fn new(it: InnerTube, clients: Clients, db: Arc<Db>) -> Self {
+        Self { it, clients, db, rows: Mutex::default() }
+    }
+
+    pub fn of(state: &AppState) -> Self {
+        let it = state.it.anonymous_in(locale(&state.db));
+        Self::new(it, state.clients.clone(), state.db.clone())
+    }
+
+    fn client(&self) -> Option<&YouTubeClient> {
+        self.clients.get(innertube::METADATA_CLIENT)
+    }
+
+    pub fn keep(&self, items: Vec<SongItem>) -> Vec<Song> {
+        let mut rows = self.rows.lock().unwrap_or_else(|e| e.into_inner());
+        items
+            .into_iter()
+            .filter(|i| !i.video_id.is_empty() && !i.is_episode)
+            .map(|item| {
+                let song = song_of(&item);
+                rows.entry(item.video_id.clone()).or_insert(item);
+                song
+            })
+            .collect()
+    }
+
+    /// The rows behind these songs, ready to play.
+    pub fn items(&self, songs: &[Song]) -> Vec<SongItem> {
+        let rows = self.rows.lock().unwrap_or_else(|e| e.into_inner());
+        songs.iter().filter_map(|s| rows.get(&s.id).cloned()).collect()
+    }
+
+    pub async fn songs(&self, query: &str) -> Vec<Song> {
+        let Some(client) = self.client() else { return Vec::new() };
+        let found = self.it.search_songs(client, query, false).await;
+        self.keep(logged(found.map(|r| r.items)))
+    }
+
+    pub async fn videos(&self, query: &str) -> Vec<Song> {
+        let Some(client) = self.client() else { return Vec::new() };
+        self.keep(logged(self.it.search_videos(client, query).await.map(|r| r.items)))
+    }
+
+    /// The first `each` of YouTube Music's own playlists, then of the ones people made.
+    pub async fn playlists(&self, query: &str, each: usize) -> Vec<List> {
+        let Some(client) = self.client() else { return Vec::new() };
+        let (featured, community) = tokio::join!(
+            self.it.search_cards(client, query, "featured_playlists"),
+            self.it.search_cards(client, query, "playlists"),
+        );
+        let first = |cards: Result<Vec<innertube::BrowseItem>, _>| {
+            logged(cards).into_iter().filter_map(list_of).take(each)
+        };
+        first(featured).chain(first(community)).collect()
+    }
+
+    /// `None` when the list could not be read.
+    pub async fn playlist(&self, id: &str) -> Option<Vec<Song>> {
+        let id = if id.starts_with("VL") { id.to_owned() } else { format!("VL{id}") };
+        match self.it.playlist(self.client()?, &id, None).await {
+            Ok(page) => Some(self.keep(page.items)),
+            Err(e) => {
+                tracing::debug!(error = %e, "a request's playlist could not be read");
+                None
+            }
+        }
+    }
+
+    /// The songs YouTube would play after this one, without it.
+    pub async fn radio(&self, id: &str) -> Vec<Song> {
+        let Some(client) = self.client() else { return Vec::new() };
+        let page = self.it.next(client, Some(id), Some(&format!("RDAMVM{id}"))).await;
+        let mut songs = self.keep(logged(page.map(|p| p.items)));
+        songs.retain(|s| s.id != id);
+        songs
+    }
+
+    /// The artist with exactly this name.
+    pub async fn artist_named(&self, name: &str) -> Option<Artist> {
+        let cards = logged(self.it.search_cards(self.client()?, name, "artists").await);
+        let mut artists = cards.into_iter().filter(|c| c.kind == "artist");
+        let card = artists.find(|c| same_name(&c.title, name))?;
+        Some(Artist { name: card.title, id: Some(card.id) })
+    }
+
+    pub async fn artist_page(&self, id: &str) -> Option<ArtistPage> {
+        let page = self.it.artist(self.client()?, id).await.ok()?;
+        let similar = page
+            .sections
+            .iter()
+            .find(|s| !s.items.is_empty() && s.items.iter().all(|i| i.kind == "artist"));
+        let similar = similar.map(|s| s.items.iter());
+        let similar = similar.into_iter().flatten();
+        let similar =
+            similar.map(|c| Artist { name: c.title.clone(), id: Some(c.id.clone()) }).collect();
+        Some(ArtistPage { songs: self.keep(page.top_songs), all_songs: page.top_songs_id, similar })
+    }
+
+    /// Every song of the artist a request is locked to, as far as YouTube lists them.
+    pub async fn catalogue(&self, lock: &Lock) -> Vec<Song> {
+        let mut songs = Vec::new();
+        let mut whole = false;
+        if let Some(id) = lock.id.as_deref().filter(|id| id.starts_with("UC")) {
+            if let Some(page) = self.artist_page(id).await {
+                songs = page.songs;
+                whole = match page.all_songs {
+                    Some(list) => self.whole_list(&list, &mut songs).await,
+                    None => true,
+                };
+            }
+        }
+        if songs.is_empty() || !whole {
+            songs.extend(self.songs(&lock.name).await);
+        }
+        let mut seen = HashSet::new();
+        songs.retain(|s| admits(Some(lock), &s.artists) && seen.insert(s.id.clone()));
+        songs
+    }
+
+    /// Whether the list could be read.
+    async fn whole_list(&self, id: &str, into: &mut Vec<Song>) -> bool {
+        let Some(client) = self.client() else { return false };
+        let Ok(page) = self.it.playlist(client, id, None).await else { return false };
+        into.extend(self.keep(page.items));
+        let mut next = page.continuation;
+        for _ in 0..CATALOGUE_PAGES {
+            let Some(token) = next else { break };
+            let Ok(page) = self.it.playlist_continuation(client, &token).await else { break };
+            into.extend(self.keep(page.items));
+            next = page.continuation;
+        }
+        true
+    }
+
+    /// Some albums of those years, with the year of each.
+    pub async fn albums_in(&self, query: &str, range: Range, max: usize) -> Vec<(String, i32)> {
+        let Some(client) = self.client() else { return Vec::new() };
+        let cards = logged(self.it.search_cards(client, query, "albums").await);
+        let dated = cards.into_iter().filter(|c| c.kind == "album");
+        let dated = dated.filter_map(|c| Some((c.id, year_in(c.subtitle.as_deref())?)));
+        dated.filter(|(_, year)| range.contains(*year)).take(max).collect()
+    }
+
+    /// An album's songs and year.
+    pub async fn album(&self, id: &str) -> Option<(Vec<Song>, Option<i32>)> {
+        let page = self.it.album(self.client()?, id).await.ok()?;
+        let year = year_in(page.subtitle.as_deref());
+        Some((self.keep(page.items), year))
+    }
+
+    /// The names and keys of YouTube Music's moods and genres.
+    pub async fn categories(&self) -> Vec<(String, String)> {
+        type Cached = Option<(Instant, Vec<(String, String)>)>;
+        static MOODS: Mutex<Cached> = Mutex::new(None);
+        let cached = MOODS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some((_, moods)) = cached.filter(|(at, _)| at.elapsed() < MOODS_TTL) {
+            return moods;
+        }
+        let Some(client) = self.client() else { return Vec::new() };
+        let sections = logged(self.it.moods(client).await);
+        let moods: Vec<_> =
+            sections.into_iter().flat_map(|s| s.items).map(|m| (m.title, m.params)).collect();
+        if !moods.is_empty() {
+            let kept = Some((Instant::now(), moods.clone()));
+            *MOODS.lock().unwrap_or_else(|e| e.into_inner()) = kept;
+        }
+        moods
+    }
+
+    pub async fn category_lists(&self, params: &str) -> Vec<List> {
+        const PAGE: &str = "FEmusic_moods_and_genres_category";
+        let Some(client) = self.client() else { return Vec::new() };
+        let cards = logged(self.it.browse_grid(client, PAGE, Some(params)).await);
+        cards.into_iter().filter_map(list_of).collect()
+    }
+
+    /// The YouTube song with this title by this artist.
+    pub async fn find(&self, title: &str, artist: &str) -> Option<Song> {
+        if title.trim().is_empty() {
+            return None;
+        }
+        let query = format!("{title} {artist}");
+        let pick = |mut songs: Vec<Song>| {
+            pick_search_hit(&songs, title, artist).map(|at| songs.swap_remove(at))
+        };
+        match pick(self.songs(query.trim()).await) {
+            Some(song) => Some(song),
+            None => pick(self.videos(query.trim()).await),
+        }
+    }
+}
+
+/// The YouTube song with this title by this artist, ready to play.
+pub async fn find_song(state: &AppState, title: &str, artist: &str) -> Option<SongItem> {
+    let youtube = YouTube::of(state);
+    let song = youtube.find(title, artist).await?;
+    youtube.items(&[song]).pop()
+}
+
+/// The app's language and the computer's country: "rock de los 80" in English finds other lists, and
+/// a country has its own charts. The rest of the app asks YouTube in English.
+fn locale(db: &Db) -> Locale {
+    let system = sys_locale::get_locale();
+    locale_from(db.get_setting("locale").as_deref(), system.as_deref())
+}
+
+fn locale_from(app: Option<&str>, system: Option<&str>) -> Locale {
+    let system: Vec<&str> = system.unwrap_or_default().split(['-', '_', '.']).collect();
+    let mut subtags = system.iter().skip(1);
+    let country = subtags.find(|t| t.len() == 2 && t.bytes().all(|b| b.is_ascii_uppercase()));
+    let hl = match app.filter(|l| !l.is_empty()).unwrap_or(system[0]) {
+        "" => "en",
+        "zh_Hans" => "zh-CN",
+        "zh_Hant" => "zh-TW",
+        "he" => "iw",
+        other => other.split(['-', '_']).next().unwrap_or(other),
+    };
+    Locale { gl: country.map_or("US", |c| c).into(), hl: hl.into() }
+}
+
+fn logged<T: Default>(answer: Result<T, innertube::Error>) -> T {
+    answer.unwrap_or_else(|e| {
+        tracing::debug!(error = %e, "a request's lookup failed");
+        T::default()
+    })
+}
+
+fn list_of(card: innertube::BrowseItem) -> Option<List> {
+    (card.kind == "playlist").then_some(List { id: card.id, title: card.title })
+}
+
+/// The last word of "Album • Queen • 1975" that is a year.
+fn year_in(subtitle: Option<&str>) -> Option<i32> {
+    let parts = subtitle?.rsplit(['•', '·']).map(str::trim);
+    parts.filter(|p| p.len() == 4).find_map(|p| p.parse().ok())
+}
+
+/// What joins two names in an artist line, and is no name.
+fn is_separator(run: &str) -> bool {
+    matches!(run.trim(), "" | "," | "&" | "•" | "y" | "e" | "and" | "x" | "feat." | "ft.")
+}
+
+pub fn song_of(item: &SongItem) -> Song {
+    let runs = item.artist_runs.iter().filter(|r| r.id.is_some() || !is_separator(&r.text));
+    let mut artists: Vec<Artist> =
+        runs.map(|r| Artist { name: r.text.trim().into(), id: r.id.clone() }).collect();
+    if artists.is_empty() {
+        let names = item.artists.split([',', '&']).map(str::trim).filter(|n| !n.is_empty());
+        artists = names.map(|n| Artist { name: n.into(), id: None }).collect();
+        if let [only] = artists.as_mut_slice() {
+            only.id = item.artist_id.clone();
+        }
+    }
+    Song {
+        id: item.video_id.clone(),
+        title: item.title.clone(),
+        artists,
+        album: item.album.clone(),
+        album_id: item.album_id.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_year_is_read_from_the_line_under_an_album() {
+        assert_eq!(year_in(Some("Album • Queen • 1975")), Some(1975));
+        assert_eq!(year_in(Some("1999 • Prince")), Some(1999));
+        assert_eq!(year_in(Some("Single • Abba")), None);
+    }
+
+    #[test]
+    fn asks_in_the_listeners_language_and_country() {
+        let of = |app, system| {
+            let l = locale_from(app, system);
+            format!("{}/{}", l.hl, l.gl)
+        };
+        assert_eq!(of(Some("es"), Some("es-HN")), "es/HN");
+        assert_eq!(of(Some("pt_BR"), Some("en-US")), "pt/US");
+        assert_eq!(of(None, Some("zh-Hans-CN")), "zh/CN");
+        assert_eq!(of(None, None), "en/US");
+    }
+
+    #[test]
+    fn a_row_keeps_who_sings_it() {
+        let row = serde_json::json!({
+            "video_id": "a", "title": "T", "artists": "Simon & Garfunkel, Elvis",
+            "artist_runs": [
+                {"text": "Simon & Garfunkel", "id": "UC1"}, {"text": ", "}, {"text": "Elvis"},
+            ],
+        });
+        let song = song_of(&serde_json::from_value(row).unwrap());
+        assert_eq!(song.names(), ["Simon & Garfunkel", "Elvis"]);
+        assert_eq!(song.artists[0].id.as_deref(), Some("UC1"));
+    }
+}

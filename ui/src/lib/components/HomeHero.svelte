@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { HistoryIcon, Search01Icon } from '@hugeicons/core-free-icons';
+	import RequestTile from '$lib/components/RequestTile.svelte';
 	import SearchSuggest from '$lib/components/SearchSuggest.svelte';
 	import { auth, personal, playback } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
@@ -121,4 +122,5 @@
 			</form>
 		</div>
 	</div>
+	<div class="px-6 pb-4"><RequestTile /></div>
 </header>

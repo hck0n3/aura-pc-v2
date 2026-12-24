@@ -2,7 +2,7 @@
 //! «Recommend less», the artists they pinned or asked to forget, and what they played. The rules
 //! that turn it into a profile live in `aura-reco`; this reads and writes it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use aura_reco::affinity_engine::{self, Inputs, TasteProfile};
 use aura_reco::artist_taste_edits::Edits;
@@ -70,7 +70,8 @@ pub fn seconds(text: &str) -> i64 {
 
 /// Two uploads of the same song share this.
 pub fn same_song(title: &str, artist: Option<&str>) -> Option<String> {
-    aura_reco::no_repeat_key::version_or_none(title, artist)
+    let artist = artist.filter(|a| !a.trim().is_empty() && !title.trim().is_empty())?;
+    Some(aura_reco::no_repeat_key::version_of(title, Some(artist)))
 }
 
 /// What was played on this computer, newest first.
@@ -146,6 +147,18 @@ pub fn dislikes(db: &Db) -> Disliked {
     let mut d = Disliked::parse(db.reco_get(DISLIKES, WHOLE).as_deref());
     d.artists.extend(blocked::list(db).into_iter().filter_map(|b| b.id));
     d
+}
+
+/// What the YouTube client leaves out: blocked artists wherever YouTube chooses the songs, and
+/// everything else that is hidden from Home.
+pub fn hidden_from_home(db: &Db) -> innertube::BlockList {
+    let d = dislikes(db);
+    let playlists = d.playlists.iter().flat_map(|id| {
+        let bare = id.strip_prefix("VL").unwrap_or(id);
+        [bare.to_owned(), format!("VL{bare}")]
+    });
+    let items: Vec<String> = playlists.chain(d.songs).chain(d.albums).collect();
+    blocked::block_list(db).hiding(items)
 }
 
 /// Change the list, and keep the blocked artists (what the YouTube client filters by) in step.
@@ -280,7 +293,7 @@ pub fn follows(db: &Db, id: &str) -> bool {
     db.reco_get(FOLLOWED, id).is_some()
 }
 
-fn followed(db: &Db) -> Vec<affinity_engine::Followed> {
+pub fn followed(db: &Db) -> Vec<affinity_engine::Followed> {
     db.reco(FOLLOWED)
         .into_iter()
         .filter_map(|(id, v)| {
@@ -289,6 +302,19 @@ fn followed(db: &Db) -> Vec<affinity_engine::Followed> {
             Some(affinity_engine::Followed { artist, at_ms: at.parse().ok() })
         })
         .collect()
+}
+
+/// The artists the listener follows or likes, by channel, and those known only by name.
+pub fn own_artists(db: &Db) -> (HashSet<String>, HashSet<String>) {
+    let (mut ids, mut names) = (HashSet::new(), HashSet::new());
+    let liked = likes(db).into_iter().flat_map(|l| artists_of(&l.song));
+    for artist in followed(db).into_iter().map(|f| f.artist).chain(liked) {
+        match artist.id {
+            Some(id) => ids.insert(id),
+            None => names.insert(key(&artist.name)),
+        };
+    }
+    (ids, names)
 }
 
 pub fn quick_skips(db: &Db) -> Vec<quick_skip_log::Entry> {

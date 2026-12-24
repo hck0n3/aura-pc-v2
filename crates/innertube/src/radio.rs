@@ -4,14 +4,11 @@
 use serde::Serialize;
 
 use crate::clients::YouTubeClient;
-use crate::endpoints::{FILTER_COMMUNITY_PLAYLIST, FILTER_SONG};
+use crate::endpoints::{FILTER_COMMUNITY_PLAYLIST, FILTER_FEATURED_PLAYLIST, FILTER_SONG};
 use crate::models::browse::{self, BrowseItem};
 use crate::models::context::Context;
 use crate::models::metadata::{self, find_all, find_first_str, NextResult, SongItem};
 use crate::transport::{Error, InnerTube};
-
-/// Playlists made by YouTube Music itself.
-const FILTER_FEATURED_PLAYLIST: &str = "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D";
 
 /// YouTube's «How this was made» note, the only part of the answer worth its bytes (~1 KB of 350).
 const HOW_THIS_WAS_MADE_FIELDS: &str = "engagementPanels.engagementPanelSectionListRenderer.content.structuredDescriptionContentRenderer.items.howThisWasMadeSectionViewModel";

@@ -25,11 +25,11 @@
 	import type { BrowseItem } from '$lib/api';
 	import { addItemToPlaylist, enqueueItem, playItem } from '$lib/browse';
 	import { anchorMenu, ctxHost, fitMenu, NO_ANCHOR, toBody } from '$lib/menu';
+	import { askHideArtist, hideItem, isHidden, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import {
 		addPick,
 		addToLibrary,
-		blockArtist,
 		auth,
 		inLibrary,
 		isSaved,
@@ -80,6 +80,27 @@
 	// Radio and Share both need a YouTube item behind them: local folders and the locally-built
 	// On Repeat have none.
 	const onYouTube = $derived(!api.isLocalId(item.id) && item.id !== api.ON_REPEAT_ID);
+	// What «Not interested» can hide.
+	const HIDE_DESC = {
+		artist: 'hidden.artist_desc',
+		album: 'hidden.album_desc',
+		playlist: 'hidden.playlist_desc'
+	} as const;
+	const hides = $derived(
+		onYouTube && item.kind in HIDE_DESC ? (item.kind as keyof typeof HIDE_DESC) : null
+	);
+
+	function toggleHidden() {
+		if (!hides) return;
+		if (isHidden(hides, item.id)) return unhide(hides, item.id);
+		if (hides === 'artist') return askHideArtist({ id: item.id, name: item.title });
+		return hideItem(hides, item.id, {
+			title: item.title,
+			subtitle: item.subtitle,
+			thumbnail: item.thumbnail
+		});
+	}
+
 	// An artist isn't a track list — there's nothing unambiguous to queue. Songs, albums and
 	// playlists (local ones included) all are.
 	const canQueue = $derived(item.kind === 'song' || item.kind === 'album' || item.kind === 'playlist');
@@ -355,14 +376,15 @@
 				<HugeiconsIcon icon={BookmarkMinus02Icon} class="h-4 w-4" /> {t('library.remove_from_library')}
 			</button>
 		{/if}
-		<!-- Artist cards only. An album or playlist card's artist line is a composed subtitle, and
-		     there is no reliable identity in it to block by (plan 046). -->
-		{#if onYouTube && item.kind === 'artist'}
+		<!-- Not on the user's own playlists: those are never recommended to begin with. -->
+		{#if hides && !owned}
 			<button
 				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, () => blockArtist(item.id, item.title))}
+				title={t(HIDE_DESC[hides])}
+				onclick={(e) => run(e, toggleHidden)}
 			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
+				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" />
+				{isHidden(hides, item.id) ? t('hidden.recommend_again') : t('hidden.not_interested')}
 			</button>
 		{/if}
 	</div>

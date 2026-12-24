@@ -304,7 +304,7 @@ pub fn spawn(state: std::sync::Arc<crate::state::AppState>) {
     if EVENTS.set(tx.clone()).is_err() {
         return;
     }
-    let library = spawn_library(db, tx.clone());
+    let library = spawn_library(db, host.clone(), tx.clone());
     let engine = Engine::new(host, tx, library, |remote, status| {
         REMOTE.store(remote, Ordering::Relaxed);
         *LAST_STATUS.lock().unwrap() = Some(status);
@@ -318,10 +318,11 @@ pub fn spawn(state: std::sync::Arc<crate::state::AppState>) {
 
 fn spawn_library(
     db: std::sync::Arc<crate::db::Db>,
+    taste: std::sync::Arc<dyn library::Taste>,
     engine: UnboundedSender<Event>,
 ) -> UnboundedSender<library::Event> {
     let (tx, rx) = unbounded_channel();
-    let library = library::Library::new(db, move |out| {
+    let library = library::Library::new(db, taste, move |out| {
         let _ = engine.send(Event::Library(out));
     });
     tauri::async_runtime::spawn(library.run(rx));

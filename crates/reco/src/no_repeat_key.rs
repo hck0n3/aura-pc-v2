@@ -26,11 +26,6 @@ pub fn version_of(title: &str, primary_artist: Option<&str>) -> String {
     queue_key(title, primary_artist, true)
 }
 
-pub fn version_or_none(title: &str, primary_artist: Option<&str>) -> Option<String> {
-    let version = version_of(title, primary_artist);
-    (version != queue_of(title, primary_artist)).then_some(version)
-}
-
 fn queue_key(title: &str, primary_artist: Option<&str>, keep_live_and_remix: bool) -> String {
     let artist = queue_artist(primary_artist.unwrap_or(""));
     let mut t = fold(title);
