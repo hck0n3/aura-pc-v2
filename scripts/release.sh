@@ -29,9 +29,8 @@ cd "$(dirname "$0")/.."
 
 REPO="hck0n3/aura-pc-v2"
 KEY="${TAURI_SIGNING_PRIVATE_KEY_FILE:-$HOME/.tauri/aura.key}"
-# macOS is not launched yet: without an Apple developer account every Mac calls the app damaged. Set to
-# 1 the day it ships, together with REQUIRED_PLATFORMS in the three release workflows.
-MACOS=0
+# macOS ships without an Apple certificate: the release page says how to open it. 0 leaves it out.
+MACOS=1
 NOTES="${1:-See the commit history for changes.}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }

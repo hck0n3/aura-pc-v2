@@ -3,8 +3,8 @@
 #
 # The Linux build creates a public prerelease for the version in src-tauri/tauri.conf.json, then it
 # and the Windows build attach their files. When both are there, the workflows move the `beta`
-# pointer, and installs with "Beta versions" on are offered it. Nothing is ever marked Latest, so
-# nobody else is.
+# pointer (macOS joins when its build ends), and installs with "Beta versions" on are offered it.
+# Nothing is ever marked Latest, so nobody else is.
 #
 # Needs no signing key and no main branch, unlike scripts/release.sh: the key stays in the repo
 # secrets and the builds run from this branch. Only REST calls, so it works with any gh token.
@@ -51,9 +51,9 @@ start() { # start <workflow> <more inputs as JSON>
   echo "started $1-release.yml"
 }
 start linux "$(jq -n --arg c "$SHA" --rawfile n "$NOTES_FILE" '{beta_commit: $c, notes: $n}')"
-# Windows builds from the tag, which the Linux run makes in its first seconds.
+# Windows and macOS build from the tag, which the Linux run makes in its first seconds.
 for _ in $(seq 30); do
   sleep 10
-  [ "$(gh api "repos/$REPO/commits/$TAG" --jq .sha 2>/dev/null)" = "$SHA" ] && { start windows '{}'; exit 0; }
+  [ "$(gh api "repos/$REPO/commits/$TAG" --jq .sha 2>/dev/null)" = "$SHA" ] && { start windows '{}'; start macos '{}'; exit 0; }
 done
-die "$TAG did not appear in five minutes: see the Linux run, then start windows-release.yml by hand with tag=$TAG"
+die "$TAG did not appear in five minutes: see the Linux run, then start windows-release.yml and macos-release.yml by hand with tag=$TAG"

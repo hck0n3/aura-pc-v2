@@ -3,8 +3,11 @@
 **Reproductor de escritorio para YouTube Music. Rust + Tauri, sin anuncios, sin Electron.**
 
 Aura habla directamente con la API interna de YouTube y reproduce el audio con libmpv: sin un
-navegador empaquetado, sin servidor propio y sin anuncios en el audio. Funciona en Windows y Linux; la
-versión de macOS llegará más adelante.
+navegador empaquetado, sin servidor propio y sin anuncios en el audio. Funciona en Windows, Linux y Mac
+(chip Apple, macOS 15 o más nuevo).
+
+En Mac, Aura no lleva la firma de pago de Apple: la primera vez hay que arrastrarla a Aplicaciones y
+ejecutar `xattr -dr com.apple.quarantine /Applications/aura.app` en la Terminal.
 
 Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 
