@@ -651,6 +651,8 @@ export interface ReleaseNote {
 	/** `YYYY-MM-DD` */
 	date: string;
 	body: string;
+	/** A beta. */
+	prerelease: boolean;
 }
 /** Changelog for Settings > About, from the GitHub releases API (cached in Rust per run). */
 export const releaseNotes = () => invoke<ReleaseNote[]>('release_notes');

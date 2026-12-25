@@ -75,6 +75,9 @@
 	import { initZoom } from '$lib/zoom.svelte';
 	import { initShortcuts } from '$lib/shortcuts';
 	import { initErrorLog } from '$lib/errlog';
+	import { loadNews } from '$lib/news.svelte';
+	import NewsDialog from '$lib/components/NewsDialog.svelte';
+	import NewsList from '$lib/components/NewsList.svelte';
 	import {
 		updateState,
 		availableMessage,
@@ -257,6 +260,7 @@
 		// First: it reveals the window (see initWin).
 		const teardownWin = initWin();
 		const teardownUpdates = startUpdateChecks();
+		void loadNews();
 		const teardownLicense = initLicense();
 		const teardownDevices = initDevices();
 		const teardownApp = initApp();
@@ -496,32 +500,44 @@
 			class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-[100] flex justify-center px-4"
 		>
 			<div
-				class="pointer-events-auto flex max-w-xl items-center gap-3 rounded-lg border bg-card px-4 py-2 text-sm shadow-lg"
+				class="pointer-events-auto grid max-w-xl gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-lg"
 			>
-				<span class="min-w-0">{availableMessage(updateState.available)}</span>
-				{#if updateState.canInstall}
-					<Button size="sm" class="shrink-0" onclick={installUpdate} disabled={updateState.installing}>
-						{installLabel()}
-					</Button>
-				{:else}
-					<!-- Packaged build (.rpm, AUR): the updater can only rewrite an AppImage, so send them
-					     to the releases page and let their package manager do it. -->
-					<Button size="sm" onclick={openDownloadPage}>{t('settings.about.download_page')}</Button>
-				{/if}
-				{#if !updateState.installing}
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						class="-mr-2 text-muted-foreground hover:text-foreground"
-						aria-label={t('common.close')}
-						onclick={dismissUpdate}
-					>
-						<HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
-					</Button>
+				<div class="flex items-center gap-3">
+					<span class="min-w-0 flex-1 font-medium">{availableMessage(updateState.available)}</span>
+					{#if updateState.canInstall}
+						<Button size="sm" class="shrink-0" onclick={installUpdate} disabled={updateState.installing}>
+							{installLabel()}
+						</Button>
+					{:else}
+						<!-- Packaged build (.rpm, AUR): the updater can only rewrite an AppImage, so send them
+						     to the releases page and let their package manager do it. -->
+						<Button size="sm" class="shrink-0" onclick={openDownloadPage}>
+							{t('settings.about.download_page')}
+						</Button>
+					{/if}
+					{#if !updateState.installing}
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							class="-mr-2 shrink-0 text-muted-foreground hover:text-foreground"
+							aria-label={t('common.close')}
+							onclick={dismissUpdate}
+						>
+							<HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+						</Button>
+					{/if}
+				</div>
+				{#if updateState.available.news.length}
+					<!-- The fade says there is more below; the padding lets the last line scroll clear of it. -->
+					<div class="max-h-48 overflow-y-auto mask-b-from-85% pr-2 pb-6">
+						<NewsList items={updateState.available.news} />
+					</div>
 				{/if}
 			</div>
 		</div>
 	{/if}
+
+	{#if !locked}<NewsDialog />{/if}
 
 	{#if ui.toast}
 		{@const t = ui.toast}

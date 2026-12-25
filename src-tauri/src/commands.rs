@@ -344,7 +344,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 40] = [
+pub(crate) const UI_SETTINGS: [&str; 41] = [
     "volume",
     "proxy",
     "quality",
@@ -364,6 +364,7 @@ pub(crate) const UI_SETTINGS: [&str; 40] = [
     "auto_pause_other_audio",
     "update_banner",
     "update_channel",
+    "seen_version",
     "lyrics_providers",
     "lyrics_prefer_words",
     "music_videos",
@@ -3572,6 +3573,8 @@ pub struct ReleaseNote {
     date: String,
     /// The release description, verbatim markdown. The About tab renders it.
     body: String,
+    /// A beta. Listed only for somebody running one.
+    prerelease: bool,
 }
 
 /// What's new, read straight from the GitHub releases API so the release description is the only
@@ -3607,7 +3610,7 @@ pub async fn release_notes() -> Result<Vec<ReleaseNote>, String> {
     let notes: Vec<ReleaseNote> = releases
         .into_iter()
         // Only app versions: `deps` is a release too, and holds the DLL Windows builds are linked with.
-        .filter(|r| !r.draft && !r.prerelease && r.tag_name.starts_with('v'))
+        .filter(|r| !r.draft && r.tag_name.starts_with('v'))
         .map(|r| ReleaseNote {
             version: r.tag_name.trim_start_matches('v').to_string(),
             date: r
@@ -3615,6 +3618,7 @@ pub async fn release_notes() -> Result<Vec<ReleaseNote>, String> {
                 .and_then(|d| d.split('T').next().map(str::to_string))
                 .unwrap_or_default(),
             body: r.body.unwrap_or_default(),
+            prerelease: r.prerelease,
         })
         .collect();
     Ok(CACHE.get_or_init(|| notes).clone())

@@ -1699,6 +1699,11 @@
 		"more": "More from {artist}",
 		"go_artist": "See artist"
 	},
+	"news": {
+		"title": "What's new in {version}",
+		"updated": "Aura has been updated. This is what it brings:",
+		"ok": "Got it"
+	},
 	"changelog": {
 		"version": "Version {version}",
 		"installed": "installed",
