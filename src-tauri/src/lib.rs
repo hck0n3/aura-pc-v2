@@ -1953,6 +1953,7 @@ pub fn run() {
             commands::notify_update,
             commands::open_external,
             commands::source_url,
+            commands::link_qr,
             commands::quit_app,
             commands::diagnostics,
             commands::diagnostics_summary,

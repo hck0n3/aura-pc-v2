@@ -12,6 +12,7 @@
 		LibraryIcon,
 		DiscoverCircleIcon,
 		Settings01Icon,
+		Share08Icon,
 		Sun01Icon,
 		Moon02Icon,
 		Add01Icon,
@@ -255,6 +256,16 @@
 				class="h-5 w-5 shrink-0"
 			/>
 			<span class="hidden {wide('lg:inline')}">{t('nav.settings')}</span>
+		</button>
+		<button
+			onclick={() => (ui.shareAura = true)}
+			title={t('share_aura.button')}
+			class="group flex items-center justify-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-foreground {wide(
+				'lg:justify-start'
+			)}"
+		>
+			<HugeiconsIcon icon={Share08Icon} class="h-5 w-5 shrink-0" />
+			<span class="hidden {wide('lg:inline')}">{t('share_aura.button')}</span>
 		</button>
 	</nav>
 

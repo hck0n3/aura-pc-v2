@@ -3751,6 +3751,12 @@ pub async fn open_external(url: String) -> Result<(), String> {
     crate::lastfm::open_browser(&url)
 }
 
+/// A link as a QR for the "Share Aura" screen: an SVG path and the side of its viewBox.
+#[tauri::command]
+pub fn link_qr(url: String) -> Option<(String, i32)> {
+    license::link::qr_path(&url)
+}
+
 /// Where the source of this very build is, for Settings ▸ About (GPL-3.0 §6).
 #[tauri::command]
 pub fn source_url() -> String {

@@ -2174,6 +2174,8 @@ export const licenseStartDemo = () => invoke<boolean>('license_start_demo');
 export const licenseActivate = (key: string, email: string) =>
 	invoke<LicenseStatus>('license_activate', { key, email });
 export const licenseLinkStart = () => invoke<LicenseLinkCode>('license_link_start');
+/** Any link as a QR: an SVG path and the side of its square viewBox, quiet zone included. */
+export const linkQr = (url: string) => invoke<[string, number] | null>('link_qr', { url });
 export const licenseLinkStop = () => invoke<void>('license_link_stop');
 export const onLicenseChanged = (cb: (s: LicenseSnapshot) => void): Promise<UnlistenFn> =>
 	listen<LicenseSnapshot>('license-changed', (e) => cb(e.payload));
