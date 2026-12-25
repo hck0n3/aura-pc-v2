@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "mp3",
+          "flac",
+          "m4a",
+          "m4b",
+          "aac",
+          "ogg",
+          "oga",
+          "opus",
+          "wav",
+          "wma",
+          "aiff",
+          "aif",
+          "ape",
+          "wv",
+          "mka"
+        ],
+        "name": "Audio",
+        "mimeType": "audio/mpeg;audio/flac;audio/x-flac;audio/mp4;audio/x-m4a;audio/x-m4b;audio/aac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/wav;audio/x-wav;audio/vnd.wave;audio/x-ms-wma;audio/aiff;audio/x-aiff;audio/x-ape;audio/x-wavpack;audio/x-matroska;",
+        "role": "Viewer"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "aura.desktop.hbs"
+      },
+      "rpm": {
+        "desktopTemplate": "aura.desktop.hbs"
+      }
+    }
+  }
+}

@@ -49,6 +49,7 @@ mod nativevideo;
 #[path = "nativevideo_windows.rs"]
 mod nativevideo;
 mod notify;
+mod open_files;
 mod orchestrator;
 mod podcast;
 mod potoken;
@@ -837,8 +838,8 @@ fn allow_microphone(win: &tauri::WebviewWindow) {
 static AUTOSTARTED: AtomicBool = AtomicBool::new(false);
 pub(crate) const RESTARTED_ENV: &str = "AURA_RESTARTED";
 
-/// What a cold launch was given, so `aura-app 'https://music.youtube.com/watch?v=…'` opens the
-/// link once the SPA has mounted (#348). Taken once by
+/// What a cold launch was given, so `aura-app 'https://music.youtube.com/watch?v=…'` or a music
+/// file opened with Aura (open_files.rs) opens once the SPA has mounted (#348). Taken once by
 /// `take_launch_args`, which flips this to `None`; any link arriving after that is emitted
 /// directly as `open-link`. Raw strings either way: the UI decides what is a link, so there is
 /// one parser.
@@ -936,6 +937,9 @@ pub fn run() {
             std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
         // A desktop-bound hotkey that found Aura closed just opens it: its action is no link.
         if hotkeys::action_from_args(&args).is_none() {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            let args = open_files::absolute(args, &cwd);
+            open_files::note_launch(&args);
             *LAUNCH_ARGS.lock().unwrap() = Some(args);
         }
     }
@@ -1096,16 +1100,17 @@ pub fn run() {
     //
     //     AURA_MULTI=1 XDG_DATA_HOME=/tmp/aura-b ./target/debug/aura-app
     if std::env::var_os("AURA_MULTI").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             // A hotkey bound in the desktop's own settings: run it, leave the window where it is.
             if let Some(action) = hotkeys::action_from_args(&args) {
                 hotkeys::execute_action(app, action);
                 return;
             }
             tray::show_main(app);
-            // `aura-app <link>` against this instance (#348). argv[0] leads on every platform.
+            // `aura-app <link or file>` against this instance (#348). argv[0] leads on every platform.
             if args.len() > 1 {
-                dispatch_open_links(app, args[1..].to_vec());
+                let args = open_files::absolute(args[1..].to_vec(), std::path::Path::new(&cwd));
+                dispatch_open_links(app, args);
             }
         }));
     }
@@ -1492,7 +1497,9 @@ pub fn run() {
                 let st = app_state.clone();
                 tauri::async_runtime::spawn(async move {
                     st.restore_queue().await;
-                    st.play_on_start().await;
+                    if !open_files::launched_with_files() {
+                        st.play_on_start().await;
+                    }
                 });
             }
 
@@ -1787,6 +1794,7 @@ pub fn run() {
             commands::karaoke_cache_limit_mb,
             commands::karaoke_set_cache_limit_mb,
             commands::take_launch_args,
+            commands::open_files,
             commands::take_web_recovery,
             commands::get_home,
             commands::network_reachable,
@@ -2032,6 +2040,14 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &event {
                 tray::show_main(handle);
+            }
+
+            // macOS: files opened with Aura, which arrive here and not in the arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                let urls: Vec<String> = urls.iter().map(ToString::to_string).collect();
+                open_files::note_launch(&urls);
+                dispatch_open_links(handle, urls);
             }
 
             // The hidden cipher/PoToken webviews are windows too, so closing the main window no

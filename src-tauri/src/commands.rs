@@ -1086,6 +1086,13 @@ pub fn take_launch_args() -> Vec<String> {
     crate::LAUNCH_ARGS.lock().unwrap().take().unwrap_or_default()
 }
 
+/// Play the music files among what Aura was opened with (open_files.rs). False when there are none
+/// and the arguments are something else, such as a link.
+#[tauri::command]
+pub fn open_files(state: St<'_>, args: Vec<String>) -> bool {
+    crate::open_files::open(state.inner().clone(), &args)
+}
+
 /// The last time a window's web process died or hung and the page was reloaded (#807), handed
 /// over once so the main window can say so. Always `None` off Linux.
 #[tauri::command]

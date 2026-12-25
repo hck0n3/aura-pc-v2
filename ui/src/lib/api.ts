@@ -1785,6 +1785,8 @@ export const onUiVisible = (cb: (v: boolean) => void): Promise<UnlistenFn> =>
 	listen<boolean>('ui-visible', (e) => cb(e.payload));
 /** `aura-app <link>` (#348): the arguments a cold launch was given, handed over once... */
 export const takeLaunchArgs = () => invoke<string[]>('take_launch_args');
+/** Play the music files among launch arguments. False when there are none. */
+export const openFiles = (args: string[]) => invoke<boolean>('open_files', { args });
 /**
  * A window whose web process crashed or stopped responding was reloaded at Home (#807). Handed
  * over once: the main window shows it. Always null off Linux.
