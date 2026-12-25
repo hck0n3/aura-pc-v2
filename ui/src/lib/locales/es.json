@@ -2414,7 +2414,7 @@
 			"folder_hint": "Donde se guardan los MP3 y los vídeos.",
 			"change": "Cambiar",
 			"subfolders": "Carpetas por artista y álbum",
-			"subfolders_hint": "Guarda cada MP3 en Artista/Álbum en vez de todos juntos.",
+			"subfolders_hint": "Guarda los MP3 sueltos en Artista/Álbum en vez de todos juntos. Un álbum o una playlist siempre tiene su propia carpeta con su nombre.",
 			"on_like": "Descargar automáticamente al dar me gusta",
 			"on_like_hint": "Guarda cada canción que te gusta para escucharla sin internet."
 		}

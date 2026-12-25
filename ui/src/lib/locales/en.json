@@ -2413,7 +2413,7 @@
 			"folder_hint": "Where MP3s and videos are saved.",
 			"change": "Change",
 			"subfolders": "Folders by artist and album",
-			"subfolders_hint": "Saves each MP3 under Artist/Album instead of all together.",
+			"subfolders_hint": "Saves single MP3s under Artist/Album instead of all together. An album or playlist always gets a folder with its own name.",
 			"on_like": "Download when you like a song",
 			"on_like_hint": "Keeps every song you like for playing with no connection."
 		}
