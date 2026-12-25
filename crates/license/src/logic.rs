@@ -120,6 +120,14 @@ impl Stored {
     }
 }
 
+/// `text` when all of it is a license key as the store writes them: four groups of eight.
+/// `clipboardLicenseKey` in the Android app.
+pub fn license_key(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let group = |g: &str| g.len() == 8 && g.bytes().all(|b| b.is_ascii_alphanumeric());
+    (text.split('-').count() == 4 && text.split('-').all(group)).then_some(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,5 +196,14 @@ mod tests {
         assert_eq!(s.resolve_offline(Some(AppState::DeviceBlocked), NOW), AppState::DeviceBlocked);
         assert_eq!(s.resolve_offline(Some(AppState::Active), NOW), AppState::Active);
         assert_eq!(s.resolve_offline(None, NOW), AppState::Active);
+    }
+
+    #[test]
+    fn only_a_whole_key_counts_as_one() {
+        let key = "0A1B2C3D-4E5F6A7B-8C9D0E1F-2A3B4C5D";
+        assert_eq!(license_key(&format!(" {key}\r\n")), Some(key));
+        for other in ["", "hola", &key[1..], &format!("{key}-0A1B2C3D"), &format!("clave: {key}")] {
+            assert_eq!(license_key(other), None, "{other}");
+        }
     }
 }

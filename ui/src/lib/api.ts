@@ -2175,6 +2175,8 @@ export const licenseStartDemo = () => invoke<boolean>('license_start_demo');
 /** An empty key retries the one Rust already holds (`keyHint`) with this email. */
 export const licenseActivate = (key: string, email: string) =>
 	invoke<LicenseStatus>('license_activate', { key, email });
+/** The license key on the clipboard, or `null` when what is there is anything else. */
+export const licenseCopiedKey = () => invoke<string | null>('license_copied_key');
 export const licenseLinkStart = () => invoke<LicenseLinkCode>('license_link_start');
 export const licenseLinkStop = () => invoke<void>('license_link_stop');
 export const onLicenseChanged = (cb: (s: LicenseSnapshot) => void): Promise<UnlistenFn> =>

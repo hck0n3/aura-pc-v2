@@ -58,6 +58,16 @@ pub async fn license_activate(
     Ok(license.activate(&key, &email).await)
 }
 
+/// The license key on the clipboard, for coming back from the checkout with the key copied from the
+/// receipt. Anything else that is there never leaves this function.
+#[tauri::command]
+pub async fn license_copied_key(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    let text = app.clipboard().read_text().ok()?;
+    license::logic::license_key(&text).map(str::to_owned)
+}
+
 /// A new code for the phone to scan. What happens to it arrives as `license-link` events.
 #[tauri::command]
 pub async fn license_link_start(license: Lic<'_>) -> Result<crate::license::LinkCode, String> {

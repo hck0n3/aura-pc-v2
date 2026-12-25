@@ -1484,7 +1484,9 @@
 			license.open = true;
 		}}
 	>
-		{t('settings.general.license_manage')}
+		{license.status?.state === 'demo'
+			? t('settings.general.license_subscribe')
+			: t('settings.general.license_manage')}
 	</Button>
 {/snippet}
 {#snippet downloadFolderButton()}
