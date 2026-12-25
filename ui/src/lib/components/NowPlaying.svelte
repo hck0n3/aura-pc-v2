@@ -107,7 +107,7 @@
 	let big = $state(false);
 	/** A tab in the new layout. The glyphs wait for a column with room for them. */
 	const pill =
-		'h-8 flex-none gap-2 rounded-full border-0 px-3 xl:px-3.5 max-xl:[&_svg]:hidden data-active:bg-primary data-active:text-primary-foreground dark:data-active:bg-primary dark:data-active:text-primary-foreground';
+		'h-8 flex-none gap-2 rounded-full border-0 px-3 xl:px-3.5 max-xl:[&_svg]:hidden data-active:bg-primary data-active:text-primary-foreground dark:data-active:bg-primary dark:data-active:text-primary-foreground data-active:hover:text-primary-foreground dark:data-active:hover:text-primary-foreground';
 	/** The picture's box, for the ambient light to glow around. */
 	let picBox = $state<HTMLElement | null>(null);
 	$effect(() => {
