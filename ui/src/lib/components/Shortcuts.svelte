@@ -22,9 +22,9 @@
 		Cancel01Icon,
 		Add01Icon,
 		DashboardSquare02Icon,
-		PlayIcon,
-		ListRestartIcon
+		PlayIcon
 	} from '@hugeicons/core-free-icons';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import SectionHeading from './SectionHeading.svelte';
@@ -161,7 +161,6 @@
 			<div data-grid class="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">
 				{#each picks as item (item.id)}
 					{@const round = item.kind === 'artist'}
-					{@const onRepeat = item.id === ON_REPEAT_ID}
 					<!-- group/pick, not `group`: nested unnamed groups would fire each other's hovers. -->
 					<div class="group/pick relative" data-ctx data-pick={item.id} animate:flip={{ duration: 200 }}>
 						<!-- Where the drop lands: a bar down the leading edge of the tile it goes in front of. -->
@@ -194,7 +193,9 @@
 									? 'my-2 ml-2 h-12 w-12 rounded-full'
 									: 'h-16 w-16'}"
 							>
-								{#if item.thumbnail && !failed[item.thumbnail] && !onRepeat}
+								{#if item.kind === 'playlist'}
+									<PlaylistCover {item} px={64} />
+								{:else if item.thumbnail && !failed[item.thumbnail]}
 									<img
 										src={thumb(item.thumbnail, 400)}
 										alt=""
@@ -204,17 +205,7 @@
 										onerror={() => (failed = { ...failed, [item.thumbnail!]: true })}
 									/>
 								{:else}
-									<div
-										class="flex h-full w-full items-center justify-center {onRepeat
-											? 'bg-primary/10 text-primary'
-											: 'text-muted-foreground/20'}"
-									>
-										{#if onRepeat}
-											<HugeiconsIcon icon={ListRestartIcon} class="h-7 w-7" />
-										{:else}
-											<CoverFallback />
-										{/if}
-									</div>
+									<CoverFallback />
 								{/if}
 								{#if !round}
 									<button

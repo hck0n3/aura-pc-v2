@@ -1,4 +1,9 @@
 {
+	"playlist_info": {
+		"about": "About this playlist",
+		"artists": "Artists in this playlist",
+		"others": "Your other playlists"
+	},
 	"karaoke": {
 		"consent": {
 			"source": "Downloaded from GitHub (TRvlvr/model_repo), the model's official source.",

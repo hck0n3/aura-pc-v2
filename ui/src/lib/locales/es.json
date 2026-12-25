@@ -1679,6 +1679,11 @@
 		"more": "Más de {artist}",
 		"go_artist": "Ver artista"
 	},
+	"playlist_info": {
+		"about": "Sobre la playlist",
+		"artists": "Artistas de la playlist",
+		"others": "Tus otras playlists"
+	},
 	"karaoke": {
 		"consent": {
 			"source": "Descargado desde GitHub (TRlvr/model_repo), La fuente oficial del modelo.",
