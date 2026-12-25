@@ -453,108 +453,20 @@
 		"cleared": ""
 	},
 	"recap": {
-		"title": "",
 		"close": "",
-		"previous": "",
-		"next": "",
 		"go_to": "",
 		"sound_on": "",
 		"sound_off": "",
 		"volume": "Soundtrack volym",
-		"intro_kicker": "",
-		"intro_title": "",
-		"intro_partial": "",
-		"intro_sticker": "",
-		"start": "",
-		"first_kicker": "",
-		"first_lead": "",
-		"time_lead": "",
-		"time_repeat": "",
-		"time_hours": "",
-		"active_days": "",
-		"active_days_of": "",
-		"every_day": "",
-		"longest_streak": "",
-		"biggest_day": "",
-		"biggest_day_hint": "",
 		"guess_kicker": "",
 		"guess_title": "",
 		"guess_right": "",
 		"guess_wrong": "",
 		"guess_reveal": "",
-		"song_kicker": "",
-		"song_lead": "",
-		"song_fact": "",
 		"song_grid": "",
 		"song_days": "",
 		"song_streak": "",
-		"runners_up": "",
-		"artist_kicker": "",
-		"artist_lead": "",
-		"artist_fact": "",
-		"album_kicker": "",
-		"album_lead": "",
-		"share_line": {
-			"morning": "",
-			"afternoon": "{percent} av ditt lyssnande hände på eftermiddagen.",
-			"evening": "",
-			"night": ""
-		},
-		"weekday_line": "",
-		"peak_hour": "",
-		"part_songs": {
-			"morning": "",
-			"afternoon": "",
-			"evening": "",
-			"night": ""
-		},
-		"persona_line": {
-			"morning": "",
-			"afternoon": "",
-			"evening": "",
-			"night": ""
-		},
-		"type_kicker": "",
-		"types": {
-			"loyalist": {
-				"name": "",
-				"line": "",
-				"meaning": ""
-			},
-			"replayer": {
-				"name": "",
-				"line": "",
-				"meaning": ""
-			},
-			"explorer": {
-				"name": "",
-				"line": "{songs} olika låtar. Du slutade aldrig gräva.",
-				"meaning": ""
-			},
-			"curator": {
-				"name": "",
-				"line": "",
-				"meaning": "Kuratorer håller det balanserat. Ingen enskild artist eller låt tog över ditt år."
-			}
-		},
-		"type_means": "",
-		"type_all": "",
-		"outro_kicker": "",
-		"outro_title": "",
-		"outro_body": "",
-		"save_image": "",
-		"copy_image": "",
-		"saved": "",
-		"copied": "",
-		"save_playlist": "",
-		"play_top": "",
-		"playlist_name": "",
-		"again": "",
-		"card_alt": "",
-		"card_song": "",
-		"card_minutes": "",
-		"empty_title": "",
-		"empty": ""
+		"again": ""
 	},
 	"artist": {
 		"subscribe": "",

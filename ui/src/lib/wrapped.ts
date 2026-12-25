@@ -104,7 +104,8 @@ export type Personality =
 	| 'marathon'
 	| 'all_rounder';
 
-const byHour = (hours: number[]) =>
+/** Seconds per hour of the day, every weekday together. */
+export const byHour = (hours: number[]) =>
 	Array.from({ length: 24 }, (_, h) =>
 		Array.from({ length: 7 }, (_, d) => hours[d * 24 + h] ?? 0).reduce((a, b) => a + b, 0)
 	);
@@ -144,6 +145,19 @@ export function longestStreak(days: [string, number][]): number {
 		best = Math.max(best, run);
 		last = n;
 	}
+	return best;
+}
+
+/** The genre with the most listening among the top artists; `genres` is `api.artistGenres`'s answer,
+ *  by artist name. Null while none of them has one: a genre is never guessed. */
+export function topGenre(artists: TopArtist[], genres: Record<string, string>): string | null {
+	const heard = new Map<string, number>();
+	for (const a of artists) {
+		const g = genres[a.name];
+		if (g) heard.set(g, (heard.get(g) ?? 0) + a.secs);
+	}
+	let best: string | null = null;
+	for (const [g, s] of heard) if (best === null || s > heard.get(best)!) best = g;
 	return best;
 }
 
@@ -188,6 +202,8 @@ export type Card =
 	| { kind: 'hour'; hour: number; secs: number }
 	| { kind: 'artists'; top: TopArtist[] }
 	| { kind: 'artist_share'; artist: TopArtist; percent: number }
+	/** "Which one was it?": the three most played, in an order that gives nothing away. */
+	| { kind: 'guess'; songs: SongItem[]; answer: string }
 	| { kind: 'songs'; top: TopSong[] }
 	| { kind: 'repeated'; song: TopSong }
 	| { kind: 'albums'; top: TopAlbum[] }
@@ -197,6 +213,15 @@ export type Card =
 	| { kind: 'sources'; shares: [Source, number][] }
 	| { kind: 'personality'; personality: Personality }
 	| { kind: 'final'; personality: Personality };
+
+/** What is open over the app, and the card it opens on. */
+export interface Story {
+	recap: Recap;
+	period: Period;
+	/** The period's genre in words, when it is known. */
+	genre?: string;
+	at?: Card['kind'];
+}
 
 /** The story, card by card, or null with too little music. Never an empty card. */
 export function cardsOf(r: Recap, p: Period, now = new Date()): Card[] | null {
@@ -220,6 +245,14 @@ export function cardsOf(r: Recap, p: Period, now = new Date()): Card[] | null {
 		perHour[hour] > 0 && { kind: 'hour', hour, secs: perHour[hour] },
 		r.topArtists.length > 0 && { kind: 'artists', top: r.topArtists.slice(0, CARD_TOP) },
 		share >= 1 && { kind: 'artist_share', artist: r.topArtists[0], percent: share },
+		r.topSongs.length > 2 && {
+			kind: 'guess',
+			songs: r.topSongs
+				.slice(0, 3)
+				.map((s) => s.song)
+				.sort((a, b) => (a.video_id < b.video_id ? -1 : 1)),
+			answer: r.topSongs[0].song.video_id
+		},
 		r.topSongs.length > 0 && { kind: 'songs', top: r.topSongs.slice(0, CARD_TOP) },
 		r.topSongs[0]?.plays >= 2 && { kind: 'repeated', song: r.topSongs[0] },
 		r.topAlbums.length > 0 && { kind: 'albums', top: r.topAlbums.slice(0, CARD_TOP) },
@@ -231,4 +264,52 @@ export function cardsOf(r: Recap, p: Period, now = new Date()): Card[] | null {
 		{ kind: 'final', personality: who }
 	];
 	return cards.filter((c): c is Card => !!c);
+}
+
+/** By channel where the song links one, else by the whole credit: "Phoenix" is not "Phoenix Rising". */
+function byArtist(s: SongItem, a: TopArtist): boolean {
+	const linked = s.artist_runs?.filter((run) => run.id) ?? [];
+	if (a.id && linked.length) return linked.some((run) => run.id === a.id);
+	const name = a.name.toLowerCase();
+	return (
+		s.artists.toLowerCase() === name ||
+		!!s.artist_runs?.some((run) => run.text.trim().toLowerCase() === name)
+	);
+}
+
+/** The song that sounds under each card: that of the card's own number one, and under the ones
+ *  about time a top song no earlier card has opened with. Undefined keeps what is playing, so the
+ *  question never gives its answer away. `atHour`: what was played most at the listener's hour. */
+export function soundsOf(cards: Card[], r: Recap, atHour?: SongItem): (SongItem | undefined)[] {
+	const top = r.topSongs.map((s) => s.song);
+	const used = new Set<string>();
+	const fresh = () => top.find((s) => !used.has(s.video_id)) ?? top[0];
+	return cards.map((c) => {
+		if (c.kind === 'guess') return undefined;
+		const song = (() => {
+			switch (c.kind) {
+				case 'intro':
+				case 'songs':
+				case 'final':
+					return top[0];
+				case 'first_song':
+					return c.song;
+				case 'repeated':
+					return c.song.song;
+				case 'hour':
+					return atHour;
+				case 'artists':
+					return top.find((s) => byArtist(s, c.top[0]));
+				case 'artist_share':
+					return top.find((s) => !used.has(s.video_id) && byArtist(s, c.artist));
+				case 'albums':
+					return top.find((s) => s.album_id === c.top[0].id);
+				case 'new_artists':
+					return top.find((s) => byArtist(s, c.first));
+			}
+		})();
+		const sound = song ?? fresh();
+		if (sound) used.add(sound.video_id);
+		return sound;
+	});
 }

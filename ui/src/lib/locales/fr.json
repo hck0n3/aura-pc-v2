@@ -1478,108 +1478,20 @@
 		"lyrics_hint": "Paroles. Le karaoké est activé, et son interrupteur se trouve en bas des paroles."
 	},
 	"recap": {
-		"title": "Rétrospective {year}",
 		"close": "Fermer la Rétrospective",
-		"previous": "Précédent",
-		"next": "Suivant",
 		"go_to": "Diapositive {n}",
 		"sound_on": "Lire la bande-son",
 		"sound_off": "Couper la bande-son",
 		"volume": "Volume de la bande-son",
-		"intro_kicker": "Rétrospective Aura",
-		"intro_title": "Votre année, rejouée.",
-		"intro_partial": "Comptabilisé à partir de votre première lecture conservée par Aura, le {date}.",
-		"intro_sticker": "{count} morceaux",
-		"start": "C'est parti",
-		"first_kicker": "Premier jour",
-		"first_lead": "Tout a commencé avec",
-		"time_lead": "Cette année, vous avez appuyé sur lecture pendant",
-		"time_repeat": "Assez long pour écouter « {song} » {count} fois d'affilée.",
-		"time_hours": "Cela fait {hours} de musique.",
-		"active_days": "Jours avec de la musique",
-		"active_days_of": "sur {count}",
-		"every_day": "Tous les jours sans exception.",
-		"longest_streak": "Plus longue série",
-		"biggest_day": "Jour record",
-		"biggest_day_hint": "Que s'est-il passé ce jour-là ?",
 		"guess_kicker": "Petite question",
 		"guess_title": "Quel était votre morceau de l'année ?",
 		"guess_right": "En plein dans le mille. Vous vous connaissez bien.",
 		"guess_wrong": "Pas tout à fait ! C'était celui-ci.",
 		"guess_reveal": "Voir",
-		"song_kicker": "Morceau de l'année",
-		"song_lead": "Celui que vous ne pouviez pas arrêter d'écouter",
-		"song_fact": "{plays}, {time} avec ce seul morceau.",
 		"song_grid": "Jour après jour",
 		"song_days": "Écouté pendant {days}",
 		"song_streak": "{days} d'affilée à son apogée",
-		"runners_up": "Également en boucle",
-		"artist_kicker": "Artiste principal",
-		"artist_lead": "Vous ne vous en lassiez pas",
-		"artist_fact": "{time} ensemble, {percent} de tout ce que vous avez écouté.",
-		"album_kicker": "En rotation intensive",
-		"album_lead": "Votre album de l'année",
-		"share_line": {
-			"morning": "{percent} de vos écoutes ont eu lieu le matin.",
-			"afternoon": "{percent} de vos écoutes ont eu lieu l'après-midi.",
-			"evening": "{percent} de vos écoutes ont eu lieu en soirée.",
-			"night": "{percent} de vos écoutes ont eu lieu la nuit."
-		},
-		"weekday_line": "Votre jour de la semaine le plus actif : {day}.",
-		"peak_hour": "Votre heure de pointe",
-		"part_songs": {
-			"morning": "Votre bande-son du matin",
-			"afternoon": "Votre bande-son de l'après-midi",
-			"evening": "Votre bande-son de la soirée",
-			"night": "Votre bande-son de la nuit"
-		},
-		"persona_line": {
-			"afternoon": "Votre bande-son atteint son pic après le déjeuner.",
-			"evening": "Heure dorée, playlist dorée.",
-			"night": "Le monde devient silencieux. Vous appuyez sur lecture.",
-			"morning": "Un café dans une main, de la musique dans l'autre."
-		},
-		"type_kicker": "Votre profil d'auditeur",
-		"types": {
-			"loyalist": {
-				"name": "Le Fidèle",
-				"line": "Une fois que vous trouvez votre artiste, vous restez. {artist} représentait {percent} de votre année.",
-				"meaning": "Les Fidèles trouvent leurs artistes et leur restent attachés. Un seul artiste a représenté au moins un quart de votre temps d'écoute."
-			},
-			"replayer": {
-				"name": "L'Adepte de la répétition",
-				"line": "Pourquoi chercher un nouveau favori quand l'ancien fait toujours mouche ? « {song} » : {plays}.",
-				"meaning": "Les Adeptes de la répétition savent ce qu'ils aiment et le réécoutent. Quelques morceaux sont revenus toute l'année."
-			},
-			"explorer": {
-				"name": "L'Explorateur",
-				"line": "{songs} morceaux différents. Vous n'avez jamais cessé de fouiller.",
-				"meaning": "Les Explorateurs sont toujours à la recherche du morceau suivant. Vous n'avez écouté la plupart des titres qu'une ou deux fois."
-			},
-			"curator": {
-				"name": "Le Curateur",
-				"line": "{artists} artistes et {songs} morceaux, parfaitement équilibrés.",
-				"meaning": "Les Curateurs gardent l'équilibre. Aucun artiste ni morceau n'a pris le dessus sur votre année."
-			}
-		},
-		"type_means": "Ce que cela signifie",
-		"type_all": "Les quatre profils",
-		"outro_kicker": "Voilà qui clôt {year}",
-		"outro_title": "Emportez-le avec vous",
-		"outro_body": "Partagez votre carte, ou gardez vos morceaux les plus écoutés dans une playlist.",
-		"save_image": "Enregistrer l'image",
-		"copy_image": "Copier l'image",
-		"saved": "Image de la Rétrospective enregistrée",
-		"copied": "Image de la Rétrospective copiée",
-		"save_playlist": "Enregistrer les morceaux les plus écoutés en playlist",
-		"play_top": "Lire vos morceaux les plus écoutés",
-		"playlist_name": "Mes morceaux les plus écoutés de {year}",
-		"again": "Revoir",
-		"card_alt": "Votre carte de Rétrospective",
-		"card_song": "Morceau de l'année",
-		"card_minutes": "minutes d'écoute",
-		"empty_title": "Rien à regarder en arrière pour le moment",
-		"empty": "Écoutez de la musique dans Aura et votre Rétrospective {year} s'affichera ici."
+		"again": "Revoir"
 	},
 	"recovery": {
 		"crashed": "La fenêtre de Aura a cessé de répondre et a été rechargée. Votre musique a continué d'être lue.",

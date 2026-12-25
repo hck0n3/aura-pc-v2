@@ -1457,107 +1457,19 @@
 		"lyrics_hint": "Tekst. Karaoke jest włączone, a jego przełącznik znajduje się na dole tekstu."
 	},
 	"recap": {
-		"title": "Recap {year}",
 		"close": "Zamknij Recap",
-		"previous": "Poprzednie",
-		"next": "Następne",
 		"go_to": "Slajd {n}",
 		"sound_on": "Odtwórz ścieżke dźwiękową",
 		"sound_off": "Wycisz ścieżke dźwiękową",
 		"volume": "Głośność ścieżki dźwiękowej",
-		"intro_kicker": "Aura Recap",
-		"intro_title": "Twój rok, odtworzony od zera.",
-		"intro_partial": "Liczone od twojej pierwszej odtworzonej piosenki którą Aura zapisał, w dniu {date}.",
-		"intro_sticker": "{count} piosenek",
-		"start": "Lecimy",
-		"first_kicker": "Dzień pierwszy",
-		"first_lead": "Wszystko się zaczeło z",
-		"time_lead": "W tym roku wcisnąłeś odtwórz na",
-		"time_repeat": "Wystarczająco długo żeby odtworzyć \"{song}\" {count} razy od początku do końca.",
-		"time_hours": "To jest {hours} muzyki.",
-		"active_days": "Dni z muzyką",
-		"every_day": "Każdy dzień.",
-		"longest_streak": "Najdłuższa passa",
-		"biggest_day": "Największy dzień",
-		"biggest_day_hint": "Co się stało tamtego dnia?",
 		"guess_kicker": "Szybkie pytanie",
 		"guess_title": "Która piosenka była twoją piosenką roku?",
 		"guess_right": "Strzał w dziesiątke! Znasz siebie.",
 		"guess_wrong": "Prawie! Ta piosenka była.",
 		"guess_reveal": "Zobacz ją",
-		"song_kicker": "Piosenka roku",
-		"song_lead": "Ta, której nie mogłeś przestać odtwarzać",
-		"song_fact": "{plays}, {time} z tą jedną piosenką.",
 		"song_grid": "Dzień po dniu",
 		"song_days": "Odtworzona na {days}",
 		"song_streak": "{days} pod rząd w najlepszych dniach",
-		"runners_up": "Również odtwarzane w kółko",
-		"artist_kicker": "Top artysta",
-		"artist_lead": "Nie mogłeś przestać słuchać",
-		"artist_fact": "{time} razem, {percent} wszystkiego, co odtwarzałeś.",
-		"album_kicker": "W dużym obrocie",
-		"album_lead": "Twój album roku",
-		"share_line": {
-			"morning": "{percent} twojego słuchania odbyło sie rano.",
-			"afternoon": "{percent} twojego słuchania odbyło sie w popołudniu.",
-			"evening": "{percent} twojego słuchania odbyło się wieczorem.",
-			"night": "{percent} twojego słuchania odbyło się w nocy."
-		},
-		"weekday_line": "Twój najbardziej pracowity dzień tygodnia: {day}.",
-		"peak_hour": "Twoja najbardziej pracowita godzina",
-		"part_songs": {
-			"morning": "Twoja poranna ścieżka dźwiękowa",
-			"afternoon": "Twoja popołudniowa ścieżka dźwiękowa",
-			"evening": "Twoja wieczorna ścieżka dźwiękowa",
-			"night": "Twoja nocna ścieżka dźwiękowa"
-		},
-		"persona_line": {
-			"morning": "Kawa w jednej ręce, muzyka w drugiej.",
-			"afternoon": "Twoja ścieżka dźwiękowa jest najbardziej odsłuchiwana po obiadzie.",
-			"evening": "Złota godzina, złota playlista.",
-			"night": "Świat staje się cichy. Ty wciskasz \"Odtwórz\"."
-		},
-		"type_kicker": "Twój typ słuchacza",
-		"types": {
-			"loyalist": {
-				"name": "Lojalista",
-				"line": "Gdy znajdziesz swojego artystę, zostajesz {artist} miał {percent} twojego roku.",
-				"meaning": "Lojaliści znajdują swojego artystę i zostają. Jeden artysta zatrzymał co najmniej ćwierć twojego czasu słuchania."
-			},
-			"replayer": {
-				"name": "Powtarzacz",
-				"line": "Po co szukać nowego ulubionego utworu gdy ten jeden cały czas uderza? \"{song}\": {plays}.",
-				"meaning": "Powtarzacz wie co kocha i odtwarza to w kółko. Kilka piosenek wracało przez cały rok."
-			},
-			"explorer": {
-				"name": "Explorer",
-				"line": "{songs} różnych piosenek. Nigdy nie przestałeś szukać.",
-				"meaning": "Explorerzy są zawsze za następną piosenką. Większość co odtworzyłeś, odtworzyłes raz albo dwa razy."
-			},
-			"curator": {
-				"name": "Kurator",
-				"line": "{artists} artystów oraz {songs} piosenek, z perfekcyjnym balansem.",
-				"meaning": "Kuratorzy lubią balans. Żaden artysta lub piosenka nie dominowali twojego roku."
-			}
-		},
-		"type_means": "Co to znaczy",
-		"type_all": "Cztery typy",
-		"outro_kicker": "To jest wrap na {year}",
-		"outro_title": "Weź go ze sobą",
-		"outro_body": "Udostępnij swoją karte, albo zapisz swoje ulubione piosenki jako playliste.",
-		"save_image": "Zapisz zdjęcie",
-		"copy_image": "Kopiuj zdjęcie",
-		"saved": "Zapisano zdjęcie Recap",
-		"copied": "Skopiowano zdjęcie Recap",
-		"save_playlist": "Zapisz ulubione piosenki jako playliste",
-		"play_top": "Odtwórz swoje top piosenki",
-		"playlist_name": "Moje ulubione piosenki z {year}",
-		"again": "Oglądaj ponownie",
-		"card_alt": "Twoja karta Recap",
-		"card_song": "Piosenka roku",
-		"card_minutes": "minut odsłuchanych",
-		"empty_title": "Jeszcze nie ma nic, do czego można wrócić",
-		"empty": "Słuchaj muzyki w Aura a twój Recap z {year} tutaj sie wypełni.",
-		"active_days_of": "z {count}"
+		"again": "Oglądaj ponownie"
 	}
 }

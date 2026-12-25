@@ -20,6 +20,7 @@ import { forgetPages } from './pagekeep';
 import { forgetAhead } from './ahead';
 import * as pl from './personal';
 import type { Personal } from './personal';
+import type { Story } from './wrapped';
 import { appearance } from './theme.svelte';
 import { currentLocale, pushLocaleToRust, t } from './i18n.svelte';
 import { friendlyNetError, isUnreachable, needsAccount } from './neterr';
@@ -1660,7 +1661,7 @@ export const ui = $state({
 	scrobbleTrack: null as SongItem | null, // "Edit scrobble" from a track menu: the track to edit
 	paletteOpen: false, // the Ctrl+K search palette
 	theaterOpen: false, // fullscreen theater view (artwork + lyrics and/or queue)
-	recapOpen: null as number | null, // the year whose Recap is up, a full-window story over the app (Recap.svelte)
+	wrappedStory: null as Story | null, // the year (or month) told card by card over the app (WrappedStory.svelte)
 	shortcutsOpen: false, // the Ctrl+H (⌘/ on macOS) keyboard-shortcuts list
 	channelPickerOpen: false,
 	channelPickerRequired: false, // true while a multi-channel login is not finalized yet
