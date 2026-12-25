@@ -10,13 +10,14 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Search01Icon, HistoryIcon } from '@hugeicons/core-free-icons';
+	import { Search01Icon } from '@hugeicons/core-free-icons';
 	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import * as Command from '$lib/components/ui/command/index.js';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import ItemMenu from './ItemMenu.svelte';
+	import SuggestionRow from './SuggestionRow.svelte';
 	import type { BrowseItem } from '$lib/api';
 	import { learnFromSearch, openItem, rowMeta } from '$lib/browse';
 	import { ui } from '$lib/player.svelte';
@@ -190,16 +191,9 @@
 							value={`q:${q.text}`}
 							onSelect={() => search(q.text)}
 							onmouseenter={() => (ctxItem = null)}
-							class="gap-3 px-2 py-2"
+							class="gap-3 px-2 py-1.5"
 						>
-							<!-- altIcon/showAlt, not a ternary: HugeiconsIcon freezes `icon` at mount. -->
-							<HugeiconsIcon
-								icon={Search01Icon}
-								altIcon={HistoryIcon}
-								showAlt={q.history}
-								class="h-4 w-4 shrink-0 text-muted-foreground"
-							/>
-							<span class="truncate text-sm">{q.text}</span>
+							<SuggestionRow text={q.text} history={q.history} picture={found.picture(q)} />
 						</Command.Item>
 					{/each}
 				</Command.Group>

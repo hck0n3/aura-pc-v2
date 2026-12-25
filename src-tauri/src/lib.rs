@@ -72,6 +72,7 @@ mod taskbar;
 mod taste;
 mod translate;
 mod tray;
+mod typed;
 mod videoproxy;
 mod watchtime;
 mod webhealth;
@@ -1827,6 +1828,8 @@ pub fn run() {
             home_taste::discovery_station,
             search_memory::search_made,
             search_memory::search_predictions,
+            typed::search_completions,
+            typed::suggestion_picture,
             search_memory::search_opened,
             search_memory::search_forgotten,
             search_memory::search_seed,
