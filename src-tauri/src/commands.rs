@@ -3383,10 +3383,18 @@ pub async fn backup_save(
     state: St<'_>,
     path: std::path::PathBuf,
     web: crate::backup::Web,
+    choice: Option<crate::backup::Choice>,
 ) -> Result<crate::backup::Summary, String> {
     let state = state.inner().clone();
     let now = crate::db::now_secs();
-    blocking(move || crate::backup::save(&state.db, &web, &path, now)).await?
+    blocking(move || crate::backup::save(&state.db, &web, &path, choice.as_ref(), now)).await?
+}
+
+/// What there is to pick from for a copy.
+#[tauri::command]
+pub async fn backup_contents(state: St<'_>) -> Result<crate::backup::Contents, String> {
+    let state = state.inner().clone();
+    blocking(move || crate::backup::contents(&state.db)).await?
 }
 
 /// What a copy holds, once the whole file has been read and checked.
@@ -3395,30 +3403,21 @@ pub async fn backup_inspect(path: std::path::PathBuf) -> Result<crate::backup::S
     blocking(move || crate::backup::inspect(&path)).await?
 }
 
-#[derive(serde::Serialize)]
-pub struct RestoredWeb {
-    /// What to write into localStorage.
-    entries: crate::backup::Web,
-    /// Everything a restore owns there, so what the copy lacks goes back to its default.
-    keys: &'static [&'static str],
-}
-
-/// Replace the library and settings with a copy's. The page writes its own part and restarts.
+/// Put a copy back: a whole one replaces the library and settings, one with parts adds
+/// to them. The page writes its own half and restarts.
 #[tauri::command]
 pub async fn backup_restore(
     state: St<'_>,
     path: std::path::PathBuf,
     web: crate::backup::Web,
-) -> Result<RestoredWeb, String> {
+) -> Result<crate::backup::Restored, String> {
     use tauri::Manager;
     crate::guest::refuse()?;
     let dir = state.app.path().app_data_dir().map_err(|e| e.to_string())?;
     let safety = dir.join("backups").join("before-restore.backup");
     let state = state.inner().clone();
     let now = crate::db::now_secs();
-    let entries =
-        blocking(move || crate::backup::restore(&state.db, &web, &path, &safety, now)).await??;
-    Ok(RestoredWeb { entries, keys: crate::backup::web_keys() })
+    blocking(move || crate::backup::restore(&state.db, &web, &path, &safety, now)).await?
 }
 
 #[tauri::command]

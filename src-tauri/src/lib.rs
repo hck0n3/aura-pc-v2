@@ -1945,6 +1945,7 @@ pub fn run() {
             commands::cloud_set_folders,
             commands::cloud_sync,
             commands::backup_save,
+            commands::backup_contents,
             commands::backup_inspect,
             commands::backup_restore,
             commands::backup_status,
