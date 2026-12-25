@@ -16,7 +16,6 @@
 		Moon02Icon,
 		Add01Icon,
 		PinIcon,
-		ListRestartIcon,
 		ComputerIcon,
 		SquareArrowLeft01Icon,
 		SquareArrowRight01Icon,
@@ -28,13 +27,14 @@
 		PauseIcon,
 		PodcastIcon
 	} from '@hugeicons/core-free-icons';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import { appIcon } from '$lib/appicon.svelte';
 	import { playItem } from '$lib/browse';
 	import { toggleMode } from 'mode-watcher';
 	import { Button } from '$lib/components/ui/button';
-	import { ON_REPEAT_ID, isLocalPlaylist, openExternal, togglePause, type BrowseItem } from '$lib/api';
+	import { isLocalPlaylist, openExternal, togglePause, type BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
 	import PlaylistMenu from './PlaylistMenu.svelte';
@@ -320,7 +320,9 @@
 									? 'rounded-full'
 									: 'rounded-md'}"
 							>
-								{#if pl.thumbnail && pl.id !== ON_REPEAT_ID}
+								{#if pl.kind === 'playlist'}
+									<PlaylistCover item={pl} px={48} />
+								{:else if pl.thumbnail}
 									<img
 										src={thumb(pl.thumbnail, 96)}
 										alt=""
@@ -329,18 +331,7 @@
 										loading="lazy"
 									/>
 								{:else}
-									<!-- On Repeat has no artwork by nature: icon tile, same as its card. -->
-									<div
-										class="flex h-full w-full items-center justify-center {pl.id === ON_REPEAT_ID
-											? 'bg-primary/10 text-primary'
-											: 'text-muted-foreground/20'}"
-									>
-										{#if pl.id === ON_REPEAT_ID}
-											<HugeiconsIcon icon={ListRestartIcon} class="h-5 w-5" />
-										{:else}
-											<CoverFallback />
-										{/if}
-									</div>
+									<CoverFallback />
 								{/if}
 							</div>
 							{#if personal.pins.includes(pl.id)}

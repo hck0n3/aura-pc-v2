@@ -24,7 +24,6 @@
 		BookmarkAdd02Icon,
 		BookmarkCheck02Icon,
 		BookmarkMinus02Icon,
-		ListRestartIcon,
 		Sorting01Icon,
 		ArrowUpDownIcon,
 		ComputerIcon,
@@ -37,7 +36,8 @@
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
-	import CoverFallback from '$lib/components/CoverFallback.svelte';
+	import PlaylistCover from '$lib/components/PlaylistCover.svelte';
+	import PlaylistPanel from '$lib/components/PlaylistPanel.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
 	import TrackColumns, { ListColumns, loadMyPlays, myPlays } from '$lib/components/TrackColumns.svelte';
 	import TrackSelectionBar from '$lib/components/TrackSelectionBar.svelte';
@@ -63,7 +63,7 @@
 	import { openedFrom, take } from '$lib/ahead';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import { thumb } from '$lib/thumb';
-	import { coverMissed } from '$lib/cover';
+	import { maybeCollage } from '$lib/playlistcover';
 	import { appearance } from '$lib/theme.svelte';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
 	import { rowWindow } from '$lib/rows';
@@ -228,8 +228,6 @@
 	// is worth drawing, and a blurb that short reads fine in full either way; measure the paragraph
 	// (and re-measure on resize) only if the button starts showing up under one-liners.
 	const longDescription = $derived((pl?.description?.length ?? 0) > 120);
-	// The artwork on the page: whatever the user picked on this machine, else YouTube's own.
-	const art = $derived(thumb(pl?.cover ?? pl?.thumbnail, 400));
 
 	// Header filter box: matches title / artist / album over the rows loaded so far.
 	//
@@ -293,10 +291,6 @@
 		});
 	}
 	const updatingFromSpotify = $derived(imp.snapshot?.update === id);
-	// YouTube's auto-built 2x2 collage of the first four tracks. It comes off yt3 with an `=s<size>`
-	// suffix; every cover somebody actually chose (uploaded here, in YTM, or in Studio) arrives as
-	// `=w<n>-h<n>-...` or straight off i.ytimg. Checked against live browse responses, 2026-09-02.
-	const COLLAGE = /yt3\.(ggpht|googleusercontent)\.com\/.*=s\d+/;
 	// The backdrop: a cover the playlist really has, else a random song's art. The collage isn't a
 	// cover anyone picked, and blown up behind the header it just repeats the rows below it.
 	// A playlist on this machine has the same problem: its thumbnail is only its first track's art.
@@ -305,7 +299,7 @@
 	const backdrop = $derived.by(() => {
 		const own =
 			pl?.cover ??
-			(pl?.thumbnail && !COLLAGE.test(pl.thumbnail) && !isLocalList ? pl.thumbnail : null);
+			(pl?.thumbnail && !maybeCollage(pl.thumbnail) && !isLocalList ? pl.thumbnail : null);
 		if (appearance.blurPlaylistHeader) return thumb(own ?? bgImage, 96);
 		return thumb(own, 1200) ?? bgImage;
 	});
@@ -1351,17 +1345,9 @@
 					></div>
 					<div class="absolute inset-0 bg-gradient-to-r from-background via-background/50 to-transparent"></div>
 				</div>
-				{#if isOnRepeat}
-					<div
-						class="relative flex h-40 w-40 items-center justify-center rounded-xl bg-primary/10 text-primary shadow-lg"
-					>
-						<HugeiconsIcon icon={ListRestartIcon} class="h-20 w-20" />
-					</div>
-				{:else if art}
-					<img src={art} alt="" onerror={coverMissed} class="relative h-40 w-40 rounded-xl object-cover shadow-lg" />
-				{:else}
-					<div class="relative h-40 w-40 shrink-0 rounded-xl shadow-lg"><CoverFallback /></div>
-				{/if}
+				<div class="relative h-44 w-44 shrink-0 rounded-xl shadow-2xl">
+					<PlaylistCover item={asItem()} px={176} />
+				</div>
 				<div class="relative min-w-0 flex-1">
 					<div class="flex items-center gap-2 text-xs font-medium uppercase text-muted-foreground">
 						{t('common.playlist_singular')}
@@ -1423,35 +1409,31 @@
 						</div>
 					{/if}
 					<div class="mt-4 flex flex-wrap items-center justify-between gap-2" inert={arriving}>
-						<div class="flex items-center gap-2">
-							<Button
-								class="gap-2"
+						<!-- The album page's own controls. -->
+						<div class="flex flex-wrap items-center gap-3">
+							<button
+								class="flex cursor-pointer items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-foreground transition hover:opacity-90 disabled:opacity-50"
 								onclick={() => playAll(null)}
 								disabled={!pl.items.length || preparing || resorting}
 							>
 								<HugeiconsIcon icon={PlayIcon} class="h-4 w-4" />
 								{preparing || resorting ? t('common.sorting') : t('player.play')}
-							</Button>
-							<!-- #416. Not held by a sort like Play: the backend shuffles the real order. The
-							     icons sit edge to edge as one group, set apart from Play by the row's gap. -->
-							<Button
-								variant="ghost"
-								size="icon"
-								class={shuffling
-									? 'bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary dark:hover:bg-primary/25'
-									: 'text-muted-foreground'}
-								aria-label={t('player.shuffle_play')}
+							</button>
+							<!-- #416. Not held by a sort like Play: the backend shuffles the real order. -->
+							<button
+								class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:opacity-50"
+								class:border-primary={shuffling}
+								class:text-primary={shuffling}
 								title={t('player.shuffle_play')}
 								onclick={shufflePlay}
 								disabled={!pl.items.length}
 							>
-								<HugeiconsIcon icon={ShuffleIcon} class="h-5 w-5" />
-							</Button>
+								<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" />
+								{t('common.shuffle')}
+							</button>
 							{#if !isOnRepeat}
-								<Button
-									variant="ghost"
-									size="icon"
-									class="-ml-2 text-muted-foreground"
+								<button
+									class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
 									aria-label={t('discover.mix.name')}
 									title="{t('discover.mix.name')}: {t('discover.mix.desc')}"
 									onclick={smartMix}
@@ -1459,34 +1441,30 @@
 								>
 									<HugeiconsIcon
 										icon={SparklesIcon}
-										class="h-5 w-5 {mixing ? 'animate-pulse' : ''}"
+										class="h-4 w-4 {mixing ? 'animate-pulse' : ''}"
 									/>
-								</Button>
-								<Button
-									variant="ghost"
-									size="icon"
-									class="-ml-2 text-muted-foreground"
+								</button>
+								<button
+									class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
 									aria-label={t('downloads.action')}
 									title={t('downloads.action')}
 									onclick={() => downloadItem(asItem())}
 									disabled={!pl.items.length}
 								>
 									<HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
-								</Button>
+								</button>
 							{/if}
-							<Button
-								variant="ghost"
-								size="icon"
-								class="-ml-2 text-muted-foreground"
+							<TrackSelectButton
+								{selection}
+								class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition hover:bg-accent/10 hover:text-foreground"
+							/>
+							<button
+								class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
 								aria-label={t('a11y.playlist_options')}
 								onclick={openMenu}
 							>
 								<HugeiconsIcon icon={MoreVerticalIcon} class="h-5 w-5" />
-							</Button>
-							<TrackSelectButton
-								{selection}
-								class="-ml-2 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition hover:bg-muted hover:text-foreground"
-							/>
+							</button>
 						</div>
 						<!-- Pushed to the far end of the header, away from the play controls. At the narrowest window a
 						     long sort label (another language, "Newest first") would clip it, so the row wraps and
@@ -1542,10 +1520,9 @@
 				from={pl.title}
 				onRemove={isLiked || editable ? removeSelected : undefined}
 			/>
-			<div
-				class="p-4 transition-opacity {resorting ? 'opacity-50' : ''}"
-				aria-busy={resorting}
-			>
+			<div class="grid items-start gap-6 p-6 pt-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+			<div class="min-w-0">
+			<div class="transition-opacity {resorting ? 'opacity-50' : ''}" aria-busy={resorting}>
 				{#if shown.length}
 					<!-- Its width decides which columns fit (`fitColumns`). -->
 					<div bind:clientWidth={list.px}>
@@ -1648,6 +1625,11 @@
 					/>
 				{/key}
 			{/if}
+			</div>
+			{#if !arriving && pl.items.length}
+				<PlaylistPanel {id} items={pl.items} whole={!pl.continuation} total={headerCount} />
+			{/if}
+			</div>
 		</div>
 		<!-- Not while selecting: the selection bar sits in the same spot. -->
 		{#if away && !selection.active && appearance.nowPlayingPill}

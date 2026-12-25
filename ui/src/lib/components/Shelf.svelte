@@ -35,7 +35,6 @@
 	import MediaCard from './MediaCard.svelte';
 	import CommunityCard from './CommunityCard.svelte';
 	import PortraitCard from './PortraitCard.svelte';
-	import StackCard from './StackCard.svelte';
 	import SectionHeading from './SectionHeading.svelte';
 	import TrackRow from './TrackRow.svelte';
 	import * as api from '$lib/api';
@@ -285,8 +284,6 @@
 							<CommunityCard {item} />
 						{:else if mode === 'artist'}
 							<PortraitCard {item} />
-						{:else if mode === 'playlist'}
-							<StackCard {item} />
 						{:else}
 							<MediaCard {item} />
 						{/if}
