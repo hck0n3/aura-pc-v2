@@ -5,7 +5,7 @@
 //! intercepted before anything YouTube-shaped runs: `AppState::resolve` for playback,
 //! `commands::get_album` for the album page. So queueing, gapless, shuffle, media keys, Shortcuts,
 //! and drag-and-drop work on local music without knowing it exists — and work offline, because
-//! nothing on this path touches the network.
+//! nothing on this path touches the network. What the web adds to it is in `local_web.rs`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +33,8 @@ const SCAN_VERSION_SETTING: &str = "local_scan_version";
 
 /// Extensions we pick up. Playback itself is mpv, which decodes far more than this — the list is
 /// only about what a music folder plausibly holds, so a scan doesn't try to probe every stray file.
+/// The system offers Aura for the same ones: installer-hooks.nsh, tauri.linux.conf.json and
+/// tauri.macos.conf.json (`every_system_offers_the_formats_we_play` compares them).
 const AUDIO_EXT: [&str; 15] = [
     "mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape",
     "wv", "mka",
@@ -164,13 +166,15 @@ pub fn scan(db: &Db, covers_dir: &Path) -> LocalLibrary {
     let mut removed: Vec<String> = gone.into_iter().map(|p| format!("{SONG_PREFIX}{p}")).collect();
     removed.extend(before.difference(&after).cloned());
 
-    LocalLibrary {
+    let mut lib = LocalLibrary {
         folders: folders(db),
         albums: albums_of(&tracks),
         artists: artists_of(&tracks),
         songs: songs_of(&tracks),
         removed,
-    }
+    };
+    crate::local_web::link_library(db, &mut lib);
+    lib
 }
 
 /// Recurse into `dir`, calling `on_file` for every audio file. Errors (permissions, a folder that
@@ -198,14 +202,14 @@ fn walk(dir: &Path, depth: usize, seen: &mut HashSet<PathBuf>, on_file: &mut imp
     }
 }
 
-fn is_audio(path: &Path) -> bool {
+pub(crate) fn is_audio(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| AUDIO_EXT.contains(&e.to_ascii_lowercase().as_str()))
         .unwrap_or(false)
 }
 
-fn mtime_of(path: &Path) -> i64 {
+pub(crate) fn mtime_of(path: &Path) -> i64 {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
@@ -218,7 +222,7 @@ fn mtime_of(path: &Path) -> i64 {
 /// lofty can't parse at all is still listed from its filename — mpv plays far more formats than
 /// any tag reader understands, and a track that silently never appears is worse than one with a
 /// thin label.
-fn read_track(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> LocalTrack {
+pub(crate) fn read_track(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> LocalTrack {
     let tagged = lofty::probe::Probe::open(file).ok().and_then(|p| p.read().ok());
     track_of(tagged.as_ref(), file, path, mtime, covers_dir)
 }
@@ -322,12 +326,14 @@ fn split_filename(stem: &str) -> (Option<String>, String) {
 /// The cloud's music in the shape of the Local tab's (cloud/mod.rs). Nothing is scanned for it.
 pub fn cloud_library(db: &Db) -> LocalLibrary {
     let tracks = db.cloud_tracks(None);
-    LocalLibrary {
+    let mut lib = LocalLibrary {
         albums: albums_of(&tracks),
         artists: artists_of(&tracks),
         songs: songs_of(&tracks),
         ..Default::default()
-    }
+    };
+    crate::local_web::link_library(db, &mut lib);
+    lib
 }
 
 /// Forget a single file the moment it turns out to be gone (a play attempt found nothing there).
@@ -622,7 +628,11 @@ pub fn artist_page(db: &Db, name: &str) -> AlbumPage {
 }
 
 /// The shared body of both: a title, a track list, and nothing YouTube-shaped.
-fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack]) -> AlbumPage {
+pub(crate) fn page_of(
+    title: Option<String>,
+    artist: Option<String>,
+    tracks: &[LocalTrack],
+) -> AlbumPage {
     let total: i64 = tracks.iter().map(|t| t.duration_secs).sum();
     AlbumPage {
         title,
@@ -635,12 +645,7 @@ fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack])
         } else {
             "On this device".into()
         }),
-        second_subtitle: Some(format!(
-            "{} song{} • {}",
-            tracks.len(),
-            if tracks.len() == 1 { "" } else { "s" },
-            fmt_duration(total)
-        )),
+        second_subtitle: Some(songs_line(tracks.len(), total)),
         description: None,
         thumbnail: tracks.iter().find_map(|t| t.cover.clone()),
         items: songs_of(&tracks),
@@ -652,7 +657,14 @@ fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack])
         in_library: false,
         sections: Vec::new(),
         moved_to: None,
+        web_id: None,
+        own: tracks.iter().map(|t| format!("{SONG_PREFIX}{}", t.path)).collect(),
     }
+}
+
+/// "5 songs • 17:05", worded by the UI.
+pub(crate) fn songs_line(count: usize, secs: i64) -> String {
+    format!("{count} song{} • {}", if count == 1 { "" } else { "s" }, fmt_duration(secs))
 }
 
 /// Seconds → "3:47" / "1:08:20".
@@ -1071,6 +1083,25 @@ mod tests {
         tag.insert_text(ItemKey::DiscNumber, "A".into());
         assert_eq!(number(Some(&tag), &ItemKey::DiscNumber), 0, "junk reads as no disc");
         assert_eq!(number(None, &ItemKey::DiscNumber), 0);
+    }
+
+    #[test]
+    fn every_system_offers_the_formats_we_play() {
+        let nsh = include_str!("../installer-hooks.nsh");
+        let listed: Vec<&str> = nsh
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("!insertmacro ${action} \""))
+            .map(|l| l.trim_end_matches('"'))
+            .collect();
+        assert_eq!(listed, AUDIO_EXT, "installer-hooks.nsh");
+        for (name, conf) in [
+            ("linux", include_str!("../tauri.linux.conf.json")),
+            ("macos", include_str!("../tauri.macos.conf.json")),
+        ] {
+            let conf: serde_json::Value = serde_json::from_str(conf).unwrap();
+            let ext = &conf["bundle"]["fileAssociations"][0]["ext"];
+            assert_eq!(*ext, serde_json::json!(AUDIO_EXT), "{name}");
+        }
     }
 
     #[test]

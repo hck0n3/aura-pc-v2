@@ -49,11 +49,85 @@ Function AuraSetIcons
   Pop $0
 FunctionEnd
 
+; Offer Aura in Windows' "Open with" and "Default apps" for the music it plays. Written here and not
+; through tauri's `fileAssociations`, whose NSIS macro also makes the app the default of every
+; extension nobody chose one for: which app opens a song is the listener's to say.
+; The list is AUDIO_EXT in src/local.rs, in the same order (a test compares them).
+!define AURA_APP "Aura Hi-Res"
+!define AURA_CLASSES "Software\Classes"
+
+!macro AuraEachFormat action
+  !insertmacro ${action} "mp3"
+  !insertmacro ${action} "flac"
+  !insertmacro ${action} "m4a"
+  !insertmacro ${action} "m4b"
+  !insertmacro ${action} "aac"
+  !insertmacro ${action} "ogg"
+  !insertmacro ${action} "oga"
+  !insertmacro ${action} "opus"
+  !insertmacro ${action} "wav"
+  !insertmacro ${action} "wma"
+  !insertmacro ${action} "aiff"
+  !insertmacro ${action} "aif"
+  !insertmacro ${action} "ape"
+  !insertmacro ${action} "wv"
+  !insertmacro ${action} "mka"
+!macroend
+
+; One type per format, so Explorer still tells an MP3 from a FLAC.
+!macro AuraOfferFormat ext
+  StrCpy $R9 "${AURA_CLASSES}\AuraHiRes.${ext}"
+  WriteRegStr SHCTX "$R9" "" "Audio (.${ext})"
+  WriteRegStr SHCTX "$R9\DefaultIcon" "" "$INSTDIR\${AURA_ICON},0"
+  WriteRegStr SHCTX "$R9\shell\open" "FriendlyAppName" "${AURA_APP}"
+  WriteRegStr SHCTX "$R9\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+  WriteRegNone SHCTX "${AURA_CLASSES}\.${ext}\OpenWithProgids" "AuraHiRes.${ext}"
+  WriteRegStr SHCTX "${AURA_CLASSES}\Applications\${MAINBINARYNAME}.exe\SupportedTypes" ".${ext}" ""
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities\FileAssociations" ".${ext}" "AuraHiRes.${ext}"
+!macroend
+
+!macro AuraWithdrawFormat ext
+  DeleteRegKey SHCTX "${AURA_CLASSES}\AuraHiRes.${ext}"
+  DeleteRegValue SHCTX "${AURA_CLASSES}\.${ext}\OpenWithProgids" "AuraHiRes.${ext}"
+  DeleteRegKey /ifempty SHCTX "${AURA_CLASSES}\.${ext}\OpenWithProgids"
+  DeleteRegKey /ifempty SHCTX "${AURA_CLASSES}\.${ext}"
+!macroend
+
+!macro AuraOffer
+  Push $R9
+  StrCpy $R9 "${AURA_CLASSES}\Applications\${MAINBINARYNAME}.exe"
+  WriteRegStr SHCTX "$R9" "FriendlyAppName" "${AURA_APP}"
+  WriteRegStr SHCTX "$R9\DefaultIcon" "" "$INSTDIR\${AURA_ICON},0"
+  WriteRegStr SHCTX "$R9\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities" "ApplicationName" "${AURA_APP}"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities" "ApplicationDescription" "${AURA_APP}"
+  WriteRegStr SHCTX "${MANUPRODUCTKEY}\Capabilities" "ApplicationIcon" "$INSTDIR\${AURA_ICON},0"
+  !insertmacro AuraEachFormat AuraOfferFormat
+  WriteRegStr SHCTX "Software\RegisteredApplications" "${AURA_APP}" "${MANUPRODUCTKEY}\Capabilities"
+  Pop $R9
+!macroend
+
+; Only if it is this copy that is registered: another one may have been installed elsewhere since.
+!macro NSIS_HOOK_PREUNINSTALL
+  Push $R9
+  ReadRegStr $R9 SHCTX "${AURA_CLASSES}\Applications\${MAINBINARYNAME}.exe\shell\open\command" ""
+  ${If} $UpdateMode <> 1
+  ${AndIf} $R9 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+    !insertmacro AuraEachFormat AuraWithdrawFormat
+    DeleteRegKey SHCTX "${AURA_CLASSES}\Applications\${MAINBINARYNAME}.exe"
+    DeleteRegKey SHCTX "${MANUPRODUCTKEY}\Capabilities"
+    DeleteRegValue SHCTX "Software\RegisteredApplications" "${AURA_APP}"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ${EndIf}
+  Pop $R9
+!macroend
+
 ; Covers silent and passive installs and in-app updates, which never reach the finish page.
 !macro NSIS_HOOK_POSTINSTALL
   StrCpy $AuraExe "$INSTDIR\${MAINBINARYNAME}.exe"
   StrCpy $AuraShortcut "${PRODUCTNAME}.lnk"
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\${AURA_ICON}$\""
+  !insertmacro AuraOffer
   Call AuraSetIcons
 !macroend
 

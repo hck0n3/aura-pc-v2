@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Links handed to Aura from outside (`aura-app <link>`), and the invitation such a link can
+	// Links and music files handed to Aura from outside (`aura-app <link>`, a double click), and the invitation such a link can
 	// carry to a collaborative playlist. There is no box to paste a link into: the owner had it removed.
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -18,6 +18,7 @@
 		INVITE_INVALID,
 		joinPlaylistCollaboration,
 		onOpenLink,
+		openFiles,
 		takeLaunchArgs,
 		type PlaylistPage
 	} from '$lib/api';
@@ -124,9 +125,9 @@
 	// second launch while this one runs. Flags ride along in argv (`--autostart`, macOS's `-psn_`),
 	// and a leading word like `open` is skipped too, since the first argument that parses wins.
 	onMount(() => {
-		const fromArgs = (args: string[]) => {
+		const fromArgs = async (args: string[]) => {
 			const given = args.filter((a) => !a.startsWith('-'));
-			if (!given.length) return;
+			if (!given.length || (await openFiles(given))) return;
 			const spotify = given.find(isSpotifyLink);
 			if (spotify) return openSpotifyLink(spotify);
 			const target = given.map(parseYtLink).find((x) => x);

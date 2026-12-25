@@ -1478,108 +1478,20 @@
 		"lyrics_hint": "Letras. O karaokê está ativado e o botão dele fica na parte inferior da letra."
 	},
 	"recap": {
-		"title": "Recap {year}",
 		"close": "Fechar Recap",
-		"previous": "Anterior",
-		"next": "Próximo",
 		"go_to": "Slide {n}",
 		"sound_on": "Tocar a trilha sonora",
 		"sound_off": "Silenciar a trilha sonora",
 		"volume": "Volume da trilha sonora",
-		"intro_kicker": "Aura Recap",
-		"intro_title": "Seu ano, em replay.",
-		"intro_partial": "Contabilizado desde a primeira reprodução do Aura em {date}.",
-		"intro_sticker": "{count} músicas",
-		"start": "Vamos lá",
-		"first_kicker": "Dia um",
-		"first_lead": "Tudo começou com",
-		"time_lead": "Este ano você ouviu músicas por",
-		"time_repeat": "Tempo suficiente para ouvir \"{song}\" {count} vezes seguidas.",
-		"time_hours": "Isso é {hours} de música.",
-		"active_days": "Dias com música",
-		"active_days_of": "de {count}",
-		"every_day": "Todos os dias.",
-		"weekday_line": "Seu dia mais movimentado da semana: {day}.",
-		"peak_hour": "Sua hora de pico",
-		"part_songs": {
-			"morning": "Sua trilha sonora da manhã",
-			"afternoon": "As músicas da sua tarde",
-			"evening": "As músicas do início de sua noite",
-			"night": "As músicas da sua noite"
-		},
-		"longest_streak": "Maior sequência",
-		"biggest_day": "Maior dia",
-		"biggest_day_hint": "O que aconteceu nesse dia?",
 		"guess_kicker": "Pergunta rápida",
 		"guess_title": "Qual foi a sua música do ano?",
 		"guess_right": "Acertou em cheio. Você se conhece bem.",
 		"guess_wrong": "Quase! Foi esta aqui.",
 		"guess_reveal": "Ver mais",
-		"song_kicker": "Música do ano",
-		"song_lead": "A que você não conseguiu parar de tocar",
-		"song_fact": "{plays}, {time} com esta única música.",
 		"song_grid": "Dia a dia",
 		"song_days": "Tocado em {days}",
 		"song_streak": "{days} seguidos no seu pico",
-		"runners_up": "Também em repetição",
-		"artist_kicker": "Artista mais ouvido",
-		"artist_lead": "Você não se cansava de",
-		"artist_fact": "{time} no total, {percent} de tudo que você ouviu.",
-		"album_kicker": "Em rotação intensa",
-		"album_lead": "Seu álbum do ano",
-		"share_line": {
-			"morning": "{percent} do seu tempo ouvindo música ocorreu pela manhã.",
-			"afternoon": "{percent} do seu tempo ouvindo música ocorreu pela tarde.",
-			"evening": "{percent} do seu tempo ouvindo música ocorreu no início da noite.",
-			"night": "{percent} do seu tempo ouvindo música ocorreu na noite."
-		},
-		"persona_line": {
-			"morning": "Café em uma mão, música na outra.",
-			"afternoon": "Suas músicas atingem o ápice depois do almoço.",
-			"evening": "Hora dourada, playlist dourada.",
-			"night": "O mundo fica em silêncio. Você aperta o play."
-		},
-		"type_kicker": "Seu tipo de ouvinte",
-		"types": {
-			"loyalist": {
-				"name": "O Lealista",
-				"line": "Quando você encontra seu artista, você fica. {artist} teve {percent} do seu ano.",
-				"meaning": "Os Lealistas encontram seus artistas e permanecem fiéis. Um artista ocupou pelo menos um quarto do seu tempo de audição."
-			},
-			"replayer": {
-				"name": "O Repetidor",
-				"line": "Por que procurar um novo favorito quando o antigo ainda faz sucesso? “{song}”: {plays}.",
-				"meaning": "Os Repetidores sabem o que gostam e continuam tocando. Algumas músicas continuaram voltando o ano todo."
-			},
-			"explorer": {
-				"name": "O Explorador",
-				"line": "{songs} músicas diferentes. Você nunca parou de cavar.",
-				"meaning": "Os Exploradores estão sempre em busca da próxima música. A maior parte do que você tocou, você tocou uma ou duas vezes."
-			},
-			"curator": {
-				"name": "O Curador",
-				"line": "{artists} artistas e {songs} músicas, perfeitamente equilibrados.",
-				"meaning": "Os Curadores mantêm o equilíbrio. Nenhum artista ou música em particular dominou o seu ano."
-			}
-		},
-		"type_means": "O que significa",
-		"type_all": "Os quatro tipos",
-		"outro_kicker": "Este é o recap de {year}",
-		"outro_title": "Leve ele com você",
-		"outro_body": "Compartilhe seu cartão ou guarde suas músicas favoritas como uma playlist.",
-		"save_image": "Salvar imagem",
-		"copy_image": "Copiar imagem",
-		"saved": "Imagem do seu recap salva",
-		"copied": "Imagem do seu recap copiada",
-		"save_playlist": "Salve suas músicas favoritas como uma playlist",
-		"play_top": "Tocar suas músicas favoritas",
-		"playlist_name": "Minhas músicas favoritas de {year}",
-		"again": "Ver novamente",
-		"card_alt": "Seu cartão do Recap",
-		"card_song": "Música do ano",
-		"card_minutes": "minutos escutados",
-		"empty_title": "Nada para recordar ainda",
-		"empty": "Toque algumas músicas no Aura e seu Recap de {year} será preenchido aqui."
+		"again": "Ver novamente"
 	},
 	"recovery": {
 		"crashed": "A janela do Aura parou de responder e foi recarregada. Sua música continuou tocando.",

@@ -16,8 +16,13 @@
         Share08Icon,
         BookmarkAdd02Icon,
         BookmarkCheck02Icon,
+        UserListIcon,
+        Vynil02Icon,
     } from "@hugeicons/core-free-icons";
     import { downloadItem } from "$lib/browse";
+    import { openDownload } from "$lib/downloads.svelte";
+    import { artistHref } from "$lib/podcasts";
+    import SectionHeading from "$lib/components/SectionHeading.svelte";
     import TrackRow from "$lib/components/TrackRow.svelte";
     import CoverFallback from "$lib/components/CoverFallback.svelte";
     import TrackColumns, { ListColumns } from "$lib/components/TrackColumns.svelte";
@@ -81,11 +86,21 @@
     let query = $state("");
 
     const id = $derived(page.params.id ?? "");
-    // The rows actually on screen. Identical to `album.items` with no query typed.
-    const shown = $derived(filterTracks(album?.items ?? [], query));
-    const selection = trackSelection(() => album?.items ?? [], () => shown, () => `${auth.epoch}:${id}`);
+    const isLocal = $derived(api.isLocalId(id));
+    const isLocalArtist = $derived(id.startsWith(api.LOCAL_ARTIST_PREFIX));
+    // A local album holds the tracks the user doesn't have too, streamed like any other. With no
+    // connection it is only theirs, which play from their files.
+    let online = $state(navigator.onLine);
+    const own = $derived(new Set(album?.own));
+    const items = $derived(
+        isLocal && !online ? (album?.items.filter((s) => own.has(s.video_id)) ?? []) : (album?.items ?? []),
+    );
+    const missing = $derived(items.filter((s) => !own.has(s.video_id)));
+    // The rows actually on screen. Identical to `items` with no query typed.
+    const shown = $derived(filterTracks(items, query));
+    const selection = trackSelection(() => items, () => shown, () => `${auth.epoch}:${id}`);
     // The optional columns (`TrackColumns`). Album is never one here: every row would repeat the title.
-    const list = new ListColumns(() => album?.items ?? [], true, () => facts?.genre ?? "");
+    const list = new ListColumns(() => items, true, () => facts?.genre ?? "");
     // What iTunes says of this very album. Its genre stands for every row; with none, each row falls
     // back to its own artist's.
     let facts = $state.raw<{ genre: string | null; released: string | null } | null>(null);
@@ -94,7 +109,7 @@
     $effect(() => {
         facts = null;
         const title = album?.title;
-        if (filling || !title || !lead || api.isLocalId(id)) return;
+        if (filling || !title || !lead || isLocalArtist) return;
         let gone = false;
         api.albumFacts(lead, title, year)
             .then((f) => gone || (facts = f))
@@ -114,7 +129,12 @@
         const hit = getCached<ArtistPage>(`artist:${who}`);
         if (hit) return void (artist = hit);
         let gone = false;
-        api.getArtist(who)
+        const asked = api.getArtist(who);
+        // A local page is whole with no connection: so is what was read of its artist before.
+        keptUntil(`artist:${who}`, asked).then((kept) => {
+            if (kept && !gone) artist ??= kept.data;
+        });
+        asked
             .then((found) => {
                 putCached(`artist:${who}`, found);
                 if (!gone) artist = found;
@@ -123,7 +143,7 @@
         return () => (gone = true);
     });
     const others = $derived.by(() => {
-        const seen = new Set([id]);
+        const seen = new Set([id, album?.webId]);
         const out: BrowseItem[] = [];
         for (const item of artist?.sections.flatMap((s) => s.items) ?? []) {
             if (item.kind !== "album" || seen.has(item.id) || item.title === album?.title) continue;
@@ -133,14 +153,24 @@
         return out.slice(0, 6);
     });
     const shelves = $derived<ShelfRow[]>(
-        (album?.sections ?? []).map((s) => ({
+        ((isLocalArtist ? artist?.sections : album?.sections) ?? []).map((s) => ({
             ...s,
             onMore: s.moreBrowseId ? () => showMore(s) : undefined,
         })),
     );
-    // A local album has no YouTube playlist behind it: nothing to save or add to a playlist.
-    // Playing, shuffling and Shortcuts all work exactly the same.
-    const isLocal = $derived(api.isLocalId(id));
+    // Their songs the user doesn't have, under the ones they do.
+    const popular = $derived(
+        isLocalArtist && online ? (artist?.topSongs ?? []).filter((s) => !own.has(s.video_id)) : [],
+    );
+    const popularList = new ListColumns(() => popular);
+    // The same album or artist on YouTube Music, which a local page opens, saves and shares. While it
+    // isn't known there is nothing to save or share; playing, shuffling and Shortcuts work the same.
+    const webId = $derived(isLocal ? album?.webId : id);
+    const onWeb = $derived(!!webId && !api.isLocalId(webId));
+    // An artist's own photo, once known, over the cover of one of their records.
+    const picture = $derived(
+        (isLocalArtist && (artist?.avatar ?? artist?.thumbnail)) || album?.thumbnail,
+    );
     const nowId = $derived(playback.now?.videoId);
 
     async function load(aid: string) {
@@ -184,6 +214,8 @@
             }
             album = fresh;
             putCached(key, fresh);
+            loading = filling = false;
+            await complete(aid);
         } catch (e) {
             if (aid !== id) return;
             if (!shown) error = String(e);
@@ -192,8 +224,30 @@
         }
     }
 
+    // A local page opens with what is on this computer, and the web fills in the rest.
+    async function complete(aid: string) {
+        const local = aid.startsWith(api.LOCAL_ALBUM_PREFIX) || aid.startsWith(api.LOCAL_ARTIST_PREFIX);
+        if (!local || !navigator.onLine) return;
+        const whole = await api.completeLocal(aid).catch(() => null);
+        if (!whole) return; // it is whole as it is
+        putCached(`album:${aid}`, whole);
+        if (aid === id) album = whole;
+    }
+
     $effect(() => {
         if (id) load(id);
+    });
+    $effect(() => {
+        const changed = () => {
+            online = navigator.onLine;
+            if (online) complete(id);
+        };
+        window.addEventListener("online", changed);
+        window.addEventListener("offline", changed);
+        return () => {
+            window.removeEventListener("online", changed);
+            window.removeEventListener("offline", changed);
+        };
     });
 
     // A local track deleted off disk vanishes from the open page too, header count included: the
@@ -201,14 +255,11 @@
     // An album whose last file is gone has no page left to show — step back to the library.
     $effect(() => {
         const un = api.onLocalChanged(async (removed) => {
-            const a = album;
-            if (!isLocal || !a) return;
-            const gone = new Set(removed);
-            const items = a.items.filter((i) => !gone.has(i.video_id));
-            if (items.length === a.items.length) return; // not this album
-            a.items = items; // the row goes now; the refetch below repairs the header counts
+            if (!isLocal || !album) return;
+            if (removed.includes(id)) return void goto("/library?tab=local");
+            // Its row may go by the web's id, so the file's says nothing here: read the page again.
             await load(id);
-            if (!album?.items.length) goto("/library?tab=local");
+            if (!album?.own?.length) goto("/library?tab=local");
         });
         return () => un.then((f) => f());
     });
@@ -217,7 +268,7 @@
     const asItem = (): BrowseItem => ({
         // A local artist opens this route too — it stays an artist on the Shortcuts grid, so the
         // tile keeps its circle (see browse.ts `hrefFor`).
-        kind: id.startsWith(api.LOCAL_ARTIST_PREFIX) ? "artist" : "album",
+        kind: isLocalArtist ? "artist" : "album",
         id,
         title: album?.title ?? "Album",
         subtitle: album?.artist,
@@ -226,32 +277,49 @@
         // played from its own page would lose the mark it has everywhere else.
         explicit: album?.explicit,
     });
+    // The same card for what only YouTube Music can do: share it, save it, download it.
+    const asWebItem = (): BrowseItem => ({
+        ...asItem(),
+        id: webId ?? id,
+        thumbnail: /^https?:/.test(album?.thumbnail ?? "")
+            ? album?.thumbnail
+            : isLocal
+              ? (items.find((s) => /^https?:/.test(s.thumbnail ?? ""))?.thumbnail ?? undefined)
+              : album?.thumbnail,
+    });
+    const openWeb = () =>
+        goto(isLocalArtist ? artistHref(webId!) : `/album/${encodeURIComponent(webId!)}`);
 
     // `start` indexes the rows on screen, which a filter narrows. The queue is always the whole
     // album: the search box finds a track, it doesn't decide what plays after it, so playing a
     // match has to leave the same queue behind as scrolling to that row would.
     function playAll(start: number | null) {
         if (!album) return;
-        const at = start === null ? null : album.items.indexOf(shown[start]);
-        playFrom(asItem(), album.items, at === -1 ? null : at, album.playlistId);
+        const at = start === null ? null : items.indexOf(shown[start]);
+        playFrom(asItem(), items, at === -1 ? null : at, album.playlistId);
     }
     function radio() {
+        if (isLocalArtist) {
+            menuOpen = false;
+            startRadio("artist", webId!, album?.title);
+            return;
+        }
         if (!album?.playlistId) return;
         menuOpen = false;
         startRadio("playlist", album.playlistId, album.title);
     }
     function shuffle() {
-        if (!album?.items.length) return;
+        if (!album || !items.length) return;
         menuOpen = false;
         // Real order + shuffle flag — the backend shuffles (fresh each time, restorable).
-        playFrom(asItem(), album.items, null, album.playlistId, true);
+        playFrom(asItem(), items, null, album.playlistId, true);
     }
     let mixing = $state(false);
     async function smartMix() {
-        if (mixing || !album?.items.length || !album.playlistId) return;
+        if (mixing || !items.length || !album?.playlistId) return;
         mixing = true;
         try {
-            await playSmartMix(asItem(), album.items, album.playlistId);
+            await playSmartMix(asItem(), items, album.playlistId);
         } finally {
             mixing = false;
         }
@@ -259,7 +327,7 @@
     // Saved on YouTube (signed in) or on this machine (signed out, and anything saved before the
     // user ever signed in). The button reads both, so a local save can't show as "Save to library"
     // while its tile sits in the library.
-    const savedHere = $derived(isSaved(id));
+    const savedHere = $derived(isSaved(webId ?? id));
     const inLibrary = $derived((album?.inLibrary ?? false) || savedHere);
 
     // Signed in, saving an album is a "like" on its audio playlist: optimistic, the button flips now
@@ -271,7 +339,7 @@
         if (!a || savingLibrary) return;
         const next = !inLibrary;
         if (!auth.account?.signedIn || !a.playlistId) {
-            toggleSaved(asItem());
+            toggleSaved(asWebItem());
             toast.success(next ? t('library.saved_to_library') : t('toasts.removed_from_library'));
             return;
         }
@@ -279,7 +347,7 @@
         // so a card's ⋯ menu elsewhere shows the album as being in the library (and it still renders
         // offline); `noteLibrary` flags it synced, so nothing offers a local-only removal.
         if (a.inLibrary === next) {
-            noteLibrary(asItem(), next);
+            noteLibrary(asWebItem(), next);
             toast.success(next ? t('library.saved_to_library') : t('toasts.removed_from_library'));
             return; // YouTube already agrees; only the local row had to move
         }
@@ -287,7 +355,7 @@
         savingLibrary = true;
         try {
             await api.setAlbumSaved(a.playlistId, next);
-            noteLibrary(asItem(), next);
+            noteLibrary(asWebItem(), next);
             toast.success(next ? t('library.saved_to_library') : t('toasts.removed_from_library'));
         } catch (e) {
             a.inLibrary = !next;
@@ -298,21 +366,22 @@
     }
 
     function queue(next: boolean) {
-        if (!album?.items.length) return;
+        if (!album || !items.length) return;
         menuOpen = false;
-        enqueue(album.items, next, album.title, album.continuation);
+        enqueue(items, next, album.title, album.continuation);
     }
 
     function saveToPlaylist() {
-        if (!album?.items.length) return;
+        if (!items.length) return;
         menuOpen = false;
-        openAddManyToPlaylist(album.items);
+        openAddManyToPlaylist(items);
     }
 
     // A shelf's "See all" opens the same grid route the artist page uses.
     function showMore(s: { title: string; moreBrowseId?: string; moreParams?: string }) {
         const q = new URLSearchParams({ id: s.moreBrowseId!, title: s.title });
         if (s.moreParams) q.set("params", s.moreParams);
+        if (isLocalArtist) q.set("artist", webId!);
         goto(`/list?${q.toString()}`);
     }
 </script>
@@ -326,11 +395,11 @@
     <div class="page-hero content-in relative overflow-hidden">
         <!-- The wash and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->
         <div class="art-wash absolute inset-0 overflow-hidden">
-            {#if album.thumbnail}
+            {#if picture}
                 <!-- Blurred backdrop: blur-2xl destroys any detail a bigger source would carry, so
                      ask for the smallest thing that still reads as the cover's colours. -->
                 <img
-                    src={thumb(album.thumbnail, 96)}
+                    src={thumb(picture, 96)}
                     alt=""
                     class="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-2xl"
                 />
@@ -345,9 +414,9 @@
             <div class="flex items-end gap-5">
                 <!-- Inline width/height so the size holds even against a stale dev-server CSS that -->
                 <!-- hasn't regenerated a newly-used spacing utility (would fall back to intrinsic size). -->
-                {#if album.thumbnail}
+                {#if picture}
                     <img
-                        src={thumb(album.thumbnail, 400)}
+                        src={thumb(picture, 400)}
                         alt=""
                         onerror={coverMissed}
                         style="width:11rem;height:11rem"
@@ -396,7 +465,7 @@
                                 </span>
                             {/if}
                             {#if album.secondSubtitle}
-                                <span class="text-muted-foreground/60">•</span>
+                                {#if album.artist}<span class="text-muted-foreground/60">•</span>{/if}
                                 <span>{album.secondSubtitle}</span>
                             {/if}
                         </div>
@@ -422,7 +491,7 @@
                 {/if}
 
                 <!-- Controls -->
-                <div class="relative flex items-center gap-3" inert={filling}>
+                <div class="relative flex flex-wrap items-center gap-3 whitespace-nowrap" inert={filling}>
                     <button
                         class="flex cursor-pointer items-center gap-2 rounded-full text-foreground bg-primary px-6 py-2.5 text-sm font-semibold transition hover:opacity-90 disabled:opacity-50"
                         onclick={() => playAll(null)}
@@ -437,7 +506,7 @@
                     >
                         <HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t("common.shuffle")}
                     </button>
-                    {#if !isLocal}
+                    {#if onWeb && album.playlistId}
                         <button
                             class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
                             onclick={smartMix}
@@ -451,11 +520,24 @@
                             />
                         </button>
                     {/if}
-                    <!-- Local albums are already in the Local tab; everything else is savable, signed
-                         in or not. -->
-                    {#if !isLocal}
+                    {#if isLocal && onWeb}
                         <button
-                            class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:opacity-50"
+                            class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10"
+                            onclick={openWeb}
+                        >
+                            <HugeiconsIcon icon={isLocalArtist ? UserListIcon : Vynil02Icon} class="h-4 w-4" />
+                            {t("local.view_online")}
+                        </button>
+                    {/if}
+                    <!-- Everything YouTube Music has is savable, signed in or not. -->
+                    {#if onWeb && !isLocalArtist}
+                        <!-- Just its icon where there is one button more, so that they stay on one line. -->
+                        <button
+                            class="flex cursor-pointer items-center gap-2 rounded-full border py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:opacity-50 {isLocal
+                                ? 'h-10 w-10 justify-center'
+                                : 'px-5'}"
+                            title={inLibrary ? t("library.in_library") : t("library.save_to_library")}
+                            aria-label={inLibrary ? t("library.in_library") : t("library.save_to_library")}
                             class:border-primary={inLibrary}
                             class:text-primary={inLibrary}
                             onclick={toggleLibrary}
@@ -468,15 +550,21 @@
                                 showAlt={inLibrary}
                                 class="h-4 w-4"
                             />
-                            {inLibrary ? t("library.in_library") : t("library.save_to_library")}
+                            {#if !isLocal}
+                                {inLibrary ? t("library.in_library") : t("library.save_to_library")}
+                            {/if}
                         </button>
                     {/if}
-                    {#if !isLocal}
+                    {#if onWeb && !isLocalArtist && (!isLocal || missing.length)}
+                        <!-- On a local album, what is missing from it. -->
                         <button
                             class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
-                            onclick={() => downloadItem(asItem())}
-                            title={t("downloads.action")}
-                            aria-label={t("downloads.action")}
+                            onclick={() =>
+                                isLocal
+                                    ? openDownload(missing, album?.title ?? "")
+                                    : downloadItem(asItem())}
+                            title={isLocal ? t("local.download_missing") : t("downloads.action")}
+                            aria-label={isLocal ? t("local.download_missing") : t("downloads.action")}
                         >
                             <HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
                         </button>
@@ -533,7 +621,7 @@
                             </button>
                             <!-- The album's audio playlist is what a radio seeds from; an album page
                                  without one (rare) has nothing to ask YouTube for. -->
-                            {#if !isLocal && album.playlistId}
+                            {#if onWeb && (album.playlistId || isLocalArtist)}
                                 <button
                                     class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
                                     onclick={radio}
@@ -566,12 +654,12 @@
                                     class="h-4 w-4"
                                 /> {t("home.add_shortcut")}
                             </button>
-                            {#if !isLocal}
+                            {#if onWeb}
                                 <button
                                     class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
                                     onclick={() => {
                                         menuOpen = false;
-                                        openShare(asItem());
+                                        openShare(asWebItem());
                                     }}
                                 >
                                     <HugeiconsIcon
@@ -587,11 +675,11 @@
             <!-- The search box, and what is known of the album under it. -->
             <div class="flex flex-col gap-4 px-6 pb-6 xl:w-[30rem] xl:shrink-0 xl:self-stretch xl:pl-0 xl:pt-6">
                 <div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))] z-10 xl:static xl:self-end">
-                    <TrackFilter bind:value={query} placeholder={t("common.search_this_album")} />
+                    <TrackFilter bind:value={query} placeholder={t(isLocalArtist ? "common.search_this_list" : "common.search_this_album")} />
                 </div>
                 <!-- Counts of songs, and a search by year: both wait for them. -->
                 {#if !filling}
-                    <AlbumFacts {id} {album} {genre} released={facts?.released} />
+                    <AlbumFacts {id} {album} {items} {genre} released={facts?.released} />
                 {/if}
             </div>
         </div>
@@ -616,6 +704,9 @@
                             active={item.video_id === nowId}
                             onplay={() => playAll(i)}
                             onAdd={() => openAddManyToPlaylist([item])}
+                            note={isLocal && !isLocalArtist && missing.length && own.has(item.video_id)
+                                ? t("local.on_this_computer")
+                                : undefined}
                         />
                     {/each}
                 </div>
@@ -635,8 +726,26 @@
     <!-- Who made it, other versions of this release, and what sits near it. -->
     {#if artist || shelves.length}
         <div class="flex flex-col gap-8 px-6 pb-8">
+            {#if popular.length}
+                <section>
+                    <SectionHeading title={t("artist.top_songs")} />
+                    <div bind:clientWidth={popularList.px}>
+                        <TrackColumns available={popularList.available} columns={popularList.shown} numbered={false} sticky={false} />
+                        {#each popular as song, i (song.video_id + i)}
+                            <TrackRow
+                                {song}
+                                columns={popularList.shown}
+                                active={song.video_id === nowId}
+                                onplay={() => playFrom(asItem(), popular, i)}
+                                onAdd={() => openAddManyToPlaylist([song])}
+                            />
+                        {/each}
+                    </div>
+                </section>
+            {/if}
             {#if artist}
-                <AlbumPanel {album} {artist} {others} />
+                <!-- An artist's records are its shelves below. -->
+                <AlbumPanel {album} {artist} others={isLocalArtist ? [] : others} />
             {/if}
             <Shelves sections={shelves} />
         </div>

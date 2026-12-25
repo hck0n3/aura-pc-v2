@@ -1478,108 +1478,20 @@
 		"duration": "Durata"
 	},
 	"recap": {
-		"title": "Recap {year}",
 		"close": "Chiudi il Recap",
-		"previous": "Precedente",
-		"next": "Successivo",
 		"go_to": "Diapositiva {n}",
 		"sound_on": "Riproduci la colonna sonora",
 		"sound_off": "Disattiva la colonna sonora",
 		"volume": "Volume della colonna sonora",
-		"intro_kicker": "Aura Recap",
-		"intro_title": "Il tuo anno, da riascoltare.",
-		"intro_partial": "Conteggiato dal primo ascolto registrato da Aura, il {date}.",
-		"intro_sticker": "{count} brani",
-		"start": "Cominciamo",
-		"first_kicker": "Primo giorno",
-		"first_lead": "Tutto è iniziato con",
-		"time_lead": "Quest'anno hai premuto play per",
-		"time_repeat": "Abbastanza per ascoltare “{song}” {count} volte di fila.",
-		"time_hours": "Sono {hours} di musica.",
-		"active_days": "Giorni con musica",
-		"active_days_of": "su {count}",
-		"every_day": "Tutti i giorni, nessuno escluso.",
-		"longest_streak": "Serie più lunga",
-		"biggest_day": "Giorno record",
-		"biggest_day_hint": "Cos'è successo quel giorno?",
 		"guess_kicker": "Domanda al volo",
 		"guess_title": "Qual è stato il tuo brano dell'anno?",
 		"guess_right": "Centrato in pieno. Ti conosci bene.",
 		"guess_wrong": "Non proprio! Era questo.",
 		"guess_reveal": "Scoprilo",
-		"song_kicker": "Brano dell'anno",
-		"song_lead": "Quello che non riuscivi a smettere di ascoltare",
-		"song_fact": "{plays}, {time} con questo solo brano.",
 		"song_grid": "Giorno per giorno",
 		"song_days": "Ascoltato in {days}",
 		"song_streak": "{days} di fila nel momento migliore",
-		"runners_up": "Ascoltati spesso anche",
-		"artist_kicker": "Artista dell'anno",
-		"artist_lead": "Non ne avevi mai abbastanza di",
-		"artist_fact": "{time} insieme: {percent} di tutto ciò che hai ascoltato.",
-		"album_kicker": "In rotazione continua",
-		"album_lead": "Il tuo album dell'anno",
-		"share_line": {
-			"morning": "{percent} dei tuoi ascolti è avvenuto al mattino.",
-			"afternoon": "{percent} dei tuoi ascolti è avvenuto nel pomeriggio.",
-			"evening": "{percent} dei tuoi ascolti è avvenuto la sera.",
-			"night": "{percent} dei tuoi ascolti è avvenuto di notte."
-		},
-		"weekday_line": "Il tuo giorno della settimana più intenso: {day}.",
-		"peak_hour": "La tua ora di punta",
-		"part_songs": {
-			"morning": "La colonna sonora delle tue mattine",
-			"afternoon": "La colonna sonora dei tuoi pomeriggi",
-			"evening": "La colonna sonora delle tue serate",
-			"night": "La colonna sonora delle tue notti"
-		},
-		"persona_line": {
-			"morning": "Caffè in una mano, musica nell'altra.",
-			"afternoon": "La tua colonna sonora dà il meglio dopo pranzo.",
-			"evening": "Ora dorata, playlist d'oro.",
-			"night": "Il mondo tace. Tu premi play."
-		},
-		"type_kicker": "Che ascoltatore sei",
-		"types": {
-			"loyalist": {
-				"name": "Il Fedelissimo",
-				"line": "Quando trovi il tuo artista, non lo lasci. {artist}: {percent} del tuo anno.",
-				"meaning": "I Fedelissimi trovano i propri artisti e non li lasciano. Un solo artista ha occupato almeno un quarto del tuo tempo di ascolto."
-			},
-			"replayer": {
-				"name": "Il Riascoltatore",
-				"line": "Perché cercare un nuovo preferito se quello vecchio funziona ancora? “{song}”: {plays}.",
-				"meaning": "I Riascoltatori sanno cosa amano e lo riascoltano. Alcuni brani sono tornati per tutto l'anno."
-			},
-			"explorer": {
-				"name": "L'Esploratore",
-				"line": "{songs} brani diversi. Non hai mai smesso di cercare.",
-				"meaning": "Gli Esploratori sono sempre a caccia del prossimo brano. La maggior parte di ciò che hai ascoltato l'hai sentita una o due volte."
-			},
-			"curator": {
-				"name": "Il Curatore",
-				"line": "{artists} artisti e {songs} brani, in perfetto equilibrio.",
-				"meaning": "I Curatori mantengono l'equilibrio. Nessun artista o brano ha dominato il tuo anno."
-			}
-		},
-		"type_means": "Cosa significa",
-		"type_all": "I quattro tipi",
-		"outro_kicker": "Il {year} si chiude qui",
-		"outro_title": "Portalo con te",
-		"outro_body": "Condividi la tua scheda o conserva i brani più ascoltati in una playlist.",
-		"save_image": "Salva immagine",
-		"copy_image": "Copia immagine",
-		"saved": "Immagine del Recap salvata",
-		"copied": "Immagine del Recap copiata",
-		"save_playlist": "Salva i brani più ascoltati in una playlist",
-		"play_top": "Riproduci i tuoi brani più ascoltati",
-		"playlist_name": "I miei brani più ascoltati del {year}",
-		"again": "Guarda di nuovo",
-		"card_alt": "La tua scheda Recap",
-		"card_song": "Brano dell'anno",
-		"card_minutes": "minuti di ascolto",
-		"empty_title": "Ancora niente da ripercorrere",
-		"empty": "Ascolta un po' di musica in Aura e il tuo Recap {year} si riempirà qui."
+		"again": "Guarda di nuovo"
 	},
 	"recovery": {
 		"crashed": "La finestra di Aura non rispondeva più ed è stata ricaricata. La musica ha continuato a suonare.",

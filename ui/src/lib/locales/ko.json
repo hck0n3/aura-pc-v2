@@ -1482,107 +1482,19 @@
 		"unresponsive": "Aura 창의 응답이 멈춰 다시 불러왔습니다. 음악 재생은 계속 유지되었습니다."
 	},
 	"recap": {
-		"title": "{year} 연말 결산",
 		"close": "연말 결산 닫기",
-		"previous": "이전",
-		"next": "다음",
 		"go_to": "{n}번 슬라이드",
 		"sound_on": "사운드트랙 재생",
 		"sound_off": "사운드트랙 음소거",
 		"volume": "사운드트랙 음량",
-		"intro_kicker": "Aura 연말 결산",
-		"intro_title": "올 한 해의 기록, 다시 듣기.",
-		"intro_partial": "Aura에 기록된 첫 재생일 {date} 부터 집계되었습니다.",
-		"intro_sticker": "{count} 곡",
-		"start": "가자",
-		"first_kicker": "첫날",
-		"first_lead": "첫 시작은 바로",
-		"time_lead": "올 한 해 재생 버튼을 누른 시간은 총",
-		"time_repeat": "“{song}” 을(를) {count} 번 연속으로 재생할 수 있는 시간이에요.",
-		"time_hours": "무려 {hours}시간 분량의 음악이에요.",
-		"active_days": "음악과 함께한 날들",
-		"active_days_of": "총 {count}일 중",
-		"every_day": "단 하루도 빠짐없이.",
-		"longest_streak": "최장 연속 기록",
-		"biggest_day": "최고의 하루",
-		"biggest_day_hint": "그날 무슨 일이 있었나요?",
 		"guess_kicker": "가볍게 퀴즈 하나",
 		"guess_title": "올해의 최애곡은 무엇이었나요?",
 		"guess_right": "정답이에요! 역시 스스로를 제일 잘 아시네요.",
 		"guess_wrong": "아쉽네요! 정답은 이거였어요.",
 		"guess_reveal": "정답 보기",
-		"song_kicker": "올해의 노래",
-		"song_lead": "계속해서 틀고 싶었던 바로 그 곡",
-		"song_fact": "이 곡 한 곡으로 {plays}, {time} 함께했어요.",
 		"song_grid": "하루하루 쌓인 기록",
 		"song_days": "{days} 동안 재생됨",
 		"song_streak": "최고조일 때 {days} 연속 재생",
-		"runners_up": "계속 반복 재생한 다른 곡들",
-		"artist_kicker": "최고 아티스트",
-		"artist_lead": "푹 빠졌던 아티스트",
-		"artist_fact": "총 {time} 동안 함께했고, 들은 전체 음악의 {percent}를 차지했어요.",
-		"album_kicker": "자주 돌려 들은 곡들",
-		"album_lead": "올해의 앨범",
-		"share_line": {
-			"morning": "전체 감상 시간의 {percent}가 아침 시간대에 이루어졌어요.",
-			"afternoon": "전체 감상 시간의 {percent}가 오후 시간대에 이루어졌어요.",
-			"evening": "전체 감상 시간의 {percent}가 저녁 시간대에 이루어졌어요.",
-			"night": "전체 감상 시간의 {percent}가 밤 시간대에 이루어졌어요."
-		},
-		"weekday_line": "음악을 가장 많이 들은 요일: {day}.",
-		"peak_hour": "가장 많이 들은 시간대",
-		"part_songs": {
-			"morning": "아침을 여는 사운드트랙",
-			"afternoon": "오후를 채우는 사운드트랙",
-			"evening": "저녁을 감싸는 사운드트랙",
-			"night": "밤을 마무리하는 사운드트랙"
-		},
-		"persona_line": {
-			"morning": "한 손에는 커피, 다른 손에는 음악.",
-			"afternoon": "점심 이후에 음악 감상이 절정에 달해요.",
-			"evening": "황금빛 노을, 황금빛 플레이리스트.",
-			"night": "세상이 고요해지고, 당신은 재생 버튼을 누릅니다."
-		},
-		"type_kicker": "나의 리스너 유형",
-		"types": {
-			"loyalist": {
-				"name": "한우물 리스너",
-				"line": "마음에 드는 아티스트를 찾으면 한결같이 함께하는 편이네요. 올해 감상 시간의 {percent}를 {artist}와 함께했어요.",
-				"meaning": "한우물 리스너는 마음에 드는 아티스트를 찾으면 꾸준히 함께합니다. 한 아티스트가 전체 감상 시간의 4분의 1 이상을 차지했어요."
-			},
-			"replayer": {
-				"name": "반복 재생 리스너",
-				"line": "들어도 들어도 질리지 않는데 굳이 새 최애곡을 찾을 필요가 있을까요? \"{song}\": {plays}회 재생.",
-				"meaning": "반복 재생 리스너는 자신이 좋아하는 곡을 잘 알고 몇 번이고 다시 듣습니다. 몇몇 곡들이 일 년 내내 꾸준히 재생되었네요."
-			},
-			"explorer": {
-				"name": "탐험가 리스너",
-				"line": "무려 {songs}곡이나 들으셨네요. 끝없이 새로운 음악을 찾아 나섰어요.",
-				"meaning": "탐험가 리스너는 언제나 다음 곡을 찾아 나섭니다. 재생한 곡 대부분을 한두 번씩만 들었네요."
-			},
-			"curator": {
-				"name": "큐레이터 리스너",
-				"line": "{artists} 명의 아티스트와 {songs} 곡의 완벽한 조화.",
-				"meaning": "큐레이터 리스너는 균형을 유지합니다. 특정 아티스트나 곡 하나가 올해를 독차지하지 않았어요."
-			}
-		},
-		"type_means": "이 유형의 의미",
-		"type_all": "네 가지 리스너 유형",
-		"outro_kicker": "{year}년 음악 연말 결산 끝",
-		"outro_title": "내 손안에 간직하기",
-		"outro_body": "카드를 공유하거나, 인기곡을 플레이리스트로 저장해 보세요.",
-		"save_image": "이미지 저장",
-		"copy_image": "이미지 복사",
-		"saved": "결산 이미지가 저장되었어요",
-		"copied": "결산 이미지가 복사되었어요",
-		"save_playlist": "인기곡 플레이리스트로 저장",
-		"play_top": "내 인기곡 재생",
-		"playlist_name": "내 {year}년 인기곡",
-		"again": "다시 보기",
-		"card_alt": "내 결산 카드",
-		"card_song": "올해의 노래",
-		"card_minutes": "총 재생 시간(분)",
-		"empty_title": "아직 돌아볼 음악 기록이 없어요",
-		"empty": "Aura에서 음악을 재생하면 이곳에 {year}년 결산이 채워집니다."
+		"again": "다시 보기"
 	}
 }

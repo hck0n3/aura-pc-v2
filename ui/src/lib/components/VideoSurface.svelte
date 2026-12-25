@@ -359,8 +359,14 @@
 			}
 		}
 		// Setting src to the same string would still reload the element, so only write a change.
-		if (u && el.getAttribute('src') !== u) el.setAttribute('src', u);
-		else if (!u && el.hasAttribute('src')) {
+		if (u && el.getAttribute('src') !== u) {
+			// Another file, also when it is this video in another quality: onto the music again.
+			synced = false;
+			syncSeeks = 0;
+			syncStart = 0;
+			lastSeek = 0;
+			el.setAttribute('src', u);
+		} else if (!u && el.hasAttribute('src')) {
 			el.removeAttribute('src');
 			// Removing the attribute does not run the media load algorithm (HTML 4.8.11 says so
 			// outright), so without this the element keeps the finished video's GStreamer pipeline,
