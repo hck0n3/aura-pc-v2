@@ -114,11 +114,11 @@
 <div
 	bind:this={root}
 	data-ctx
-	class="group relative flex h-full min-w-0 flex-col gap-2 rounded-2xl bg-foreground/5 p-2.5 transition-colors hover:bg-foreground/10"
+	class="group relative flex h-full min-w-0 flex-col gap-2 rounded-2xl bg-foreground/5 p-2.5 hover:bg-foreground/10"
 >
 	<ItemMenu
 		{item}
-		triggerClass="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground opacity-0 shadow-md transition hover:bg-background focus-visible:shown group-hover:shown cursor-pointer"
+		triggerClass="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground invisible shadow-md hover:bg-background group-hover:visible group-has-focus-visible:visible cursor-pointer"
 	/>
 	<!-- A div, not a button: `ctxHost` treats a nested <button> as its own thing and would leave the
 	     card's whole cover-and-title block without a right-click menu. -->
@@ -157,7 +157,7 @@
 		{#if tracks.length}
 			{#each tracks as t, i (t.video_id + ':' + i)}
 				<button
-					class="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-accent/10"
+					class="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg p-1 text-left hover:bg-accent/10"
 					onclick={() => playFrom(item, pl!.items, i, item.id, undefined, pl!.continuation)}
 					title={t.artists ? `${t.title} — ${t.artists}` : t.title}
 				>

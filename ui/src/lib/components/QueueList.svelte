@@ -98,7 +98,23 @@
 	// 40px on the first shifts which slice is picked, never where a row lands, and the overscan
 	// absorbs it.
 	const counts = $derived([view.rows.length, view.autoplay.length]);
-	const windowed = $derived(playback.queue.items.length > WINDOW_ABOVE);
+	// A shorter list opens windowed too, and gets the rest of its rows once the browser is idle:
+	// the player view mounts this as it opens, and a hundred rows nobody sees yet were a quarter of
+	// that click's script.
+	let whole = $state(untrack(() => playback.queue.items.length) <= 30);
+	$effect(() => {
+		if (whole) return;
+		let idle = 0;
+		const timer = setTimeout(() => {
+			if ('requestIdleCallback' in window) idle = requestIdleCallback(() => (whole = true));
+			else whole = true; // WebKit
+		}, 700);
+		return () => {
+			clearTimeout(timer);
+			if (idle) cancelIdleCallback(idle);
+		};
+	});
+	const windowed = $derived(!whole || playback.queue.items.length > WINDOW_ABOVE);
 	const wins = $derived(
 		windowed
 			? blockWindows(sc.scrollTop, sc.viewportPx, counts, sc.rowPx)

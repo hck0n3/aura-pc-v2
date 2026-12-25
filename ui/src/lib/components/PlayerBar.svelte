@@ -24,6 +24,7 @@
 		GoBackward15SecIcon,
 		GoForward15SecIcon
 	} from '@hugeicons/core-free-icons';
+	import AuraLoader from './AuraLoader.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import { fade } from 'svelte/transition';
 	import { goto } from '$app/navigation';
@@ -153,6 +154,19 @@
 		api.seek(v);
 	}
 
+	/** The song pressed shows at once, before its stream is found. */
+	const shown = $derived(playback.opening ?? playback.now);
+	/** It is taking long enough to say so. A song already at hand opens before this. */
+	let waiting = $state(false);
+	$effect(() => {
+		if (!playback.opening) return;
+		const timer = setTimeout(() => (waiting = true), 250);
+		return () => {
+			clearTimeout(timer);
+			waiting = false;
+		};
+	});
+
 	const onVolume = (e: Event) => dragVolume(Number((e.target as HTMLInputElement).value));
 	const onVolumeCommit = (e: Event) => commitVolume(Number((e.target as HTMLInputElement).value));
 	// "60 %": the number in the locale's digits, then a space the line can't break at (#609).
@@ -184,7 +198,7 @@
 		{#if titled}
 			{@render autoplayBadge()}
 		{:else}
-			{#key playback.now?.videoId}
+			{#key shown?.videoId}
 				<!-- The one way from the bar into the now-playing view. The rest of the bar does nothing on
 				     purpose: a click that misses a control must not cover the page. -->
 				<button
@@ -196,9 +210,9 @@
 					class="group/art relative flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-muted"
 					in:fade={{ duration: 250 }}
 				>
-					{#if playback.now?.thumbnail}
+					{#if shown?.thumbnail}
 						<img
-							src={thumb(playback.now.thumbnail, 120)}
+							src={thumb(shown.thumbnail, 120)}
 							alt=""
 							onerror={coverMissed}
 							class="h-full w-full object-cover"
@@ -222,7 +236,7 @@
 				<div class="flex items-center gap-1.5">
 					{#snippet title()}
 						<Marquee
-							text={playback.now?.title ?? t('player.not_playing')}
+							text={shown?.title ?? t('player.not_playing')}
 							class="text-sm font-medium"
 						/>
 					{/snippet}
@@ -231,7 +245,7 @@
 					     itself is only clickable while the original copy is on screen. The underline goes
 					     on the spans, not the button: text-decoration doesn't reach the trailing copy,
 					     which is absolutely positioned. -->
-					{#if albumId}
+					{#if albumId && !playback.opening}
 						<button
 							class="min-w-0 cursor-pointer text-left hover:[&_span]:underline"
 							onclick={() => goto(`/album/${encodeURIComponent(albumId)}`)}
@@ -244,8 +258,8 @@
 					{@render autoplayBadge()}
 				</div>
 				<ArtistLine
-					runs={playback.now?.artistRuns}
-					text={playback.now?.artists ?? ''}
+					runs={shown?.artistRuns}
+					text={shown?.artists ?? ''}
 					marquee
 					class="block max-w-full text-xs text-muted-foreground"
 				/>
@@ -371,12 +385,16 @@
 			>
 				<!-- HugeiconsIcon only re-renders `altIcon`/`showAlt`, not `icon` (frozen at mount) —
 			     so toggle via showAlt, not a ternary on `icon`. -->
-			<HugeiconsIcon
-				icon={PauseIcon}
-				altIcon={PlayIcon}
-				showAlt={playback.paused}
-				class="h-5 w-5"
-			/>
+			{#if waiting}
+				<AuraLoader class="size-6 text-primary-foreground" />
+			{:else}
+				<HugeiconsIcon
+					icon={PauseIcon}
+					altIcon={PlayIcon}
+					showAlt={playback.paused}
+					class="h-5 w-5"
+				/>
+			{/if}
 			</Button>
 			{#if episode}
 				<Button

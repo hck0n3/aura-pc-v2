@@ -168,7 +168,7 @@
 							<div class="absolute -left-1 bottom-0 top-0 z-20 w-0.5 rounded-full bg-primary"></div>
 						{/if}
 						<div
-							class="flex h-16 cursor-pointer items-center gap-3 overflow-hidden rounded-xl bg-foreground/5 text-left transition-colors hover:bg-foreground/10"
+							class="flex h-16 cursor-pointer items-center gap-3 overflow-hidden rounded-xl bg-foreground/5 text-left hover:bg-foreground/10"
 							data-pick-tile
 							role="button"
 							tabindex="0"
@@ -209,7 +209,7 @@
 								{/if}
 								{#if !round}
 									<button
-										class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/50 text-white opacity-0 transition-opacity hover:bg-black/60 focus-visible:shown group-hover/pick:shown {busy === item.id ? 'shown!' : ''}"
+										class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/50 text-white invisible hover:bg-black/60 group-hover/pick:visible group-has-focus-visible/pick:visible {busy === item.id ? 'visible!' : ''}"
 										disabled={busy === item.id}
 										aria-label={t('a11y.play_item', { title: item.title })}
 										onclick={(e) => {
@@ -235,13 +235,13 @@
 						</div>
 						<ItemMenu
 							{item}
-							triggerClass="absolute right-7 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus-visible:shown focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:shown"
+							triggerClass="absolute right-7 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground invisible hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:visible group-has-focus-visible/pick:visible"
 						/>
 						<button
 							onclick={() => removePick(item.id)}
 							title={t('home.remove_shortcut')}
 							aria-label={t('home.remove_shortcut')}
-							class="absolute right-1 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus-visible:shown focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:shown"
+							class="absolute right-1 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground invisible hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:visible group-has-focus-visible/pick:visible"
 						>
 							<HugeiconsIcon icon={Cancel01Icon} class="h-3 w-3" />
 						</button>

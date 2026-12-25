@@ -9,7 +9,7 @@
 	import CoverFallback from './CoverFallback.svelte';
 	import { LIKED_MUSIC_ID, ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
-	import { groundOf, isCollage, firstCover, maybeCollage } from '$lib/playlistcover';
+	import { groundOf, isCollage, firstCover, knownCollage, maybeCollage } from '$lib/playlistcover';
 	import { thumb } from '$lib/thumb';
 
 	let {
@@ -28,14 +28,20 @@
 
 	// Undefined until YouTube's picture is known to be one cover or four: drawing it before would show
 	// the grid for a moment.
-	let quarter = $state<boolean>();
+	let told = $state.raw<{ url: string; quarter: boolean }>();
+	const quarter = $derived(
+		!cover || !maybeCollage(cover)
+			? false
+			: told?.url === cover
+				? told.quarter
+				: knownCollage(cover)
+	);
 	$effect(() => {
 		const url = cover;
-		if (!url || !maybeCollage(url)) return void (quarter = false);
-		quarter = undefined;
+		if (!url || quarter !== undefined) return;
 		let gone = false;
 		isCollage(url).then((yes) => {
-			if (!gone) quarter = yes;
+			if (!gone) told = { url, quarter: yes };
 		});
 		return () => (gone = true);
 	});

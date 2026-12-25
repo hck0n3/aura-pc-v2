@@ -1739,6 +1739,14 @@ export const importUpdate = (playlistId: string) =>
 export const importResolve = (link: string) => invoke<ImportResolved>('import_resolve', { link });
 
 // --- events (context/11). Each returns an unlisten fn; call it on component teardown. --------
+/** The song pressed while its stream is still being found (`track-opening`). */
+export type OpeningTrack = Pick<
+	NowPlaying,
+	'videoId' | 'title' | 'artists' | 'artistRuns' | 'thumbnail'
+>;
+/** Fires at the press, well before `now-playing`; null when it could not be opened. */
+export const onTrackOpening = (cb: (n: OpeningTrack | null) => void): Promise<UnlistenFn> =>
+	listen<OpeningTrack | null>('track-opening', (e) => cb(e.payload));
 export const onNowPlaying = (cb: (n: NowPlaying) => void): Promise<UnlistenFn> =>
 	listen<NowPlaying>('now-playing', (e) => cb(e.payload));
 /**

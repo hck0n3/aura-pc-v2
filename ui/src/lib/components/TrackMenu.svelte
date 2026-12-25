@@ -235,7 +235,7 @@
 <button
 	bind:this={menuTrigger}
 	type="button"
-	class="{triggerClass} {menuOpen ? 'shown!' : ''}"
+	class="{triggerClass} {menuOpen ? 'visible! shown!' : ''}"
 	onclick={openMenu}
 	aria-label={t('a11y.track_options')}
 	{@attach ctxHost(openMenu)}

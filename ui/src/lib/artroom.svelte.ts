@@ -30,6 +30,10 @@ const washes = new Map<string, Wash>();
 // arrive on screen as 8x8 *tiles* once CSS has stretched them across the window.
 const WASH = 160;
 const WASH_BLUR = 28;
+// Blurred at half the size and drawn back up: at this radius there is no detail for the smaller
+// picture to lose, and it is a quarter of the work (14 ms to 4, 1x Chromium, on every song change
+// with the player view open).
+const HALF = WASH / 2;
 async function bake(url: string): Promise<Wash | null> {
 	try {
 		const img = new Image();
@@ -38,12 +42,16 @@ async function bake(url: string): Promise<Wash | null> {
 		await img.decode();
 		const canvas = document.createElement('canvas');
 		canvas.width = canvas.height = WASH;
-		const ctx = canvas.getContext('2d');
+		// Read back at once, so never on the GPU.
+		const ctx = canvas.getContext('2d', { willReadFrequently: true });
 		if (!ctx) return null;
 		ctx.imageSmoothingQuality = 'high';
-		ctx.drawImage(img, 0, 0, WASH, WASH);
+		ctx.drawImage(img, 0, 0, HALF, HALF);
+		const small = ctx.getImageData(0, 0, HALF, HALF);
+		blur(small.data, HALF, WASH_BLUR / 2);
+		ctx.putImageData(small, 0, 0);
+		ctx.drawImage(canvas, 0, 0, HALF, HALF, 0, 0, WASH, WASH);
 		const data = ctx.getImageData(0, 0, WASH, WASH);
-		blur(data.data, WASH, WASH_BLUR);
 		const { lo, hi } = saturate(data.data, 1.5);
 		ctx.putImageData(data, 0, 0);
 		return { url: canvas.toDataURL('image/png'), lo, hi };

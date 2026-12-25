@@ -137,7 +137,7 @@
 					onclick={() => onchoose(item)}
 				>
 					<div
-						class="aspect-square overflow-hidden transition-[filter] group-hover:brightness-110 {item.kind ===
+						class="aspect-square overflow-hidden group-hover:brightness-110 {item.kind ===
 						'artist'
 							? 'rounded-full'
 							: 'rounded-xl'} {from + i === active
@@ -324,7 +324,7 @@
 								<div class="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg">
 									{@render cover(item, 48)}
 									<div
-										class="absolute inset-0 grid place-items-center bg-black/50 text-primary opacity-0 transition-opacity group-hover:opacity-100"
+										class="absolute inset-0 grid place-items-center bg-black/50 text-primary invisible group-hover:visible"
 									>
 										<HugeiconsIcon icon={PlayIcon} class="h-5 w-5 fill-current" />
 									</div>

@@ -197,6 +197,22 @@
 					(b) => !hidden.has(b.key) && (b.key !== 'quick_picks' || hidden.has(PICKS))
 				)
 	);
+	// How many of them are built. A full home is a couple of dozen shelves, built whole on every
+	// visit with only the first few on screen: those come in the first frame, the rest right after.
+	const FIRST = 4;
+	let built = $state(FIRST);
+	const whole = $derived(built >= visible.length);
+	$effect(() => {
+		if (whole) return;
+		void built;
+		let timer: ReturnType<typeof setTimeout>;
+		// Past the frame's own paint, so each step is seen before the next one starts.
+		const frame = requestAnimationFrame(() => (timer = setTimeout(() => (built += FIRST))));
+		return () => {
+			cancelAnimationFrame(frame);
+			clearTimeout(timer);
+		};
+	});
 	/**
 	 * What Edit home lists: ours and every kind home knows, whether or not the feed has sent it yet
 	 * (it arrives a page at a time, and a section can be hidden or moved before the page gets to it).
@@ -572,7 +588,7 @@
 		     any closer than gap-12 and a heading reads as the caption of the row above it. -->
 		<div class="content-in flex flex-col gap-12">
 			{#if !selected}<TasteInvite />{/if}
-			{#each visible as block (block.id)}
+			{#each visible.slice(0, built) as block (block.id)}
 				{#if block.shelf}
 					<Shelf
 						title={block.title}
@@ -666,7 +682,7 @@
 						<Button size="sm" onclick={() => api.loginWebview()}>{t('common.sign_in_google')}</Button>
 					{/if}
 				</div>
-			{:else if home.continuation}
+			{:else if home.continuation && whole}
 				{#if moreError}
 					<div class="p-3 text-center">
 						<Button variant="outline" size="sm" onclick={loadMore} disabled={loadingMore}>
