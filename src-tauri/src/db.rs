@@ -418,6 +418,7 @@ impl Db {
         )?;
         conn.execute_batch(discover::SCHEMA)?;
         conn.execute_batch(crate::downloads::SCHEMA)?;
+        conn.execute_batch(crate::local_web::SCHEMA)?;
         let _ = conn
             .execute("ALTER TABLE downloads ADD COLUMN borrowed INTEGER NOT NULL DEFAULT 0", []);
         // Migrate pre-Phase-4 DBs that predate the loudness_db column. Errors ("duplicate column")
@@ -2187,6 +2188,8 @@ impl Db {
                     t.disc_no
                 ],
             );
+            // New or retagged: it may be another song now.
+            let _ = tx.execute("DELETE FROM local_twins WHERE path = ?1", [&t.path]);
         }
         let _ = tx.commit();
     }
@@ -2200,6 +2203,7 @@ impl Db {
         let Ok(tx) = conn.transaction() else { return };
         for p in paths {
             let _ = tx.execute("DELETE FROM local_tracks WHERE path = ?1", [p]);
+            let _ = tx.execute("DELETE FROM local_twins WHERE path = ?1", [p]);
         }
         let _ = tx.commit();
     }

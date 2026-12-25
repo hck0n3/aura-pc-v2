@@ -528,6 +528,8 @@ pub async fn album_page(
         in_library: false,
         sections: Vec::new(),
         moved_to: None,
+        web_id: None,
+        own: Vec::new(),
     })
 }
 

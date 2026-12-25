@@ -369,6 +369,10 @@ export interface AlbumPage {
 	sections?: ArtistCarousel[];
 	/** The album asked for is gone from YouTube and this is its re-release, under this id (#797). */
 	movedTo?: string;
+	/** A local album or artist: the same one on YouTube Music (Rust `local_web.rs`). */
+	webId?: string;
+	/** On such a page, the ids of the rows that play from the user's own files. */
+	own?: string[];
 }
 
 export interface ArtistPage {
@@ -866,7 +870,18 @@ export const worded = (text: string): string =>
 			if (songs) return t('library.songs_count', { count: Number(songs[1]) });
 			if (part === 'Various artists') return t('library.various_artists');
 			if (part === 'On this device') return t('library.on_this_device');
-			return part === 'In your cloud' ? t('library.in_your_cloud') : part;
+			if (part === 'In your cloud') return t('library.in_your_cloud');
+			const long = /^(?:(\d+) hours?)?(?:, )?(?:(\d+) minutes?)?$/.exec(part);
+			if (!long?.[0]) return part;
+			const unit = (n: string, unit: string) =>
+				new Intl.NumberFormat(currentLocale.id.replace('_', '-'), {
+					style: 'unit',
+					unit,
+					unitDisplay: 'long'
+				}).format(Number(n));
+			return [long[1] && unit(long[1], 'hour'), long[2] && unit(long[2], 'minute')]
+				.filter(Boolean)
+				.join(', ');
 		})
 		.join(' • ');
 const wordedCard = (item: BrowseItem): BrowseItem =>
@@ -876,12 +891,19 @@ const wordedLibrary = (lib: LocalLibrary): LocalLibrary => ({
 	albums: lib.albums.map(wordedCard),
 	artists: lib.artists.map(wordedCard)
 });
-const wordedPage = <T extends { subtitle?: string | null; second_subtitle?: string | null }>(
+const wordedPage = <
+	T extends {
+		subtitle?: string | null;
+		second_subtitle?: string | null;
+		secondSubtitle?: string | null;
+	}
+>(
 	page: T
 ): T => ({
 	...page,
 	subtitle: page.subtitle && worded(page.subtitle),
-	second_subtitle: page.second_subtitle && worded(page.second_subtitle)
+	second_subtitle: page.second_subtitle && worded(page.second_subtitle),
+	secondSubtitle: page.secondSubtitle && worded(page.secondSubtitle)
 });
 
 /** Same reason as On Repeat: Rust's "12 songs" on a playlist kept on this machine. */
@@ -1182,6 +1204,12 @@ export const setAutoDownloadPlaylist = (id: string, on: boolean) =>
 	invoke<void>('set_auto_download_playlist', { id, on });
 
 export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id }).then(wordedPage);
+/** A `LOCALALBUM:` or `LOCALARTIST:` page once the web was asked about it (Rust `local_web.rs`). */
+export const completeLocal = (id: string) =>
+	invoke<AlbumPage>('complete_local', { id }).then(wordedPage);
+/** The song a file is on YouTube Music; null when that isn't certain. */
+export const localSongOnWeb = (id: string) =>
+	invoke<SongItem | null>('local_song_on_web', { id });
 /** By the name asked for. Absent: not known yet. Empty: iTunes has none. */
 export const artistGenres = (names: string[]) =>
 	invoke<Record<string, string>>('artist_genres', { names });

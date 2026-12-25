@@ -42,6 +42,7 @@
 		lookUpSongLibrary,
 		songLibraryPending,
 		songLibraryToken,
+		openAddToPlaylist,
 		openShare,
 		notePlaylistRemove,
 		noteUnsavedFrom,
@@ -67,7 +68,7 @@
 	import { invalidateCachedPrefix } from '$lib/pagecache';
 
 	let {
-		song,
+		song: row,
 		triggerClass = '',
 		onAdd,
 		onRemove,
@@ -107,6 +108,22 @@
 		inLibraryList?: boolean;
 	} = $props();
 
+	// A file of the user's own is the song it is on YouTube Music, once that is known: liked, shared
+	// and followed to its artist and album as any other, and played from the file all the same.
+	let onWeb = $state.raw<{ id: string; song: SongItem } | null>(null);
+	const song = $derived(onWeb?.id === row.video_id ? onWeb.song : row);
+	function findOnWeb() {
+		const id = row.video_id;
+		if (!id.startsWith(api.LOCAL_SONG_PREFIX) || onWeb?.id === id) return;
+		api.localSongOnWeb(id)
+			.then((web) => {
+				if (web) onWeb = { id, song: { ...web, thumbnail: web.thumbnail ?? row.thumbnail } };
+			})
+			.catch(() => {}); // the menu is that of a file
+	}
+	// The host's own "Add to playlist" would add the file.
+	const add = $derived(onAdd && song !== row ? () => openAddToPlaylist(song) : onAdd);
+
 	// Already on the home grid: the menu offers the way out rather than a second copy.
 	const isPick = $derived(personal.picks.some((p) => p.id === song.video_id));
 
@@ -120,6 +137,7 @@
 		e.stopPropagation();
 		anchor = anchorMenu(e, { align: 'right' });
 		menuOpen = true;
+		findOnWeb();
 		if (!inLibraryList) lookUpSongLibrary(song);
 		holdLibrary = songLibraryPending(song);
 	}
@@ -173,10 +191,10 @@
 		const q = playback.queue;
 		// Checked again by id: the index is from when the menu opened, and an autoplay trim since
 		// then shifts every row.
-		const row = queueIndex !== undefined ? q.items[queueIndex] : undefined;
+		const queued = queueIndex !== undefined ? q.items[queueIndex] : undefined;
 		const upcoming =
-			row?.video_id === song.video_id && queueIndex! > q.currentIndex;
-		if (upcoming && !row.queued && !row.queued_end) {
+			queued?.video_id === row.video_id && queueIndex! > q.currentIndex;
+		if (upcoming && !queued.queued && !queued.queued_end) {
 			try {
 				await api.removeFromQueue(queueIndex!);
 			} catch (e) {
@@ -460,10 +478,10 @@
 		{/if}
 		<!-- Always here, including the player bar at full width where the + button is right there:
 		     people look for this in the menu and miss the icon. -->
-		{#if onAdd}
+		{#if add}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, onAdd)}
+				onclick={(e) => run(e, add)}
 			>
 				<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" /> {t('player.save_to_playlist')}
 			</button>
