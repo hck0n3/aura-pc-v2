@@ -144,7 +144,7 @@ export async function drawCard(v: CardView): Promise<Blob> {
 		y = top + 170;
 	});
 	y = H - 130;
-	write('Aura', `700 54px ${heading}`, '#fff', M, full, 60, 1);
+	write('Aura Hi-Res', `700 54px ${heading}`, '#fff', M, full, 60, 1);
 
 	return new Promise((resolve, reject) =>
 		canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('no picture'))), 'image/png')

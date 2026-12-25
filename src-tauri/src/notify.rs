@@ -34,7 +34,7 @@ pub fn action(app: &AppHandle, title: &str, body: &str) {
 fn send(app: &AppHandle, title: &str, body: &str, timeout_ms: Option<u32>) {
     let _ = (app, timeout_ms); // each one is read on some platforms only
     let mut n = notify_rust::Notification::new();
-    n.summary(title).body(body).appname("Aura");
+    n.summary(title).body(body).appname("Aura Hi-Res");
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         // The binary name is the icon name the .deb/.rpm install. An AppImage has no themed icon,

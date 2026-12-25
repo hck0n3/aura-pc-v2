@@ -807,9 +807,9 @@ html.chromium.theme-aura {
 }
 .theme-aura [data-nav-logo] {
 	display: block;
-	width: 1.875rem;
-	height: 1.875rem;
-	margin: 0.25rem auto 0.5rem;
+	width: 1.625rem;
+	height: 1.625rem;
+	margin: 0.375rem auto 0.625rem;
 	flex-shrink: 0;
 }
 .theme-aura [data-nav-rail] nav {
@@ -1596,6 +1596,8 @@ html.art-tint.theme-aura {
 .card-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, 10rem);
+	/* The columns spread to the right edge instead of leaving what doesn't fit a card empty there. */
+	justify-content: space-between;
 	/* Pinned, not auto. An auto row is as tall as its tallest card, and a skipped card reports the
 	   contain-intrinsic-size below while a rendered one reports its real height — which is 1rem
 	   shorter when the item has no subtitle. So any row straddling the skip boundary changed height

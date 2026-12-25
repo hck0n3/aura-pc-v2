@@ -22,7 +22,8 @@
 	import ArtistBio from '$lib/components/ArtistBio.svelte';
 	import ArtistPinned from '$lib/components/ArtistPinned.svelte';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
-	import Shelf from '$lib/components/Shelf.svelte';
+	import Shelves from '$lib/components/Shelves.svelte';
+	import type { ShelfRow } from '$lib/shelfrows';
 	import * as api from '$lib/api';
 	import type { ArtistPage, BrowseItem, Completion, Discography, PlaylistPage } from '$lib/api';
 	import {
@@ -262,17 +263,17 @@
 	}
 
 	const cols = new ListColumns(() => topSongs);
-</script>
 
-{#snippet shelves(list: ArtistPage['sections'])}
-	{#each list as section, i (i + ':' + section.title)}
-		<Shelf
-			title={section.title}
-			items={section.items}
-			onMore={section.moreBrowseId ? () => showMore(section) : undefined}
-		/>
-	{/each}
-{/snippet}
+	const shelves = $derived.by<ShelfRow[]>(() => {
+		const own: ShelfRow[] = sections.map((s) => ({ ...s, onMore: s.moreBrowseId ? () => showMore(s) : undefined }));
+		if (!guests.length) return own;
+		return own.toSpliced(tail, 0, {
+			title: t('artist.appears_on'),
+			items: guests,
+			onMore: foundAll && found?.moreGuests ? moreGuests : undefined
+		});
+	});
+</script>
 
 {#if loading}
 	<div class="flex h-full items-center justify-center"><AuraLoader /></div>
@@ -421,17 +422,7 @@
 			</section>
 		{/if}
 
-		{@render shelves(sections.slice(0, tail))}
-
-		{#if guests.length}
-			<Shelf
-				title={t('artist.appears_on')}
-				items={guests}
-				onMore={foundAll && found?.moreGuests ? moreGuests : undefined}
-			/>
-		{/if}
-
-		{@render shelves(sections.slice(tail))}
+		<Shelves sections={shelves} />
 	</div>
 {/if}
 

@@ -1006,7 +1006,7 @@
 			"reset_zoom": "Restablecer zoom",
 			"show_this_list": "Mostrar esta lista",
 			"refresh_page": "Actualizar página",
-			"quit_app": "Salir de Aura",
+			"quit_app": "Salir de Aura Hi-Res",
 			"like_song": "Dar me gusta o no me gusta a la canción"
 		},
 		"tempo_pitch": {
@@ -1677,6 +1677,13 @@
 		"more": "Más de {artist}",
 		"go_artist": "Ver artista"
 	},
+	"genre": {
+		"genre": "Género",
+		"mood": "Estado de ánimo",
+		"artists": "Artistas del género",
+		"artists_mood": "Artistas para este momento",
+		"songs_of": "Canciones de {name}"
+	},
 	"playlist_info": {
 		"about": "Sobre la playlist",
 		"artists": "Artistas de la playlist",
@@ -2047,7 +2054,7 @@
 	"license": {
 		"activated": "Licencia de Aura activada en esta computadora.",
 		"sign_in_failed": "No se pudo comprobar la sesión de Google de tu teléfono. Inicia sesión desde el menú de cuenta.",
-		"first_run_title": "Bienvenido a Aura",
+		"first_run_title": "Bienvenido a Aura Hi-Res",
 		"first_run_body": "Usa la misma licencia que ya tienes en Aura en tu teléfono o tu TV, o pruébala gratis 3 días.",
 		"demo_expired_title": "Tu prueba terminó",
 		"demo_expired_body": "Los 3 días de prueba terminaron. Para seguir usando Aura necesitas una suscripción. Si ya la tienes, actívala aquí.",

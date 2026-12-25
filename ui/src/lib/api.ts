@@ -1299,7 +1299,7 @@ export const missingSongs = (id: string, listed: SongItem[]) =>
 			by: s.artist_runs?.[0]?.text ?? s.artists
 		}))
 	});
-/** A Moods & Genres tile. `params` browses `MOODS_CATEGORY_ID` into that mood's playlists. */
+/** A Moods & Genres tile. `params` opens its page (`getMoodShelves`). */
 export interface Mood {
 	title: string;
 	params: string;
@@ -1310,7 +1310,6 @@ export interface MoodSection {
 	title: string;
 	items: Mood[];
 }
-export const MOODS_CATEGORY_ID = 'FEmusic_moods_and_genres_category';
 export const getMoods = () => invoke<MoodSection[]>('get_moods');
 /** A cover per tile (the first playlist in its category), keyed by the tile's `params`. */
 export const getMoodArt = (params: string[]) =>

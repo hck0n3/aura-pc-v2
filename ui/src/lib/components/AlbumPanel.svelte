@@ -1,113 +1,28 @@
 <script lang="ts">
-	// Beside an album's tracks: the album's own facts, who made it, and their other records. Only what
-	// is known gets a line, and a card with nothing to say isn't there.
-	import * as api from '$lib/api';
-	import type { AlbumPage, ArtistPage, BrowseItem, SongItem } from '$lib/api';
-	import { downloads } from '$lib/downloads.svelte';
-	import { currentLocale, t } from '$lib/i18n.svelte';
-	import { getCached, putCached } from '$lib/pagecache';
-	import { isLiked } from '$lib/player.svelte';
+	// Under an album's tracks: who made it, and their other records. The page is whole without either.
+	import type { AlbumPage, ArtistPage, BrowseItem } from '$lib/api';
+	import { t } from '$lib/i18n.svelte';
 	import { hrefFor } from '$lib/browse';
 	import { artistHref } from '$lib/podcasts';
-	import { listened, tagOf } from '$lib/stats';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
 	import CoverFallback from './CoverFallback.svelte';
 
 	let {
-		id,
 		album,
-		genre,
-		released
+		artist,
+		others
 	}: {
-		id: string;
 		album: AlbumPage;
-		genre?: string;
-		/** `YYYY-MM-DD`. */
-		released?: string | null;
+		artist: ArtistPage;
+		others: BrowseItem[];
 	} = $props();
 
-	const OTHERS = 6;
-
-	const seconds = (s: SongItem) =>
-		/^[\d:]+$/.test(s.duration ?? '')
-			? s.duration!.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
-			: 0;
-	const length = $derived(album.items.reduce((sum, s) => sum + seconds(s), 0));
-	const date = $derived.by(() => {
-		// Midday, so no time zone moves the day.
-		const at = released ? new Date(`${released}T12:00:00`) : null;
-		return at && !Number.isNaN(at.getTime())
-			? new Intl.DateTimeFormat(tagOf(currentLocale.id), { dateStyle: 'long' }).format(at)
-			: album.items.find((i) => i.year)?.year;
-	});
-	const online = $derived(!api.isLocalId(id));
-	const part = (count: number) => t('album_info.of', { count, total: album.items.length });
-	const facts = $derived(
-		[
-			{ label: t('album_info.released'), value: date },
-			{ label: t('columns.genre'), value: genre },
-			{ label: t('album_info.tracks'), value: album.continuation ? '' : String(album.items.length) },
-			{
-				label: t('album_info.length'),
-				value: album.continuation || !length ? '' : listened(length, tagOf(currentLocale.id))
-			},
-			{ label: t('album_info.favourites'), value: online ? part(album.items.filter(isLiked).length) : '' },
-			{
-				label: t('album_info.downloaded'),
-				value: online
-					? part(
-							album.items.filter((s) => downloads.any(s.video_id)?.status === 'done').length
-						)
-					: ''
-			}
-		].filter((f) => f.value)
-	);
-
-	let artist = $state.raw<ArtistPage | null>(null);
-	$effect(() => {
-		const who = album.artistId;
-		artist = null;
-		if (!who || api.isLocalId(who)) return;
-		// The artist page's own cache: opening it from here is instant, and the other way round.
-		const hit = getCached<ArtistPage>(`artist:${who}`);
-		if (hit) return void (artist = hit);
-		let gone = false;
-		api.getArtist(who)
-			.then((page) => {
-				putCached(`artist:${who}`, page);
-				if (!gone) artist = page;
-			})
-			.catch(() => {}); // the album is whole without it
-		return () => (gone = true);
-	});
-	const photo = $derived(artist?.avatar ?? artist?.thumbnail ?? album.artistThumbnail);
-	const others = $derived.by(() => {
-		const seen = new Set([id]);
-		const out: BrowseItem[] = [];
-		for (const item of artist?.sections.flatMap((s) => s.items) ?? []) {
-			if (item.kind !== 'album' || seen.has(item.id) || item.title === album.title) continue;
-			seen.add(item.id);
-			out.push(item);
-		}
-		return out.slice(0, OTHERS);
-	});
+	const photo = $derived(artist.avatar ?? artist.thumbnail ?? album.artistThumbnail);
 </script>
 
-<aside class="flex flex-col gap-4">
-	<section class="rounded-2xl border bg-card/60 p-4">
-		<h2 class="font-heading text-sm font-bold">{t('album_info.about')}</h2>
-		<dl class="mt-3 flex flex-col gap-2.5 text-sm">
-			{#each facts as fact (fact.label)}
-				<div class="flex items-baseline justify-between gap-4">
-					<dt class="shrink-0 text-muted-foreground">{fact.label}</dt>
-					<dd class="min-w-0 text-right font-medium">{fact.value}</dd>
-				</div>
-			{/each}
-		</dl>
-	</section>
-
-	{#if album.artistId && artist}
+<div class="content-in grid gap-4 {others.length ? 'lg:grid-cols-[20rem_minmax(0,1fr)]' : 'max-w-xl'}">
+	{#if album.artistId}
 		<section class="overflow-hidden rounded-2xl border bg-card/60">
 			<a href={artistHref(album.artistId)} class="group block">
 				{#if photo}
@@ -145,15 +60,15 @@
 	{#if others.length}
 		<section class="rounded-2xl border bg-card/60 p-4">
 			<h2 class="font-heading text-sm font-bold">
-				{t('album_info.more', { artist: artist?.name ?? album.artist ?? '' })}
+				{t('album_info.more', { artist: artist.name ?? album.artist ?? '' })}
 			</h2>
-			<div class="mt-3 grid grid-cols-3 gap-3">
+			<div class="mt-3 grid grid-cols-3 gap-4 sm:grid-cols-6">
 				{#each others as item (item.id)}
 					<a href={hrefFor(item)} class="group min-w-0" title={item.title}>
 						<div class="aspect-square overflow-hidden rounded-lg bg-muted">
 							{#if item.thumbnail}
 								<img
-									src={thumb(item.thumbnail, 200)}
+									src={thumb(item.thumbnail, 400)}
 									alt=""
 									loading="lazy"
 									class="h-full w-full object-cover"
@@ -172,4 +87,4 @@
 			</div>
 		</section>
 	{/if}
-</aside>
+</div>

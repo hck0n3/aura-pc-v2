@@ -27,6 +27,7 @@
 	import AuraLoader from './AuraLoader.svelte';
 	import LastFmIcon from './LastFmIcon.svelte';
 	import AccountMenu from './AccountMenu.svelte';
+	import LogoMark from './LogoMark.svelte';
 	import { appIcon } from '$lib/appicon.svelte';
 	import * as api from '$lib/api';
 	import { openMiniPlayer, playback, prefs, refreshView, toast, ui } from '$lib/player.svelte';
@@ -127,7 +128,7 @@
 	<span
 		class="pointer-events-none absolute inset-x-0 hidden text-center text-xs font-medium tracking-wide text-muted-foreground min-[50rem]:block"
 	>
-		Aura
+		Aura Hi-Res
 	</span>
 
 	<!-- macOS overlay style floats the traffic lights over the top-left of the webview, so the row
@@ -140,7 +141,11 @@
 	     its bottom, so their centre lands at y + 2 (y: 10 moved them up 2px on a real Mac). -->
 	<div class="flex h-full items-center" style="padding-left:{overlayInset}px">
 		<!-- pointer-events-none: the logo is decoration; clicks on it should drag the window. -->
-		<img src={appIcon.src} alt="" class="pointer-events-none ml-3 mr-1 h-4 w-4" />
+		{#if appIcon.own}
+			<img src={appIcon.src} alt="" class="pointer-events-none ml-3 mr-1 h-4 w-4" />
+		{:else}
+			<LogoMark colours width={14} class="pointer-events-none ml-3 mr-1 h-[17px] w-[17px] shrink-0" />
+		{/if}
 		{#if !bare}
 		<!-- Bigger and heavier than the icons on the right: these are navigation, and at their
 		     weight the arrow read as decoration and got missed. -->
