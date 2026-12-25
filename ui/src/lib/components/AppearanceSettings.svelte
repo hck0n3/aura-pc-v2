@@ -467,8 +467,8 @@
 					control: openPlayerSwitch
 				})}
 				{@render row({
-					title: t('settings.themes.empty_click_player'),
-					desc: t('settings.themes.empty_click_player_hint'),
+					title: t('settings.themes.click_outside_player'),
+					desc: t('settings.themes.click_outside_player_hint'),
 					control: emptyClickSwitch
 				})}
 				{@render row({
@@ -789,12 +789,12 @@
 		onCheckedChange={(on) => setAppearance({ playerAlbum: on })}
 	/>{/snippet}
 {#snippet openPlayerSwitch()}<Switch
-		checked={appearance.openPlayerOnPlay}
-		onCheckedChange={(on) => setAppearance({ openPlayerOnPlay: on })}
+		checked={appearance.showPlayerOnPlay}
+		onCheckedChange={(on) => setAppearance({ showPlayerOnPlay: on })}
 	/>{/snippet}
 {#snippet emptyClickSwitch()}<Switch
-		checked={appearance.emptyClickTogglesPlayer}
-		onCheckedChange={(on) => setAppearance({ emptyClickTogglesPlayer: on })}
+		checked={appearance.emptyClickClosesPlayer}
+		onCheckedChange={(on) => setAppearance({ emptyClickClosesPlayer: on })}
 	/>{/snippet}
 {#snippet tabbedSwitch()}<Switch
 		checked={appearance.tabbedPlayer}

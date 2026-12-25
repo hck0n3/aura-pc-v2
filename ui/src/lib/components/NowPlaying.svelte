@@ -89,7 +89,7 @@
 	// backdrop does. `data-np-keep` marks the regions that own their clicks: the picture (with its
 	// title, in the new layout), the Song/Video switch, and the queue/lyrics column. Anything added
 	// straight to the view outside those closes it.
-	// Same press-not-release rule as the player bar: dragging a queue row (or a lyrics scroll) and
+	// Judged by the press, not only the release: dragging a queue row (or a lyrics scroll) and
 	// releasing over the backdrop retargets the click at the common ancestor, which is this. Both
 	// ends of the drag are checked, because the retarget happens whichever way it ran: a selection
 	// started on the backdrop and finished over the lyrics lands the click here too.
@@ -97,7 +97,7 @@
 	let pressedKeep = false;
 	let releasedKeep = false;
 	function onBackdropClick(e: MouseEvent) {
-		if (!appearance.emptyClickTogglesPlayer || pressedKeep || releasedKeep || keeps(e.target)) return;
+		if (!appearance.emptyClickClosesPlayer || pressedKeep || releasedKeep || keeps(e.target)) return;
 		np.open = false;
 	}
 
@@ -523,7 +523,7 @@
      tie on DOM order, since <main> is static and its z-indexes land in the same stacking context.
      The player bar and the queue/lyrics panels come later/higher, so they still paint above.
      --rail is the sidebar's width, collapsed or not; the shell in +layout sets it. -->
-<!-- The player bar's chevron, E, Esc (and the new layout's collapse button) are the keyboard
+<!-- The player bar's arrow, E and Esc are the keyboard
      equivalents of clicking the backdrop, so this stays a plain region rather than a control
      wrapping the whole view. -->
 <!-- -bottom-px: at a fractional zoom (110%) the view rounded a pixel short of the player bar and
