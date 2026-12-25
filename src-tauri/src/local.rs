@@ -33,6 +33,8 @@ const SCAN_VERSION_SETTING: &str = "local_scan_version";
 
 /// Extensions we pick up. Playback itself is mpv, which decodes far more than this — the list is
 /// only about what a music folder plausibly holds, so a scan doesn't try to probe every stray file.
+/// The system offers Aura for the same ones: installer-hooks.nsh, tauri.linux.conf.json and
+/// tauri.macos.conf.json (`every_system_offers_the_formats_we_play` compares them).
 const AUDIO_EXT: [&str; 15] = [
     "mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape",
     "wv", "mka",
@@ -198,14 +200,14 @@ fn walk(dir: &Path, depth: usize, seen: &mut HashSet<PathBuf>, on_file: &mut imp
     }
 }
 
-fn is_audio(path: &Path) -> bool {
+pub(crate) fn is_audio(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| AUDIO_EXT.contains(&e.to_ascii_lowercase().as_str()))
         .unwrap_or(false)
 }
 
-fn mtime_of(path: &Path) -> i64 {
+pub(crate) fn mtime_of(path: &Path) -> i64 {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
@@ -218,7 +220,7 @@ fn mtime_of(path: &Path) -> i64 {
 /// lofty can't parse at all is still listed from its filename — mpv plays far more formats than
 /// any tag reader understands, and a track that silently never appears is worse than one with a
 /// thin label.
-fn read_track(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> LocalTrack {
+pub(crate) fn read_track(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> LocalTrack {
     let tagged = lofty::probe::Probe::open(file).ok().and_then(|p| p.read().ok());
     track_of(tagged.as_ref(), file, path, mtime, covers_dir)
 }
@@ -1071,6 +1073,25 @@ mod tests {
         tag.insert_text(ItemKey::DiscNumber, "A".into());
         assert_eq!(number(Some(&tag), &ItemKey::DiscNumber), 0, "junk reads as no disc");
         assert_eq!(number(None, &ItemKey::DiscNumber), 0);
+    }
+
+    #[test]
+    fn every_system_offers_the_formats_we_play() {
+        let nsh = include_str!("../installer-hooks.nsh");
+        let listed: Vec<&str> = nsh
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("!insertmacro ${action} \""))
+            .map(|l| l.trim_end_matches('"'))
+            .collect();
+        assert_eq!(listed, AUDIO_EXT, "installer-hooks.nsh");
+        for (name, conf) in [
+            ("linux", include_str!("../tauri.linux.conf.json")),
+            ("macos", include_str!("../tauri.macos.conf.json")),
+        ] {
+            let conf: serde_json::Value = serde_json::from_str(conf).unwrap();
+            let ext = &conf["bundle"]["fileAssociations"][0]["ext"];
+            assert_eq!(*ext, serde_json::json!(AUDIO_EXT), "{name}");
+        }
     }
 
     #[test]

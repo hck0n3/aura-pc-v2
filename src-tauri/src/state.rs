@@ -4903,6 +4903,11 @@ impl AppState {
         if items.is_empty() {
             return;
         }
+        // The cover of a file opened from outside the Local folders can sit next to it, where the
+        // page may not read by default.
+        let files: Vec<SongItem> =
+            items.iter().filter(|i| crate::local::is_local_song(&i.video_id)).cloned().collect();
+        crate::local::allow_covers(&self.app, &files);
         let mut current = (saved.get("current").and_then(|v| v.as_u64()).unwrap_or(0) as usize)
             .min(items.len() - 1);
         // Shuffle/repeat ride the same blob; read tolerantly — old blobs lack them.
