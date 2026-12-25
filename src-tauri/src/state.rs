@@ -1431,6 +1431,10 @@ impl AppState {
         if let Some(data) = crate::downloads::offline_copy(&self.db, video_id) {
             return Ok(data);
         }
+        // Or the user's own file of it (local_web.rs).
+        if let Some(data) = crate::local_web::own_file(&self.db, video_id).await {
+            return Ok(data);
+        }
         // Callers asking for the same id at once take turns, and every turn after the first finds
         // the first one's URL in the cache just below instead of asking YouTube again.
         let turn = resolve_turn(&self.resolving, video_id);
@@ -2597,6 +2601,9 @@ impl AppState {
             if c == crate::downloads::OFFLINE {
                 // A damaged file on disk: the retry below streams it instead.
                 self.db.distrust_offline_copy(&vid);
+            }
+            if c == crate::local_web::LOCAL || c == crate::local_web::CLOUD {
+                self.db.distrust_own_files(&vid);
             }
             if c == MAIN_CLIENT {
                 tracing::warn!(video_id = %vid, "WEB_REMIX stream failed on GET — marking + evicting");
@@ -5017,7 +5024,8 @@ impl AppState {
         // network. The other checks come after the wait: in that minute the user can start
         // something or turn this off.
         let on_disk = crate::local::is_local_song(&item.video_id)
-            || crate::downloads::offline_copy(&self.db, &item.video_id).is_some();
+            || crate::downloads::offline_copy(&self.db, &item.video_id).is_some()
+            || crate::local_web::on_disk(&self.db, &item.video_id);
         if !on_disk && !crate::http::wait_for_network().await {
             return;
         }

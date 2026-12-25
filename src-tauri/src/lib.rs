@@ -37,6 +37,7 @@ mod liked_genres;
 mod listenbrainz;
 mod listenbrainz_taste;
 mod local;
+mod local_web;
 mod lookup;
 mod lyrics;
 mod matugen;
@@ -1428,6 +1429,7 @@ pub fn run() {
 
             cloud::init(&handle);
             cloud::spawn_auto_sync(app_state.clone());
+            local_web::spawn_links(app_state.clone());
 
             // Local music artwork reaches the webview over the asset protocol, whose configured
             // scope is empty — the folders it may read are the ones the user picked (local.rs).
@@ -1859,6 +1861,8 @@ pub fn run() {
             smart_home::lists::taste_mix,
             commands::clear_listening_history,
             commands::get_album,
+            local_web::complete_local,
+            local_web::local_song_on_web,
             song_facts::artist_genres,
             song_facts::album_years,
             song_facts::album_facts,

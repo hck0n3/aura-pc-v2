@@ -420,6 +420,9 @@
 		"in_your_cloud": "En tu nube"
 	},
 	"local": {
+		"view_online": "Ver en streaming",
+		"download_missing": "Descargar lo que falta",
+		"on_this_computer": "En esta computadora",
 		"scanning": "Escaneando carpeta...",
 		"rescan": "Reescanear",
 		"nothing_matches_device": "Nada en este dispositivo coincide con \"{query}\".",

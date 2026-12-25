@@ -1937,14 +1937,10 @@ pub async fn get_album(
     state: St<'_>,
     id: String,
 ) -> Result<AlbumPage, String> {
-    // A local album is built from SQLite, so it opens the same page while offline (local.rs).
-    if let Some(key) = id.strip_prefix(crate::local::ALBUM_PREFIX) {
-        return Ok(crate::local::album_page(&state.db, key));
-    }
-    // A local artist rides this route too: same page shape, and none of the artist route's
-    // YouTube furniture applies to files on disk (see `local::artist_page`).
-    if let Some(name) = id.strip_prefix(crate::local::ARTIST_PREFIX) {
-        return Ok(crate::local::artist_page(&state.db, name));
+    // A local album or artist is built from SQLite, so it opens the same page while offline, with
+    // what was learnt of it from the web before. The page then asks for more (`complete_local`).
+    if let Some(page) = crate::local_web::page(&state.db, &id) {
+        return Ok(page);
     }
     // A release YouTube Music has no album for, played from its songs (discography.rs).
     if id.starts_with(::discography::build::PREFIX) {

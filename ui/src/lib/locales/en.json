@@ -691,6 +691,9 @@
 		"in_your_cloud": "In your cloud"
 	},
 	"local": {
+		"view_online": "View online",
+		"download_missing": "Download what's missing",
+		"on_this_computer": "On this computer",
 		"scanning": "Scanning folder...",
 		"rescan": "Rescan",
 		"nothing_matches_device": "Nothing on this device matches “{query}”.",

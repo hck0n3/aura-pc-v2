@@ -5,7 +5,7 @@
 //! intercepted before anything YouTube-shaped runs: `AppState::resolve` for playback,
 //! `commands::get_album` for the album page. So queueing, gapless, shuffle, media keys, Shortcuts,
 //! and drag-and-drop work on local music without knowing it exists — and work offline, because
-//! nothing on this path touches the network.
+//! nothing on this path touches the network. What the web adds to it is in `local_web.rs`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -166,13 +166,15 @@ pub fn scan(db: &Db, covers_dir: &Path) -> LocalLibrary {
     let mut removed: Vec<String> = gone.into_iter().map(|p| format!("{SONG_PREFIX}{p}")).collect();
     removed.extend(before.difference(&after).cloned());
 
-    LocalLibrary {
+    let mut lib = LocalLibrary {
         folders: folders(db),
         albums: albums_of(&tracks),
         artists: artists_of(&tracks),
         songs: songs_of(&tracks),
         removed,
-    }
+    };
+    crate::local_web::link_library(db, &mut lib);
+    lib
 }
 
 /// Recurse into `dir`, calling `on_file` for every audio file. Errors (permissions, a folder that
@@ -324,12 +326,14 @@ fn split_filename(stem: &str) -> (Option<String>, String) {
 /// The cloud's music in the shape of the Local tab's (cloud/mod.rs). Nothing is scanned for it.
 pub fn cloud_library(db: &Db) -> LocalLibrary {
     let tracks = db.cloud_tracks(None);
-    LocalLibrary {
+    let mut lib = LocalLibrary {
         albums: albums_of(&tracks),
         artists: artists_of(&tracks),
         songs: songs_of(&tracks),
         ..Default::default()
-    }
+    };
+    crate::local_web::link_library(db, &mut lib);
+    lib
 }
 
 /// Forget a single file the moment it turns out to be gone (a play attempt found nothing there).
@@ -637,12 +641,7 @@ fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack])
         } else {
             "On this device".into()
         }),
-        second_subtitle: Some(format!(
-            "{} song{} • {}",
-            tracks.len(),
-            if tracks.len() == 1 { "" } else { "s" },
-            fmt_duration(total)
-        )),
+        second_subtitle: Some(songs_line(tracks.len(), total)),
         description: None,
         thumbnail: tracks.iter().find_map(|t| t.cover.clone()),
         items: songs_of(&tracks),
@@ -654,7 +653,14 @@ fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack])
         in_library: false,
         sections: Vec::new(),
         moved_to: None,
+        web_id: None,
+        own: tracks.iter().map(|t| format!("{SONG_PREFIX}{}", t.path)).collect(),
     }
+}
+
+/// "5 songs • 17:05", worded by the UI.
+pub(crate) fn songs_line(count: usize, secs: i64) -> String {
+    format!("{count} song{} • {}", if count == 1 { "" } else { "s" }, fmt_duration(secs))
 }
 
 /// Seconds → "3:47" / "1:08:20".
