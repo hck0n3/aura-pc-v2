@@ -22,6 +22,7 @@ pub use decode::{decode_edge, decode_file, decode_to_wav, DecodeOptions, EDGE_RA
 mod starve;
 
 pub mod dj;
+mod seam;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -270,6 +271,8 @@ struct Decks {
     videos: Mutex<video::Videos>,
     /// Someone can see the picture, so the deck being heard decodes it.
     video_visible: AtomicBool,
+    /// Bumped each time the picture is shown or hidden, for the hiding that waits.
+    video_gen: AtomicU64,
     /// Set by the video renderer: deck b needs a render context of its own before it can show a
     /// picture, and only the GL thread can make one.
     on_new_deck: OnceLock<Box<dyn Fn() + Send + Sync>>,
@@ -277,6 +280,8 @@ struct Decks {
     /// [`Player::set_video_window`].
     wid: AtomicI64,
     dj: dj::State,
+    /// The manual change under way is the same song in its other version.
+    seam: seam::Slot,
 }
 
 impl Decks {
@@ -526,9 +531,11 @@ impl Player {
             tx,
             videos: Mutex::new(video::Videos::default()),
             video_visible: AtomicBool::new(false),
+            video_gen: AtomicU64::new(0),
             on_new_deck: OnceLock::new(),
             wid: AtomicI64::new(0),
             dj: dj::State::new(),
+            seam: seam::Slot::default(),
         });
         spawn_deck_events(&a, 0, decks.clone())?;
         Ok(Player { decks, events: Some(rx) })
@@ -631,7 +638,7 @@ impl Player {
             self.settle_fade();
         }
         if let Some(fade) = self.manual_fade_len() {
-            match self.load_overlapping(url, headers, gain_db, start, fade) {
+            match self.load_overlapping(url, headers, gain_db, start, fade, None) {
                 Ok(()) => return Ok(true),
                 Err(e) => {
                     tracing::warn!(error = %e, "manual crossfade failed, switching tracks directly")
@@ -757,6 +764,7 @@ impl Player {
         gain_db: Option<f64>,
         start: Option<f64>,
         fade: f64,
+        seam: Option<(seam::Map, bool)>,
     ) -> Result<(), Error> {
         self.drop_preload(true);
         let deck = self.decks.idle_deck();
@@ -786,6 +794,8 @@ impl Player {
         *self.decks.manual_fade_url.lock().unwrap() = Some(url.to_owned());
         self.decks.manual_fade_rewind.store(start.unwrap_or(0.0).to_bits(), Ordering::Relaxed);
         self.decks.manual_fade_paused.store(false, Ordering::Release);
+        let (map, picture) = seam.unzip();
+        self.decks.seam.set(map, picture.unwrap_or(false));
         self.decks
             .preload_armed
             .store(self.decks.preload_gen.load(Ordering::SeqCst), Ordering::SeqCst);
@@ -813,10 +823,13 @@ impl Player {
     /// so this is fine; per-track header divergence is a Phase 2+ concern (WEB_REMIX `&pot=`).
     pub fn enqueue(&self, url: &str) -> Result<(), Error> {
         if self.decks.crossfade_ms.load(Ordering::Relaxed) == 0 {
-            let args = loadfile_with(url, "append", vec![], loadfile_has_index(self.mpv()));
-            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            self.mpv().command("loadfile", &refs)?;
-            return Ok(());
+            // The song's other version is opening on the idle deck, and this goes behind it.
+            let mut pending = self.decks.pending.lock().unwrap();
+            if self.decks.manual_fade_ms.load(Ordering::Acquire) > 0 {
+                *pending = Some(url.to_owned());
+                return Ok(());
+            }
+            return append(self.mpv(), url);
         }
         // Crossfading needs the next track on the *other* deck: an appended playlist entry can
         // only ever start once this one has stopped, which is the opposite of an overlap.
@@ -895,6 +908,10 @@ impl Player {
             if let Some(m) = self.decks.mpv(self.decks.idle_deck()) {
                 let _ = m.command("stop", &[]);
             }
+        }
+        // The picture may have gone ahead to the version that is not coming any more.
+        if armed && self.decks.seam.has_picture() {
+            video::apply_vid(&self.decks);
         }
     }
 
@@ -1024,6 +1041,10 @@ impl Player {
         // A broadcast's timeline is its DVR window, not a track (#424): a position from the UI,
         // or a media key means nothing in it.
         if self.on_air() {
+            return Ok(());
+        }
+        // Said in the time of the version that is coming in, which is what the app shows by now.
+        if self.decks.seam.seek(&self.decks, position_secs) {
             return Ok(());
         }
         // Scrubbing is aimed at the track that is playing, which during an overlap is the
@@ -1544,7 +1565,9 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                             let _ = tx.send(PlayerEvent::Looped);
                         }
                         last_pos = p;
-                        (!leaving).then_some(PlayerEvent::Position(p))
+                        // The same song in its other version is still the same song: it goes on.
+                        let p = if leaving { decks.seam.map(p) } else { Some(p) };
+                        p.map(PlayerEvent::Position)
                     }
                     Event::PropertyChange {
                         name: "duration",
@@ -1692,6 +1715,9 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                     if decks.manual_fade_ms.swap(0, Ordering::AcqRel) > 0 {
                         tracing::warn!(deck, error = %friendly_error(&e), "manual crossfade track failed");
                         decks.preloaded.store(false, Ordering::Release);
+                        if decks.seam.has_picture() {
+                            video::apply_vid(&decks);
+                        }
                         let _ = tx.send(failed_track(&e, refused_format));
                         continue;
                     }
@@ -1838,6 +1864,8 @@ struct Transition {
     rewind: f64,
     /// What a DJ mix does besides the volumes. `None` is a plain fade.
     dj: Option<dj::Mix>,
+    /// The new deck is playing already, silent and in step: see [`seam`].
+    seam: bool,
 }
 
 /// Called on every position tick of the active deck. Everything has to line up: crossfading is on,
@@ -1858,7 +1886,11 @@ fn maybe_crossfade(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
     let Some(fade) = fade_due(decks.crossfade_secs(), pos / speed, duration / speed) else {
         return;
     };
-    start_crossfade(decks, deck, Transition { fade, advance: true, rewind: 0.0, dj: None });
+    start_crossfade(
+        decks,
+        deck,
+        Transition { fade, advance: true, rewind: 0.0, dj: None, seam: false },
+    );
 }
 
 /// Start the armed overlap, once the deck really holds the file it was armed for. The `path` read
@@ -1878,6 +1910,13 @@ fn start_manual_fade(decks: &Arc<Decks>, deck: usize, armed: u64) {
         let from = decks.active.load(Ordering::SeqCst);
         let rewind = f64::from_bits(decks.manual_fade_rewind.load(Ordering::Relaxed));
         let fade = armed as f64 / 1000.0;
+        if let Some(map) = decks.seam.get() {
+            if seam::align(&decks, from, &map, armed, gen) {
+                let t = Transition { fade, advance: false, rewind, dj: None, seam: true };
+                start_crossfade(&decks, from, t);
+            }
+            return;
+        }
         let mix = if decks.dj.is_on() { dj::manual(&decks, from, fade, rewind) } else { None };
         // Still armed: a newer skip would have re-armed it or dropped it. `start_crossfade` is
         // what clears it, once `fading` says the swap owns the decks.
@@ -1886,7 +1925,11 @@ fn start_manual_fade(decks: &Arc<Decks>, deck: usize, armed: u64) {
         {
             return;
         }
-        start_crossfade(&decks, from, Transition { fade, advance: false, rewind, dj: mix });
+        start_crossfade(
+            &decks,
+            from,
+            Transition { fade, advance: false, rewind, dj: mix, seam: false },
+        );
     });
 }
 
@@ -1914,7 +1957,6 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
         // either before the swap, on the outgoing deck where `play` reads it, or after it, where
         // it finds the fade running and the incoming deck already unpaused.
         let _swap = decks.pending.lock().unwrap();
-        decks.manual_fade_ms.store(0, Ordering::Release);
         // Repeat-one can be switched while the track is still opening, so the deck taking over is
         // told here, just before it is heard, rather than only when it was loaded.
         if let Err(e) = set_deck_loop_file(&incoming, decks.loop_file.load(Ordering::Relaxed)) {
@@ -1925,19 +1967,24 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
         // play pressed in between was lost and the picked track stayed silent.
         let paused = !t.advance && decks.manual_fade_paused.swap(false, Ordering::AcqRel);
         let play = !paused && !out.get_property::<bool>("pause").unwrap_or(false);
-        decks.active.store(1 - from, Ordering::SeqCst);
+        {
+            // Together for whoever asks where the picture goes, which is always under this lock.
+            let _picture = decks.videos.lock().unwrap();
+            decks.manual_fade_ms.store(0, Ordering::Release);
+            decks.active.store(1 - from, Ordering::SeqCst);
+        }
         // Last, and a release store: whoever sees `fading` set has already seen the swap. The loop
         // write above runs an mpv call, and publishing the fade before it left a window where
         // `is_crossfading()` was true while the old deck was still the live one.
         decks.fading.store(true, Ordering::Release);
-        video::deck_swapped(decks);
+        video::deck_swapped(decks, t.seam);
         // Back on the real device (see `preload`). mpv reopens the output from where the null one
         // had prefilled to, 0.2 s into the track, so seek back to where it starts: a preload never
         // has a `start=`, and a manual change may have one. Measured on mpv 0.41: without the
         // seek the incoming track lost its first 0.2 s.
         //
         // `cfg!`, not `#[cfg]`: the rewind target has no other reader on Windows or macOS.
-        if cfg!(target_os = "linux") {
+        if cfg!(target_os = "linux") && !t.seam {
             // Normally empty (device autodetection). Preserve an explicitly selected output too,
             // including the timed null output used by headless transition tests.
             let ao = out.get_property::<String>("ao").unwrap_or_default();
@@ -1946,8 +1993,8 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
             }
             let _ = incoming.command("seek", &[&t.rewind.to_string(), "absolute"]);
         }
-        if play {
-            let _ = incoming.set_property("pause", false);
+        if play || t.seam {
+            let _ = incoming.set_property("pause", !play);
         }
         play
     };
@@ -1992,7 +2039,7 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
             return dj::settle(&decks, from, mix);
         }
         loop {
-            std::thread::sleep(FADE_STEP);
+            std::thread::sleep(if t.seam { seam::STEP } else { FADE_STEP });
             // A pause, a seek or a skip landed. Stop writing volumes: by now one of these decks
             // is holding a track nobody asked for.
             if decks.fade_gen.load(Ordering::SeqCst) != gen {
@@ -2005,8 +2052,10 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
             // the outgoing track's own end: it fell silent while the incoming one was still low.
             let done = ramp_progress(started.elapsed(), fade);
             let turn = done * std::f64::consts::FRAC_PI_2;
-            let _ = out.set_property("volume", decks.level(turn.cos()));
-            let _ = incoming.set_property("volume", decks.level(turn.sin()));
+            // One sound in both decks adds up as it is, where two songs need the curve.
+            let (old, new) = if t.seam { (1.0 - done, done) } else { (turn.cos(), turn.sin()) };
+            let _ = out.set_property("volume", decks.level(old));
+            let _ = incoming.set_property("volume", decks.level(new));
             if done >= 1.0 {
                 break;
             }
@@ -2029,10 +2078,21 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
     }
 }
 
+/// Queue `url` right behind the track of this deck.
+fn append(mpv: &Mpv, url: &str) -> Result<(), Error> {
+    let args = loadfile_with(url, "append", vec![], loadfile_has_index(mpv));
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    mpv.command("loadfile", &refs)?;
+    Ok(())
+}
+
 /// Load a lookahead held in `pending` onto the deck a finished fade just freed. Skipped when
 /// crossfading was switched off while it ran: the next transition is mpv's own gapless one then.
 fn preload_pending(decks: &Arc<Decks>, url: String) {
     if decks.crossfade_ms.load(Ordering::Relaxed) == 0 {
+        if let Err(e) = append(decks.active_mpv(), &url) {
+            tracing::warn!(error = %e, "deferred append failed");
+        }
         return;
     }
     if let Some(m) = decks.mpv(decks.idle_deck()).cloned() {
@@ -2068,6 +2128,9 @@ fn finish_fade(
     dj::clear(decks, decks.idle_deck(), None);
     if cancelled {
         dj::clear(decks, 1 - decks.idle_deck(), None);
+    }
+    if decks.embedded() {
+        video::hide_idle(decks); // left alone while it was heard: see `video::deck_swapped`
     }
     let mut pending = decks.pending.lock().unwrap();
     decks.fading.store(false, Ordering::Release);
