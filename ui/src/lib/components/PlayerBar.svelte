@@ -20,6 +20,7 @@
 		ArrowUp01Icon,
 		ArrowDown01Icon,
 		PreferenceVerticalIcon,
+		TurntableIcon,
 		GoBackward15SecIcon,
 		GoForward15SecIcon
 	} from '@hugeicons/core-free-icons';
@@ -31,12 +32,15 @@
 	import {
 		np,
 		playback,
+		prefs,
 		commitVolume,
 		cycleRepeat,
 		dragVolume,
 		openAddToPlaylist,
+		setDjTransition,
 		SKIP_SECS,
 		skipBy,
+		toast,
 		toggleMute,
 		toggleNowPlayingRating,
 		ui,
@@ -44,7 +48,6 @@
 	} from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
-	import { appearance } from '$lib/theme.svelte';
 	import ArtistLine from './ArtistLine.svelte';
 	import M3SeekWave from './M3SeekWave.svelte';
 	import Marquee from './Marquee.svelte';
@@ -98,6 +101,13 @@
 	const effectsOn = $derived(
 		playback.speed !== 1 || playback.semitones !== 0 || playback.reverb.enabled
 	);
+	const djTitle = $derived(prefs.djTransition ? t('player.dj_on') : t('player.dj_off'));
+	// The song playing keeps its sound, so the press says when the change will be heard.
+	async function toggleDj() {
+		const on = !prefs.djTransition;
+		await setDjTransition(on);
+		if (prefs.djTransition === on) toast.success(on ? t('player.dj_turned_on') : t('player.dj_turned_off'));
+	}
 	const repeat = $derived(playback.queue.repeat ?? 'off');
 	// A podcast episode trades shuffle for speed and gets the 15-second skips either side of play.
 	const episode = $derived(!!playback.now?.isEpisode);
@@ -149,23 +159,6 @@
 	const volumePct = $derived(
 		`${new Intl.NumberFormat(currentLocale.id).format(Math.round(playback.volume))}\u00a0%`
 	);
-
-	const isControl = (t: EventTarget | null) =>
-		!!(t as HTMLElement | null)?.closest?.('button, a, input, [role="button"]');
-
-	// Dragging a slider past its end and releasing outside it retargets the click at the bar (the
-	// click lands on the common ancestor of press and release), which used to toggle the view.
-	// So judge by where the press started, not where the release happened.
-	let pressedControl = false;
-
-	// Anywhere on the bar that isn't a control opens (or closes) the now-playing view: the bar is
-	// what's left of it once it's minimised, so it's the way back in. Deliberately no pointer
-	// cursor, because this is the whole bar, not a button, and every real button keeps its own click.
-	// Settings can switch it off for whoever keeps tripping it on a missed control.
-	function onBarClick(e: MouseEvent) {
-		if (!appearance.emptyClickTogglesPlayer || pressedControl || isControl(e.target)) return;
-		np.open = !np.open;
-	}
 </script>
 
 {#snippet autoplayBadge()}
@@ -180,14 +173,9 @@
 	{/if}
 {/snippet}
 
-<!-- The chevron button below is the keyboard equivalent of clicking the bar, so the bar itself
-     stays a plain region rather than becoming a focusable control wrapping every other control. -->
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
 <footer
 	data-player-bar
 	data-playing={playback.paused ? 'false' : 'true'}
-	onpointerdown={(e) => (pressedControl = isControl(e.target))}
-	onclick={onBarClick}
 	class="flex items-center gap-2 border-t bg-card px-2 py-2.5 sm:gap-4 sm:px-4 sm:py-3"
 >
 	<!-- Now playing. data-ctx: right-clicking the cover or the title opens the ⋮ menu for the track
@@ -197,24 +185,38 @@
 			{@render autoplayBadge()}
 		{:else}
 			{#key playback.now?.videoId}
-				{#if playback.now?.thumbnail}
-					<img
-						data-player-art
-						src={thumb(playback.now.thumbnail, 120)}
-						alt=""
-						onerror={coverMissed}
-						style="max-width:none"
-						class="h-12 w-12 shrink-0 rounded-lg object-cover"
-						in:fade={{ duration: 250 }}
-					/>
-				{:else}
-					<div
-						data-player-art
-						class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted"
-					>
+				<!-- The one way from the bar into the now-playing view. The rest of the bar does nothing on
+				     purpose: a click that misses a control must not cover the page. -->
+				<button
+					type="button"
+					data-player-art
+					onclick={() => (np.open = !np.open)}
+					aria-label={np.open ? t('player.minimize_player') : t('player.open_player')}
+					title={np.open ? t('player.minimize_player') : t('player.open_player')}
+					class="group/art relative flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-muted"
+					in:fade={{ duration: 250 }}
+				>
+					{#if playback.now?.thumbnail}
+						<img
+							src={thumb(playback.now.thumbnail, 120)}
+							alt=""
+							onerror={coverMissed}
+							class="h-full w-full object-cover"
+						/>
+					{:else}
 						<CoverFallback />
-					</div>
-				{/if}
+					{/if}
+					<span
+						class="absolute inset-0 flex items-center justify-center bg-background/60 text-foreground opacity-0 transition-opacity group-hover/art:opacity-100 group-focus-visible/art:opacity-100"
+					>
+						<HugeiconsIcon
+							icon={ArrowUp01Icon}
+							altIcon={ArrowDown01Icon}
+							showAlt={np.open}
+							class="h-5 w-5"
+						/>
+					</span>
+				</button>
 			{/key}
 			<div class="min-w-0">
 				<div class="flex items-center gap-1.5">
@@ -490,6 +492,17 @@
 		<div class="flex items-center gap-0.5">
 			<SleepTimerButton />
 			<Button
+				variant="ghost"
+				size="icon-sm"
+				class={prefs.djTransition ? 'bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary' : ''}
+				onclick={toggleDj}
+				aria-label={t('settings.playback.dj')}
+				aria-pressed={prefs.djTransition}
+				title={djTitle}
+			>
+				<HugeiconsIcon icon={TurntableIcon} class="h-5 w-5" />
+			</Button>
+			<Button
 				variant={ui.tempoPitchOpen ? 'secondary' : 'ghost'}
 				size="icon-sm"
 				onclick={() => (ui.tempoPitchOpen = !ui.tempoPitchOpen)}
@@ -535,23 +548,18 @@
 			>
 				<HugeiconsIcon icon={Queue01Icon} class="h-5 w-5" />
 			</Button>
-			<!-- The keyboard (and discoverable) way in and out of the now-playing view; clicking the
-			     bar's empty space does the same thing. -->
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				onclick={() => (np.open = !np.open)}
-				aria-label={np.open ? t('player.minimize_player') : t('player.open_player')}
-				aria-expanded={np.open}
-			>
-				<!-- icon swap via altIcon/showAlt — `icon` is frozen at mount (see play/pause above) -->
-				<HugeiconsIcon
-					icon={ArrowUp01Icon}
-					altIcon={ArrowDown01Icon}
-					showAlt={np.open}
-					class="h-5 w-5"
-				/>
-			</Button>
+			<!-- The way back to the page. The way in is the cover, at the bar's other end. -->
+			{#if np.open}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					onclick={() => (np.open = false)}
+					aria-label={t('player.minimize_player')}
+					title={t('player.minimize_player')}
+				>
+					<HugeiconsIcon icon={ArrowDown01Icon} class="h-5 w-5" />
+				</Button>
+			{/if}
 		</div>
 	</div>
 </footer>

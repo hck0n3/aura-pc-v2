@@ -243,6 +243,38 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::DjMemory(_))).count(), 1);
 }
 
+/// The switch is in the player bar, so it is pressed with a song on: only the next change hears it.
+#[test]
+fn the_switch_leaves_the_song_playing_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    (0..2).for_each(|n| wav(path(n).as_ref(), 20.0, tones));
+    let p = decks(dir.path());
+    p.set_dj(false);
+    p.set_crossfade(None);
+    p.load(&path(0), &Default::default(), None, None, false).unwrap();
+    p.play().unwrap();
+    let mpv = p.mpv().clone();
+    wait_for("the song", 3.0, || position(&mpv).is_some_and(|t| t > 0.3));
+    let sound = || {
+        ["af", "volume", "speed", "path", "pause"]
+            .map(|name| mpv.get_property::<String>(name).unwrap_or_default())
+    };
+    let before = sound();
+    for on in [true, false, true] {
+        let at = position(&mpv).unwrap();
+        p.set_dj(on);
+        p.set_crossfade(on.then_some(3.0));
+        if on {
+            p.enqueue(&path(1)).unwrap();
+        }
+        wait_for("the song going on", 2.0, || position(&mpv).is_some_and(|t| t > at + 0.3));
+        assert!(position(&mpv).unwrap() < at + 1.5, "no jump");
+        assert_eq!(sound(), before);
+        assert!(!p.is_crossfading());
+    }
+}
+
 /// The effects that need a room, a clock or the speed, one song after another on the same decks.
 #[test]
 fn every_effect_leaves_the_decks_as_it_found_them() {
