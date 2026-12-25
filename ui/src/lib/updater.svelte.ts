@@ -14,8 +14,7 @@ import {
 	getSettings,
 	notifyUpdate,
 	openExternal,
-	releaseNotes,
-	setSetting
+	releaseNotes
 } from './api';
 import { followsBeta, isNewer, isPrerelease, quietCheckDue } from './version';
 import { getVersion } from '@tauri-apps/api/app';
@@ -44,10 +43,7 @@ let pending: Update | null = null;
 async function look(): Promise<boolean> {
 	let u: Update | null;
 	const current = await getVersion();
-	const channel = (await getSettings()).update_channel;
-	const beta = followsBeta(channel, current);
-	// Written down, or the switch would turn itself off the day this install lands on a release.
-	if (beta && !channel) await setSetting('update_channel', 'beta').catch(() => {});
+	const beta = followsBeta((await getSettings()).update_channel);
 	try {
 		if (beta) {
 			// The beta pointer, through the same plugin: see `check_beta_update` in commands.rs.
