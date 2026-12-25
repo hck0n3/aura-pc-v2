@@ -13,7 +13,8 @@ export function backupError(e: unknown): string {
 	return text === key ? t('settings.backup.errors.database') : text;
 }
 
-export const saveBackup = (path: string) => api.backupSave(path, readWebPrefs());
+export const saveBackup = (path: string, choice: api.BackupChoice | null) =>
+	api.backupSave(path, readWebPrefs(), choice);
 
 /** Put a copy back, then start Aura again so that everything is read from it. */
 export async function restoreBackup(path: string) {

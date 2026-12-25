@@ -855,10 +855,10 @@
 		},
 		"backup": {
 			"save": "Guardar una copia",
-			"save_hint": "Tus playlists de esta computadora, me gusta, historial de escucha, letras que elegiste y ajustes, en un solo archivo. Nunca incluye tus inicios de sesión ni la licencia, y las playlists de tu cuenta de YouTube ya están guardadas allí.",
+			"save_hint": "Elige qué guardar: tus playlists, me gusta, historial, letras, configuración y más, en un solo archivo. Nunca incluye tus inicios de sesión ni la licencia, y las playlists de tu cuenta de YouTube ya están guardadas allí.",
 			"save_button": "Guardar copia",
 			"restore": "Restaurar una copia",
-			"restore_hint": "Cambia lo que hay aquí por lo que tiene la copia. Lo que tienes ahora se guarda antes, por si acaso.",
+			"restore_hint": "Una copia completa reemplaza lo que hay aquí. Una con solo algunas partes se añade sin borrar nada. Lo que tienes ahora se guarda antes, por si acaso.",
 			"restore_button": "Elegir copia",
 			"auto": "Copia automática",
 			"auto_hint": "Guarda una copia sola mientras Aura está abierta y conserva las últimas cinco.",
@@ -888,8 +888,31 @@
 				"damaged": "Esa copia está dañada, así que no se cambió nada.",
 				"unreadable": "No se pudo leer ese archivo.",
 				"write_failed": "No se pudo escribir la copia ahí. Prueba otra carpeta.",
-				"database": "Algo salió mal. No se cambió nada."
-			}
+				"database": "Algo salió mal. No se cambió nada.",
+				"nothing_chosen": "Elige al menos una parte."
+			},
+			"choose_title": "¿Qué quieres guardar?",
+			"choose_desc": "Tus inicios de sesión y la licencia nunca se guardan.",
+			"parts": {
+				"playlists": "Playlists",
+				"likes": "Me gusta",
+				"history": "Historial de escucha",
+				"following": "Artistas, radios y podcasts que sigues",
+				"taste": "Tus gustos",
+				"lyrics": "Letras que elegiste",
+				"settings": "Configuración y apariencia"
+			},
+			"taste_hint": "Lo que Aura aprendió de ti y lo que pediste no ver más",
+			"some_of": "{count} de {total}",
+			"no_playlists": "No tienes playlists guardadas en esta computadora.",
+			"show_playlists": "Elegir playlists",
+			"whole_note": "Copia completa: al restaurarla, reemplaza lo que tengas.",
+			"part_note": "Al restaurarla, se añade a lo que tengas sin borrar nada.",
+			"part_file": "Aura {date} (parte)",
+			"saved_part": "Copia guardada con lo que elegiste",
+			"confirm_part_title": "¿Añadir esta copia?",
+			"confirm_part_desc": "Es del {date} y tiene: {parts}. Se añade a lo que tienes aquí sin borrar nada; si trae configuración, se usa la de la copia. Aura se reinicia.",
+			"confirm_part": "Añadir y reiniciar"
 		},
 		"devices": {
 			"status": "Conexión",

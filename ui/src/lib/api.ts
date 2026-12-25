@@ -1547,6 +1547,31 @@ export interface BackupSummary {
 	songs: number;
 	listens: number;
 	likes: number;
+	/** What was picked for it; empty when it holds everything. */
+	parts: BackupPart[];
+}
+export const BACKUP_PARTS = [
+	'playlists',
+	'likes',
+	'history',
+	'following',
+	'taste',
+	'lyrics',
+	'settings'
+] as const;
+export type BackupPart = (typeof BACKUP_PARTS)[number];
+export interface BackupChoice {
+	parts: BackupPart[];
+	/** Which playlists, by id. */
+	playlists: number[];
+}
+/** What there is to pick from. */
+export interface BackupContents {
+	playlists: { id: number; title: string; songs: number }[];
+	likes: number;
+	history: number;
+	following: number;
+	lyrics: number;
 }
 export interface BackupStatus {
 	enabled: boolean;
@@ -1556,8 +1581,10 @@ export interface BackupStatus {
 	/** How the last automatic copy went. */
 	outcome: 'ok' | 'shrunk' | 'empty' | 'write_failed' | 'database' | null;
 }
-export const backupSave = (path: string, web: Web) =>
-	invoke<BackupSummary>('backup_save', { path, web });
+/** `choice`: only that; everything with `null`. */
+export const backupSave = (path: string, web: Web, choice: BackupChoice | null) =>
+	invoke<BackupSummary>('backup_save', { path, web, choice });
+export const backupContents = () => invoke<BackupContents>('backup_contents');
 /** `web`: all of localStorage, set aside for when the owner comes back. */
 export const switchGuestMode = (guest: boolean, web: Web) =>
 	invoke<void>('switch_guest_mode', { guest, web });
