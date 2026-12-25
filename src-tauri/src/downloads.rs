@@ -3,20 +3,22 @@
 //! queue, the history and what playback looks a song up in.
 //!
 //! Two lanes work through it so that a long export never holds up the songs being kept offline.
+//! Each makes several at once: an MP3 is nearly all processor time, and a copy nearly all waiting.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use futures_util::StreamExt;
+use futures_util::{StreamExt, TryStreamExt};
 use innertube::SongItem;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
-use tokio::io::AsyncWriteExt;
-use tokio::sync::Notify;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::sync::{Notify, Semaphore};
+use tokio::task::JoinSet;
 
 use crate::audioproxy::no_stall;
 use crate::db::{now_secs, Db};
@@ -26,6 +28,15 @@ use crate::state::AppState;
 /// Bounded ranges are what googlevideo serves at full speed (audioproxy.rs has the numbers).
 const CHUNK: u64 = 4 * 1024 * 1024;
 const CHUNK_TRIES: usize = 4;
+/// Requests to googlevideo at a time, for one file and for all of them. What is playing keeps its
+/// share of the connection, and YouTube sees no more than a browser opens.
+const FILE_REQUESTS: usize = 3;
+static REQUESTS: Semaphore = Semaphore::const_new(4);
+const OFFLINE_AT_ONCE: usize = 3;
+/// After this many songs in a row the rest start this far apart: a playlist of hundreds asked for
+/// all at once is what gets an address blocked.
+const BURST: usize = 40;
+const PACE: Duration = Duration::from_secs(2);
 /// `stream_client` of a song served from its offline copy, and from an exported file.
 pub const OFFLINE: &str = "offline";
 const EXPORTED: &str = "exported";
@@ -103,6 +114,18 @@ impl Kind {
 enum Lane {
     Offline,
     Export,
+}
+
+impl Lane {
+    /// An MP3 keeps two threads busy. Half the computer stays free for the music and the user.
+    fn at_once(self) -> usize {
+        match self {
+            Lane::Offline => OFFLINE_AT_ONCE,
+            Lane::Export => {
+                std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4)
+            }
+        }
+    }
 }
 
 /// A download as the UI lists it.
@@ -616,46 +639,75 @@ fn changed(state: &AppState) {
 async fn work(state: Arc<AppState>, lane: Lane) {
     let Some(me) = downloads() else { return };
     let wake = &me.wake[lane as usize];
+    let mut running = JoinSet::new();
+    let mut started = VecDeque::new();
     let mut exported = false;
     loop {
         exported |= lane == Lane::Export && make_copies(&state).await;
-        if !state.db.has_queued_downloads(lane) {
-            if std::mem::take(&mut exported) {
+        let room = running.len() < lane.at_once();
+        if !room || !state.db.has_queued_downloads(lane) {
+            if running.is_empty() && std::mem::take(&mut exported) {
                 add_to_library(&state).await;
             }
-            wake.notified().await;
+            tokio::select! {
+                () = wake.notified() => {}
+                Some(made) = running.join_next() => exported |= made.unwrap_or(false),
+            }
             continue;
         }
         // A laptop that lost its Wi-Fi keeps its queue instead of failing every song in it.
         if !crate::http::wait_for_network().await {
             continue;
         }
+        tokio::time::sleep(pace(&mut started, Instant::now())).await;
         let Some(d) = state.db.claim_download(lane) else { continue };
         changed(&state);
-        let job = Arc::new(Job { cancel: AtomicBool::new(false), progress: AtomicU8::new(0) });
-        me.jobs.lock().unwrap().insert(d.seq, job.clone());
-        let task = Task { state: &state, me, d: &d, job: &job };
-        let result = task.run().await;
-        task.clean_up();
-        me.jobs.lock().unwrap().remove(&d.seq);
-        match result {
-            Ok(made) => {
-                if state.db.finish_download(d.seq, &made) {
-                    exported |= d.kind == Kind::Mp3;
-                    tracing::info!(video_id = %d.video_id, kind = d.kind.key(), "download: done");
-                } else {
-                    made.delete();
-                }
-            }
-            Err(Fail::Cancelled) => {}
-            Err(e) => {
-                let detail = if let Fail::Other(m) = &e { m.as_str() } else { "" };
-                tracing::warn!(video_id = %d.video_id, kind = d.kind.key(), code = e.code(), detail, "download: failed");
-                state.db.fail_download(d.seq, e.code());
+        running.spawn(make(state.clone(), me, d));
+    }
+}
+
+/// How long to wait before starting another one.
+fn pace(started: &mut VecDeque<Instant>, now: Instant) -> Duration {
+    while started.front().is_some_and(|t| now.duration_since(*t) >= PACE * BURST as u32) {
+        started.pop_front();
+    }
+    started.push_back(now);
+    if started.len() > BURST {
+        PACE
+    } else {
+        Duration::ZERO
+    }
+}
+
+/// Make one download. True when it left an MP3 the library should hear about.
+async fn make(state: Arc<AppState>, me: &'static Downloads, d: Download) -> bool {
+    let job = Arc::new(Job { cancel: AtomicBool::new(false), progress: AtomicU8::new(0) });
+    me.jobs.lock().unwrap().insert(d.seq, job.clone());
+    let task = Task { state: &state, me, d: &d, job: &job };
+    let at = Instant::now();
+    let result = task.run().await;
+    task.clean_up();
+    me.jobs.lock().unwrap().remove(&d.seq);
+    let mut exported = false;
+    match result {
+        Ok(made) => {
+            if state.db.finish_download(d.seq, &made) {
+                exported = d.kind == Kind::Mp3;
+                let ms = at.elapsed().as_millis();
+                tracing::info!(video_id = %d.video_id, kind = d.kind.key(), ms, "download: done");
+            } else {
+                made.delete();
             }
         }
-        changed(&state);
+        Err(Fail::Cancelled) => {}
+        Err(e) => {
+            let detail = if let Fail::Other(m) = &e { m.as_str() } else { "" };
+            tracing::warn!(video_id = %d.video_id, kind = d.kind.key(), code = e.code(), detail, "download: failed");
+            state.db.fail_download(d.seq, e.code());
+        }
     }
+    changed(&state);
+    exported
 }
 
 /// Put the songs that were already here in the folders of the lists they were asked for with.
@@ -689,8 +741,9 @@ fn copy_into(from: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     if target.is_file() && std::fs::read(&target)? == std::fs::read(from)? {
         return Ok(target);
     }
-    let part = target.with_extension("aura-part");
+    let part = part_of(&target);
     let copied = std::fs::copy(from, &part);
+    let _turn = NAMING.lock().unwrap();
     let dest = free_name(&target);
     if let Err(e) = copied.and_then(|_| std::fs::rename(&part, &dest)) {
         let _ = std::fs::remove_file(&part);
@@ -732,7 +785,7 @@ fn add(
     let folder = list.filter(|_| kind == Kind::Mp3 && !songs.is_empty()).and_then(|l| {
         let artist = crate::local::primary_artist(&songs[0].artists);
         let one = songs.iter().all(|s| crate::local::primary_artist(&s.artists) == artist);
-        state.db.list_folder(&folder(state), &l, Some(artist).filter(|_| one))
+        state.db.list_folder(&folder(state), &l, one.then_some(artist))
     });
     let folder = folder.as_ref().map(|f| f.to_string_lossy());
     for song in songs {
@@ -833,7 +886,7 @@ impl Task<'_> {
     }
 
     fn clean_up(&self) {
-        for name in ["audio", "video", "pcm.wav"] {
+        for name in ["audio", "video", "pcm.wav", "mp3"] {
             let _ = std::fs::remove_file(self.tmp(name));
         }
     }
@@ -925,47 +978,31 @@ impl Task<'_> {
             return Err(Fail::TooLong);
         }
         let part = self.tmp("audio");
-        let (data, tags) =
-            tokio::join!(self.audio(&part, true, 55.0), details(self.state, song, true));
-        let data = data?;
-        let source =
-            if data.stream_client == OFFLINE { PathBuf::from(&data.stream_url) } else { part };
-
-        let wav = self.tmp("pcm.wav");
-        let target = self.destination(&tags, "mp3");
-        let (state, d, job) = (self.state.clone(), self.d.clone(), self.job.clone());
+        let sound = async {
+            let data = self.audio(&part, true, 30.0).await?;
+            let source =
+                if data.stream_client == OFFLINE { data.stream_url.into() } else { part.clone() };
+            let (wav, body) = (self.tmp("pcm.wav"), self.tmp("mp3"));
+            let (state, d, job) = (self.state.clone(), self.d.clone(), self.job.clone());
+            tauri::async_runtime::spawn_blocking(move || {
+                let hear = |p: f64| report(&state, &d, &job, 30.0 + 69.0 * p.clamp(0.0, 1.0));
+                to_mp3(&source, &wav, &body, secs, &job.cancel, &hear)
+            })
+            .await
+            .map_err(|e| Fail::Other(e.to_string()))?
+        };
+        // The tags are looked up meanwhile. They never fail, so an error is the sound's.
+        let tags = async { Ok(crate::song_tags::of(self.state, song).await) };
+        let ((), tags) = tokio::try_join!(sound, tags)?;
+        let (target, body) = (self.destination(&tags, "mp3"), self.tmp("mp3"));
+        let job = self.job.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let hear = |from: f64, to: f64, p: f64| {
-                report(&state, &d, &job, from + (to - from) * p.clamp(0.0, 1.0));
-                !job.cancel.load(Ordering::Relaxed)
-            };
-            let input = source.to_string_lossy();
-            let float = secs > 0 && secs <= FLOAT_MAX_SECS;
-            let decode = |af: &str| {
-                let opts = player::DecodeOptions {
-                    filters: af,
-                    float,
-                    max_secs: Some(MAX_SECS as f64),
-                    progress: &mut |p| {
-                        hear(55.0, 75.0, p);
-                    },
-                };
-                player::decode_file(&input, &wav, &HashMap::new(), &job.cancel, opts)
-            };
-            if let Err(e) = decode(LOUDNORM) {
-                if job.cancel.load(Ordering::Relaxed) {
-                    return Err(Fail::Cancelled);
-                }
-                tracing::warn!(error = %e, "download: loudness pass failed, exporting as mastered");
-                decode("").map_err(|e| Fail::Other(e.to_string()))?;
-            }
             write_new(
                 &target,
                 |out| {
-                    use std::io::Write;
-                    out.write_all(&export::id3::build(&tags))?;
-                    let wav = std::io::BufReader::new(std::fs::File::open(&wav)?);
-                    export::mp3::encode(wav, out, |p| hear(75.0, 99.0, p))
+                    std::io::Write::write_all(out, &export::id3::build(&tags))?;
+                    std::io::copy(&mut std::fs::File::open(&body)?, out)?;
+                    Ok(())
                 },
                 &job.cancel,
             )
@@ -982,22 +1019,21 @@ impl Task<'_> {
         }
         let disabled = self.state.disabled_clients();
         let streams = self.state.orchestrator.resolve_video_file(&song.video_id, 1080, &disabled);
-        let (streams, tags) = tokio::join!(streams, details(self.state, &self.d.song, false));
-        let streams = streams.ok_or(Fail::NoVideo)?;
         let (video, audio) = (self.tmp("video"), self.tmp("audio"));
-        let none = HashMap::new();
-        let hear = |p| self.progress(5.0, 70.0, p);
-        fetch(&streams.video, &none, &video, &self.job.cancel, hear).await?;
-        let hear = |p| self.progress(70.0, 90.0, p);
-        fetch(&streams.audio, &none, &audio, &self.job.cancel, hear).await?;
+        let files = async {
+            let streams = streams.await.ok_or(Fail::NoVideo)?;
+            let none = HashMap::new();
+            let hear = |p| self.progress(5.0, 90.0, p);
+            // The sound is a twentieth of the picture: only the picture is worth following.
+            tokio::try_join!(
+                fetch(&streams.video, &none, &video, &self.job.cancel, hear),
+                fetch(&streams.audio, &none, &audio, &self.job.cancel, |_| {}),
+            )
+        };
+        let tags = async { Ok(crate::song_tags::of(self.state, &self.d.song).await) };
+        let (_, tags) = tokio::try_join!(files, tags)?;
 
         let target = self.destination(&tags, "mp4");
-        let meta = export::mp4::Meta {
-            title: tags.title,
-            artist: tags.artist,
-            album: tags.album,
-            cover: tags.cover,
-        };
         let (state, d, job) = (self.state.clone(), self.d.clone(), self.job.clone());
         tauri::async_runtime::spawn_blocking(move || {
             let mut video = std::fs::File::open(&video)?;
@@ -1005,7 +1041,7 @@ impl Task<'_> {
             write_new(
                 &target,
                 |out| {
-                    export::mp4::mux(&mut video, &mut audio, out, &meta, |p| {
+                    export::mp4::mux(&mut video, &mut audio, out, &tags, |p| {
                         report(&state, &d, &job, 90.0 + 9.0 * p);
                         !job.cancel.load(Ordering::Relaxed)
                     })
@@ -1037,7 +1073,7 @@ fn report(state: &AppState, d: &Download, job: &Job, percent: f64) {
     }
 }
 
-/// Download `url` in bounded ranges, resuming from the last byte written when one fails.
+/// Save `url` to `dest`: bounded ranges, several at once when it takes more than one.
 async fn fetch(
     url: &str,
     headers: &HashMap<String, String>,
@@ -1045,81 +1081,238 @@ async fn fetch(
     cancel: &AtomicBool,
     progress: impl Fn(f64),
 ) -> Result<u64, Fail> {
-    let mut file = tokio::fs::File::create(dest).await?;
-    let (mut at, mut total, mut failures) = (0u64, None::<u64>, 0usize);
-    loop {
+    drop(tokio::fs::File::create(dest).await?);
+    let (got, total) = (AtomicU64::new(0), AtomicU64::new(0));
+    let heard = |n: u64, of: Option<u64>| {
+        let got = got.fetch_add(n, Ordering::Relaxed) + n;
+        let of = of.unwrap_or_else(|| total.load(Ordering::Relaxed));
+        if of > 0 {
+            progress(got as f64 / of as f64);
+        }
+    };
+    let get = Get { url, headers, dest, cancel, heard: &heard };
+    let size = get.piece(0, CHUNK).await?;
+    total.store(size, Ordering::Relaxed);
+    futures_util::stream::iter((CHUNK..size).step_by(CHUNK as usize))
+        .map(|at| get.piece(at, (at + CHUNK).min(size)))
+        .buffer_unordered(FILE_REQUESTS)
+        .try_for_each(|_| async { Ok(()) })
+        .await?;
+    Ok(size)
+}
+
+struct Get<'a, F> {
+    url: &'a str,
+    headers: &'a HashMap<String, String>,
+    dest: &'a Path,
+    cancel: &'a AtomicBool,
+    /// Bytes that arrived, and of how many when only this piece knows.
+    heard: &'a F,
+}
+
+impl<F: Fn(u64, Option<u64>)> Get<'_, F> {
+    /// The bytes from `from` to `to`, each where it goes in the file. Gives the size of the whole.
+    async fn piece(&self, from: u64, to: u64) -> Result<u64, Fail> {
+        let mut file = tokio::fs::OpenOptions::new().write(true).open(self.dest).await?;
+        file.seek(std::io::SeekFrom::Start(from)).await?;
+        let (mut at, mut end, mut total, mut failures) = (from, to, None::<u64>, 0usize);
+        loop {
+            if self.cancel.load(Ordering::Relaxed) {
+                return Err(Fail::Cancelled);
+            }
+            if at >= end {
+                break;
+            }
+            if failures >= CHUNK_TRIES {
+                return Err(Fail::Network);
+            }
+            if failures > 0 {
+                tokio::time::sleep(Duration::from_millis(500 << failures)).await;
+            }
+            let _turn = REQUESTS.acquire().await;
+            let mut req = crate::http::client()
+                .get(self.url)
+                .header("Range", format!("bytes={at}-{}", end - 1))
+                .header("Accept-Encoding", "identity");
+            for (k, v) in self.headers {
+                req = req.header(k, v);
+            }
+            let Ok(Ok(resp)) = no_stall(req.send()).await else {
+                failures += 1;
+                continue;
+            };
+            let status = resp.status().as_u16();
+            match status {
+                206 => {
+                    let range = resp.headers().get("Content-Range").and_then(|v| v.to_str().ok());
+                    let len = range.and_then(|r| r.rsplit_once('/')).and_then(|r| r.1.parse().ok());
+                    let len = len.ok_or_else(|| Fail::Other("range without a length".into()))?;
+                    total = Some(len);
+                    end = end.min(len);
+                }
+                // A host that ignores ranges (a podcast's own server) sends the whole file.
+                200 if from == 0 => {
+                    at = 0;
+                    file.set_len(0).await?;
+                    file.rewind().await?;
+                    total = resp.content_length();
+                    end = total.unwrap_or(u64::MAX);
+                }
+                429 | 500.. => {
+                    failures += 1;
+                    continue;
+                }
+                s => return Err(Fail::Other(format!("HTTP {s}"))),
+            }
+            let before = at;
+            let mut body = resp.bytes_stream();
+            let whole = loop {
+                if self.cancel.load(Ordering::Relaxed) {
+                    return Err(Fail::Cancelled);
+                }
+                match no_stall(body.next()).await {
+                    Ok(Some(Ok(b))) => {
+                        file.write_all(&b).await?;
+                        at += b.len() as u64;
+                        (self.heard)(b.len() as u64, total);
+                    }
+                    Ok(None) => break true,
+                    _ => break false,
+                }
+            };
+            if status == 200 && whole && total.is_none() {
+                (total, end) = (Some(at), at);
+            }
+            failures = if at > before { usize::from(!whole) } else { failures + 1 };
+        }
+        file.flush().await?;
+        total.filter(|_| at > 0).ok_or(Fail::Network)
+    }
+}
+
+/// Turn a song into the frames of an MP3, as loud as Aura for Android makes them. The encoder reads
+/// the sound while it is still being decoded, so it takes as long as the slower of the two.
+fn to_mp3(
+    source: &Path,
+    wav: &Path,
+    body: &Path,
+    secs: i64,
+    cancel: &AtomicBool,
+    hear: &(dyn Fn(f64) + Sync),
+) -> Result<(), Fail> {
+    let float = secs > 0 && secs <= FLOAT_MAX_SECS;
+    for filters in [LOUDNORM, ""] {
+        // What an earlier try left would be read as this one's.
+        let _ = std::fs::remove_file(wav);
+        let (decoded, stop) = (AtomicBool::new(false), AtomicBool::new(false));
+        let (sound, mp3) = std::thread::scope(|s| {
+            let encoder = s.spawn(|| {
+                give_way();
+                let made = encode(wav, body, &decoded, |frames| {
+                    if secs > 0 {
+                        hear(frames as f64 / (secs * 44_100) as f64);
+                    }
+                    !cancel.load(Ordering::Relaxed)
+                });
+                // Nobody is left to read what is still being decoded.
+                stop.store(made.is_err(), Ordering::Relaxed);
+                made
+            });
+            let opts = player::DecodeOptions {
+                filters,
+                float,
+                max_secs: Some(MAX_SECS as f64),
+                progress: &mut |_| {},
+            };
+            let sound =
+                player::decode_file(&source.to_string_lossy(), wav, &HashMap::new(), &stop, opts);
+            decoded.store(true, Ordering::Release);
+            (sound, encoder.join())
+        });
         if cancel.load(Ordering::Relaxed) {
             return Err(Fail::Cancelled);
         }
-        if total.is_some_and(|t| at >= t) {
-            break;
-        }
-        if failures >= CHUNK_TRIES {
-            return Err(Fail::Network);
-        }
-        if failures > 0 {
-            tokio::time::sleep(Duration::from_millis(500 << failures)).await;
-        }
-        let last = total.map_or(at + CHUNK, |t| (at + CHUNK).min(t)) - 1;
-        let mut req = crate::http::client()
-            .get(url)
-            .header("Range", format!("bytes={at}-{last}"))
-            .header("Accept-Encoding", "identity");
-        for (k, v) in headers {
-            req = req.header(k, v);
-        }
-        let Ok(Ok(resp)) = no_stall(req.send()).await else {
-            failures += 1;
-            continue;
-        };
-        let status = resp.status().as_u16();
-        match status {
-            206 => {
-                let range = resp.headers().get("Content-Range").and_then(|v| v.to_str().ok());
-                let len = range.and_then(|r| r.rsplit_once('/')).and_then(|r| r.1.parse().ok());
-                total = Some(len.ok_or_else(|| Fail::Other("range without a length".into()))?);
+        let mp3 = mp3.unwrap_or_else(|_| Err(anyhow::anyhow!("the encoder panicked")));
+        match (sound, mp3) {
+            (Ok(()), Ok(())) => return Ok(()),
+            (Err(e), _) if !filters.is_empty() && !stop.load(Ordering::Relaxed) => {
+                tracing::warn!(error = %e, "download: loudness pass failed, exporting as mastered");
             }
-            // A host that ignores ranges (a podcast's own server) sends the whole file.
-            200 => {
-                at = 0;
-                file.set_len(0).await?;
-                tokio::io::AsyncSeekExt::rewind(&mut file).await?;
-                total = resp.content_length();
-            }
-            500.. => {
-                failures += 1;
-                continue;
-            }
-            s => return Err(Fail::Other(format!("HTTP {s}"))),
+            (_, Err(e)) => return Err(file_or_other(e)),
+            (Err(e), Ok(())) => return Err(Fail::Other(e.to_string())),
         }
-        let before = at;
-        let mut body = resp.bytes_stream();
-        let whole = loop {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Fail::Cancelled);
-            }
-            match no_stall(body.next()).await {
-                Ok(Some(Ok(b))) => {
-                    file.write_all(&b).await?;
-                    at += b.len() as u64;
-                    if let Some(t) = total.filter(|t| *t > 0) {
-                        progress(at as f64 / t as f64);
-                    }
-                }
-                Ok(None) => break true,
-                _ => break false,
-            }
-        };
-        if status == 200 && whole && total.is_none() {
-            total = Some(at);
-        }
-        failures = if at > before { usize::from(!whole) } else { failures + 1 };
     }
-    file.flush().await?;
-    if at == 0 {
-        return Err(Fail::Network);
+    Err(Fail::Other("no sound was decoded".into()))
+}
+
+fn encode(
+    wav: &Path,
+    body: &Path,
+    decoded: &AtomicBool,
+    progress: impl FnMut(u64) -> bool,
+) -> anyhow::Result<()> {
+    let file = loop {
+        let over = decoded.load(Ordering::Acquire);
+        match std::fs::File::open(wav) {
+            Ok(f) => break f,
+            Err(e) if over => return Err(e.into()),
+            Err(_) => std::thread::sleep(FOLLOW),
+        }
+    };
+    let wav = std::io::BufReader::with_capacity(1 << 18, Follow { file, decoded });
+    let mut out = std::io::BufWriter::new(std::fs::File::create(body)?);
+    export::mp3::encode_from(export::wav::WavReader::growing(wav)?, &mut out, progress)?;
+    Ok(std::io::Write::flush(&mut out)?)
+}
+
+const FOLLOW: Duration = Duration::from_millis(5);
+
+/// A file another thread is writing: at its end this waits for more, until `decoded`.
+struct Follow<'a> {
+    file: std::fs::File,
+    decoded: &'a AtomicBool,
+}
+
+impl std::io::Read for Follow<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            // Asked before reading: what is written after this and before the read still counts.
+            let over = self.decoded.load(Ordering::Acquire);
+            let n = self.file.read(buf)?;
+            if n > 0 || over || buf.is_empty() {
+                return Ok(n);
+            }
+            std::thread::sleep(FOLLOW);
+        }
     }
-    Ok(at)
+}
+
+impl std::io::Seek for Follow<'_> {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(to)
+    }
+}
+
+/// Let everything else on the computer, the music first, go before this thread.
+fn give_way() {
+    #[cfg(windows)]
+    // SAFETY: the pseudo handle of the current thread, which needs no closing.
+    unsafe {
+        use windows::Win32::System::Threading as t;
+        let _ = t::SetThreadPriority(t::GetCurrentThread(), t::THREAD_PRIORITY_BELOW_NORMAL);
+    }
+    #[cfg(target_os = "linux")]
+    // SAFETY: a plain call; on Linux 0 is the calling thread alone.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 5);
+    }
+}
+
+fn file_or_other(e: anyhow::Error) -> Fail {
+    match e.downcast::<std::io::Error>() {
+        Ok(io) => io.into(),
+        Err(e) => Fail::Other(format!("{e:#}")),
+    }
 }
 
 /// Write a file under a temporary name beside `target`, then give it its own. A name already taken
@@ -1133,7 +1326,7 @@ fn write_new(
     if let Some(dir) = target.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let part = target.with_extension("aura-part");
+    let part = part_of(target);
     let mut out = std::io::BufWriter::new(std::fs::File::create(&part)?);
     let filled = fill(&mut out).and_then(|()| Ok(out.flush()?));
     drop(out);
@@ -1142,15 +1335,21 @@ fn write_new(
         if cancel.load(Ordering::Relaxed) {
             return Err(Fail::Cancelled);
         }
-        return Err(match e.downcast::<std::io::Error>() {
-            Ok(io) => io.into(),
-            Err(e) => Fail::Other(format!("{e:#}")),
-        });
+        return Err(file_or_other(e));
     }
     let bytes = std::fs::metadata(&part)?.len();
+    let _turn = NAMING.lock().unwrap();
     let dest = free_name(target);
     std::fs::rename(&part, &dest)?;
     Ok(Made { path: dest.to_string_lossy().into_owned(), bytes, ..Default::default() })
+}
+
+/// Held from choosing a free name to taking it: two songs can want the same one at once.
+static NAMING: Mutex<()> = Mutex::new(());
+
+fn part_of(target: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    target.with_extension(format!("{}.aura-part", NEXT.fetch_add(1, Ordering::Relaxed)))
 }
 
 fn free_name(target: &Path) -> PathBuf {
@@ -1220,157 +1419,6 @@ fn safe_name(s: &str) -> Option<String> {
     };
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL");
     Some(if reserved || numbered("COM") || numbered("LPT") { format!("_{name}") } else { name })
-}
-
-// --- tags ---------------------------------------------------------------------------------------
-
-/// Everything known for certain about the song. What can't be found stays out of the file, and none
-/// of it can fail a download.
-async fn details(state: &Arc<AppState>, song: &SongItem, lyrics: bool) -> export::id3::Tags {
-    let limit = Duration::from_secs(25);
-    let album = async {
-        let id = song.album_id.as_deref()?;
-        let client = state.clients.get(innertube::METADATA_CLIENT)?;
-        tokio::time::timeout(limit, state.it.album(client, id)).await.ok()?.ok()
-    };
-    let words = async {
-        if !lyrics || song.is_episode {
-            return None;
-        }
-        let secs = crate::state::parse_duration_ms(song.duration.as_deref()) as f64 / 1000.0;
-        let req = crate::lyrics::LyricsRequest {
-            video_id: song.video_id.clone(),
-            title: song.title.clone(),
-            artists: song.artists.clone(),
-            album: song.album.clone(),
-            duration: (secs > 0.0).then_some(secs),
-            searched: false,
-        };
-        tokio::time::timeout(limit, crate::lyrics::get_lyrics(state, req, None)).await.ok()?.ok()?
-    };
-    let (album, words) = tokio::join!(album, words);
-
-    let mut art: Vec<&str> = Vec::new();
-    // The album's cover is square; a video's thumbnail is a frame of it.
-    if !song.is_video {
-        art.extend(song.thumbnail.as_deref());
-    }
-    art.extend(album.as_ref().and_then(|a| a.thumbnail.as_deref()));
-    art.extend(song.thumbnail.as_deref());
-    let mut cover = None;
-    for url in art.into_iter().flat_map(cover_urls) {
-        cover = fetch_cover(&url).await;
-        if cover.is_some() {
-            break;
-        }
-    }
-
-    let some = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
-    let mut tags = export::id3::Tags {
-        title: song.title.clone(),
-        artist: some(&song.artists),
-        album: song.album.as_deref().and_then(some),
-        explicit: song.explicit,
-        cover,
-        source_url: Some(format!("https://music.youtube.com/watch?v={}", song.video_id)),
-        source_id: Some(song.video_id.clone()),
-        downloaded: Some(date(now_secs())),
-        ..Default::default()
-    };
-    let ms = crate::state::parse_duration_ms(song.duration.as_deref());
-    tags.duration_ms = u64::try_from(ms).ok().filter(|d| *d > 0);
-    if let Some(a) = album {
-        tags.album_artist = a.artist.as_deref().and_then(some);
-        tags.album = tags.album.or_else(|| a.title.as_deref().and_then(some));
-        tags.year = a.subtitle.as_deref().and_then(year_in);
-        let at = a.items.iter().position(|i| {
-            i.video_id == song.video_id || i.counterpart.as_deref() == Some(&song.video_id)
-        });
-        let of = a.continuation.is_none().then_some(a.items.len() as u32);
-        tags.track = at.map(|i| (i as u32 + 1, of));
-    }
-    if let Some(l) = words.filter(|l| !l.instrumental && !l.lines.is_empty()) {
-        let text: Vec<&str> = l.lines.iter().map(|l| l.text.as_str()).collect();
-        tags.lyrics = Some(text.join("\n"));
-        if l.synced {
-            let lines = l.lines.iter().filter_map(|w| {
-                let at = i64::try_from(w.time_ms?).ok()? + l.offset_ms;
-                Some((u32::try_from(at.max(0)).ok()?, w.text.clone()))
-            });
-            tags.synced_lyrics = lines.collect();
-        }
-    }
-    tags
-}
-
-/// The year in "Album • 2026".
-fn year_in(subtitle: &str) -> Option<u16> {
-    let years = subtitle.split(|c: char| !c.is_ascii_digit()).filter(|w| w.len() == 4);
-    years.filter_map(|w| w.parse().ok()).rfind(|y| (1900..=2100).contains(y))
-}
-
-/// `YYYY-MM-DD` in UTC (Howard Hinnant's civil-from-days).
-fn date(secs: i64) -> String {
-    let z = secs.div_euclid(86_400) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
-}
-
-/// The same picture at the largest size its host gives out, best first.
-fn cover_urls(url: &str) -> Vec<String> {
-    let host = tauri::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned));
-    let Some(host) = host else { return Vec::new() };
-    if host.ends_with("googleusercontent.com") || host.ends_with("ggpht.com") {
-        // Sizes hang off the last `=`; `-rj` asks for a JPEG.
-        let base = url.rsplit_once('=').map_or(url, |(b, _)| b);
-        return vec![format!("{base}=w1200-h1200-l90-rj"), url.to_owned()];
-    }
-    if let Some(id) = host
-        .ends_with("ytimg.com")
-        .then(|| url.split("/vi/").nth(1).or_else(|| url.split("/vi_webp/").nth(1)))
-        .flatten()
-        .and_then(|r| r.split('/').next())
-    {
-        let at = |name| format!("https://i.ytimg.com/vi/{id}/{name}.jpg");
-        return vec![at("maxresdefault"), at("hqdefault")];
-    }
-    vec![url.to_owned()]
-}
-
-async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
-    let get = async {
-        let r = crate::http::client().get(url).send().await.ok()?.error_for_status().ok()?;
-        r.bytes().await.ok()
-    };
-    let bytes = tokio::time::timeout(Duration::from_secs(15), get).await.ok()??;
-    tauri::async_runtime::spawn_blocking(move || square_jpeg(&bytes)).await.ok()?
-}
-
-/// A square JPEG. One that already is goes through untouched.
-fn square_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
-    let is_jpeg = bytes.starts_with(&[0xFF, 0xD8]);
-    let img = image::load_from_memory(bytes).ok()?;
-    let (w, mut h) = (img.width(), img.height());
-    if is_jpeg && w == h {
-        return Some(bytes.to_vec());
-    }
-    let mut top = 0;
-    if w * 3 == h * 4 {
-        // A 4:3 YouTube thumbnail is the 16:9 frame between two black bars.
-        let inner = w * 9 / 16;
-        top = (h - inner) / 2;
-        h = inner;
-    }
-    let side = w.min(h);
-    let img = img.crop_imm((w - side) / 2, top + (h - side) / 2, side, side).to_rgb8();
-    let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&img).ok()?;
-    Some(out)
 }
 
 // --- commands -----------------------------------------------------------------------------------
@@ -1769,30 +1817,11 @@ mod tests {
     }
 
     #[test]
-    fn dates_and_years() {
-        assert_eq!(date(0), "1970-01-01");
-        assert_eq!(date(1_709_164_800), "2024-02-29");
-        assert_eq!(date(1_798_070_400), "2026-12-24");
-        assert_eq!(year_in("Album • 2026"), Some(2026));
-        assert_eq!(year_in("EP • 12345"), None);
-    }
-
-    #[test]
-    fn covers_are_asked_for_large_and_come_out_square() {
-        let big = &cover_urls("https://lh3.googleusercontent.com/abc=w60-h60-l90-rj")[0];
-        assert_eq!(big, "https://lh3.googleusercontent.com/abc=w1200-h1200-l90-rj");
-        let frame = &cover_urls("https://i.ytimg.com/vi/xyz/hq720.jpg?sqp=1")[0];
-        assert_eq!(frame, "https://i.ytimg.com/vi/xyz/maxresdefault.jpg");
-
-        // 4:3 with black bars around a white 16:9 frame: no black may survive.
-        let img = image::RgbImage::from_fn(480, 360, |_, y| {
-            image::Rgb(if (45..315).contains(&y) { [255; 3] } else { [0; 3] })
-        });
-        let mut png = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let out = image::load_from_memory(&square_jpeg(png.get_ref()).unwrap()).unwrap().to_rgb8();
-        assert_eq!(out.dimensions(), (270, 270));
-        assert!(out.pixels().all(|p| p.0[0] > 200));
+    fn a_long_list_starts_fast_and_then_takes_its_time() {
+        let (mut started, now) = (VecDeque::new(), Instant::now());
+        assert!((0..BURST).all(|_| pace(&mut started, now).is_zero()));
+        assert_eq!(pace(&mut started, now), PACE);
+        assert!(pace(&mut started, now + PACE * BURST as u32).is_zero());
     }
 
     /// The whole way from YouTube to an MP3 and an MP4 on disk, against the real thing:
@@ -1823,34 +1852,21 @@ mod tests {
             let n = fetch(url, &headers, &dir.join(name), &go, |_| {}).await.unwrap();
             println!("{name}: {n} bytes in {:?}", at.elapsed());
         }
-        let cover =
-            fetch_cover(&cover_urls(&format!("https://i.ytimg.com/vi/{id}/hq720.jpg"))[0]).await;
+        let web = clients.get("WEB").unwrap();
+        println!("notes: {:?}", it.release_notes(web, &id).await);
         let mut video = std::fs::File::open(dir.join("v")).unwrap();
         let mut audio = std::fs::File::open(dir.join("a")).unwrap();
         let mut out = std::fs::File::create(dir.join("out.mp4")).unwrap();
-        let meta = export::mp4::Meta {
-            title: "Título".into(),
-            cover: cover.clone(),
-            ..Default::default()
-        };
+        let meta = export::id3::Tags { title: "Título".into(), ..Default::default() };
         export::mp4::mux(&mut video, &mut audio, &mut out, &meta, |_| true).unwrap();
 
-        let wav = dir.join("pcm.wav");
+        let (wav, body) = (dir.join("pcm.wav"), dir.join("body"));
         let at = std::time::Instant::now();
-        let mut heard = 0.0;
-        let opts = player::DecodeOptions {
-            filters: LOUDNORM,
-            float: true,
-            max_secs: None,
-            progress: &mut |p| heard = p,
-        };
-        let input = dir.join("best");
-        player::decode_file(input.to_str().unwrap(), &wav, &HashMap::new(), &go, opts).unwrap();
-        println!("decoded in {:?}, last progress {heard:.2}", at.elapsed());
+        to_mp3(&dir.join("best"), &wav, &body, 214, &go, &|_| {}).unwrap();
+        println!("converted in {:?}", at.elapsed());
         let tags = export::id3::Tags {
             title: "Título".into(),
             artist: Some("Artista".into()),
-            cover,
             lyrics: Some("uno\ndos".into()),
             synced_lyrics: vec![(0, "uno".into()), (1500, "dos".into())],
             track: Some((3, Some(12))),
@@ -1862,7 +1878,8 @@ mod tests {
             &dir.join("out.mp3"),
             |o| {
                 std::io::Write::write_all(o, &export::id3::build(&tags))?;
-                export::mp3::encode(std::fs::File::open(&wav)?, o, |_| true)
+                std::io::copy(&mut std::fs::File::open(&body)?, o)?;
+                Ok(())
             },
             &go,
         );

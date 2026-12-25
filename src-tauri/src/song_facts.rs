@@ -11,6 +11,7 @@ use aura_reco::types::key;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::db::Db;
 use crate::music_facts;
 use crate::state::AppState;
 
@@ -77,7 +78,7 @@ fn year_in(subtitle: &str) -> Option<i32> {
     parts.filter_map(|p| p.parse().ok()).find(|y| (1900..2100).contains(y))
 }
 
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AlbumFacts {
     pub genre: Option<String>,
     /// `YYYY-MM-DD`.
@@ -93,19 +94,33 @@ pub async fn album_facts(
     title: String,
     year: Option<String>,
 ) -> Result<AlbumFacts, String> {
-    let row = format!("{}|{}|{}", key(&artist), key(&title), year.as_deref().unwrap_or(""));
-    if let Some(known) = state.db.reco_get(ALBUMS, &row) {
-        return Ok(serde_json::from_str(&known).unwrap_or_default());
+    Ok(facts(&state.db, &artist, &title, year.as_deref(), || true).await)
+}
+
+/// [`album_facts`] for a download. Asks iTunes only if `may_ask`: it takes few questions a minute.
+pub async fn facts(
+    db: &Db,
+    artist: &str,
+    title: &str,
+    year: Option<&str>,
+    may_ask: impl FnOnce() -> bool,
+) -> AlbumFacts {
+    let row = format!("{}|{}|{}", key(artist), key(title), year.unwrap_or(""));
+    if let Some(known) = db.reco_get(ALBUMS, &row) {
+        return serde_json::from_str(&known).unwrap_or_default();
     }
-    let albums = music_facts::albums_of(&artist).await;
-    let facts = facts_of(&albums, &title, year.as_deref());
+    if !may_ask() {
+        return AlbumFacts::default();
+    }
+    let albums = music_facts::albums_of(artist).await;
+    let facts = facts_of(&albums, title, year);
     // An empty list is also what no answer looks like: ask again another time.
     if !albums.is_empty() {
         if let Ok(json) = serde_json::to_string(&facts) {
-            state.db.reco_put(ALBUMS, &[(row, json)]);
+            db.reco_put(ALBUMS, &[(row, json)]);
         }
     }
-    Ok(facts)
+    facts
 }
 
 fn facts_of(albums: &[Album], title: &str, year: Option<&str>) -> AlbumFacts {
@@ -125,7 +140,7 @@ fn facts_of(albums: &[Album], title: &str, year: Option<&str>) -> AlbumFacts {
 }
 
 /// A title without iTunes's " - Single" and " - EP", and however its case and spaces run.
-fn plain(title: &str) -> String {
+pub fn plain(title: &str) -> String {
     let title = title.trim().to_lowercase().replace('’', "'");
     let title = title.strip_suffix(" - single").or(title.strip_suffix(" - ep")).unwrap_or(&title);
     title.split_whitespace().collect::<Vec<_>>().join(" ")

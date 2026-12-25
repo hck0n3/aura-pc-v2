@@ -61,6 +61,7 @@ mod sleep;
 mod smart_home;
 mod smart_queue;
 mod song_facts;
+mod song_tags;
 mod sources;
 mod sponsorblock;
 mod spotify;

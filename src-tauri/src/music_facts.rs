@@ -90,7 +90,12 @@ fn recently(failed: &HashMap<String, Instant>, name: &str) -> bool {
     failed.get(name).is_some_and(|at| at.elapsed() < RELATED_RETRY)
 }
 
-async fn get(url: &str, params: &[(&str, &str)]) -> Option<String> {
+/// Room for one more question to iTunes this minute.
+pub fn may_ask_itunes() -> bool {
+    asked().itunes.try_take(now_ms())
+}
+
+pub(crate) async fn get(url: &str, params: &[(&str, &str)]) -> Option<String> {
     let request = crate::http::client().get(url).query(params).header("User-Agent", UA);
     let answer = request.timeout(Duration::from_secs(20)).send().await.ok()?;
     answer.error_for_status().ok()?.text().await.ok()

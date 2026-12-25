@@ -25,9 +25,18 @@ pub fn encode<R: Read + Seek, W: Write + Seek>(
     out: &mut W,
     mut progress: impl FnMut(f64) -> bool,
 ) -> Result<()> {
-    let mut wav = WavReader::new(wav)?;
+    let wav = WavReader::new(wav)?;
+    let total = wav.total_frames.max(1) as f64;
+    encode_from(wav, out, |frames| progress(frames as f64 / total))
+}
+
+/// [`encode`] for any reader, one still being written included. `progress` hears the frames done.
+pub fn encode_from<R: Read + Seek, W: Write + Seek>(
+    mut wav: WavReader<R>,
+    out: &mut W,
+    mut progress: impl FnMut(u64) -> bool,
+) -> Result<()> {
     ensure!(wav.channels == 2, "expected stereo PCM");
-    ensure!(wav.total_frames > 0, "no audio was decoded");
     let start = out.stream_position()?;
 
     // SAFETY: plain C calls on a handle this function owns; `Encoder` closes it on every path.
@@ -70,10 +79,11 @@ pub fn encode<R: Read + Seek, W: Write + Seek>(
         }
         out.write_all(&mp3[..n as usize])?;
         done += frames as u64;
-        if !progress(done as f64 / wav.total_frames as f64) {
+        if !progress(done) {
             bail!("cancelled");
         }
     }
+    ensure!(done > 0, "no audio was decoded");
     // SAFETY: as above.
     let n = unsafe { lame::lame_encode_flush(enc.0, mp3.as_mut_ptr(), mp3.len() as _) };
     ensure!(n >= 0, "LAME failed with {n}");
@@ -107,6 +117,36 @@ mod tests {
         assert_eq!((b[4], b[5] & 0xFE, b[6] & 0xFC), (0xFF, 0xFA, 0xE0));
         assert!(b[4..204].windows(4).any(|w| w == b"Info"), "no Info frame");
         assert!((38_000..46_000).contains(&b.len()), "{} bytes", b.len());
+    }
+
+    /// Hands the file out in odd pieces, as one still being written does.
+    struct Slow(Cursor<Vec<u8>>);
+    impl Read for Slow {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let n = b.len().min(1021);
+            self.0.read(&mut b[..n])
+        }
+    }
+    impl Seek for Slow {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
+
+    #[test]
+    fn a_wav_still_being_written_gives_the_same_mp3() {
+        let mut wav = crate::wav::sine(2.0);
+        let (mut whole, mut live) = (Cursor::new(Vec::new()), Cursor::new(Vec::new()));
+        encode(Cursor::new(wav.clone()), &mut whole, |_| true).unwrap();
+        // mpv's header says a made-up length until the end.
+        wav[40..44].copy_from_slice(&0x7FFF_F000u32.to_le_bytes());
+        let growing = WavReader::growing(Slow(Cursor::new(wav.clone()))).unwrap();
+        encode_from(growing, &mut live, |_| true).unwrap();
+        assert!(whole.into_inner() == live.into_inner());
+
+        wav.truncate(44);
+        let empty = WavReader::growing(Cursor::new(wav)).unwrap();
+        assert!(encode_from(empty, &mut Cursor::new(Vec::new()), |_| true).is_err());
     }
 
     #[test]

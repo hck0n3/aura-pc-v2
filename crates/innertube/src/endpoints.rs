@@ -584,6 +584,25 @@ impl InnerTube {
         client.login_supported && self.is_logged_in()
     }
 
+    /// What the record company says of a song: the description YouTube generates for a release, "Provided
+    /// to YouTube by" and on. `None` for anything else, an ordinary upload's own description included.
+    /// `client` is `WEB`: YouTube Music's answer leaves it out.
+    pub async fn release_notes(
+        &self,
+        client: &YouTubeClient,
+        video_id: &str,
+    ) -> Result<Option<String>, Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Body<'a> {
+            context: Context,
+            video_id: &'a str,
+        }
+        let body = Body { context: self.context_anonymous(client), video_id };
+        let value = self.post("next", client, &body, false).await?;
+        Ok(generated_description(&value).map(str::to_owned))
+    }
+
     /// One comments `next` request, as the account through [`InnerTube::post_no_heal`] or
     /// anonymously. An account request with nobody signed in is an error, never an anonymous one.
     async fn comments_send<B: Serialize>(
@@ -2017,6 +2036,17 @@ fn edit_rejection(v: &serde_json::Value) -> Option<Error> {
         Some(_) => Error::AlreadyInPlaylist,
         None => Error::Other("YouTube refused the playlist edit.".into()),
     })
+}
+
+/// Wherever in the page it is.
+fn generated_description(v: &serde_json::Value) -> Option<&str> {
+    use serde_json::Value;
+    match v {
+        Value::String(s) => s.starts_with("Provided to YouTube by ").then_some(s),
+        Value::Array(a) => a.iter().find_map(generated_description),
+        Value::Object(o) => o.values().find_map(generated_description),
+        _ => None,
+    }
 }
 
 /// Did `/player` refuse outright, so that the client's [`stand_in`](crate::stand_in) should be
