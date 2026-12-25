@@ -1477,6 +1477,20 @@ impl Db {
         songs(&self.0.lock().unwrap(), since, now)
     }
 
+    /// The last `limit` plays on this machine, newest first, each day's song once: `(played_at,
+    /// song_json)`.
+    pub fn listen_log(&self, limit: usize) -> Vec<(i64, String)> {
+        all(
+            &self.0.lock().unwrap(),
+            "SELECT MAX(l.played_at) AS at, s.song_json FROM listens l
+             JOIN listen_songs s ON s.video_id = l.video_id
+             GROUP BY l.video_id, date(l.played_at, 'unixepoch', 'localtime')
+             ORDER BY at DESC LIMIT ?1",
+            [limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
     /// The Recap's soundtrack for a part of the day: per song heard in `[since, now)` at a local
     /// hour from `from` up to `to` (round past midnight when `from > to`), `(song_json, plays,
     /// secs)`, most played first.
@@ -2993,6 +3007,19 @@ mod tests {
         assert_eq!(l.hours.iter().map(|(_, _, s)| s).sum::<i64>(), 90);
         assert_eq!(l.day_numbers.len(), 4, "the whole history, not the window");
         assert_eq!(l.today, *l.day_numbers.last().unwrap() + 1);
+    }
+
+    #[test]
+    fn the_log_has_each_day_s_song_once() {
+        let d = db();
+        let day = 86_400;
+        for at in [10 * day, 10 * day + 60, 20 * day] {
+            d.record_listen("a", "A", at, 60);
+        }
+        d.record_listen("b", "B", 20 * day + 60, 60);
+        let log: Vec<String> = d.listen_log(10).into_iter().map(|(_, song)| song).collect();
+        assert_eq!(log, ["B", "A", "A"]);
+        assert_eq!(d.listen_log(1).len(), 1);
     }
 
     /// The night (22 to 5) takes in both sides of midnight and stops short of five o'clock.

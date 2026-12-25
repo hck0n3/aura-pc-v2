@@ -1,5 +1,6 @@
 <script lang="ts">
-	// YouTube Music's play history (`FEmusic_history`), in its own day buckets.
+	// What was played: on this machine, by the app's own log, and with an account also YouTube
+	// Music's history (`FEmusic_history`), in its own day buckets.
 	//
 	// Deliberately not YouTube Music's flat table: the day is the thing you actually navigate by, so
 	// each bucket keeps a sticky heading with its own count and the rows sit under it as ordinary
@@ -20,9 +21,13 @@
 	import { thumb } from '$lib/thumb';
 	import { auth, openAddToPlaylist, openPlayer, playback } from '$lib/player.svelte';
 	import { isGuest } from '$lib/guest';
-	import { t } from '$lib/i18n.svelte';
+	import * as Tabs from '$lib/components/ui/tabs';
+	import { byDay } from '$lib/days';
+	import { currentLocale, t } from '$lib/i18n.svelte';
 
-	const KEY = 'history';
+	type Source = 'here' | 'youtube';
+	let source = $state<Source>('here');
+	const hasYoutube = $derived(!!auth.account?.signedIn && !isGuest);
 
 	// `$state.raw` for the same reason the playlist page uses it: a deep proxy puts every read of
 	// every row through a trap, and a year of listening is a lot of rows.
@@ -73,27 +78,39 @@
 		artFailed = false;
 	});
 
-	onMount(() => {
-		const cached = getCached<HistoryGroup[]>(KEY);
+	onMount(() => load());
+
+	async function load() {
+		const from = source;
+		const key = `history:${from}`;
+		// The log of this machine is quick to read and grows with every song: never a kept copy.
+		const cached = from === 'youtube' ? getCached<HistoryGroup[]>(key) : undefined;
+		error = null;
 		if (cached) {
 			groups = cached;
 			loading = false;
 			return;
 		}
-		load();
-	});
-
-	async function load() {
 		loading = true;
-		error = null;
 		try {
-			groups = await api.getHistory();
-			putCached(KEY, groups);
+			const found =
+				from === 'youtube'
+					? await api.getHistory()
+					: byDay(await api.listenLog(), currentLocale.id);
+			if (from === 'youtube') putCached(key, found);
+			if (from === source) groups = found;
 		} catch (e) {
-			error = String(e);
+			if (from === source) error = String(e);
 		} finally {
-			loading = false;
+			if (from === source) loading = false;
 		}
+	}
+
+	function show(from: Source) {
+		if (from === source) return;
+		source = from;
+		groups = [];
+		load();
 	}
 
 	function sentinel(node: HTMLElement) {
@@ -168,7 +185,9 @@
 					<p class="mt-0.5 text-sm text-muted-foreground">
 						{filtering
 							? t('history.matching', { count: matchCount.toLocaleString() })
-							: t('history.subtitle')}
+							: source === 'here'
+								? t('history.subtitle_here')
+								: t('history.subtitle')}
 					</p>
 					<div class="mt-3 flex flex-wrap items-center gap-2">
 						<Button class="gap-2 rounded-full" disabled={!flat.length} onclick={() => play(null, true)}>
@@ -182,6 +201,14 @@
 						>
 							<HugeiconsIcon icon={PlayIcon} class="h-4 w-4" /> {t('common.play_all')}
 						</Button>
+						{#if hasYoutube}
+							<Tabs.Root value={source} onValueChange={(v) => show(v as Source)}>
+								<Tabs.List>
+									<Tabs.Trigger value="here" class="px-3">{t('history.from_here')}</Tabs.Trigger>
+									<Tabs.Trigger value="youtube" class="px-3">{t('history.from_youtube')}</Tabs.Trigger>
+								</Tabs.List>
+							</Tabs.Root>
+						{/if}
 					</div>
 				</div>
 				{#if flat.length}
@@ -224,11 +251,9 @@
 			<p class="text-sm text-muted-foreground">
 				{filtering
 					? t('common.no_matches')
-					: auth.account?.signedIn
-						? t('history.empty')
-						: isGuest
-							? t('guest.not_available')
-							: t('history.signed_out')}
+					: source === 'here'
+						? t('history.empty_here')
+						: t('history.empty')}
 			</p>
 		{/if}
 	{/if}

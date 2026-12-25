@@ -485,7 +485,11 @@
 		"songs_count": "{count} songs",
 		"songs_count_one": "1 song",
 		"empty": "Nothing here yet. Anything you play while signed in shows up on this page.",
-		"signed_out": "Sign in to see your YouTube Music listening history."
+		"signed_out": "Sign in to see your YouTube Music listening history.",
+		"from_here": "This computer",
+		"from_youtube": "YouTube Music",
+		"subtitle_here": "Everything you've played in Aura on this computer, newest first.",
+		"empty_here": "Nothing here yet. What you play shows up on this page."
 	},
 	"stats": {
 		"title": "Listening stats",
@@ -750,7 +754,9 @@
 		"saved_in_many": "Saved in {count} playlists",
 		"saved_in_count": "{count} playlists",
 		"saved_in_count_one": "1 playlist",
-		"saved_in_more": "and {count} more"
+		"saved_in_more": "and {count} more",
+		"various_artists": "Various artists",
+		"in_your_cloud": "In your cloud"
 	},
 	"local": {
 		"scanning": "Scanning folder...",

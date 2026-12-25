@@ -840,8 +840,39 @@ const relabelOnRepeat = (item: BrowseItem): BrowseItem =>
 					: t('library.songs_count', { count: parseInt(item.subtitle!, 10) })
 			};
 
+/** What Rust says of the music on this machine in its own English ("Drake • 2 songs"). YouTube's
+ *  own texts come in the app's language already. */
+export const worded = (text: string): string =>
+	text
+		.split(' • ')
+		.map((part) => {
+			const songs = /^(\d+) songs?$/.exec(part);
+			if (songs) return t('library.songs_count', { count: Number(songs[1]) });
+			if (part === 'Various artists') return t('library.various_artists');
+			if (part === 'On this device') return t('library.on_this_device');
+			return part === 'In your cloud' ? t('library.in_your_cloud') : part;
+		})
+		.join(' • ');
+const wordedCard = (item: BrowseItem): BrowseItem =>
+	item.subtitle ? { ...item, subtitle: worded(item.subtitle) } : item;
+const wordedLibrary = (lib: LocalLibrary): LocalLibrary => ({
+	...lib,
+	albums: lib.albums.map(wordedCard),
+	artists: lib.artists.map(wordedCard)
+});
+const wordedPage = <T extends { subtitle?: string | null; second_subtitle?: string | null }>(
+	page: T
+): T => ({
+	...page,
+	subtitle: page.subtitle && worded(page.subtitle),
+	second_subtitle: page.second_subtitle && worded(page.second_subtitle)
+});
+
 /** Same reason as On Repeat: Rust's "12 songs" on a playlist kept on this machine. */
 const relabelLocal = (item: BrowseItem): BrowseItem => {
+	// The likes made with no account; with one, YouTube names its own list.
+	if (item.title === 'Liked Music' && /^\d+ songs$/.test(item.subtitle ?? ''))
+		return { ...wordedCard(item), title: t('import.liked_songs') };
 	if (!isLocalPlaylist(item.id)) return relabelOnRepeat(item);
 	const count = parseInt(item.subtitle ?? '', 10);
 	if (Number.isNaN(count)) return item;
@@ -869,6 +900,8 @@ export const getUploadAlbums = () => invoke<BrowseItem[]>('get_upload_albums');
  * The account's YouTube Music play history, in YouTube's own day buckets (Today, Yesterday, …).
  * Empty when signed out.
  */
+/** What was played on this machine, newest first; it needs no account. */
+export const listenLog = () => invoke<{ playedAt: number; song: SongItem }[]>('listen_log');
 export const getHistory = () => invoke<HistoryGroup[]>('get_history');
 /**
  * `sort` asks YouTube to order the tracks; omit it to get whatever order the account already has
@@ -877,7 +910,9 @@ export const getHistory = () => invoke<HistoryGroup[]>('get_history');
 export const getPlaylist = (id: string, sort?: ServerSort, desc?: boolean) =>
 	invoke<PlaylistPage>('get_playlist', { id, sort, desc }).then((page) =>
 		id !== ON_REPEAT_ID
-			? page
+			? page.title === 'Liked Music' && /^\d+ songs$/.test(page.subtitle ?? '')
+				? { ...wordedPage(page), title: t('import.liked_songs') }
+				: page
 			: {
 					...page,
 					title: t('library.on_repeat'),
@@ -1130,7 +1165,7 @@ export const autoDownloadPlaylists = () => invoke<string[]>('auto_download_playl
 export const setAutoDownloadPlaylist = (id: string, on: boolean) =>
 	invoke<void>('set_auto_download_playlist', { id, on });
 
-export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id });
+export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id }).then(wordedPage);
 /** By the name asked for. Absent: not known yet. Empty: iTunes has none. */
 export const artistGenres = (names: string[]) =>
 	invoke<Record<string, string>>('artist_genres', { names });
@@ -1269,10 +1304,10 @@ export const getBrowseGrid = (id: string, params?: string) =>
 
 // --- local music (local.rs) ------------------------------------------------------------------
 /** Rescan the watched folders. Cheap when nothing changed (one stat per file). */
-export const getLocalLibrary = () => invoke<LocalLibrary>('get_local_library');
-export const addLocalFolder = (path: string) => invoke<LocalLibrary>('add_local_folder', { path });
+export const getLocalLibrary = () => invoke<LocalLibrary>('get_local_library').then(wordedLibrary);
+export const addLocalFolder = (path: string) => invoke<LocalLibrary>('add_local_folder', { path }).then(wordedLibrary);
 export const removeLocalFolder = (path: string) =>
-	invoke<LocalLibrary>('remove_local_folder', { path });
+	invoke<LocalLibrary>('remove_local_folder', { path }).then(wordedLibrary);
 
 // --- not interested, less of this (state/likes.rs) ----------------------------------------------
 export type HiddenKind = 'song' | 'artist' | 'album' | 'playlist' | 'soft_song' | 'soft_artist';
@@ -1459,7 +1494,7 @@ export interface CloudStatus {
 	indexedAt: number | null;
 }
 export const cloudStatus = () => invoke<CloudStatus>('cloud_status');
-export const cloudLibrary = () => invoke<LocalLibrary>('cloud_library');
+export const cloudLibrary = () => invoke<LocalLibrary>('cloud_library').then(wordedLibrary);
 /** Resolves once the user has signed in on the provider's page. `page` words the page they end on. */
 export const cloudConnect = (
 	provider: CloudProvider,
@@ -1779,7 +1814,7 @@ export const onLocalChanged = (cb: (removed: string[]) => void): Promise<Unliste
 	listen<{ removed: string[] }>('local-changed', (e) => cb(e.payload.removed));
 /** The export folder was read again: what an MP3 download added is in it. */
 export const onLocalLibrary = (cb: (lib: LocalLibrary) => void): Promise<UnlistenFn> =>
-	listen<LocalLibrary>('local-library', (e) => cb(e.payload));
+	listen<LocalLibrary>('local-library', (e) => cb(wordedLibrary(e.payload)));
 export const onDownloadsChanged = (cb: () => void): Promise<UnlistenFn> =>
 	listen('downloads-changed', () => cb());
 export const onDownloadProgress = (

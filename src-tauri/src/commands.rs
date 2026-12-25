@@ -1734,6 +1734,27 @@ pub async fn wrapped(
     Ok(recap)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Heard {
+    /// Unix seconds.
+    played_at: i64,
+    song: SongItem,
+}
+
+/// What was played on this machine, newest first: a history that needs no account, and that knows
+/// the local files, which YouTube's own never sees.
+#[tauri::command]
+pub fn listen_log(state: St<'_>) -> Vec<Heard> {
+    const PLAYS: usize = 2_000;
+    let rows = state.db.listen_log(PLAYS).into_iter();
+    rows.filter_map(|(played_at, json)| {
+        let song = shed_queue_context(serde_json::from_str(&json).ok()?);
+        Some(Heard { played_at, song })
+    })
+    .collect()
+}
+
 /// The Recap's listening clock: the three songs played most in `[since, until)` at a local hour
 /// from `from` up to `to` (round past midnight when `from` is the larger).
 #[tauri::command]

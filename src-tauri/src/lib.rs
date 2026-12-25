@@ -1811,6 +1811,7 @@ pub fn run() {
             commands::play_counts,
             commands::listening_stats,
             commands::wrapped,
+            commands::listen_log,
             commands::recap_hour_songs,
             commands::recap_song_days,
             commands::save_recap_card,
