@@ -6,7 +6,8 @@
 // that no amount of tuning the sync loop could recover. So the element is owned by VideoSurface,
 // which is always mounted, and the view borrows it.
 import * as api from './api';
-import { playback, prefs, videoReady } from './player.svelte';
+import { forgetVideoUrls, playback, prefs, videoHeights, videoReady, videoUrlFor } from './player.svelte';
+import { videoQuality } from './videoquality';
 
 /** false while the main window is closed to the tray, minimized or replaced by the mini player. */
 export const view = $state({ visible: true });
@@ -29,6 +30,8 @@ export const video = $state({
 	shown: false,
 	/** The loopback proxy URL for the current track, or null. Owned by VideoSurface's fetch. */
 	url: null as string | null,
+	/** The `<video>` element's picture as it is, as a height. 0 before there is one. */
+	height: 0,
 	/** Linux: the hole the page leaves for mpv's picture, while the picture is up (see setHole).
 	 *  Viewport CSS pixels. */
 	hole: null as Hole | null,
@@ -79,6 +82,23 @@ export async function pickVersion(on: boolean) {
 	}
 }
 
+/** The quality of the picture up now, as a height. 0 when it is not known yet. */
+export const videoHeight = () =>
+	showVideo() ? (prefs.nativeVideo ? (videoHeights[playback.now!.videoId] ?? 0) : video.height) : 0;
+
+/** Watch every video in this quality from now on, the one playing included (0 is automatic). Only
+ *  the picture changes: the sound comes from a file of its own. */
+export async function pickQuality(height: number) {
+	await api.setSetting('video_quality', String(height));
+	if (prefs.nativeVideo) return; // mpv's picture is changed from Rust
+	forgetVideoUrls();
+	const id = playback.now?.videoId;
+	if (!id || !video.url) return;
+	const url = await videoUrlFor(id);
+	// The address names the video, not its quality, and the element reloads only for another one.
+	if (url && playback.now?.videoId === id) video.url = `${url}?${Date.now()}`;
+}
+
 // The live element and where it waits when nothing is showing it. Plain module lets: this is DOM
 // identity, nothing renders off it.
 let node: HTMLVideoElement | null = null;
@@ -88,6 +108,9 @@ let parking: HTMLElement | null = null;
 export function registerVideo(v: HTMLVideoElement, park: HTMLElement) {
 	node = v;
 	parking = park;
+	const sized = () => (video.height = videoQuality(v.videoWidth, v.videoHeight));
+	v.addEventListener('resize', sized);
+	v.addEventListener('emptied', sized);
 	park.appendChild(v);
 }
 

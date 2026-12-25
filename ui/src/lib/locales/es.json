@@ -155,6 +155,11 @@
 		"video": "Video",
 		"comments": "Comentarios",
 		"up_next": "A continuación",
+		"video_quality": {
+			"title": "Calidad de video",
+			"auto": "Automática",
+			"fixed": "Este video solo está en una calidad."
+		},
 		"fullscreen_video": "Pantalla completa",
 		"exit_fullscreen_video": "Salir de pantalla completa",
 		"scroll_to_end": "Desplazar hasta el final",

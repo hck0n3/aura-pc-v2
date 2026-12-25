@@ -344,7 +344,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 40] = [
+pub(crate) const UI_SETTINGS: [&str; 41] = [
     "volume",
     "proxy",
     "quality",
@@ -368,6 +368,7 @@ pub(crate) const UI_SETTINGS: [&str; 40] = [
     "lyrics_prefer_words",
     "music_videos",
     "videos_first",
+    crate::state::QUALITY_SETTING,
     "sponsorblock",
     "animated_covers",
     "ambient_light",
@@ -407,8 +408,12 @@ pub async fn video_stream(
     if crate::local::off_youtube(&video_id) {
         return Ok(None);
     }
-    // The webview picks the height from its own box, so clamp it here rather than trusting it.
-    let max_height = max_height.clamp(144, 1080);
+    // The webview picks the height from its own box, so clamp it here rather than trusting it. The
+    // quality the user picked goes before it.
+    let max_height = match state.chosen_picture() {
+        0 => max_height.clamp(144, 1080),
+        chosen => chosen,
+    };
     match state.orchestrator.resolve_video(&video_id, max_height, &state.disabled_clients()).await {
         Some(url) => {
             state.put_video_url(&video_id, url);
@@ -563,6 +568,15 @@ pub async fn forget_video_stream(state: St<'_>, video_id: String) -> Result<(), 
     Ok(())
 }
 
+/// The qualities the music video playing can be watched in, and the one picked for all of them.
+#[tauri::command]
+pub async fn video_qualities(
+    state: St<'_>,
+    video_id: String,
+) -> Result<crate::state::Qualities, String> {
+    Ok(state.picture_qualities(&video_id))
+}
+
 /// Who draws the window frame, as the SPA needs to know it (issue #65). Read-only, derived: the
 /// stored `system_titlebar` preference on Linux/Windows, and always `overlay` on macOS, where the
 /// traffic lights come from `tauri.macos.conf.json`'s `titleBarStyle: Overlay` and there is no
@@ -640,6 +654,9 @@ pub async fn set_setting(
     // A music video track already playing gets its picture now rather than from the next track.
     if key == "music_videos" && value == "true" {
         state.inner().attach_current_video().await;
+    }
+    if key == crate::state::QUALITY_SETTING {
+        state.inner().picture_quality_picked().await;
     }
     // And the rest of the queue moves to the version the settings now pick.
     if key == "music_videos" || key == "videos_first" {

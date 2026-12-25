@@ -88,6 +88,7 @@
 	import TrackMenu from './TrackMenu.svelte';
 	import Ambient from './Ambient.svelte';
 	import TheaterClock from './TheaterClock.svelte';
+	import VideoQuality from './VideoQuality.svelte';
 
 	const close = () => (ui.theaterOpen = false);
 
@@ -134,7 +135,8 @@
 		wake();
 		return () => clearTimeout(idleTimer);
 	});
-	const calm = $derived(idle && !playback.paused && !overDock);
+	let qualityOpen = $state(false);
+	const calm = $derived(idle && !playback.paused && !overDock && !qualityOpen);
 	// Cinema: the picture fills the screen, the title, lyrics and queue step aside and the header
 	// and dock float over it.
 	const cinema = $derived(cinemaOn());
@@ -1058,6 +1060,11 @@
 				</div>
 				<!-- Last, where every video player keeps it. -->
 				{#if showVideo()}
+					<VideoQuality
+						bind:open={qualityOpen}
+						side="top"
+						class="h-9 shrink-0 rounded-full px-3 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+					/>
 					<button
 						type="button"
 						onclick={toggleCinema}
