@@ -4,6 +4,7 @@ mod artist_mix;
 mod dj;
 mod endless;
 pub mod likes;
+mod repeats;
 mod shuffle;
 mod smart_mix;
 
@@ -35,6 +36,7 @@ use crate::request::targets;
 use crate::smart_queue::SmartQueue;
 use crate::watchtime::{Target, Watch};
 use endless::{Leaving, Need, SongRadio};
+use repeats::{once_each, Present, Same};
 
 /// Synthetic browseId for the On Repeat playlist. Not a YouTube id: `get_playlist` intercepts it
 /// and builds the page from local play counts, so it must never collide with a real browseId
@@ -1751,6 +1753,8 @@ impl AppState {
         if items.is_empty() {
             return;
         }
+        let at = once_each(&mut items, start, Same::in_queue_of(source_id.as_deref()));
+        start = start.map(|_| at);
         if crate::devicesync::remote_in_charge() {
             // The other device plays the list in the order it is given.
             if shuffle {
@@ -1899,7 +1903,11 @@ impl AppState {
             let start = start.unwrap_or(0).min(items.len() - 1);
             // Unplayed manual adds survive a context switch (Spotify semantics) — spliced back in
             // right after the new current track, ahead of the new context.
-            let carried = upcoming_queued(&q.items, q.current);
+            // Not those the new list is about to play itself, or they would come twice.
+            let from = if keep_shuffled { 0 } else { start };
+            let coming: HashSet<&str> = items[from..].iter().map(|i| i.video_id.as_str()).collect();
+            let mut carried = upcoming_queued(&q.items, q.current);
+            carried.retain(|i| !coming.contains(i.video_id.as_str()));
             // After `keep_shuffled` and `carried`, both of which read what this takes.
             q.keep_context(position);
             self.forget_leaving();
@@ -2214,6 +2222,9 @@ impl AppState {
             if !self.sticky_shuffle() {
                 q.shuffle_orig = None; // a radio is a new context, so a non-sticky shuffle ends here
             }
+            let mut items = items;
+            let mut present = Present::new(self.same_in_radio(), &q.items[..=q.current]);
+            items.retain(|i| present.admits(i));
             splice_radio_into(&mut q, items, radio.playlist, radio.title);
             // Whatever mpv had primed as the gapless next belongs to the old queue.
             if q.lookahead_loaded.take().is_some() {
@@ -5011,6 +5022,14 @@ impl AppState {
             // Left at 0, quitting without pressing play overwrote the saved position (#502).
             self.latest_position.store(p.to_bits(), Ordering::SeqCst);
         }
+        // A queue saved by an earlier version can hold a song many times.
+        let same = Same::in_queue_of(source_id.as_deref().or(radio_seed.as_deref()));
+        let mut items = items;
+        current = once_each(&mut items, Some(current), same);
+        let shuffle_orig = shuffle_orig.map(|mut orig| {
+            once_each(&mut orig, None, same);
+            orig
+        });
         {
             let mut q = self.queue.lock().await;
             q.current = current;
@@ -5949,28 +5968,19 @@ fn freshen(items: &mut [SongItem], heard: &std::collections::HashMap<String, i64
     items.sort_by_key(|i| heard.get(&i.video_id).copied());
 }
 
-/// Append radio-continuation tracks to the queue: dedupe against `existing` (the whole current
-/// queue + everything appended this hop), cap at `cap`, and mark each as `autoplay` so the UI can
-/// show where the chosen queue ends and autoplay begins. Returns how many were appended.
-fn merge_radio(
-    items: &mut Vec<SongItem>,
-    fresh: Vec<SongItem>,
-    mut existing: HashSet<String>,
-    cap: usize,
-) -> usize {
-    let mut added = 0;
+/// Append radio-continuation tracks to the queue, none of a song it already has, and mark each as
+/// `autoplay` so the UI can show where the chosen queue ends and autoplay begins. Returns how many
+/// were appended.
+fn merge_radio(items: &mut Vec<SongItem>, fresh: Vec<SongItem>, same: Same) -> usize {
+    let mut present = Present::new(same, items.iter());
+    let before = items.len();
     for mut item in fresh {
-        if added >= cap {
-            break;
+        if present.admits(&item) {
+            item.autoplay = true;
+            items.push(item);
         }
-        if !existing.insert(item.video_id.clone()) {
-            continue; // already in the queue (or appended this hop)
-        }
-        item.autoplay = true;
-        items.push(item);
-        added += 1;
     }
-    added
+    items.len() - before
 }
 
 /// What the skip toast blames. "unavailable" is right for a video YouTube would not serve, and
@@ -6201,7 +6211,14 @@ fn shuffle_added_runs(items: &mut [SongItem]) {
 /// which plays when the playlist is done. A page walked in for "Add to queue" passes
 /// `playing: false` and goes right behind its own block, so a second add made while the first is
 /// still loading stays behind all of it.
-fn append_page(q: &mut QueueState, page: Vec<SongItem>, playing: bool, whole: bool) {
+///
+/// A song the playing list already gave is not given again.
+fn append_page(q: &mut QueueState, mut page: Vec<SongItem>, playing: bool, whole: bool) {
+    if playing {
+        let rows = q.items.iter().filter(|i| !i.queued && !i.queued_end);
+        let mut present = Present::new(Same::in_queue_of(q.source_id.as_deref()), rows);
+        page.retain(|i| present.admits(i));
+    }
     if let Some(orig) = q.shuffle_orig.as_mut() {
         orig.extend(page.iter().cloned());
     }
@@ -6666,7 +6683,7 @@ mod tests {
         parse_duration_ms, persist_fingerprint, play_next_index, playlist_context, prefer_version,
         prev_track_title, put_first, put_url, queue_fingerprint, radio_seed_for, retain_upcoming,
         shuffle_new_queue, shuffle_upcoming, splice_radio_into, swap_version, trim_played,
-        twin_position, unshuffled, upcoming_queued, LoadInFlight, QueueState, RepeatMode,
+        twin_position, unshuffled, upcoming_queued, LoadInFlight, QueueState, RepeatMode, Same,
         VideoUrls, KEEP_PLAYED, LOCAL_PLAYLIST_PREFIX, MAX_BOOST_DB, MAX_STARVE_RELOADS,
     };
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -7863,27 +7880,44 @@ mod tests {
     }
 
     #[test]
-    fn autoplay_merge_dedupes_and_caps() {
-        let mut items = vec![song("a", None), song("b", None)];
-        let existing: std::collections::HashSet<String> =
-            items.iter().map(|i| i.video_id.clone()).collect();
-        // "a" is already queued, "c" appears twice in the radio result — one copy survives.
+    fn autoplay_adds_only_songs_the_queue_does_not_have() {
+        use innertube::SongItem;
+        let named = |id: &str, title: &str| SongItem {
+            title: title.into(),
+            artists: "Ana".into(),
+            ..song(id, None)
+        };
+        let mut items = vec![named("a", "Uno"), named("b", "Dos")];
         let fresh = vec![
-            song("a", None),
-            song("c", None),
-            song("c", None),
-            song("d", None),
-            song("e", None),
+            named("a", "Uno"),
+            named("c", "Tres"),
+            named("c", "Tres"),
+            named("c2", "Tres (Official Video)"),
+            named("b2", "Ana - Dos (En Vivo)"),
+            named("d", "Cuatro"),
         ];
-        let added = merge_radio(&mut items, fresh, existing.clone(), 2);
-        assert_eq!(added, 2); // cap honored: c + d, e cut off
+        assert_eq!(merge_radio(&mut items, fresh, Same::Song), 2);
         let ids: Vec<_> = items.iter().map(|i| i.video_id.as_str()).collect();
         assert_eq!(ids, ["a", "b", "c", "d"]);
         // Appended tracks are marked autoplay (the UI's divider/badge key); originals aren't.
         assert!(items[2].autoplay && items[3].autoplay);
         assert!(!items[0].autoplay && !items[1].autoplay);
         // Nothing new in the radio result → 0, queue untouched (playback then stops as before).
-        assert_eq!(merge_radio(&mut items.clone(), vec![song("a", None)], existing, 20), 0);
+        assert_eq!(merge_radio(&mut items, vec![named("a", "Uno")], Same::Song), 0);
+    }
+
+    #[test]
+    fn a_page_of_the_playing_list_brings_no_song_twice() {
+        use innertube::SongItem;
+        let mut q = QueueState {
+            items: vec![song("a", None), SongItem { queued: true, ..song("x", None) }],
+            source_id: Some("PL1".into()),
+            ..QueueState::default()
+        };
+        append_page(&mut q, ["a", "x", "b", "b"].map(|id| song(id, None)).into(), true, false);
+        let ids: Vec<_> = q.items.iter().map(|i| i.video_id.as_str()).collect();
+        // What was added by hand is no reason to leave the list's own row out.
+        assert_eq!(ids, ["a", "x", "x", "b"]);
     }
 
     #[test]

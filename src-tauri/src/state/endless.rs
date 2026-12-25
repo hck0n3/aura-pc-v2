@@ -12,6 +12,7 @@ use rand::seq::SliceRandom;
 use tauri::{Emitter, Manager};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use super::repeats::{Present, Same};
 use super::{
     is_mix, merge_radio, play_next_index, retain_upcoming, shuffle_upcoming, trim_played, AppState,
     QueueState, RepeatMode, KEEP_PLAYED,
@@ -210,7 +211,8 @@ impl AppState {
             // Against the queue as it is: a carried manual add can be in the radio too, and it
             // stays where the user put it.
             let mut fresh = songs;
-            fresh.retain(|s| !q.items.iter().any(|i| i.video_id == s.video_id));
+            let mut present = Present::new(self.same_in_radio(), &q.items);
+            fresh.retain(|s| present.admits(s));
             q.items.extend(fresh);
             // The radio is part of the queue: snapshot it as the "original" order, then shuffle
             // the upcoming tracks. Before the lookahead is primed, so nothing stale is in mpv.
@@ -233,7 +235,8 @@ impl AppState {
         let mut songs = self.smart.singers_songs(memory, &queue).await;
         {
             let mut q = self.queue.lock().await;
-            songs.retain(|s| !q.items.iter().any(|i| i.video_id == s.video_id));
+            let mut present = Present::new(self.same_in_radio(), &q.items);
+            songs.retain(|s| present.admits(s));
             if songs.is_empty() || memory.is_replaced() {
                 return;
             }
@@ -251,6 +254,11 @@ impl AppState {
             }
         }
         self.queue_changed().await;
+    }
+
+    /// What the endless queue takes for a song it already has.
+    pub(super) fn same_in_radio(&self) -> Same {
+        Same::in_radio(self.smart.focus())
     }
 
     async fn queue_changed(self: &Arc<Self>) {
@@ -298,8 +306,7 @@ impl AppState {
             }
             // Against the queue as it is *now*: a playlist fill or a manual add can have appended
             // something meanwhile.
-            let existing = q.items.iter().map(|i| i.video_id.clone()).collect();
-            let added = merge_radio(&mut q.items, found.songs, existing, usize::MAX);
+            let added = merge_radio(&mut q.items, found.songs, self.same_in_radio());
             if let Some(title) = found.title.filter(|_| added > 0) {
                 q.source_name = Some(title);
             }
@@ -530,8 +537,7 @@ impl AppState {
                 return false;
             }
             retain_upcoming(&mut q, by_hand);
-            let existing = q.items.iter().map(|i| i.video_id.clone()).collect();
-            merge_radio(&mut q.items, songs, existing, usize::MAX);
+            merge_radio(&mut q.items, songs, self.same_in_radio());
             if let Some(name) = name {
                 q.source_name = Some(name);
             }
