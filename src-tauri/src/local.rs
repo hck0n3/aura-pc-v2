@@ -127,10 +127,15 @@ pub fn scan(db: &Db, covers_dir: &Path) -> LocalLibrary {
     let mut found: HashSet<String> = HashSet::new();
     let mut fresh: Vec<LocalTrack> = Vec::new();
 
+    // A download in the folders of two playlists is one song.
+    let copies = db.download_copies();
     let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
     for folder in folders(db) {
         walk(Path::new(&folder), 0, &mut seen_dirs, &mut |file| {
             let path = file.to_string_lossy().to_string();
+            if copies.contains(&path) {
+                return;
+            }
             let mtime = mtime_of(file);
             found.insert(path.clone());
             if !reparse && known.get(&path) == Some(&mtime) {

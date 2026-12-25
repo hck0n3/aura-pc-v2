@@ -70,8 +70,8 @@
 		try {
 			await api.setRepeat('all');
 			await api.clearQueued();
-			await api.playPlaylist(items, 0, undefined, from);
 			openPlayer();
+			await api.playPlaylist(items, 0, undefined, from);
 			selection.exit(); // done with these rows; the player view is what matters now
 		} catch (e) {
 			toast.error(String(e));

@@ -39,6 +39,8 @@ export const downloadDialog = $state<{
 	open: boolean;
 	songs: SongItem[];
 	title: string;
+	/** The album or playlist it is, when it is one. */
+	listId?: string;
 	/** Set for a playlist: it can be told to download itself. */
 	playlistId?: string;
 	loading: boolean;
@@ -50,10 +52,16 @@ export const downloadable = (s: SongItem) => !!s.video_id && !api.isLocalId(s.vi
 /** The song is a music video, or YouTube pairs it with one. */
 export const hasVideo = (s: SongItem) => !!s.is_video || !!s.counterpart;
 
-export function openDownload(songs: SongItem[], title: string, playlistId?: string) {
+export function openDownload(
+	songs: SongItem[],
+	title: string,
+	listId?: string,
+	playlistId?: string
+) {
 	Object.assign(downloadDialog, {
 		songs: songs.filter(downloadable),
 		title,
+		listId,
 		playlistId,
 		loading: false,
 		open: true
@@ -66,15 +74,14 @@ export function openDownload(songs: SongItem[], title: string, playlistId?: stri
  */
 export async function openDownloadList(
 	title: string,
+	listId: string,
 	playlistId: string | undefined,
 	fetch: () => Promise<{ items: SongItem[]; continuation?: string }>
 ) {
-	openDownload([], title, playlistId);
+	openDownload([], title, listId, playlistId);
 	downloadDialog.loading = true;
-	const mine = title + playlistId;
 	// Closed, or opened on something else, while the pages were coming in.
-	const stale = () =>
-		!downloadDialog.open || downloadDialog.title + downloadDialog.playlistId !== mine;
+	const stale = () => !downloadDialog.open || downloadDialog.listId !== listId;
 	try {
 		let { items, continuation } = await fetch();
 		while (continuation && !stale()) {
@@ -94,9 +101,13 @@ export async function openDownloadList(
 }
 
 /** Queue songs. A list keeps its music videos' sound only, like Aura on Android. */
-export async function download(songs: SongItem[], kind: DownloadKind) {
+export async function download(
+	songs: SongItem[],
+	kind: DownloadKind,
+	list?: { id: string; title: string }
+) {
 	try {
-		const { added, already } = await api.downloadsAdd(songs, kind, songs.length === 1);
+		const { added, already } = await api.downloadsAdd(songs, kind, songs.length === 1, list);
 		if (songs.length === 1 && added) void api.noteSoftLike(songs[0].video_id, 'download');
 		if (added === 1) toast(t('downloads.started_one'));
 		else if (added) toast(t('downloads.started', { count: added }));

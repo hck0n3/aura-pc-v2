@@ -94,7 +94,7 @@
 
 	function start(list: SongItem[]) {
 		dlg.open = false;
-		download(list, kind);
+		download(list, kind, dlg.listId ? { id: dlg.listId, title: dlg.title } : undefined);
 	}
 
 	function toggle(i: number) {
