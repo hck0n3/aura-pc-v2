@@ -7,7 +7,8 @@
 	import RequestResult from '$lib/components/RequestResult.svelte';
 	import RequestSuggest from '$lib/components/RequestSuggest.svelte';
 	import * as api from '$lib/api';
-	import { playback } from '$lib/player.svelte';
+	import { isGuest } from '$lib/guest';
+	import { auth, playback } from '$lib/player.svelte';
 	import { ask, connectRequest, request } from '$lib/request.svelte';
 	import { askAgain, chipFixed, ideas, refinements, type Idea } from '$lib/request';
 	import { t, type TranslationKey } from '$lib/i18n.svelte';
@@ -23,6 +24,7 @@
 	const found = $derived(request.now.found);
 	const phase = $derived(request.now.phase);
 	const working = $derived(phase.kind === 'working');
+	const signedOut = $derived(!auth.account?.signedIn);
 	const singer = () =>
 		playback.now?.artistRuns?.find((r) => r.id)?.text ||
 		playback.now?.artists?.split(/[,&]| y /)[0].trim() ||
@@ -103,7 +105,12 @@
 		<p class="mt-6 text-sm text-muted-foreground" role="status">{t('request.empty')}</p>
 	{:else if phase.kind === 'unreachable'}
 		<div class="mt-6 flex items-center gap-4">
-			<p class="text-sm text-muted-foreground" role="status">{t('request.unreachable')}</p>
+			<p class="text-sm text-muted-foreground" role="status">
+				{t(signedOut ? 'request.refused' : 'request.unreachable')}
+			</p>
+			{#if signedOut && !isGuest}
+				<Button size="sm" onclick={() => api.loginWebview()}>{t('common.sign_in_google')}</Button>
+			{/if}
 			<Button variant="secondary" size="sm" onclick={() => ask(request.last)}>
 				{t('common.retry')}
 			</Button>

@@ -9,40 +9,61 @@ use tokio::time::{timeout, Duration, Instant};
 use crate::db::Db;
 
 /// An answer comes in about one second.
-pub const ANONYMOUS_WAIT: Duration = Duration::from_secs(4);
-const LOOKUP_WAIT: Duration = Duration::from_secs(9);
-/// How long the anonymous lookups are left alone after one was refused.
+const ANONYMOUS_WAIT: Duration = Duration::from_secs(4);
+pub const LOOKUP_WAIT: Duration = Duration::from_secs(9);
+/// How long the anonymous searches are left alone after one was refused, when there is an account.
 const REFUSED_FOR: Duration = Duration::from_secs(30 * 60);
+/// The same with none: asking on only makes everyone wait, and keeps YouTube refusing.
+const REST: Duration = Duration::from_secs(2 * 60);
 
-/// One lookup: with no account, so that it stays out of the account's search history, and with it
-/// when YouTube does not answer that. YouTube limits the anonymous ones by address, slowly: it can
-/// take many seconds to refuse each.
-pub async fn ask<T, F>(
-    anonymous: &InnerTube,
-    account: Option<&InnerTube>,
+static REFUSED: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn refuse() {
+    *REFUSED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+}
+
+fn refused_within(time: Duration) -> bool {
+    REFUSED.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|at| at.elapsed() < time)
+}
+
+/// A lookup that is over in this time, one way or the other.
+pub async fn within<T, F>(
+    wait: Duration,
+    it: &InnerTube,
     lookup: impl Fn(InnerTube) -> F,
 ) -> Result<T, Error>
 where
     F: Future<Output = Result<T, Error>>,
 {
-    static REFUSED: Mutex<Option<Instant>> = Mutex::new(None);
-    let refused = || REFUSED.lock().unwrap_or_else(|e| e.into_inner());
-    let within = |wait: Duration, it: &InnerTube| {
-        // Waiting for the session to heal would take longer than the whole lookup has.
-        let answer = timeout(wait, innertube::without_healing(lookup(it.clone())));
-        async move { answer.await.unwrap_or_else(|_| Err(Error::Other("no answer".into()))) }
-    };
-    let Some(account) = account else { return within(LOOKUP_WAIT, anonymous).await };
-    if !refused().is_some_and(|at| at.elapsed() < REFUSED_FOR) {
-        match within(ANONYMOUS_WAIT, anonymous).await {
-            Ok(answer) => return Ok(answer),
-            Err(e) => {
-                tracing::warn!(error = %e, "a lookup goes on as the account");
-                *refused() = Some(Instant::now());
-            }
+    // Waiting for the session to heal would take longer than the whole lookup has.
+    let answer = timeout(wait, innertube::without_healing(lookup(it.clone()))).await;
+    answer.unwrap_or_else(|_| Err(Error::Other("no answer".into())))
+}
+
+/// A search nobody typed: with no account, so that it stays out of the account's search history,
+/// and with it when YouTube does not answer that. YouTube limits the anonymous ones by address,
+/// slowly: it can take many seconds to refuse each.
+pub async fn ask<T, F>(
+    anonymous: &InnerTube,
+    account: Option<&InnerTube>,
+    search: impl Fn(InnerTube) -> F,
+) -> Result<T, Error>
+where
+    F: Future<Output = Result<T, Error>>,
+{
+    let rest = if account.is_some() { REFUSED_FOR } else { REST };
+    let mut answer = Err(Error::Other("YouTube refused a search a moment ago".into()));
+    if !refused_within(rest) {
+        answer = within(ANONYMOUS_WAIT, anonymous, &search).await;
+        if let Err(e) = &answer {
+            tracing::warn!(error = %e, account = account.is_some(), "an anonymous search was refused");
+            refuse();
         }
     }
-    within(LOOKUP_WAIT, account).await
+    match account {
+        Some(account) if answer.is_err() => within(LOOKUP_WAIT, account, search).await,
+        _ => answer,
+    }
 }
 
 /// The app's language and the computer's country: "rock de los 80" in English finds other lists, and
