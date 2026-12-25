@@ -151,9 +151,9 @@
 	const src = $derived(srcs[attempt]);
 	const imgFailed = () => attempt++;
 
-	// New layout: the cover lights the room, a wash baked from it, a mesh off its colour, and a
-	// glow behind the picture. Shared with theater mode (`artroom.svelte.ts`). Idle in the original
-	// layout, which blurs the 120px cover live instead.
+	// New layout: the cover lights the room it dissolves into, a wash baked from it and a mesh off its
+	// colour. Shared with theater mode (`artroom.svelte.ts`). Idle in the original layout, which blurs
+	// the 120px cover live instead.
 	const room = artRoom(() => stage);
 
 	// New layout: a video's width, from the height the title block leaves. The cap stops it drifting
