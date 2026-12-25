@@ -1334,7 +1334,7 @@
 							class="mb-7 rounded-xl border bg-gradient-to-br from-primary/8 to-transparent px-4 py-4"
 						>
 							<div class="flex items-center gap-2">
-								<span class="font-heading text-lg font-bold">Aura</span>
+								<span class="font-heading text-lg font-bold">Aura Hi-Res</span>
 								{#if version}
 									<span
 										class="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary"
@@ -1349,7 +1349,7 @@
 							<!-- Legal notice (GPL-3.0 §5a, §5d): the author of this version and the program it
 							     modifies. A proper notice, so it is the same in every language. -->
 							<p class="mt-2 text-xs text-muted-foreground" data-testid="about-legal">
-								Aura © 2026 hck0n3. Basado en Limusic —
+								Aura Hi-Res © 2026 hck0n3. Basado en Limusic —
 								<button
 									type="button"
 									class="cursor-pointer underline underline-offset-2 hover:text-foreground"

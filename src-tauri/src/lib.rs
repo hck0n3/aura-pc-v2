@@ -783,7 +783,7 @@ fn webview2_failed() -> ! {
          To repair it: open Settings > Apps > Installed apps, find \"Microsoft Edge WebView2 \
          Runtime\", choose Modify, then Repair. Then start Aura again.",
     );
-    unsafe { MessageBoxW(None, &text, &HSTRING::from("Aura"), MB_OK | MB_ICONERROR) };
+    unsafe { MessageBoxW(None, &text, &HSTRING::from("Aura Hi-Res"), MB_OK | MB_ICONERROR) };
     fatal("the main window's WebView2 did not start", "see the WebView2 error above")
 }
 

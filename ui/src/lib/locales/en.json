@@ -1358,7 +1358,7 @@
 			"zoom_in": "Zoom in",
 			"zoom_out": "Zoom out",
 			"reset_zoom": "Reset zoom",
-			"quit_app": "Quit Aura",
+			"quit_app": "Quit Aura Hi-Res",
 			"show_this_list": "Show this list"
 		},
 		"tempo_pitch": {
@@ -2048,7 +2048,7 @@
 	"license": {
 		"activated": "Aura license activated on this computer.",
 		"sign_in_failed": "Your phone's Google session could not be confirmed. Sign in from the account menu.",
-		"first_run_title": "Welcome to Aura",
+		"first_run_title": "Welcome to Aura Hi-Res",
 		"first_run_body": "Use the license you already have in Aura on your phone or TV, or try it free for 3 days.",
 		"demo_expired_title": "Your trial has ended",
 		"demo_expired_body": "The 3-day trial is over. To keep using Aura you need a subscription. If you already have one, activate it here.",
