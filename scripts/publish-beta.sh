@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
 # Publish the current branch as a beta that Aura installs by itself.
 #
-# Starts the Linux and Windows builds for a public prerelease of the version in
-# src-tauri/tauri.conf.json. When both are attached, the workflows move the `beta` pointer, and
-# installs with "Beta versions" on are offered it. Nothing is ever marked Latest, so nobody else is.
-#
-# The owner creates the prerelease in the browser: Claude's sessions are not allowed to create
-# releases. While one is missing, this prints links with the form already filled in. Run it again
-# once they are published.
+# The Linux build creates a public prerelease for the version in src-tauri/tauri.conf.json, then it
+# and the Windows build attach their files. When both are there, the workflows move the `beta`
+# pointer, and installs with "Beta versions" on are offered it. Nothing is ever marked Latest, so
+# nobody else is.
 #
 # Needs no signing key and no main branch, unlike scripts/release.sh: the key stays in the repo
 # secrets and the builds run from this branch. Only REST calls, so it works with any gh token.
 #
-# The owner decides when a beta is published. Running this is publishing.
+# The owner decides when a beta is published. Running this with --yes is publishing.
 #
-# Usage:  scripts/publish-beta.sh notes.md [--yes]     without --yes it checks, and prints the links if needed
+# Usage:  scripts/publish-beta.sh notes.md [--yes]     without --yes it only checks
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REPO="hck0n3/aura-pc-v2"
@@ -41,35 +38,22 @@ TOP="$( (echo "$TAGS"; echo "$TAG") | rank | sort -V | tail -1)"
 [ "$TOP" = "$VERSION" ] || die "$VERSION is not above ${TOP%-zz}, so nobody would be offered it"
 
 echo "beta $TAG from $BRANCH ($SHA)"
-link() { # link <tag> <target> <title> <body>
-  jq -rn --arg r "$REPO" --arg t "$1" --arg b "$2" --arg n "$3" --arg d "$4" \
-    '"https://github.com/\($r)/releases/new?prerelease=1&tag=\($t|@uri)&target=\($b|@uri)&title=\($n|@uri)&body=\($d|@uri)"'
+# The pointer installs read (BETA_MANIFEST in commands.rs). Made once by the owner, filled by the builds.
+grep -qx beta <<<"$TAGS" || die "there is no prerelease tagged beta (RELEASING.md §8)"
+if grep -qxF "$TAG" <<<"$TAGS"; then
+  die "$TAG already exists. Bump the version, or start a failed build again by hand"
+fi
+[ "${2:-}" = "--yes" ] || { echo "checks passed; add --yes to publish"; exit 0; }
+
+start() { # start <workflow> <more inputs as JSON>
+  jq -n --arg r "$BRANCH" --arg t "$TAG" --argjson more "$2" '{ref: $r, inputs: ({tag: $t} + $more)}' \
+    | gh api -X POST "repos/$REPO/actions/workflows/$1-release.yml/dispatches" --input -
+  echo "started $1-release.yml"
 }
-MISSING=0
-# The pointer installs read (BETA_MANIFEST in commands.rs). Made once, the workflows fill it.
-if ! grep -qx beta <<<"$TAGS"; then
-  MISSING=1
-  echo "the owner has to publish the beta channel, only once:"
-  link beta main "Beta channel" "Holds the file Aura reads to find the newest beta. Nothing to download here."
-fi
-if ! grep -qxF "$TAG" <<<"$TAGS"; then
-  MISSING=1
-  echo "the owner has to publish $TAG (nobody may push to $BRANCH until then):"
-  link "$TAG" "$BRANCH" "$TAG" "$(cat "$NOTES_FILE")"
-fi
-[ "$MISSING" = 0 ] || { echo "nothing started; run this again once they are published"; exit 0; }
-
-# A person filled in that form, so check what came out of it.
-for t in beta "$TAG"; do
-  [ "$(gh api "repos/$REPO/releases/tags/$t" --jq '.prerelease and (.draft | not)')" = true ] \
-    || die "$t is not marked as a prerelease"
+start linux "$(jq -n --arg c "$SHA" --rawfile n "$NOTES_FILE" '{beta_commit: $c, notes: $n}')"
+# Windows builds from the tag, which the Linux run makes in its first seconds.
+for _ in $(seq 30); do
+  sleep 10
+  [ "$(gh api "repos/$REPO/commits/$TAG" --jq .sha 2>/dev/null)" = "$SHA" ] && { start windows '{}'; exit 0; }
 done
-[ "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)" = "$SHA" ] || die "$TAG does not point at $SHA"
-[ "$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets | length')" = 0 ] \
-  || die "$TAG already has files. Bump the version, or start a failed build again by hand"
-[ "${2:-}" = "--yes" ] || { echo "checks passed; add --yes to start the builds"; exit 0; }
-
-for w in linux windows; do
-  gh api -X POST "repos/$REPO/actions/workflows/$w-release.yml/dispatches" -f ref="$BRANCH" -f "inputs[tag]=$TAG"
-  echo "started $w-release.yml"
-done
+die "$TAG did not appear in five minutes: see the Linux run, then start windows-release.yml by hand with tag=$TAG"

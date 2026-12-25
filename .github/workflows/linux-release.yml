@@ -56,9 +56,19 @@ on:
         required: false
         default: false
         type: boolean
+      beta_commit:
+        description: Create the tag as a beta's prerelease on this commit first (scripts/publish-beta.sh)
+        required: false
+        default: ""
+        type: string
+      notes:
+        description: What that prerelease says, in Markdown
+        required: false
+        default: ""
+        type: string
 
 permissions:
-  contents: write # upload assets onto the release
+  contents: write # create a beta's prerelease, upload assets onto the release
 
 # Per-workflow, NOT shared with windows-release.yml any more: the two now run in parallel, and the
 # only thing they contend for is latest.json, which the upload step merges with a read-back retry.
@@ -90,6 +100,39 @@ jobs:
           TAG="${{ inputs.tag }}"
           [ -n "$TAG" ] || { echo "::error::no tag to build for"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      # How Aura for Android publishes its betas too (gradle.yml, `beta_tag`). Betas only, never
+      # Latest, so nobody gets one without having asked for them: a release for everyone is still
+      # made by the owner. Only the owner's account may start this.
+      - name: Create the beta's prerelease
+        if: ${{ inputs.beta_commit != '' && !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+          COMMIT: ${{ inputs.beta_commit }}
+          NOTES: ${{ inputs.notes }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$*"; exit 1; }
+          [ "$ACTOR" = "$GITHUB_REPOSITORY_OWNER" ] || stop "only the owner publishes betas, not $ACTOR"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || stop "$TAG is not a beta"
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || stop "beta_commit is not a full commit SHA"
+          [ -n "$NOTES" ] || stop "a beta needs notes"
+          VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$COMMIT" \
+            -H "Accept: application/vnd.github.raw" | jq -r .version)"
+          [ "v$VERSION" = "$TAG" ] || stop "the app at $COMMIT is $VERSION, not $TAG"
+          # A failed run started again finds the one it made.
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
+            jq -n --arg t "$TAG" --arg c "$COMMIT" --arg b "$NOTES" \
+              '{tag_name: $t, target_commitish: $c, name: $t, body: $b, prerelease: true, make_latest: "false"}' \
+              | gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input - --jq '"created " + .html_url'
+          fi
+          for _ in 1 2 3 4 5 6; do
+            SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null)" && break
+            sleep 5
+          done
+          [ "${SHA:-}" = "$COMMIT" ] || stop "$TAG points at ${SHA:-nothing}, not $COMMIT"
 
       # Actions are pinned to commit SHAs, not tags: `@v4` and `@v2` are mutable, and
       # `dtolnay/rust-toolchain@stable` is a *branch*. This job holds TAURI_SIGNING_PRIVATE_KEY and
