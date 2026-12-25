@@ -46,10 +46,12 @@
 		updateState,
 		availableMessage,
 		checkForUpdatesInteractive,
+		installLabel,
 		installUpdate,
 		openDownloadPage,
 		recheckForUpdates
 	} from '$lib/updater.svelte';
+	import { followsBeta } from '$lib/version';
 	import { getVersion } from '@tauri-apps/api/app';
 	import { isGuest } from '$lib/guest';
 	import { t, tEn, setLocale, currentLocale, LOCALES, type TranslationKey } from '$lib/i18n.svelte';
@@ -421,7 +423,7 @@
 	// Off by default: shuffle keeps what was added with Add to queue behind the playlist (#369).
 	const shuffleWholeOn = $derived(settings.shuffle_whole_queue === 'true');
 	const updateBannerOn = $derived(settings.update_banner !== 'false');
-	const betaOn = $derived(settings.update_channel === 'beta');
+	const betaOn = $derived(followsBeta(settings.update_channel, version));
 	const trayOn = $derived(settings.close_to_tray !== 'false');
 	const trackNotificationsOn = $derived(settings.track_notifications === 'true');
 	const trackNotificationsFocusedOn = $derived(settings.track_notifications_focused === 'true');
@@ -1728,7 +1730,7 @@
 		<Button size="sm" onclick={openDownloadPage}>{t('settings.about.download_page')}</Button>
 	{:else if updateState.available}
 		<Button size="sm" onclick={installUpdate} disabled={updateState.installing}>
-			{updateState.installing ? t('common.loading') : t('settings.about.install_update')}
+			{installLabel()}
 		</Button>
 	{:else}
 		<Button variant="outline" size="sm" onclick={checkUpdates} disabled={updateState.checking}>

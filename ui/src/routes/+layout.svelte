@@ -81,6 +81,7 @@
 		installUpdate,
 		openDownloadPage,
 		checkForUpdatesQuiet,
+		installLabel,
 		QUIET_INTERVAL_MS
 	} from '$lib/updater.svelte';
 
@@ -491,7 +492,8 @@
 		</div>
 	{/if}
 
-	{#if updateState.available}
+	<!-- Settings > About has the same button, and the banner would sit on top of the dialog. -->
+	{#if updateState.available && !ui.settingsOpen}
 		<div
 			transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
 			class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-[100] flex justify-center px-4"
@@ -502,7 +504,7 @@
 				<span class="min-w-0">{availableMessage(updateState.available)}</span>
 				{#if updateState.canInstall}
 					<Button size="sm" class="shrink-0" onclick={installUpdate} disabled={updateState.installing}>
-						{updateState.installing ? t('common.loading') : t('settings.about.install_update')}
+						{installLabel()}
 					</Button>
 				{:else}
 					<!-- Packaged build (.rpm, AUR): the updater can only rewrite an AppImage, so send them

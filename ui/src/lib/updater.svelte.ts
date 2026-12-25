@@ -7,8 +7,15 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { toast } from './player.svelte';
 import { t } from './i18n.svelte';
 import { friendlyNetError } from './neterr';
-import { canSelfUpdate, checkBetaUpdate, getSettings, openExternal, releaseNotes } from './api';
-import { isNewer, isPrerelease } from './version';
+import {
+	canSelfUpdate,
+	checkBetaUpdate,
+	getSettings,
+	openExternal,
+	releaseNotes,
+	setSetting
+} from './api';
+import { followsBeta, isNewer, isPrerelease } from './version';
 import { getVersion } from '@tauri-apps/api/app';
 import { updatesConfigured } from './updatekey';
 
@@ -23,7 +30,8 @@ export const updateState = $state({
 	available: null as { version: string; rollback: boolean } | null,
 	canInstall: true, // false on packaged Linux builds; always resolved before `available` is set
 	checking: false, // Settings "Check for updates" is in flight
-	installing: false // downloading/installing the update
+	installing: false, // downloading/installing the update
+	percent: null as number | null // how much of it is downloaded; null until the size is known
 });
 
 // The resolved handle to download; kept out of reactive state (it's not serializable/renderable).
@@ -31,8 +39,11 @@ let pending: Update | null = null;
 
 async function look(): Promise<boolean> {
 	let u: Update | null;
-	const beta = (await getSettings()).update_channel === 'beta';
 	const current = await getVersion();
+	const channel = (await getSettings()).update_channel;
+	const beta = followsBeta(channel, current);
+	// Written down, or the switch would turn itself off the day this install lands on a release.
+	if (beta && !channel) await setSetting('update_channel', 'beta').catch(() => {});
 	try {
 		if (beta) {
 			// The beta pointer, through the same plugin: see `check_beta_update` in commands.rs.
@@ -148,6 +159,14 @@ export async function checkForUpdatesInteractive(): Promise<{ message: string; e
 	}
 }
 
+/** The install button's label. The Windows installer is over 300 MB, so it counts. */
+export function installLabel(): string {
+	if (!updateState.installing) return t('settings.about.install_update');
+	if (updateState.percent === null) return t('common.loading');
+	if (updateState.percent >= 100) return t('settings.about.installing_update');
+	return t('settings.about.downloading_update', { percent: String(updateState.percent) });
+}
+
 /** Send a packaged build to the releases page. Their package manager does the actual updating; all
  *  the app can do is say a new version exists and get out of the way. */
 export function openDownloadPage() {
@@ -158,6 +177,7 @@ export function openDownloadPage() {
 export async function installUpdate() {
 	if (!pending) return;
 	updateState.installing = true;
+	updateState.percent = null;
 	try {
 		// Re-read the manifest first. A banner can sit on screen for hours, and an installer replaced
 		// in place since then no longer matches the signature it was offered with, so the plugin
@@ -173,7 +193,14 @@ export async function installUpdate() {
 			updateState.installing = false;
 			return;
 		}
-		await pending.downloadAndInstall();
+		let total = 0;
+		let got = 0;
+		await pending.downloadAndInstall((e) => {
+			if (e.event === 'Started') total = e.data.contentLength ?? 0;
+			else if (e.event === 'Progress') got += e.data.chunkLength;
+			else got = total;
+			if (total) updateState.percent = Math.min(100, Math.floor((got * 100) / total));
+		});
 		await relaunch();
 	} catch (e) {
 		toast.error(t('toasts.update_failed', { error: String(e) }));

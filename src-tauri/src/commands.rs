@@ -3583,7 +3583,8 @@ pub async fn release_notes() -> Result<Vec<ReleaseNote>, String> {
         .map_err(|e| e.to_string())?;
     let notes: Vec<ReleaseNote> = releases
         .into_iter()
-        .filter(|r| !r.draft && !r.prerelease)
+        // Only app versions: `deps` is a release too, and holds the DLL Windows builds are linked with.
+        .filter(|r| !r.draft && !r.prerelease && r.tag_name.starts_with('v'))
         .map(|r| ReleaseNote {
             version: r.tag_name.trim_start_matches('v').to_string(),
             date: r
