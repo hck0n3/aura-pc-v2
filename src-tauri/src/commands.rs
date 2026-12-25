@@ -113,11 +113,14 @@ pub async fn search_all(
     Ok(search_memory::results(&state.db, &query, found.map_err(|e| e.to_string())?))
 }
 
-/// Typeahead completions + a few matching rows, signed in (see `InnerTube::search_suggestions`).
+/// Typeahead completions + a few matching rows (see `lookup::while_typing`).
 #[tauri::command]
 pub async fn search_suggestions(state: St<'_>, query: String) -> Result<SearchSuggestions, String> {
     let client = metadata_client(&state)?;
-    let found = state.it.search_suggestions(client, &query).await;
+    let found = crate::lookup::while_typing(&state.it, client, &state.db, &query).await;
+    if let Err(e) = &found {
+        tracing::warn!(error = %e, "no search suggestions");
+    }
     Ok(search_memory::suggestions(&state.db, &query, found.map_err(|e| e.to_string())?))
 }
 

@@ -26,6 +26,7 @@ import {
 	mergeSaved,
 	noteRecent,
 	noteSearch,
+	searchesLike,
 	MAX_SEARCHES,
 	orderLibrary,
 	placePick,
@@ -407,6 +408,13 @@ const range = (n: number, prefix: string) => Array.from({ length: n }, (_, i) =>
 }
 
 // --- recent searches ------------------------------------------------------------------------------
+{
+	const p = empty();
+	for (const q of ['Canción del mar', 'mar adentro', 'amar', 'mar']) noteSearch(p, q);
+	ok(searchesLike(p, 'MAR').join() === 'mar adentro,Canción del mar', 'any word may start it');
+	ok(searchesLike(p, 'cancion d').join() === 'Canción del mar', 'accents do not matter');
+	ok(searchesLike(p, 'mar', 1).length === 1 && !searchesLike(p, ' ').length, 'as many as asked');
+}
 const qs = (x: { searches: { q: string }[] }) => x.searches.map((s) => s.q).join();
 {
 	const p = empty();

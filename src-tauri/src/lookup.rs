@@ -3,7 +3,8 @@
 use std::future::Future;
 use std::sync::Mutex;
 
-use innertube::{Error, InnerTube, Locale};
+use innertube::models::browse::SearchSuggestions;
+use innertube::{Error, InnerTube, Locale, YouTubeClient};
 use tokio::time::{timeout, Duration, Instant};
 
 use crate::db::Db;
@@ -13,6 +14,16 @@ pub const ANONYMOUS_WAIT: Duration = Duration::from_secs(4);
 const LOOKUP_WAIT: Duration = Duration::from_secs(9);
 /// How long the anonymous lookups are left alone after one was refused.
 const REFUSED_FOR: Duration = Duration::from_secs(30 * 60);
+
+/// What YouTube offers while a search is typed.
+pub async fn while_typing(
+    it: &InnerTube,
+    client: &YouTubeClient,
+    db: &Db,
+    text: &str,
+) -> Result<SearchSuggestions, Error> {
+    it.suggestions_while_typing(client, text, locale(db)).await
+}
 
 /// One lookup: with no account, so that it stays out of the account's search history, and with it
 /// when YouTube does not answer that. YouTube limits the anonymous ones by address, slowly: it can

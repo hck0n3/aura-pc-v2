@@ -1,7 +1,7 @@
 <script lang="ts">
-	// The search field plus its typeahead: type, wait 300ms, get YouTube's own suggestions under the
-	// input, a few matching songs / artists / albums and then query completions. Same request and
-	// same rows as the Ctrl+K palette (CommandPalette).
+	// The search field plus its typeahead: a few matching songs / artists / albums under the input and
+	// then query completions, from the first letter (typeahead.svelte.ts). Same rows as the Ctrl+K
+	// palette (CommandPalette).
 	//
 	// Must live inside a <form>: Enter with nothing highlighted, and the "All results" row, fall
 	// through to that form's onsubmit, which is where each caller decides what a full search means
@@ -13,11 +13,12 @@
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import ItemMenu from './ItemMenu.svelte';
-	import { searchSuggestions, type BrowseItem, type SearchSuggestions } from '$lib/api';
+	import type { BrowseItem } from '$lib/api';
 	import { learnFromSearch, openItem, rowMeta } from '$lib/browse';
 	import { MOD } from '$lib/shortcuts';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
+	import { Typeahead } from '$lib/typeahead.svelte';
 	import { t } from '$lib/i18n.svelte';
 
 	let {
@@ -36,61 +37,39 @@
 		onpick?: () => void;
 	} = $props();
 
+	const found = new Typeahead();
+	const items = $derived(found.items);
+	const queries = $derived(found.queries);
 	let open = $state(false);
-	let items = $state<BrowseItem[]>([]);
-	let queries = $state<SearchSuggestions['queries']>([]);
-	let loading = $state(false);
 	// Arrow-key row, items first and then queries. -1 = none, so Enter submits the form. The mouse
 	// never sets it.
 	let active = $state(-1);
-	let loadedFor = ''; // query `items` belongs to, so a stale response can't land
 	// The row the right-click menu belongs to: whatever the pointer last entered. It lives outside
 	// the panel and outlives it, because taking a menu action moves focus and closes the panel, and
 	// a menu unmounted mid-click is a menu that does nothing.
 	let ctxItem = $state<BrowseItem | null>(null);
-	let debounce: ReturnType<typeof setTimeout> | undefined;
 	let root: HTMLDivElement;
 
-	async function load(q: string) {
-		loadedFor = q;
+	$effect(() => {
+		// A row that moved is not the one the arrows were on.
+		void [items, queries];
 		active = -1;
-		loading = true;
-		try {
-			const next = await searchSuggestions(q);
-			if (loadedFor === q) ({ items, queries } = next);
-		} catch {
-			if (loadedFor === q) [items, queries] = [[], []];
-		} finally {
-			if (loadedFor === q) loading = false;
-		}
-	}
+	});
 
 	// Reads the element, not `value`: the binding lands on this same event and the order of the two
 	// listeners is not ours to assume.
-	function onType(e: Event & { currentTarget: HTMLInputElement }) {
-		clearTimeout(debounce);
-		const q = e.currentTarget.value.trim();
-		if (q.length < 2) {
-			close();
-			return;
-		}
-		open = true;
-		if (q !== loadedFor) {
-			// Loading starts now, not when the timer fires: otherwise the empty panel reads as
-			// "no results" for the whole debounce, on every query.
-			[items, queries] = [[], []];
-			loading = true;
-		}
-		debounce = setTimeout(() => load(q), 300);
+	function offer(input: HTMLInputElement) {
+		found.type(input.value);
+		open = !!input.value.trim();
 	}
 
 	// Deliberately no reopen-on-focus: rows preventDefault on mousedown, so the input keeps focus
 	// after a row is taken, and the focus the window restores on regaining it would repaint the panel
-	// over whatever is on screen by then, the now-playing view included (#124). Typing reopens it.
+	// over whatever is on screen by then, the now-playing view included (#124). Typing or clicking in
+	// the field reopens it.
 	function close() {
-		clearTimeout(debounce);
+		found.clear();
 		open = false;
-		loading = false;
 		active = -1;
 	}
 
@@ -151,7 +130,8 @@
 		role="combobox"
 		aria-expanded={open}
 		aria-controls="search-suggest"
-		oninput={onType}
+		oninput={(e: Event & { currentTarget: HTMLInputElement }) => offer(e.currentTarget)}
+		onclick={(e: MouseEvent & { currentTarget: HTMLInputElement }) => offer(e.currentTarget)}
 		onkeydown={onKeydown}
 	/>
 	<!-- Advertises the palette, which searches the same thing from anywhere in the app
@@ -171,7 +151,7 @@
 			aria-label={t('a11y.search_preview')}
 			class="absolute top-full z-50 mt-2 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150 {panelClass}"
 		>
-			{#if loading && !items.length && !queries.length}
+			{#if found.loading && !items.length && !queries.length}
 				{#each Array(4) as _, i (i)}
 					<div class="flex items-center gap-3 px-3 py-2">
 						<Skeleton class="h-10 w-10 shrink-0 rounded-md" />

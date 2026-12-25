@@ -19,9 +19,12 @@ const SEEDED: &str = "search_memory_seeded";
 
 type St<'a> = State<'a, std::sync::Arc<crate::state::AppState>>;
 
+fn hidden_names(db: &Db) -> HashSet<String> {
+    blocked::list(db).iter().map(|b| aura_reco::types::key(&b.name)).collect()
+}
+
 pub fn learned(db: &Db) -> Learned {
-    let hidden: HashSet<String> = blocked::list(db).into_iter().map(|b| b.name).collect();
-    Learned::read(&db.reco(STORE), &taste::dislikes(db), &hidden, now_ms())
+    Learned::read(&db.reco(STORE), &taste::dislikes(db), &hidden_names(db), now_ms())
 }
 
 fn found(card: &BrowseItem) -> Found {
@@ -72,10 +75,23 @@ pub fn suggestions(db: &Db, query: &str, mut r: SearchSuggestions) -> SearchSugg
         .into_iter()
         .map(|text| QuerySuggestion { history: own.contains(&text) || past.contains(&text), text })
         .collect();
+    // A search made on purpose shows everyone; what is offered while typing leaves out the artists
+    // the listener asked not to hear.
+    let (disliked, hidden) = (taste::dislikes(db), hidden_names(db));
+    r.items.retain(|card| {
+        let by = about(card).artists;
+        !by.iter().any(|a| disliked.hides_artist(&hidden, a.id.as_deref(), Some(&a.name)))
+    });
     r.items = lifted(&learned, query, r.items, found);
     let looked = r.items.clone();
     promoted(&learned, query, &looked, &mut r.items);
     r
+}
+
+/// How a half-written search probably ends, from what was searched here: nothing to wait for.
+#[tauri::command]
+pub fn search_predictions(state: St<'_>, query: String) -> SearchSuggestions {
+    suggestions(&state.db, &query, SearchSuggestions::default())
 }
 
 #[tauri::command]
@@ -152,5 +168,20 @@ mod tests {
         let texts = suggestions(&db, "graci", asked).queries;
         assert!(texts[0].history && texts[0].text == "gracias a la vida");
         assert_eq!(texts.len(), 2);
+
+        let before_youtube = suggestions(&db, "graci", SearchSuggestions::default()).queries;
+        assert_eq!(before_youtube.len(), 1);
+    }
+
+    #[test]
+    fn a_hidden_artist_is_not_suggested() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        blocked::block(&db, blocked::BlockedArtist { id: None, name: "Otro".into() });
+        let mut unlinked = song("a", "Gracias", "Otro");
+        unlinked.artist_runs = Vec::new();
+        let items = vec![unlinked, song("b", "Gracias", "Marcos Witt")];
+        let asked = SearchSuggestions { items, ..SearchSuggestions::default() };
+        let left = suggestions(&db, "graci", asked).items;
+        assert_eq!(left.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["b"]);
     }
 }

@@ -26,6 +26,7 @@ use super::targets::{self, Aim};
 use super::youtube::{song_of, YouTube};
 use crate::commands::playlist_row;
 use crate::db::{now_secs, Db};
+use crate::lookup;
 use crate::state::AppState;
 
 /// Sent with the whole [`View`] on every change.
@@ -647,7 +648,7 @@ pub async fn suggest(state: &Arc<AppState>, text: &str, picked: &str) -> Vec<Sug
         return Vec::new();
     };
     for name in &names {
-        let found = state.it.search_suggestions(client, &name.text).await;
+        let found = lookup::while_typing(&state.it, client, &state.db, &name.text).await;
         let cards = found.map(|f| f.items).unwrap_or_default().into_iter();
         let cards = cards.filter(|c| matches!(c.kind, "artist" | "song"));
         let cards = cards.map(|c| (named_by(&c), c)).filter(|(song, _)| !taste.hides(song));
