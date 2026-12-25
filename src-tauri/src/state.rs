@@ -1634,6 +1634,8 @@ impl AppState {
             // Unplayed manual adds survive a context switch (Spotify semantics): they follow the
             // new track, ahead of its radio (hydration appends behind them).
             let mut carried = upcoming_queued(&q.items, q.current);
+            // Except this very song, which is about to be heard.
+            carried.retain(|i| i.video_id != video_id);
             // Both of these read what `keep_context` is about to take, so they go before it.
             let shuffled = q.shuffle_orig.is_some();
             q.keep_context(position);

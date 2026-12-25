@@ -81,7 +81,11 @@ pub fn judge_with_fallback(check: &Check, songs: &[Song], target: usize) -> Outc
         }
         outcomes.push(o);
     }
-    if styled {
+    // Worship is told from other Christian music by few titles ("Mi día" says nothing), and every
+    // song of a Christian request is checked for its faith after this. Two songs would be no answer.
+    let worship = check.intent.christian
+        && check.intent.styles.iter().all(|s| s == genre_lane::STYLE_WORSHIP);
+    if styled && !worship {
         let best = outcomes.iter().map(|o| o.confirmed.len()).max().unwrap_or(0);
         if let Some(o) = outcomes.iter().find(|o| best > 0 && o.confirmed.len() == best) {
             return only_confirmed(o);
@@ -166,4 +170,40 @@ pub fn judge(check: &Check, songs: &[Song], min_matches: usize, popularity: Popu
     out.confirmed = sure.map(|(id, _)| id.clone()).collect();
     out.kept = select(&kept, &verdicts, min_matches, min_matches);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::request::intent;
+    use crate::request::song::Artist;
+
+    fn kept(prompt: &str) -> usize {
+        let song = |id: &str, title: &str| Song {
+            id: id.into(),
+            title: title.into(),
+            artists: vec![Artist { name: "Alguien".into(), id: None }],
+            ..Song::default()
+        };
+        let songs = [
+            song("1", "Alabanza y adoración"),
+            song("2", "Mi día"),
+            song("3", "Que sería de mí"),
+            song("4", "Al taller del maestro"),
+        ];
+        let none = HashSet::new();
+        let check = Check {
+            intent: &intent::parse(prompt, 2026),
+            verified: &none,
+            protected: &none,
+            knowledge: &Knowledge::default(),
+            said: &Said::default(),
+        };
+        judge_with_fallback(&check, &songs, 6).kept.len()
+    }
+
+    #[test]
+    fn worship_is_not_only_what_says_so() {
+        assert_eq!(kept("alabanza para empezar el día"), 4);
+    }
 }

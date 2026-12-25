@@ -274,6 +274,31 @@ pub(crate) fn is_explicit(node: &Value) -> bool {
     )
 }
 
+/// The names in an artist line that links none of them. YouTube joins the last two in the language
+/// it answers in ("Bad Bunny y Chencho Corleone"), so a duo that is written with that word
+/// ("Wisin y Yandel") comes apart too.
+pub fn split_artists(line: &str) -> Vec<&str> {
+    line.split([',', '&', '•'])
+        .flat_map(|part| part.split(" y "))
+        .flat_map(|part| part.split(" and "))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+impl SongItem {
+    /// Who the song credits, in order. The linked names are the real artists; the text between
+    /// them only joins them.
+    pub fn artist_names(&self) -> Vec<&str> {
+        let linked = self.artist_runs.iter().filter(|r| r.id.is_some()).map(|r| r.text.trim());
+        let linked: Vec<&str> = linked.filter(|name| !name.is_empty()).collect();
+        if linked.is_empty() {
+            return split_artists(&self.artists);
+        }
+        linked
+    }
+}
+
 /// One run of an artist line: the literal text plus its channel browseId when it links one
 /// (separators like " & " carry no id).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -2286,5 +2311,27 @@ mod tests {
             .added_by,
             None
         );
+    }
+
+    #[test]
+    fn the_word_that_joins_two_artists_is_not_part_of_a_name() {
+        let line = "Bad Bunny y Chencho Corleone";
+        let song = SongItem { artists: line.into(), ..SongItem::default() };
+        assert_eq!(song.artist_names(), ["Bad Bunny", "Chencho Corleone"]);
+        assert_eq!(split_artists("A, B & C"), ["A", "B", "C"]);
+        assert_eq!(split_artists("Yandel"), ["Yandel"]);
+        // The links know that this one is a single artist.
+        let run =
+            |text: &str, id: Option<&str>| ArtistRun { text: text.into(), id: id.map(Into::into) };
+        let linked = SongItem {
+            artists: "Jowell y Randy y Ozuna".into(),
+            artist_runs: vec![
+                run("Jowell y Randy", Some("UC1")),
+                run(" y ", None),
+                run("Ozuna", Some("UC2")),
+            ],
+            ..SongItem::default()
+        };
+        assert_eq!(linked.artist_names(), ["Jowell y Randy", "Ozuna"]);
     }
 }

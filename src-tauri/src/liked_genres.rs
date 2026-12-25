@@ -11,7 +11,11 @@ use tauri::State;
 
 use crate::blocked;
 use crate::db::Db;
+use crate::request::youtube::YouTube;
 use crate::state::AppState;
+
+/// How many artists of one genre are looked up.
+const ARTISTS_EACH: usize = 10;
 
 pub const SETTING: &str = "onboarding_genres";
 
@@ -53,18 +57,41 @@ pub async fn artists_of_genres(
     state: St<'_>,
     genres: Vec<String>,
 ) -> Result<Vec<BrowseItem>, String> {
-    let client = state.clients.get(innertube::METADATA_CLIENT).ok_or("metadata client missing")?;
+    let youtube = &YouTube::of(&state);
     let searches = rules::artist_searches(&genres);
-    let found =
-        join_all(searches.iter().map(|s| state.it.search_cards(client, s, "artists"))).await;
-    if !found.is_empty() && found.iter().all(Result::is_err) {
+    let lists = join_all(searches.iter().map(|s| artists_in(youtube, s))).await;
+    let mut artists = rules::interleave(&lists, |a| &a.id);
+    if artists.is_empty() && youtube.unreachable() {
         return Err("no artists".into());
     }
-    let lists: Vec<Vec<BrowseItem>> = found.into_iter().map(Result::unwrap_or_default).collect();
-    let mut artists = rules::interleave(&lists, |a| &a.id);
     let hidden = blocked::list(&state.db);
     artists.retain(|a| !hidden.iter().any(|b| b.name.eq_ignore_ascii_case(&a.title)));
     Ok(artists)
+}
+
+/// Who sings most in YouTube Music's own playlist of the genre; without one, who is called like it.
+async fn artists_in(youtube: &YouTube, search: &str) -> Vec<BrowseItem> {
+    let lists = youtube.featured(rules::playlist_search(search)).await;
+    let holiday = |title: &str| {
+        let title = title.to_lowercase();
+        title.contains("navid") || title.contains("christmas")
+    };
+    let mut credits = Vec::new();
+    if let Some(list) = lists.iter().find(|l| !holiday(&l.title)) {
+        for song in youtube.playlist(&list.id).await.unwrap_or_default() {
+            credits.extend(song.artists.into_iter().filter_map(|a| Some((a.id?, a.name))));
+        }
+    }
+    let artists = rules::most_credited(credits).into_iter().take(ARTISTS_EACH);
+    // A song links its artists without their picture, which a search has.
+    let cards = artists.map(|(id, name)| async move {
+        youtube.artists(&name).await.into_iter().find(|card| card.id == id)
+    });
+    let cards: Vec<BrowseItem> = join_all(cards).await.into_iter().flatten().collect();
+    if cards.is_empty() {
+        return youtube.artists(search).await;
+    }
+    cards
 }
 
 /// Picked there. The account, when there is one, is told by the page's own way of saving.

@@ -26,6 +26,18 @@ const PREVIEW_SONGS: usize = 60;
 const PREVIEW_LOOKUPS: usize = 3;
 const CHIPS_OF_A_KIND: usize = 5;
 
+/// Whether someone who reads the app in this language can read the label: other people's playlists
+/// come with names in any script.
+fn readable(label: &str, locale: &str) -> bool {
+    const OTHER_SCRIPTS: [&str; 13] =
+        ["ar", "bg", "he", "ja", "ko", "ml", "ru", "si", "ta", "th", "uk", "zh", "hi"];
+    let language = locale.split(['_', '-']).next().unwrap_or_default();
+    OTHER_SCRIPTS.contains(&language)
+        || !label.chars().any(|c| c.is_alphabetic() && c > '\u{24F}')
+        || label.chars().filter(char::is_ascii_alphabetic).count() * 2
+            > label.chars().filter(|c| c.is_alphabetic()).count()
+}
+
 /// A mood of YouTube's Home page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mood {
@@ -140,8 +152,11 @@ impl SmartQueue {
                 return chips; // asked again the next time
             };
             let disliked = taste::dislikes(&self.db);
+            let locale = self.db.get_setting("locale").unwrap_or_default();
             let of = |list: Vec<innertube::RadioCard>, kind, hidden: &dyn Fn(&str) -> bool| {
-                let cards = list.into_iter().filter(|c| !hidden(&c.id)).take(CHIPS_OF_A_KIND);
+                let cards =
+                    list.into_iter().filter(|c| !hidden(&c.id) && readable(&c.title, &locale));
+                let cards = cards.take(CHIPS_OF_A_KIND);
                 cards
                     .map(|c| Chip { kind, label: c.title, radio: Some(c.radio) })
                     .collect::<Vec<_>>()
@@ -366,5 +381,20 @@ impl SmartQueue {
         st.fallback_landed = true;
         st.radio = None;
         st.empty_for = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::readable;
+
+    #[test]
+    fn a_radio_is_offered_in_a_script_the_listener_reads() {
+        assert!(readable("Música para correr", "es"));
+        assert!(readable("Los 90 ★", "es"));
+        assert!(readable("BTS 방탄소년단 best songs", "es"));
+        assert!(!readable("運動背景音樂", "es"));
+        assert!(!readable("اغاني مليار مشاهدة", "en"));
+        assert!(readable("運動背景音樂", "zh_Hant"));
     }
 }

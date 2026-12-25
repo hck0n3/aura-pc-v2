@@ -1,7 +1,8 @@
 //! Aura's AI, the same one the phone asks: a model behind Aura's own server, with no key and nothing
 //! about who asks.
 
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -9,6 +10,23 @@ const URL: &str = "https://round-math-d64e.toberto4000.workers.dev/ai";
 const MODEL: &str = "@cf/openai/gpt-oss-120b";
 const TRIES: u32 = 2;
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// How long it is left alone once it failed: its daily quota is used up, most of the time, and
+/// asking again only makes whoever asked wait.
+const REST: Duration = Duration::from_secs(10 * 60);
+
+static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn resting() -> bool {
+    let failed = *FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    failed.is_some_and(|at| at.elapsed() < REST)
+}
+
+/// It answered with this error, and not for the way it was asked.
+pub fn note_failure(status: reqwest::StatusCode) {
+    if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+}
 
 /// `read` turns the answer into what is wanted, or `None` when it does not hold it.
 pub async fn ask_for<T>(
@@ -17,6 +35,9 @@ pub async fn ask_for<T>(
     max_tokens: u32,
     read: impl Fn(&str) -> Option<T>,
 ) -> Result<T, String> {
+    if resting() {
+        return Err("the AI failed a moment ago".into());
+    }
     let body = json!({
         "model": MODEL,
         "messages": [
@@ -49,6 +70,9 @@ pub async fn ask_for<T>(
             problem = format!("the AI answered HTTP {}", status.as_u16());
             if !(status.is_server_error() || matches!(status.as_u16(), 408 | 425 | 429)) {
                 return Err(problem);
+            }
+            if attempt == TRIES {
+                note_failure(status);
             }
             let after = answer.headers().get("retry-after");
             let after = after.and_then(|v| v.to_str().ok()?.parse().ok());

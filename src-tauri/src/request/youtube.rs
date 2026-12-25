@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use aura_reco::request::artist::{admits, same_name, Lock};
 use aura_reco::request::era::Range;
+use aura_reco::request::length;
 use aura_reco::request::song::{Artist, Song};
 use aura_reco::request::titles::pick_search_hit;
+use innertube::models::metadata::split_artists;
 use innertube::{BrowseItem, Clients, Error, InnerTube, Locale, SongItem, YouTubeClient};
 use tokio::time::{timeout, Duration, Instant};
 
@@ -31,6 +33,8 @@ pub struct YouTube {
     account: Option<InnerTube>,
     pub clients: Clients,
     pub db: Arc<Db>,
+    /// The request is for hours of music in one piece, so a recording that long may answer it.
+    pub long_too: bool,
     rows: Mutex<HashMap<String, SongItem>>,
     answered: AtomicBool,
     failed: AtomicBool,
@@ -57,6 +61,7 @@ impl YouTube {
             account: None,
             clients,
             db,
+            long_too: false,
             rows: Mutex::default(),
             answered: AtomicBool::new(false),
             failed: AtomicBool::new(false),
@@ -126,6 +131,7 @@ impl YouTube {
         items
             .into_iter()
             .filter(|i| !i.video_id.is_empty() && !i.is_episode)
+            .filter(|i| self.long_too || !length::is_compilation(secs(i)))
             .map(|item| {
                 let song = song_of(&item);
                 rows.entry(item.video_id.clone()).or_insert(item);
@@ -155,6 +161,21 @@ impl YouTube {
     async fn cards(&self, client: &YouTubeClient, query: &str, kind: &str) -> Vec<BrowseItem> {
         let found = self.ask(|it| async move { it.search_cards(client, query, kind).await }).await;
         found.unwrap_or_default()
+    }
+
+    /// The artists a search finds, as cards.
+    pub async fn artists(&self, query: &str) -> Vec<BrowseItem> {
+        let Some(client) = self.client() else { return Vec::new() };
+        let mut found = self.cards(client, query, "artists").await;
+        found.retain(|c| c.kind == "artist");
+        found
+    }
+
+    /// YouTube Music's own playlists.
+    pub async fn featured(&self, query: &str) -> Vec<List> {
+        let Some(client) = self.client() else { return Vec::new() };
+        let found = self.cards(client, query, "featured_playlists").await;
+        found.into_iter().filter_map(list_of).collect()
     }
 
     /// The first `each` of YouTube Music's own playlists, then of the ones people made.
@@ -340,6 +361,10 @@ fn year_in(subtitle: Option<&str>) -> Option<i32> {
     parts.filter(|p| p.len() == 4).find_map(|p| p.parse().ok())
 }
 
+fn secs(item: &SongItem) -> i64 {
+    item.duration.as_deref().map_or(0, crate::taste::seconds)
+}
+
 /// What joins two names in an artist line, and is no name.
 fn is_separator(run: &str) -> bool {
     matches!(run.trim(), "" | "," | "&" | "•" | "y" | "e" | "and" | "x" | "feat." | "ft.")
@@ -350,7 +375,7 @@ pub fn song_of(item: &SongItem) -> Song {
     let mut artists: Vec<Artist> =
         runs.map(|r| Artist { name: r.text.trim().into(), id: r.id.clone() }).collect();
     if artists.is_empty() {
-        let names = item.artists.split([',', '&']).map(str::trim).filter(|n| !n.is_empty());
+        let names = split_artists(&item.artists).into_iter();
         artists = names.map(|n| Artist { name: n.into(), id: None }).collect();
         if let [only] = artists.as_mut_slice() {
             only.id = item.artist_id.clone();

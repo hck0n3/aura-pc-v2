@@ -37,7 +37,7 @@ export function isBy(song: SongItem, artist: { id: string; name: string }): bool
 	if (song.artist_id === artist.id || runs.some((r) => r.id === artist.id)) return true;
 	const key = nameKey(artist.name);
 	if (!key) return false;
-	const names = runs.length ? runs.map((r) => r.text) : song.artists.split(/,|&/);
+	const names = runs.length ? runs.map((r) => r.text) : song.artists.split(/,|&| y /);
 	return names.some((n) => nameKey(n) === key);
 }
 

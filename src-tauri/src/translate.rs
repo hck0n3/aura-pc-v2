@@ -14,6 +14,7 @@ use tauri::State;
 
 use crate::db::now_secs;
 use crate::http;
+use crate::request::ai;
 use crate::state::AppState;
 
 /// The whole chain, so the button never spins forever.
@@ -255,6 +256,9 @@ async fn simpmusic(video_id: &str, expected: usize, tl: &str) -> Option<Vec<Stri
 }
 
 async fn aura_ai(lines: &[&str], language: &str) -> Option<Vec<String>> {
+    if ai::resting() {
+        return None;
+    }
     let n = lines.len();
     let system = format!(
         "You are a precise lyrics translation assistant. Your output must ALWAYS be a valid JSON \
@@ -289,6 +293,7 @@ async fn aura_ai(lines: &[&str], language: &str) -> Option<Vec<String>> {
         .await
         .ok()?;
     if !res.status().is_success() {
+        ai::note_failure(res.status());
         return None;
     }
     let v: Value = serde_json::from_str(&res.text().await.ok()?).ok()?;

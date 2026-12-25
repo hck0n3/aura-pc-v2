@@ -1327,7 +1327,7 @@
 		<div
 			bind:this={scrollerEl}
 			data-page-scroller
-			class="content-in min-h-0 flex-1 overflow-y-auto pb-12"
+			class="content-in min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-12"
 			{@attach sc.attach}
 			{@attach (node) => dragScroll(node, PLAYLIST_ROW_MIME)}
 		>

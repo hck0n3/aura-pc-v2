@@ -801,7 +801,7 @@ fn write_library(
             (Some(kind), item) => {
                 if let Some(item) = item.filter(|_| on && kind == Kind::Song) {
                     // Never heard here, perhaps: this is all this computer will know of it.
-                    let same = taste::same_song(&item.title, Some(&item.artists));
+                    let same = taste::same_song(&item.title, item.artist_names().first().copied());
                     let name = taste::HiddenName {
                         title: item.title,
                         subtitle: Some(item.artists).filter(|a| !a.is_empty()),

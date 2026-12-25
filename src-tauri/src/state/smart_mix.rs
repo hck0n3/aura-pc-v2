@@ -54,8 +54,7 @@ fn weave(own: Vec<SongItem>, suggestions: Vec<SongItem>) -> Vec<SongItem> {
 }
 
 fn primary(song: &SongItem) -> &str {
-    let first = song.artist_runs.iter().find(|r| r.id.is_some()).map(|r| r.text.as_str());
-    first.unwrap_or_else(|| song.artists.split(['&', ',']).next().unwrap_or("")).trim()
+    song.artist_names().first().copied().unwrap_or("")
 }
 
 /// The same song under another link (its video, a remaster, a re-upload) has the same key.

@@ -9,6 +9,7 @@ pub mod focus;
 pub mod instrumental;
 pub mod intent;
 pub mod karaoke;
+pub mod length;
 pub mod live;
 pub mod matching;
 pub mod moods;
