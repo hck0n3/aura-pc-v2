@@ -16,8 +16,10 @@ import {
 	rangeBefore,
 	rangeOf,
 	sinceOf,
+	soundsOf,
 	sourceShares,
 	timeline,
+	topGenre,
 	yearNow
 } from './wrapped.ts';
 
@@ -78,6 +80,10 @@ eq(personality({ ...base, hours: hours(23, 6000), topArtists: [artist(6000)] }),
 eq(personality({ ...base, topArtists: [artist(1800)] }), 'loyal_fan', '30% is enough');
 eq(personality({ ...base, artists: 10, newArtists: 4 }), 'explorer', '4 new of 10');
 
+const heard = [['Ana', 50], ['Beto', 40], ['Carla', 30], ['Dani', 90]].map(([name, secs]) => ({ ...artist(+secs), name: `${name}` }));
+eq(topGenre(heard, { Ana: 'Rock', Beto: 'Pop', Carla: 'Pop', Dani: '' }), 'Pop', 'by time, together; an unknown one counts for none');
+eq(topGenre(heard, {}), null, 'none known');
+
 const december = { year: 2026, month: 11 };
 const later = new Date(2027, 1, 1);
 eq(changeFrom({ ...base, before: [3000, 20] }, december, later), Math.trunc((6000 / (3000 * 31 / 30) - 1) * 100), 'at the same pace: 31 days against 30');
@@ -93,5 +99,21 @@ eq(
 	['intro', 'minutes', 'weekday', 'hour', 'artists', 'artist_share', 'day', 'streak', 'personality', 'final'],
 	'only the cards with something to say, in order'
 );
+
+
+const tune = (id: string, artists: string, plays: number) => ({
+	song: { video_id: id, title: id, artists },
+	plays,
+	secs: plays * 200
+});
+const full: Recap = { ...base, topSongs: [tune('z', 'Beto', 9), tune('a', 'Ana', 5), tune('m', 'Phoenix Rising', 2)] };
+const told = cardsOf(full, december, later)!;
+const guess = told.find((c) => c.kind === 'guess');
+eq(guess?.kind === 'guess' && [guess.songs.map((s) => s.video_id), guess.answer], [['a', 'm', 'z'], 'z'], 'not in the order of the answer');
+const sounds = Object.fromEntries(soundsOf(told, full).map((s, i) => [told[i].kind, s?.video_id]));
+eq([sounds.intro, sounds.artists, sounds.songs, sounds.repeated, sounds.final], ['z', 'a', 'z', 'z', 'z'], 'each card its own number one');
+eq(sounds.guess, undefined, 'the question keeps quiet about its answer');
+eq(sounds.minutes, 'a', 'a card about time opens with one not heard yet');
+eq(soundsOf(cardsOf(base, december, later)!, base).every((s) => !s), true, 'nothing to play, nothing played');
 
 console.log('ok');

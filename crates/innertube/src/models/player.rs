@@ -353,26 +353,44 @@ pub fn find_format(data: &StreamingData, quality: AudioQuality) -> Option<&Forma
     }
 }
 
+/// The heights a picture is offered in, tallest first. Same list as Aura for Android's.
+pub const VIDEO_HEIGHTS: [i32; 8] = [2160, 1440, 1080, 720, 480, 360, 240, 144];
+
+/// The quality a frame of this size goes by, either way up: 1920x800 is 1080p, as YouTube names it.
+/// `None` without a size, and for anything past 4K, which is not offered.
+pub fn video_quality(width: i32, height: i32) -> Option<i32> {
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let frame = width.min(height).max(width.max(height) * 9 / 16);
+    (frame <= 2400).then(|| VIDEO_HEIGHTS.into_iter().min_by_key(|h| (h - frame).abs()))?
+}
+
+/// The pictures [`find_video_format`] picks from, each with its quality.
+fn pictures(data: &StreamingData) -> impl Iterator<Item = (i32, &Format)> {
+    data.adaptive_formats
+        .iter()
+        .filter(|f| f.mime_type.contains("vp9"))
+        .filter_map(|f| Some((video_quality(f.width?, f.height?)?, f)))
+}
+
+/// The qualities this video can be watched in, tallest first.
+pub fn video_heights(data: &StreamingData) -> Vec<i32> {
+    let has: Vec<i32> = pictures(data).map(|(h, _)| h).collect();
+    VIDEO_HEIGHTS.into_iter().filter(|h| has.contains(h)).collect()
+}
+
 /// Best VP9 video-only format at or below `max_height`, for the player view's music-video mode.
 ///
 /// Video-only: the audio still comes from mpv, which is playing the same videoId. VP9 rather than
 /// MP4 because a stock Fedora only ships openh264 (constrained baseline) and YouTube's 720p/1080p
 /// MP4 is High profile, so itag 137 would fail for those users. context/03.
 pub fn find_video_format(data: &StreamingData, max_height: i32) -> Option<&Format> {
-    data.adaptive_formats
-        .iter()
-        .filter(|f| {
-            !f.is_audio()
-                && f.mime_type.contains("vp9")
-                && f.height.is_some_and(|h| h <= max_height)
-        })
+    pictures(data)
+        .filter(|(h, _)| *h <= max_height)
         // Biggest picture that fits, then the smoother of a 30/60fps pair, then the better encode.
-        .max_by(|a, b| {
-            a.height
-                .cmp(&b.height)
-                .then(a.fps.unwrap_or(30).cmp(&b.fps.unwrap_or(30)))
-                .then(a.bitrate.cmp(&b.bitrate))
-        })
+        .max_by_key(|(h, f)| (*h, f.fps.unwrap_or(30), f.bitrate))
+        .map(|(_, f)| f)
 }
 
 /// The picture and the sound for a video saved to a file: H.264 at or below `max_height` and AAC,
@@ -525,6 +543,33 @@ mod tests {
         let sd = serde_json::from_str::<PlayerResponse>(json).unwrap().streaming_data.unwrap();
         assert_eq!(find_format(&sd, AudioQuality::High).unwrap().itag, 15);
         assert_eq!(find_format(&sd, AudioQuality::Low).unwrap().itag, 15);
+    }
+
+    /// Widescreen, upright and square-ish pictures go by the name YouTube gives them, and what is
+    /// offered is what can be picked.
+    #[test]
+    fn a_picture_goes_by_its_quality() {
+        assert_eq!(video_quality(1920, 1080), Some(1080));
+        assert_eq!(video_quality(1920, 800), Some(1080));
+        assert_eq!(video_quality(1080, 1920), Some(1080));
+        assert_eq!(video_quality(1440, 1080), Some(1080));
+        assert_eq!(video_quality(854, 480), Some(480));
+        assert_eq!(video_quality(3840, 1604), Some(2160));
+        assert_eq!(video_quality(7680, 4320), None);
+        assert_eq!(video_quality(0, 0), None);
+        let json = r#"{ "playabilityStatus": { "status": "OK" }, "streamingData": { "adaptiveFormats": [
+            { "itag": 137, "url": "avc", "mimeType": "video/mp4; codecs=\"avc1\"", "bitrate": 9, "width": 1920, "height": 1080 },
+            { "itag": 271, "url": "2k", "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 5, "width": 2560, "height": 1066 },
+            { "itag": 247, "url": "hd", "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 2, "width": 1280, "height": 534 },
+            { "itag": 251, "url": "a", "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 1 }
+        ] } }"#;
+        let sd = serde_json::from_str::<PlayerResponse>(json).unwrap().streaming_data.unwrap();
+        assert_eq!(video_heights(&sd), [1440, 720]);
+        let picked = |h| find_video_format(&sd, h).and_then(|f| f.url.as_deref());
+        // 1066 lines tall, but it is the 1440p one.
+        assert_eq!(picked(1080), Some("hd"));
+        assert_eq!(picked(1440), Some("2k"));
+        assert_eq!(picked(360), None);
     }
 
     /// Video-only picker (plan 031): VP9 only, capped by height, 60fps preferred over the 30fps

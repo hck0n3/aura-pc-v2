@@ -1,13 +1,6 @@
-// The Recap: a look back at one calendar year of the plays counted for the stats page. Rust counts
-// (`listening_stats` with an end); this owns the calendar, for the same reason `stats.ts` does.
-// Pure, so `recap.check.ts` can pin the edges.
-import { DAYPARTS, dayKey, dayparts, type Daypart } from './stats.ts';
-
-/** `[since, until)` in unix secs: local midnight on 1 January to the next one. */
-export function yearWindow(year: number): [number, number] {
-	const at = (y: number) => Math.floor(new Date(y, 0, 1).getTime() / 1000);
-	return [at(year), at(year + 1)];
-}
+// Two things the year's story draws on: the song of the year day by day, and where in a song its
+// preview starts. Pure, so `recap.check.ts` can pin the edges.
+import { dayKey } from './stats.ts';
 
 const dateOf = (key: string) => {
 	const [y, m, d] = key.split('-').map(Number);
@@ -61,58 +54,10 @@ export function heatWeeks(days: [string, number][], from: Date, to: Date): HeatW
 	return weeks;
 }
 
-/** The day with the most listening; the earlier one on a tie. */
-export function biggestDay(days: [string, number][]): { date: Date; secs: number } | null {
-	let top: [string, number] | null = null;
-	for (const day of days) if (!top || day[1] > top[1]) top = day;
-	return top && top[1] > 0 ? { date: dateOf(top[0]), secs: top[1] } : null;
-}
-
-/** The part of the day that holds the most listening, with its share of the whole. */
-export function persona(hours: number[]): { part: Daypart; from: number; to: number; share: number } | null {
-	const parts = dayparts(hours);
-	const total = Object.values(parts).reduce((a, b) => a + b, 0);
-	if (!total) return null;
-	const top = DAYPARTS.reduce((a, b) => (parts[b.key] > parts[a.key] ? b : a));
-	return { part: top.key, from: top.from, to: top.to, share: parts[top.key] / total };
-}
-
-/** Seconds per hour of the day (0-23), all weekdays folded together: the listening clock. */
-export function byHour(hours: number[]): number[] {
-	return Array.from({ length: 24 }, (_, h) =>
-		Array.from({ length: 7 }, (_, d) => hours[d * 24 + h] ?? 0).reduce((a, b) => a + b, 0)
-	);
-}
-
-export type ListenerType = 'loyalist' | 'replayer' | 'explorer' | 'curator';
-
-/** Which kind of listener the year shows, from the shape of the numbers. First match wins: one
- *  artist with a quarter of the time, one song with a twentieth of the plays (or few songs played
- *  many times each), mostly different songs, else a bit of everything. */
-export function listenerType(s: {
-	secs: number;
-	plays: number;
-	songs: number;
-	topArtistSecs: number;
-	topSongPlays: number;
-}): ListenerType {
-	if (s.secs && s.topArtistSecs / s.secs >= 0.25) return 'loyalist';
-	if (s.plays && (s.topSongPlays / s.plays >= 0.05 || s.plays / Math.max(s.songs, 1) >= 4))
-		return 'replayer';
-	if (s.plays && s.songs / s.plays >= 0.6) return 'explorer';
-	return 'curator';
-}
-
 /** A song's length ("3:45", "1:02:10") in seconds; 0 when unknown. */
 export function lengthOf(duration: string | null | undefined): number {
 	const m = /^(?:(\d+):)?(\d+):(\d{2})$/.exec(duration?.trim() ?? '');
 	return m ? (Number(m[1] ?? 0) * 60 + Number(m[2])) * 60 + Number(m[3]) : 0;
-}
-
-/** How many times a song `duration` long fits into `secs`; 0 when its length is unknown. */
-export function backToBack(secs: number, duration: string | null | undefined): number {
-	const len = lengthOf(duration);
-	return len ? Math.floor(secs / len) : 0;
 }
 
 /** Where a slide's song starts: a third of the way in, where a chorus usually is, with at least
@@ -120,14 +65,4 @@ export function backToBack(secs: number, duration: string | null | undefined): n
 export function previewAt(duration: string | null | undefined): number {
 	const len = lengthOf(duration);
 	return Math.max(0, Math.min(Math.round(len / 3), len - 45));
-}
-
-/** A starburst as a CSS `clip-path`: `points` spikes, the inner corners at `inner` of the radius. */
-export function burst(points = 14, inner = 0.8): string {
-	const corners = Array.from({ length: points * 2 }, (_, i) => {
-		const r = (i % 2 ? inner : 1) * 50;
-		const a = (i / (points * 2)) * 2 * Math.PI - Math.PI / 2;
-		return `${(50 + Math.cos(a) * r).toFixed(2)}% ${(50 + Math.sin(a) * r).toFixed(2)}%`;
-	});
-	return `polygon(${corners.join(',')})`;
 }

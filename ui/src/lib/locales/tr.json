@@ -1478,103 +1478,18 @@
 		"lyrics_hint": "Şarkı sözleri. Karaoke açık; açma/kapama tuşu sözlerin en altında yer alır."
 	},
 	"recap": {
-		"title": "{year} Özeti",
 		"close": "Özeti Kapat",
-		"previous": "Önceki",
-		"next": "Sonraki",
-		"intro_kicker": "Aura Yılın Özeti",
-		"intro_title": "Bu yıla geriye dönük bir bakış.",
-		"intro_partial": "{date} tarihinde Aura’i ilk kez dinlediğiniz andan itibaren sayıldı.",
-		"intro_sticker": "{count} şarkı",
-		"start": "Hadi başlayalım",
-		"first_kicker": "Birinci gün",
-		"first_lead": "Her şey bununla başladı",
-		"time_repeat": "“{song}” şarkısını arka arkaya {count} kez çalacak kadar uzun.",
 		"guess_kicker": "Küçük bir soru",
 		"guess_title": "Sizin için yılın şarkısı hangisiydi?",
 		"guess_right": "Tam isabet. Kendini çok iyi tanıyorsun.",
-		"save_image": "Fotoğrafı kaydet",
-		"copy_image": "Fotoğrafı kopyala",
-		"saved": "Özzet fotoğrafı kaydedildi",
-		"copied": "Özet fotoğrafı kopyalandı",
 		"again": "Tekrar izle",
-		"card_alt": "Özet kartınız",
-		"card_song": "Yılın şarkısı",
-		"type_means": "Anlamı",
 		"go_to": "Slayt {n}",
 		"sound_on": "Ses parçasını oynat",
 		"sound_off": "Ses parçasını kapat",
 		"volume": "Ses seviyesi",
-		"time_lead": "Bu yıl şu süre boyunca müzik dinledin",
 		"guess_wrong": "Tam olarak değil! Fakat bu öyle.",
 		"guess_reveal": "Gör",
-		"song_kicker": "Yılın şarkısı",
-		"song_lead": "Dinlemekten kendinizi alamadığınız şarkı",
-		"song_fact": "Bu şarkıyla birlikte {time}, {plays}.",
-		"types": {
-			"loyalist": {
-				"name": "Sadık",
-				"line": "Aradığınız sanatçıyı bulduğunuzda, ona bağlı kalırsınız. {artist}, yılınızın {percent}’ini oluşturdu.",
-				"meaning": "Sadık dinleyiciler, kendilerine uygun sanatçıları bulur ve onlara sadık kalır. Bir sanatçı, dinleme sürenizin en az dörtte birini kapladı."
-			},
-			"curator": {
-				"name": "Küratör",
-				"line": "{artists} sanatçı ve {songs} şarkı, harika bir denge içinde.",
-				"meaning": "Küratörler dengeyi korur. Hiçbir sanatçı ya da şarkı, yılınızı tek başına doldurmadı."
-			},
-			"explorer": {
-				"line": "{songs} farklı şarkı. Asla keşfetmekten vazgeçmedin.",
-				"meaning": "Kaşifler her zaman bir sonraki şarkıyı ararlar. Dinlediğin şarkıların çoğunu sadece bir ya da iki kez çaldın.",
-				"name": "Kaşif"
-			},
-			"replayer": {
-				"line": "Eskisi dururken neden yeni bir şarkı arayayım ki? “{song}”: {plays}",
-				"name": "Tekrarcı",
-				"meaning": "Tekrarcılar neyi sevdiklerini bilirler ve onu sürekli dinlerler. Bazı şarkıları yıl boyunca sürekli tekrar dinledin."
-			}
-		},
-		"card_minutes": "dakika dinlendi",
-		"empty_title": "Henüz geriye bakılacak bir şey yok",
-		"empty": "Aura'te biraz müzik çalın, {year} Özeti buraya otomatik olarak eklenecektir.",
-		"type_all": "Dört farklı tür",
-		"outro_kicker": "{year} yılı da böylece sona erdi",
-		"outro_title": "Yılını yanına al",
-		"outro_body": "Kartını paylaş ya da en sevdiğin şarkıları bir çalma listesine kaydet.",
-		"save_playlist": "Çalma listesini kaydet",
-		"play_top": "En sevdiğin şarkıları oynat",
-		"playlist_name": "{year} yılında en sevdiğim şarkılar",
-		"biggest_day": "En önemli gün",
-		"biggest_day_hint": "O gün ne yaşadın?",
-		"active_days": "Müzikle geçen günler",
-		"active_days_of": "/80",
-		"every_day": "Her bir gün.",
-		"longest_streak": "En uzun seri",
-		"song_streak": "En yoğun zamanında {days} gün üst üste",
-		"runners_up": "Diğer sürekli dinledikleriniz",
-		"artist_kicker": "En sevdiğin sanatçı",
-		"artist_lead": "Dinlemeye doyamadığınız sanatçı",
-		"artist_fact": "Birlikte {time}, dinlediğiniz tüm şarkılar arasında {percent}.",
-		"album_lead": "Yılın albümü",
-		"share_line": {
-			"morning": "Şarkılarınızın {percent} kadarını sabah dinlediniz.",
-			"afternoon": "Şarkılarınızın {percent} kadarını öğleden sonra dinlediniz.",
-			"evening": "Şarkılarınızın {percent} kadarını akşam dinlediniz.",
-			"night": "Şarkılarınızın {percent} kadarını gece dinlediniz."
-		},
-		"type_kicker": "Dinleyici türünüz",
-		"weekday_line": "En yoğun gününüz: {day}.",
-		"part_songs": {
-			"morning": "Sabah müzikleriniz",
-			"afternoon": "Öğle müzikleriniz",
-			"evening": "Akşam müzikleriniz",
-			"night": "Gece müzikleriniz"
-		},
-		"persona_line": {
-			"morning": "Bir elinde kahve, bir diğerinde müzik.",
-			"evening": "Harika zaman, harika çalma listesi.",
-			"night": "Dünya sessizliğe büründüğünde oynat tuşuna basarsın."
-		},
-		"album_kicker": "Sıkça dinlenen"
+		"song_streak": "En yoğun zamanında {days} gün üst üste"
 	},
 	"recovery": {
 		"unresponsive": "Aura'in penceresi yanıt vermeyi bıraktı ve yenilendi. Müziğiniz çalmaya devam etti.",

@@ -54,6 +54,11 @@ impl Videos {
         self.by_audio.iter().rev().find(|(a, _)| a == path).map(|(_, v)| v.clone())
     }
 
+    /// Another picture was given for `audio` since `video` was: the same one in another quality.
+    fn superseded(&self, audio: &str, video: &str) -> bool {
+        self.by_audio.iter().any(|(a, v)| a == audio && v != video)
+    }
+
     /// Record the file a deck was handed before mpv has reported it.
     ///
     /// A manual crossfade swaps decks the moment the incoming deck's `FileLoaded` arrives, before
@@ -73,7 +78,8 @@ pub enum GlDisplay {
 
 impl Player {
     /// `video_url` is the picture for the audio file mpv was (or will be) handed as `audio_url`.
-    /// Attached now if that file is the one playing, otherwise when it starts.
+    /// Attached now if that file is the one playing, otherwise when it starts. When it already has
+    /// one, that stays up until this one is open, and the sound never notices.
     pub fn set_video_for(&self, audio_url: &str, video_url: &str) {
         let (deck, now) = {
             let mut v = self.decks.videos.lock().unwrap();
@@ -419,27 +425,60 @@ fn add_video(decks: &Arc<Decks>, deck: usize, audio: String, url: String) {
             let _ = decks.tx.send(crate::PlayerEvent::VideoFailed(audio));
             return;
         }
-        let _serial = decks.videos.lock().unwrap();
+        let videos = decks.videos.lock().unwrap();
+        let tracks = video_tracks(&mpv);
+        // The one just opened, by name: another quality picked meanwhile may have opened first.
+        let mine = tracks.iter().rev().find(|t| t.file.as_deref() == Some(&url));
+        let Some(mine) = mine.or(tracks.last()) else { return };
+        if videos.superseded(&audio, &url) {
+            let _ = mpv.command("video-remove", &[&mine.id.to_string()]);
+            return;
+        }
         let shown = decks.video_visible.load(Ordering::SeqCst) && picture_deck(&decks) == deck;
-        let track = shown.then(|| newest_video_track(&mpv)).flatten();
-        let _ = match track {
-            Some(id) => mpv.set_property("vid", id),
-            None => mpv.set_property("vid", "no"),
+        let _ = match shown {
+            true => mpv.set_property("vid", mine.id),
+            false => mpv.set_property("vid", "no"),
         };
-        tracing::debug!(deck, ?track, "video: attached");
+        // The same picture in the quality it had before. Its download would go on for nothing.
+        for old in tracks.iter().filter(|t| t.id != mine.id && t.file.is_some()) {
+            let _ = mpv.command("video-remove", &[&old.id.to_string()]);
+        }
+        tracing::debug!(deck, id = mine.id, shown, mine.width, mine.height, "video: attached");
+        let (width, height) = (mine.width, mine.height);
+        let _ = decks.tx.send(crate::PlayerEvent::VideoAttached { audio, width, height });
     });
 }
 
-/// The id of the last video track in the file, which is the one `video-add` just appended.
-fn newest_video_track(mpv: &libmpv2::Mpv) -> Option<i64> {
-    let n = mpv.get_property::<i64>("track-list/count").ok()?;
-    (0..n).rev().find_map(|i| {
-        let kind = mpv.get_property::<String>(&format!("track-list/{i}/type")).ok()?;
-        if kind != "video" {
-            return None;
-        }
-        mpv.get_property::<i64>(&format!("track-list/{i}/id")).ok()
-    })
+/// A picture mpv has open for the file it is playing.
+struct VideoTrack {
+    id: i64,
+    /// Where it came from, for one added to the file. A cover inside the file has none.
+    file: Option<String>,
+    width: i64,
+    height: i64,
+}
+
+/// Every video track of the file, oldest first.
+fn video_tracks(mpv: &libmpv2::Mpv) -> Vec<VideoTrack> {
+    let n = mpv.get_property::<i64>("track-list/count").unwrap_or(0);
+    let text = |i: i64, what| mpv.get_property::<String>(&format!("track-list/{i}/{what}")).ok();
+    let number = |i: i64, what| mpv.get_property::<i64>(&format!("track-list/{i}/{what}")).ok();
+    (0..n)
+        .filter(|&i| text(i, "type").as_deref() == Some("video"))
+        .filter_map(|i| {
+            Some(VideoTrack {
+                id: number(i, "id")?,
+                file: text(i, "external-filename"),
+                width: number(i, "demux-w").unwrap_or(0),
+                height: number(i, "demux-h").unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn video_count(mpv: &libmpv2::Mpv) -> usize {
+    video_tracks(mpv).len()
 }
 
 /// mpv's render contexts, one per deck, living on the app's GL thread.

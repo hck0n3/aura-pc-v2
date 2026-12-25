@@ -58,7 +58,7 @@
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import NowPlaying from '$lib/components/NowPlaying.svelte';
 	import TheaterMode from '$lib/components/TheaterMode.svelte';
-	import Recap from '$lib/components/Recap.svelte';
+	import WrappedStory from '$lib/components/WrappedStory.svelte';
 	import LicenseScreen from '$lib/components/LicenseScreen.svelte';
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
 	import { initLicense, license } from '$lib/license.svelte';
@@ -426,7 +426,7 @@
 	     closes it (and leaves fullscreen) when the queue runs out. -->
 	{#if !locked}
 	{#if ui.theaterOpen && playback.now}<TheaterMode />{/if}
-	{#if ui.recapOpen !== null}<Recap />{/if}
+	{#if ui.wrappedStory}<WrappedStory story={ui.wrappedStory} />{/if}
 
 	<CommandPalette />
 	<KeyboardShortcuts />

@@ -1175,3 +1175,71 @@ fn the_picture_changes_decks_only_in_silence() {
     p.clear_playlist().unwrap();
     p.stop().unwrap();
 }
+
+/// Another quality of the video is another picture for the same sound: the picture changes, and the
+/// sound goes on as if nothing had. The last one picked stays, whichever opens first.
+#[test]
+fn another_quality_changes_only_the_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, [song, _]) = versions(dir.path());
+    let mut events = p.take_events().unwrap();
+    // The DJ mix and the crossfade have no say in it.
+    p.set_crossfade(Some(5.0));
+    p.set_dj(true);
+    let m = p.mpv().clone();
+    m.set_property("vo", "null").unwrap();
+    let picture = |size: &str| format!("av://lavfi:testsrc2=size={size}:rate=25");
+    let wide = || m.get_property::<i64>("video-out-params/w").ok();
+    p.set_video_visible(true);
+    p.load(&song, &HashMap::new(), None, Some(5.0), false).unwrap();
+    p.set_video_for(&song, &picture("320x180"));
+    p.play().unwrap();
+    wait_for("the first picture", 5.0, || wide() == Some(320));
+    wait_for("the song", 5.0, || p.clock().is_some_and(|t| t > 5.5));
+
+    let (started, from) = (Instant::now(), at(&m));
+    let off = || at(&m) - from - started.elapsed().as_secs_f64();
+    let hears_it_all = |what: &str, done: &dyn Fn() -> bool| {
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut settled = None;
+        while settled.is_none_or(|s: Instant| s.elapsed() < Duration::from_millis(500)) {
+            assert!(off().abs() < 0.06, "{what}: the sound is off by {}", off());
+            assert!(!p.is_crossfading());
+            assert!(Instant::now() < until, "timed out: {what}");
+            if settled.is_none() && done() {
+                settled = Some(Instant::now());
+            }
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    };
+    p.set_video_for(&song, &picture("640x360"));
+    hears_it_all("another quality", &|| wide() == Some(640));
+    p.set_video_for(&song, &picture("1280x720"));
+    p.set_video_for(&song, &picture("320x180"));
+    hears_it_all("a change of mind", &|| wide() == Some(320));
+    wait_for("the others to go", 3.0, || crate::video::video_count(&m) == 1);
+    assert_eq!(wide(), Some(320));
+
+    // One that does not open leaves the picture that is up.
+    p.set_video_for(&song, "/nowhere/to/be/found.webm");
+    let mut sizes = Vec::new();
+    let mut failed = false;
+    wait_for("the failure", 5.0, || {
+        while let Ok(e) = events.try_recv() {
+            match e {
+                PlayerEvent::VideoAttached { audio, width, .. } => {
+                    assert_eq!(audio, song);
+                    sizes.push(width);
+                }
+                PlayerEvent::VideoFailed(_) => failed = true,
+                PlayerEvent::TrackEnded | PlayerEvent::TrackFailed(_) => panic!("{e:?}"),
+                _ => {}
+            }
+        }
+        failed
+    });
+    assert_eq!(wide(), Some(320));
+    assert_eq!((sizes.first(), sizes.last()), (Some(&320), Some(&320)));
+    assert!(sizes.contains(&640));
+    p.stop().unwrap();
+}

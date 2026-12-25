@@ -25,6 +25,7 @@ use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -527,8 +528,32 @@ async fn pump_chunks(
         if ended != Ended::Done {
             return;
         }
+        note_link(bytes, secs - ttfb_ms.unwrap_or(0) as f64 / 1000.0);
         pos = last + 1;
     }
+}
+
+/// Bits a second the network was last seen to bring. 0 until something big enough came through.
+static LINK_BPS: AtomicU64 = AtomicU64::new(0);
+
+/// A piece this small is over before the connection is up to speed.
+const TELLING: u64 = 512 * 1024;
+
+fn note_link(bytes: u64, secs: f64) {
+    if bytes >= TELLING {
+        let seen = (bytes as f64 * 8.0 / secs.max(0.001)) as u64;
+        LINK_BPS.store(link_after(LINK_BPS.load(Ordering::Relaxed), seen), Ordering::Relaxed);
+    }
+}
+
+/// A piece can only read slow, when mpv has enough and stops taking it, so a faster one counts at
+/// once and a slower one little by little.
+fn link_after(before: u64, seen: u64) -> u64 {
+    seen.max((before * 3 + seen) / 4)
+}
+
+pub fn link_bps() -> u64 {
+    LINK_BPS.load(Ordering::Relaxed)
 }
 
 /// How one upstream piece ended, for its log line.
@@ -691,6 +716,13 @@ mod tests {
         assert_eq!(resolve_window(Want::From(1000), 1000), None);
         assert_eq!(resolve_window(Want::Suffix(0), 1000), None);
         assert_eq!(resolve_window(Want::Full, 0), None);
+    }
+
+    #[test]
+    fn a_fast_piece_counts_at_once_and_a_slow_one_little_by_little() {
+        assert_eq!(link_after(0, 8), 8);
+        assert_eq!(link_after(8, 80), 80);
+        assert_eq!(link_after(80, 0), 60);
     }
 
     /// The chunks have to tile the window exactly: no gap to stall on, no overlap to duplicate.

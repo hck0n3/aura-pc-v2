@@ -391,6 +391,13 @@ pub struct AlbumPage {
     /// it (#797): its browseId, which the UI moves its address to. Never set by the parser.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_to: Option<String>,
+    /// On the page of an album or artist of the user's own files: the same one on YouTube Music.
+    /// Never set by the parser.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_id: Option<String>,
+    /// On such a page, the ids of the rows that play from their files.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<String>,
 }
 
 /// Parse a `FEmusic_home` response into filter chips + titled carousel sections. context/08.
@@ -998,6 +1005,8 @@ pub fn parse_album(root: &Value) -> AlbumPage {
         in_library: library_toggle(header)
             .is_some_and(|t| t.get("isToggled").and_then(Value::as_bool).unwrap_or(false)),
         moved_to: None,
+        web_id: None,
+        own: Vec::new(),
     }
 }
 

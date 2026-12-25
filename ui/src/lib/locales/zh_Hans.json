@@ -1420,108 +1420,20 @@
 		"cleared": "收听历史已清除"
 	},
 	"recap": {
-		"title": "{year} 年度回顾",
 		"close": "关闭年度回顾",
-		"previous": "上一页",
-		"next": "下一页",
 		"go_to": "第 {n} 张",
 		"sound_on": "播放背景音乐",
 		"sound_off": "关闭背景音乐",
 		"volume": "背景音乐音量",
-		"intro_kicker": "Aura 年度回顾",
-		"intro_title": "你的这一年，重新播放。",
-		"intro_partial": "从 Aura 保存的第一次播放记录（{date}）开始统计。",
-		"intro_sticker": "{count} 首歌曲",
-		"start": "开始吧",
-		"first_kicker": "第一天",
-		"first_lead": "一切始于",
-		"time_lead": "今年，你按下播放键，共听了",
-		"time_repeat": "长到足以把“{song}”连续听 {count} 遍。",
-		"time_hours": "相当于 {hours} 的音乐。",
-		"active_days": "有音乐陪伴的天数",
-		"active_days_of": "共 {count} 天",
-		"every_day": "每一天。",
-		"longest_streak": "最长连续天数",
-		"biggest_day": "听歌最多的一天",
-		"biggest_day_hint": "那天发生了什么？",
 		"guess_kicker": "快问快答",
 		"guess_title": "哪一首是你今年的年度歌曲？",
 		"guess_right": "猜对了。你真的很了解自己。",
 		"guess_wrong": "不对哦！这一首才是。",
 		"guess_reveal": "揭晓答案",
-		"song_kicker": "年度歌曲",
-		"song_lead": "你单曲循环停不下来的那首",
-		"song_fact": "{plays}，这首单曲共陪你 {time}。",
 		"song_grid": "逐日记录",
 		"song_days": "在 {days}播放过",
 		"song_streak": "最高连续 {days}",
-		"runners_up": "同样常听",
-		"artist_kicker": "年度艺人",
-		"artist_lead": "你百听不厌的",
-		"artist_fact": "共伴你 {time}，占你全部收听的 {percent}。",
-		"album_kicker": "反复回味",
-		"album_lead": "你的年度专辑",
-		"share_line": {
-			"morning": "你的收听有 {percent} 发生在早晨。",
-			"afternoon": "你的收听有 {percent} 发生在下午。",
-			"evening": "你的收听有 {percent} 发生在傍晚。",
-			"night": "你的收听有 {percent} 发生在夜间。"
-		},
-		"weekday_line": "你一周中最常收听的一天：{day}。",
-		"peak_hour": "收听高峰时段",
-		"part_songs": {
-			"morning": "你的清晨配乐",
-			"afternoon": "你的午后配乐",
-			"evening": "你的傍晚配乐",
-			"night": "你的夜间配乐"
-		},
-		"persona_line": {
-			"morning": "一手咖啡，一手音乐。",
-			"afternoon": "午餐过后，你的音乐时光达到高峰。",
-			"evening": "黄金时刻，黄金歌单。",
-			"night": "世界安静下来，你按下了播放键。"
-		},
-		"type_kicker": "你的听众类型",
-		"types": {
-			"loyalist": {
-				"name": "忠实听众",
-				"line": "一旦认定了喜爱的艺人，你就会一直听下去。{artist} 占据了你这一年的 {percent}。",
-				"meaning": "忠实听众一旦找到喜欢的艺人，就会一直听下去。有一位艺人占据了你至少四分之一的收听时长。"
-			},
-			"replayer": {
-				"name": "重温者",
-				"line": "既然旧爱依然动听，又何必另寻新欢？“{song}”：{plays}。",
-				"meaning": "重温者知道自己喜欢什么，并会反复播放。有几首歌全年都在反复出现。"
-			},
-			"explorer": {
-				"name": "探索者",
-				"line": "{songs} 首不同的歌曲。你从未停下探索的脚步。",
-				"meaning": "探索者总在追寻下一首歌。你播放的内容大多只听过一两遍。"
-			},
-			"curator": {
-				"name": "策展人",
-				"line": "{artists} 位艺人和 {songs} 首歌曲，恰到好处地平衡。",
-				"meaning": "策展人喜欢保持均衡。没有任何一位艺人或一首歌独占你的这一年。"
-			}
-		},
-		"type_means": "这意味着什么",
-		"type_all": "四种类型",
-		"outro_kicker": "{year} 就此收官",
-		"outro_title": "把这份回忆带走",
-		"outro_body": "分享你的卡片，或把最常听的歌曲保存为播放列表。",
-		"save_image": "保存图片",
-		"copy_image": "复制图片",
-		"saved": "年度回顾图片已保存",
-		"copied": "年度回顾图片已复制",
-		"save_playlist": "将最常听的歌曲保存为播放列表",
-		"play_top": "播放你的年度金曲",
-		"playlist_name": "我的 {year} 年度金曲",
-		"again": "再看一次",
-		"card_alt": "你的年度回顾卡片",
-		"card_song": "年度歌曲",
-		"card_minutes": "分钟收听",
-		"empty_title": "还没有可回顾的内容",
-		"empty": "在 Aura 播放一些音乐，你的 {year} 年度回顾就会显示在这里。"
+		"again": "再看一次"
 	},
 	"comments": {
 		"title": "评论",

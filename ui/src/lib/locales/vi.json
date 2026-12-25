@@ -1477,108 +1477,20 @@
 		"lyrics_hint": "Lời bài hát. Karaoke đang bật, nút chuyển nằm ở cuối lời bài hát."
 	},
 	"recap": {
-		"title": "Recap {year}",
 		"close": "Đóng Recap",
-		"previous": "Trước",
-		"next": "Tiếp",
 		"go_to": "Trang {n}",
 		"sound_on": "Bật nhạc nền",
 		"sound_off": "Tắt nhạc nền",
 		"volume": "Âm lượng nhạc nền",
-		"intro_kicker": "Aura Recap",
-		"intro_title": "Một năm của bạn, phát lại.",
-		"intro_partial": "Tính từ lượt phát đầu tiên Aura ghi lại, ngày {date}.",
-		"intro_sticker": "{count} bài hát",
-		"start": "Bắt đầu nào",
-		"first_kicker": "Ngày đầu tiên",
-		"first_lead": "Mọi thứ bắt đầu với",
-		"time_lead": "Năm nay bạn đã nghe nhạc trong",
-		"time_repeat": "Đủ để phát “{song}” {count} lần liên tục.",
-		"time_hours": "Tức là {hours} nghe nhạc.",
-		"active_days": "Số ngày có nhạc",
-		"active_days_of": "trên {count}",
-		"every_day": "Không bỏ sót ngày nào.",
-		"longest_streak": "Chuỗi ngày dài nhất",
-		"biggest_day": "Ngày nghe nhiều nhất",
-		"biggest_day_hint": "Hôm đó đã có chuyện gì nhỉ?",
 		"guess_kicker": "Câu hỏi nhanh",
 		"guess_title": "Đâu là bài hát của năm của bạn?",
 		"guess_right": "Chính xác. Bạn hiểu mình thật đấy.",
 		"guess_wrong": "Chưa đúng rồi! Là bài này cơ.",
 		"guess_reveal": "Xem đáp án",
-		"song_kicker": "Bài hát của năm",
-		"song_lead": "Bài bạn không thể ngừng nghe",
-		"song_fact": "{plays}, tổng cộng {time} cho riêng bài này.",
 		"song_grid": "Theo từng ngày",
 		"song_days": "Đã phát vào {days}",
 		"song_streak": "Lúc đỉnh điểm, nghe liền {days}",
-		"runners_up": "Cũng được nghe đi nghe lại",
-		"artist_kicker": "Nghệ sĩ hàng đầu",
-		"artist_lead": "Bạn nghe mãi không chán",
-		"artist_fact": "{time} cùng nghệ sĩ này, chiếm {percent} tổng thời gian nghe.",
-		"album_kicker": "Được nghe nhiều",
-		"album_lead": "Album của năm của bạn",
-		"share_line": {
-			"morning": "{percent} thời gian nghe nhạc của bạn là vào buổi sáng.",
-			"afternoon": "{percent} thời gian nghe nhạc của bạn là vào buổi chiều.",
-			"evening": "{percent} thời gian nghe nhạc của bạn là vào buổi tối.",
-			"night": "{percent} thời gian nghe nhạc của bạn là vào ban đêm."
-		},
-		"weekday_line": "Ngày nghe nhiều nhất trong tuần của bạn: {day}.",
-		"peak_hour": "Giờ cao điểm của bạn",
-		"part_songs": {
-			"morning": "Nhạc nền buổi sáng của bạn",
-			"afternoon": "Nhạc nền buổi chiều của bạn",
-			"evening": "Nhạc nền buổi tối của bạn",
-			"night": "Nhạc nền ban đêm của bạn"
-		},
-		"persona_line": {
-			"morning": "Một tay cà phê, một tay âm nhạc.",
-			"afternoon": "Bạn nghe nhạc nhiều nhất sau bữa trưa.",
-			"night": "Thế giới lặng im. Bạn nhấn phát.",
-			"evening": "Giờ vàng, danh sách phát vàng."
-		},
-		"type_kicker": "Kiểu người nghe của bạn",
-		"types": {
-			"loyalist": {
-				"name": "Người chung thủy",
-				"line": "Đã thích nghệ sĩ nào là bạn gắn bó lâu dài. {artist} chiếm {percent} năm của bạn.",
-				"meaning": "Người chung thủy tìm được nghệ sĩ của mình và gắn bó. Một nghệ sĩ chiếm ít nhất một phần tư thời gian nghe của bạn."
-			},
-			"replayer": {
-				"name": "Người nghe đi nghe lại",
-				"line": "Cần gì tìm bài yêu thích mới khi bài cũ vẫn hay như vậy? “{song}”: {plays}.",
-				"meaning": "Người nghe lại biết mình thích gì và nghe đi nghe lại. Một vài bài hát cứ quay lại suốt cả năm."
-			},
-			"explorer": {
-				"name": "Người khám phá",
-				"line": "{songs} bài hát khác nhau. Bạn chưa bao giờ ngừng tìm tòi.",
-				"meaning": "Người khám phá luôn đi tìm bài hát tiếp theo. Phần lớn những gì bạn nghe, bạn chỉ nghe một hai lần."
-			},
-			"curator": {
-				"name": "Người tuyển chọn",
-				"line": "{artists} nghệ sĩ và {songs} bài hát, cân bằng hoàn hảo.",
-				"meaning": "Người tuyển chọn luôn giữ sự cân bằng. Không có nghệ sĩ hay bài hát nào chiếm trọn năm của bạn."
-			}
-		},
-		"type_means": "Ý nghĩa",
-		"type_all": "Bốn kiểu người nghe",
-		"outro_kicker": "Khép lại năm {year}",
-		"outro_body": "Chia sẻ thẻ của bạn, hoặc lưu các bài hàng đầu thành danh sách phát.",
-		"save_image": "Lưu ảnh",
-		"copy_image": "Sao chép ảnh",
-		"saved": "Đã lưu ảnh Recap",
-		"copied": "Đã sao chép ảnh Recap",
-		"play_top": "Phát các bài hàng đầu của bạn",
-		"playlist_name": "Các bài hàng đầu của tôi năm {year}",
-		"again": "Xem lại",
-		"card_minutes": "phút đã nghe",
-		"empty": "Hãy nghe nhạc trên Aura và Recap {year} của bạn sẽ hiện ở đây.",
-		"outro_title": "Mang theo bên mình",
-		"save_playlist": "Lưu các bài hàng đầu thành danh sách phát",
-		"card_alt": "Thẻ Recap của bạn",
-		"card_song": "Bài hát của năm",
-		"empty_title": "Chưa có gì để nhìn lại"
+		"again": "Xem lại"
 	},
 	"recovery": {
 		"crashed": "Cửa sổ Aura đã ngừng phản hồi và được tải lại. Nhạc của bạn vẫn tiếp tục phát.",
