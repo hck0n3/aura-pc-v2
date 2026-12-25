@@ -4,6 +4,7 @@
 	import type { BrowseItem } from '$lib/api';
 	import { openItem, opens } from '$lib/browse';
 	import { thumb } from '$lib/thumb';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 
@@ -23,6 +24,9 @@
 	title={item.title}
 >
 	<div class="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-muted">
+		{#if item.kind === 'playlist'}
+			<PlaylistCover {item} px={96} />
+		{:else}
 		<div class="absolute inset-0"><CoverFallback late={!!item.thumbnail && !failed} /></div>
 		{#if item.thumbnail && !failed}
 			<img
@@ -33,6 +37,7 @@
 				draggable="false"
 				onerror={() => (failed = true)}
 			/>
+		{/if}
 		{/if}
 	</div>
 	<div class="min-w-0">

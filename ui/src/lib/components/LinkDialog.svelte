@@ -25,6 +25,7 @@
 	import { hrefFor } from '$lib/browse';
 	import { parseYtLink, type LinkTarget } from '$lib/ytlink';
 	import { invalidateCachedPrefix } from '$lib/pagecache';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import { thumb } from '$lib/thumb';
 	import { auth, library, loadLibrary, startRadio, toast, ui } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
@@ -40,7 +41,6 @@
 	let previewSeq = 0;
 	let joinSeq = 0;
 
-	const previewArtwork = $derived(thumb(preview?.cover ?? preview?.thumbnail, 200));
 
 	function closeInvite() {
 		previewSeq += 1;
@@ -197,8 +197,8 @@
 			<!-- The badge says what kind of invite this is, so the title can be the playlist. -->
 			<div class="relative">
 				<div class="flex h-32 w-32 items-center justify-center overflow-hidden rounded-2xl bg-muted">
-					{#if previewArtwork}
-						<img src={previewArtwork} alt="" class="h-full w-full object-cover" />
+					{#if preview && invite}
+						<PlaylistCover item={{ id: invite.id, thumbnail: preview.cover ?? preview.thumbnail }} px={128} />
 					{:else}
 						<HugeiconsIcon icon={PlaylistIcon} class="h-10 w-10 text-muted-foreground" />
 					{/if}

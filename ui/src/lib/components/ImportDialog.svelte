@@ -31,6 +31,7 @@
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import ExperimentalBadge from './ExperimentalBadge.svelte';
 	import CoverFallback from './CoverFallback.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import * as api from '$lib/api';
 	import { copyText } from '$lib/clipboard';
 	import { thumb } from '$lib/thumb';
@@ -421,7 +422,13 @@
 			{#if p.lists.length === 1}
 				{@const l = p.lists[0]}
 				<div class="flex items-center gap-4 rounded-2xl border p-4">
-					{@render art(l.cover, 'h-20 w-20')}
+					{#if l.kind === 'playlist'}
+						<div class="h-20 w-20 shrink-0 rounded-md">
+							<PlaylistCover item={{ id: l.name, thumbnail: l.cover }} px={80} />
+						</div>
+					{:else}
+						{@render art(l.cover, 'h-20 w-20')}
+					{/if}
 					<div class="min-w-0">
 						<div class="truncate text-lg font-semibold">{listName(l)}</div>
 						{#if l.owner}<div class="truncate text-sm text-muted-foreground">{t('import.by', { owner: l.owner })}</div>{/if}
