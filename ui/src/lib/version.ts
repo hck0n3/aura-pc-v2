@@ -6,10 +6,9 @@ export const isPrerelease = (v: string) => v.includes('-');
 /** Whether coming back to the window is worth another update check: not on every alt-tab. */
 export const quietCheckDue = (last: number, now: number) => now - last >= 5 * 60 * 1000 || now < last;
 
-/** Whether this install follows the beta channel. Somebody running a beta who never touched the switch
- *  got that build to test it, so they keep receiving betas; an explicit choice always wins. */
-export const followsBeta = (channel: string | undefined, current: string) =>
-	channel ? channel === 'beta' : isPrerelease(current);
+/** Whether this install follows the beta channel. Off unless switched on, on a beta build too. Installs
+ *  from when it was on by default have it written down (`Db::open`). */
+export const followsBeta = (channel: string | undefined) => channel === 'beta';
 
 /** `a` is a later release than `b`. `x.y.z` compares numerically, a release outranks its own
  *  prereleases (1.1.0 > 1.1.0-rc.2), and two prereleases of one version compare by suffix

@@ -528,6 +528,25 @@ impl Db {
                 Err(e) => tracing::warn!(error = %e, "capping listen times failed, will retry"),
             }
         }
+        // Betas used to be on unless switched off; now they are off unless switched on. An install
+        // from before that keeps receiving them, unless it already chose. A new file (version 0)
+        // starts with them off. Read again, so that a step above still to be retried holds this one.
+        if conn.query_row("PRAGMA user_version", [], |r| r.get(0)) == Ok(5) {
+            let kept = if version == 0 {
+                Ok(0)
+            } else {
+                conn.execute(
+                    "INSERT OR IGNORE INTO settings(key, value) VALUES('update_channel', 'beta')",
+                    [],
+                )
+            };
+            match kept {
+                Ok(_) => {
+                    let _ = conn.execute_batch("PRAGMA user_version = 6");
+                }
+                Err(e) => tracing::warn!(error = %e, "keeping the beta channel failed, will retry"),
+            }
+        }
         // One-time migration of the pre-multi-account single session into `accounts`. The legacy
         // settings rows stay in place as projections of the active account (see `StoredAccount`).
         let legacy_cookie = conn
@@ -3023,6 +3042,32 @@ mod tests {
         assert_eq!((songs[0].1, songs[0].2), (2, 185 + 90), "capped at 3:05, short play kept");
         assert_eq!(songs[1].2, 900, "no length, left alone");
         drop(d);
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// Betas are off on a new install. One from before that default keeps them, unless it chose.
+    #[test]
+    fn opening_the_db_keeps_betas_only_for_older_installs() {
+        let path = std::env::temp_dir().join("aura-beta-channel-test.sqlite");
+        for suffix in ["", "-wal", "-shm"] {
+            std::fs::remove_file(format!("{}{suffix}", path.display())).ok();
+        }
+        let channel = || Db::open(&path).unwrap().get_setting("update_channel");
+        let rewind = |choice: Option<&str>| {
+            let d = Db::open(&path).unwrap();
+            let conn = d.0.lock().unwrap();
+            conn.execute("DELETE FROM settings WHERE key = 'update_channel'", []).unwrap();
+            if let Some(c) = choice {
+                conn.execute("INSERT INTO settings VALUES('update_channel', ?1)", [c]).unwrap();
+            }
+            conn.execute_batch("PRAGMA user_version = 5").unwrap();
+        };
+        assert_eq!(channel(), None, "new install");
+        assert_eq!(channel(), None, "and it stays off on the next start");
+        rewind(None);
+        assert_eq!(channel().as_deref(), Some("beta"), "older install that never touched it");
+        rewind(Some("stable"));
+        assert_eq!(channel().as_deref(), Some("stable"), "older install that turned it off");
         std::fs::remove_file(&path).ok();
     }
 
