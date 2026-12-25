@@ -22,6 +22,9 @@
     import CoverFallback from "$lib/components/CoverFallback.svelte";
     import TrackColumns, { ListColumns } from "$lib/components/TrackColumns.svelte";
     import AlbumPanel from "$lib/components/AlbumPanel.svelte";
+    import AlbumFacts from "$lib/components/AlbumFacts.svelte";
+    import Shelves from "$lib/components/Shelves.svelte";
+    import type { ShelfRow } from "$lib/shelfrows";
     import { genreLabel, genreOf } from "$lib/songfacts.svelte";
     import TrackSelectionBar from "$lib/components/TrackSelectionBar.svelte";
     import TrackSelectButton from "$lib/components/TrackSelectButton.svelte";
@@ -30,13 +33,12 @@
         filterTracks,
     } from "$lib/components/TrackFilter.svelte";
     import AuraLoader from "$lib/components/AuraLoader.svelte";
-    import Shelf from "$lib/components/Shelf.svelte";
     import ErrorState from "$lib/components/ErrorState.svelte";
     import ShuffleCount from "$lib/components/discover/ShuffleCount.svelte";
     import ArtistLine from "$lib/components/ArtistLine.svelte";
     import ExplicitIcon from "$lib/components/ExplicitIcon.svelte";
     import * as api from "$lib/api";
-    import type { AlbumPage, BrowseItem } from "$lib/api";
+    import type { AlbumPage, ArtistPage, BrowseItem } from "$lib/api";
     import {
         addPick,
         openShare,
@@ -101,6 +103,40 @@
     });
     const genre = $derived(
         genreLabel(facts?.genre) || album?.items.map(genreOf).find((g) => g) || "",
+    );
+    // Who made it, for the panel. The artist page's own cache: opening it from here is instant, and the
+    // other way round.
+    let artist = $state.raw<ArtistPage | null>(null);
+    $effect(() => {
+        const who = album?.artistId;
+        artist = null;
+        if (filling || !who || api.isLocalId(who)) return;
+        const hit = getCached<ArtistPage>(`artist:${who}`);
+        if (hit) return void (artist = hit);
+        let gone = false;
+        api.getArtist(who)
+            .then((found) => {
+                putCached(`artist:${who}`, found);
+                if (!gone) artist = found;
+            })
+            .catch(() => {}); // the album is whole without it
+        return () => (gone = true);
+    });
+    const others = $derived.by(() => {
+        const seen = new Set([id]);
+        const out: BrowseItem[] = [];
+        for (const item of artist?.sections.flatMap((s) => s.items) ?? []) {
+            if (item.kind !== "album" || seen.has(item.id) || item.title === album?.title) continue;
+            seen.add(item.id);
+            out.push(item);
+        }
+        return out.slice(0, 6);
+    });
+    const shelves = $derived<ShelfRow[]>(
+        (album?.sections ?? []).map((s) => ({
+            ...s,
+            onMore: s.moreBrowseId ? () => showMore(s) : undefined,
+        })),
     );
     // A local album has no YouTube playlist behind it: nothing to save or add to a playlist.
     // Playing, shuffling and Shortcuts all work exactly the same.
@@ -304,11 +340,8 @@
             ></div>
         </div>
 
-        <div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))] z-10">
-            <TrackFilter bind:value={query} placeholder={t("common.search_this_album")} />
-        </div>
-
-        <div class="relative flex flex-col gap-5 p-6 pt-10">
+        <div class="relative flex flex-col xl:flex-row xl:items-end">
+        <div class="relative flex min-w-0 flex-1 flex-col gap-5 p-6 pt-10">
             <div class="flex items-end gap-5">
                 <!-- Inline width/height so the size holds even against a stale dev-server CSS that -->
                 <!-- hasn't regenerated a newly-used spacing utility (would fall back to intrinsic size). -->
@@ -551,11 +584,21 @@
                     {/if}
                 </div>
             </div>
+            <!-- The search box, and what is known of the album under it. -->
+            <div class="flex flex-col gap-4 px-6 pb-6 xl:w-[30rem] xl:shrink-0 xl:self-stretch xl:pl-0 xl:pt-6">
+                <div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))] z-10 xl:static xl:self-end">
+                    <TrackFilter bind:value={query} placeholder={t("common.search_this_album")} />
+                </div>
+                <!-- Counts of songs, and a search by year: both wait for them. -->
+                {#if !filling}
+                    <AlbumFacts {id} {album} {genre} released={facts?.released} />
+                {/if}
+            </div>
+        </div>
         </div>
 
         <!-- Numbered track list -->
-        <div class="content-in grid items-start gap-6 p-6 pt-2 xl:grid-cols-[minmax(0,1fr)_20rem]">
-            <div class="min-w-0">
+        <div class="content-in p-6 pt-2">
             <TrackSelectionBar {selection} from={album.title} />
             {#if shown.length}
                 <!-- Its width decides which columns fit (`fitColumns`). -->
@@ -588,25 +631,14 @@
                 </p>
             {/if}
         </div>
-        <!-- Counts of songs, and a search by year: both wait for them. -->
-        {#if !filling}
-            <AlbumPanel {id} {album} {genre} released={facts?.released} />
-        {/if}
-    </div>
 
-    <!-- Other versions of this release, and what sits near it. Ruled off from the tracks so the
-         page reads as the album first and its surroundings second. -->
-    {#if album.sections?.length}
-        <div class="content-in mt-2 flex flex-col gap-8 border-t px-6 pb-8 pt-8">
-            {#each album.sections as section, i (i + ":" + section.title)}
-                <Shelf
-                    title={section.title}
-                    items={section.items}
-                    onMore={section.moreBrowseId
-                        ? () => showMore(section)
-                        : undefined}
-                />
-            {/each}
+    <!-- Who made it, other versions of this release, and what sits near it. -->
+    {#if artist || shelves.length}
+        <div class="flex flex-col gap-8 px-6 pb-8">
+            {#if artist}
+                <AlbumPanel {album} {artist} {others} />
+            {/if}
+            <Shelves sections={shelves} />
         </div>
     {/if}
 {/if}

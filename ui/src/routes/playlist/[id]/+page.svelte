@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { setWebPref } from '$lib/webprefs';
-	import { untrack, tick } from 'svelte';
+	import { onMount, untrack, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -38,6 +38,8 @@
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
 	import PlaylistCover from '$lib/components/PlaylistCover.svelte';
 	import PlaylistPanel from '$lib/components/PlaylistPanel.svelte';
+	import PlaylistFacts from '$lib/components/PlaylistFacts.svelte';
+	import { topArtists } from '$lib/playlistfacts';
 	import TrackRow from '$lib/components/TrackRow.svelte';
 	import TrackColumns, { ListColumns, loadMyPlays, myPlays } from '$lib/components/TrackColumns.svelte';
 	import TrackSelectionBar from '$lib/components/TrackSelectionBar.svelte';
@@ -108,7 +110,8 @@
 		forgetPlaylist,
 		lastPlaylistAdd,
 		lastPlaylistRemove,
-		refreshLocalPlaylists
+		refreshLocalPlaylists,
+		loadLibrary
 	} from '$lib/player.svelte';
 
 	// `$state.raw`, not `$state`: a deep proxy makes every read of a row go through a trap and
@@ -399,6 +402,13 @@
 	// An upper bound, not a count: it includes rows that never arrive (unavailable, region-blocked).
 	// With no number to read, Select all falls back to the rows it has.
 	const headerCount = $derived(subtitleCount(pl?.subtitle));
+	// Under the songs: whose they are, and the listener's other playlists.
+	onMount(() => void loadLibrary());
+	const artists = $derived(topArtists(pl?.items ?? []).slice(0, 4));
+	const others = $derived(
+		library.items.filter((i) => i.kind === 'playlist' && i.id !== id).slice(0, 6)
+	);
+
 
 	// The track list's optional columns (`TrackColumns`): what this list can fill, and of that, what
 	// the user has chosen. Not Date added on a collaborative playlist: the value it reads is what
@@ -1326,7 +1336,7 @@
 			{@attach (node) => dragScroll(node, PLAYLIST_ROW_MIME)}
 		>
 			<div class="top-mark" {@attach topMark}></div>
-			<div class="page-hero relative flex min-h-[38vh] shrink-0 [--pad:1.5rem] items-end gap-6 overflow-hidden p-6">
+			<div class="page-hero relative flex min-h-[38vh] shrink-0 [--pad:1.5rem] flex-wrap items-end gap-6 overflow-hidden p-6 xl:flex-nowrap">
 				<!-- The backdrop and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->
 				<div class="art-wash pointer-events-none absolute inset-0 overflow-hidden">
 					{#if backdrop}
@@ -1507,12 +1517,18 @@
 						</div>
 					</div>
 				</div>
-				<div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))]">
-					<TrackFilter
-						bind:value={query}
-						placeholder={t('common.search_this_playlist')}
-						onfocus={() => (searchOpened = true)}
-					/>
+				<!-- The search box, and what is known of the playlist under it. -->
+				<div class="flex basis-full flex-col gap-4 xl:relative xl:w-[28.5rem] xl:shrink-0 xl:basis-auto xl:self-start">
+					<div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))] xl:static xl:self-end">
+						<TrackFilter
+							bind:value={query}
+							placeholder={t('common.search_this_playlist')}
+							onfocus={() => (searchOpened = true)}
+						/>
+					</div>
+					{#if !arriving && pl.items.length}
+						<PlaylistFacts {id} items={pl.items} whole={!pl.continuation} total={headerCount} />
+					{/if}
 				</div>
 			</div>
 			<TrackSelectionBar
@@ -1520,7 +1536,7 @@
 				from={pl.title}
 				onRemove={isLiked || editable ? removeSelected : undefined}
 			/>
-			<div class="grid items-start gap-6 p-6 pt-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+			<div class="flex flex-col gap-8 p-6 pt-4">
 			<div class="min-w-0">
 			<div class="transition-opacity {resorting ? 'opacity-50' : ''}" aria-busy={resorting}>
 				{#if shown.length}
@@ -1626,8 +1642,9 @@
 				{/key}
 			{/if}
 			</div>
-			{#if !arriving && pl.items.length}
-				<PlaylistPanel {id} items={pl.items} whole={!pl.continuation} total={headerCount} />
+			<!-- After the last row, so only once every page is in. -->
+			{#if !arriving && !pl.continuation && pl.items.length && (artists.length || others.length)}
+				<PlaylistPanel {artists} {others} />
 			{/if}
 			</div>
 		</div>
