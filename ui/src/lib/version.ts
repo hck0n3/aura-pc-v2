@@ -3,6 +3,9 @@
 /** A release candidate or other prerelease: anything with a `-` suffix (`1.1.0-rc.2`). */
 export const isPrerelease = (v: string) => v.includes('-');
 
+/** Whether coming back to the window is worth another update check: not on every alt-tab. */
+export const quietCheckDue = (last: number, now: number) => now - last >= 5 * 60 * 1000 || now < last;
+
 /** Whether this install follows the beta channel. Somebody running a beta who never touched the switch
  *  got that build to test it, so they keep receiving betas; an explicit choice always wins. */
 export const followsBeta = (channel: string | undefined, current: string) =>

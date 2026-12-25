@@ -684,6 +684,7 @@
 			"up_to_date": "Estás usando la última versión.",
 			"update_available": "¡La versión {version} está disponible!",
 			"install_update": "Instalar y reiniciar",
+			"update_notice": "Abre Aura para instalarla.",
 			"downloading_update": "Descargando {percent} %",
 			"installing_update": "Instalando...",
 			"download_page": "Abrir página de descarga",

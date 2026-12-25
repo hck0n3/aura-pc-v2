@@ -80,9 +80,9 @@
 		availableMessage,
 		installUpdate,
 		openDownloadPage,
-		checkForUpdatesQuiet,
+		dismissUpdate,
 		installLabel,
-		QUIET_INTERVAL_MS
+		startUpdateChecks
 	} from '$lib/updater.svelte';
 
 	// SvelteKit's `snapshot` keys a saved scroll to the *history entry*: two visits to the same URL
@@ -256,10 +256,7 @@
 		}
 		// First: it reveals the window (see initWin).
 		const teardownWin = initWin();
-		checkForUpdatesQuiet();
-		// Repeat while the app stays open: ✕ hides to tray by default, so this component can stay
-		// mounted for days and a mount-only check would never see a release published in between.
-		const updateTimer = setInterval(checkForUpdatesQuiet, QUIET_INTERVAL_MS);
+		const teardownUpdates = startUpdateChecks();
 		const teardownLicense = initLicense();
 		const teardownDevices = initDevices();
 		const teardownApp = initApp();
@@ -269,7 +266,7 @@
 		const teardownCloud = initCloud();
 		const teardownBackup = initBackup();
 		return () => {
-			clearInterval(updateTimer);
+			teardownUpdates();
 			teardownCloud();
 			teardownBackup();
 			teardownLicense();
@@ -517,7 +514,7 @@
 						size="icon-sm"
 						class="-mr-2 text-muted-foreground hover:text-foreground"
 						aria-label={t('common.close')}
-						onclick={() => (updateState.available = null)}
+						onclick={dismissUpdate}
 					>
 						<HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
 					</Button>

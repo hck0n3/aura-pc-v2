@@ -1931,6 +1931,7 @@ pub fn run() {
             commands::release_notes,
             commands::can_self_update,
             commands::check_beta_update,
+            commands::notify_update,
             commands::open_external,
             commands::source_url,
             commands::quit_app,
