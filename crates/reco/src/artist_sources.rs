@@ -10,7 +10,7 @@ use crate::artist_style_memory::Memory;
 use crate::genre_lane::is_christian_genre;
 use crate::music_style;
 use crate::rx;
-use crate::text::fold;
+use crate::text::{fold, has, padded};
 use crate::types::{counts, key, largest};
 
 const RELATED_LIMIT: usize = 25;
@@ -192,6 +192,17 @@ pub struct MbArtist {
     pub id: String,
     /// Folded name and votes, those with none left out.
     tags: Option<Vec<(String, i64)>>,
+}
+
+/// Listeners tag nearly everyone "rock" or "pop" too. A tag that broad says nothing against the
+/// genre iTunes files the artist under: Shakira, tagged rock, is no start for a queue of rock.
+pub fn too_broad_a_tag(style: &str, itunes_genre: Option<&str>) -> bool {
+    let genre = padded(itunes_genre.unwrap_or_default());
+    match style {
+        "rock" => has(&genre, "pop") && !has(&genre, "rock"),
+        "pop" => has(&genre, "rock") && !has(&genre, "pop"),
+        _ => false,
+    }
 }
 
 /// The artist of exactly this name. `Some(None)`: MusicBrainz does not have them.
@@ -428,6 +439,14 @@ mod tests {
         let weak = read(json!([{"name": "salsa", "count": 1}, {"name": "christian", "count": 5}]));
         assert_eq!((weak.stored_style().as_str(), weak.faith()), ("?salsa", Some(true)));
         assert!(musicbrainz_artist(r#"{"artists":[]}"#, "ana").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_broad_tag_does_not_beat_the_genre() {
+        assert!(too_broad_a_tag("rock", Some("Pop Latino")));
+        assert!(!too_broad_a_tag("rock", Some("Alternativa y rock en español")));
+        assert!(!too_broad_a_tag("rock", None));
+        assert!(!too_broad_a_tag("salsa", Some("Pop Latino")));
     }
 
     #[test]

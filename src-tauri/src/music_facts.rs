@@ -12,7 +12,7 @@ use aura_reco::artist_sources::{self as sources, Track};
 use aura_reco::aura_candidates::Budget;
 use aura_reco::genre_lane::{is_christian_genre, Genres};
 use aura_reco::types::{key, Prefs};
-use aura_reco::{artist_language_memory, artist_style_memory, seed_artist_study};
+use aura_reco::{artist_language_memory, artist_style_memory, genre_lane, seed_artist_study};
 use tokio::time::Instant;
 
 use crate::db::Db;
@@ -253,7 +253,12 @@ pub fn tagged_styles(db: &Db) -> HashMap<String, String> {
     let stored = db.reco(MB_STYLES);
     let weak = stored.values().any(|v| v.starts_with('?'));
     let memory = if weak { artist_styles(db) } else { HashMap::new() };
-    let trusted = |k: &str, v: &str| sources::trusted_style(k, v, &memory).map(str::to_owned);
+    let genres = genres(db);
+    let trusted = |k: &str, v: &str| {
+        let style = sources::trusted_style(k, v, &memory)?;
+        (!sources::too_broad_a_tag(style, genre_lane::lookup_genre(&genres, Some(k))))
+            .then(|| style.to_owned())
+    };
     stored.iter().filter_map(|(k, v)| Some((k.clone(), trusted(k, v)?))).collect()
 }
 
