@@ -418,6 +418,7 @@ impl Db {
         )?;
         conn.execute_batch(discover::SCHEMA)?;
         conn.execute_batch(crate::downloads::SCHEMA)?;
+        conn.execute_batch(crate::download_shelves::SCHEMA)?;
         let _ = conn
             .execute("ALTER TABLE downloads ADD COLUMN borrowed INTEGER NOT NULL DEFAULT 0", []);
         let _ = conn.execute("ALTER TABLE downloads ADD COLUMN folder TEXT", []);

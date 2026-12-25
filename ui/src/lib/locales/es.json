@@ -426,7 +426,16 @@
 		"folders": "Carpetas",
 		"folders_hint": "La música en estas carpetas se reproduce sin conexión a Internet.",
 		"no_folders": "Todavía no hay carpetas. Añade la carpeta donde está tu música y aparecerá aquí.",
-		"nothing_playable": "Todavía no se encontró nada reproducible en estas carpetas. Buscando archivos mp3, flac, m4a, aac, ogg, opus, wav, wma, aiff, ape, wv y mka."
+		"nothing_playable": "Todavía no se encontró nada reproducible en estas carpetas. Buscando archivos mp3, flac, m4a, aac, ogg, opus, wav, wma, aiff, ape, wv y mka.",
+		"hero_kicker": "En esta computadora",
+		"hero_title": "Tu música local",
+		"hero_line": "{songs} canciones • {size} • suena sin internet",
+		"hero_line_one": "1 canción • {size} • suena sin internet",
+		"eps": "EP",
+		"singles": "Sencillos",
+		"in_total": "{count} en total",
+		"nothing_yet": "Todavía no hay nada. Lo que descargues aparecerá aquí solo, y también la música de las carpetas que agregues.",
+		"nothing_of_kind": "Todavía no hay nada aquí."
 	},
 	"settings": {
 		"title": "Configuración",

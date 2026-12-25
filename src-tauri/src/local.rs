@@ -622,7 +622,11 @@ pub fn artist_page(db: &Db, name: &str) -> AlbumPage {
 }
 
 /// The shared body of both: a title, a track list, and nothing YouTube-shaped.
-fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack]) -> AlbumPage {
+pub(crate) fn page_of(
+    title: Option<String>,
+    artist: Option<String>,
+    tracks: &[LocalTrack],
+) -> AlbumPage {
     let total: i64 = tracks.iter().map(|t| t.duration_secs).sum();
     AlbumPage {
         title,
