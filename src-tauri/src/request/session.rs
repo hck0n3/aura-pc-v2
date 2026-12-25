@@ -342,7 +342,7 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Result<(), Phase> {
     };
     let found = produce(&request.ctx(&on_found), &request.prompt, count, None, None).await;
     let Some(found) = found else {
-        let unreachable = request.youtube.unreachable();
+        let unreachable = request.youtube.refused();
         tracing::warn!(unreachable, "request: no music");
         return Err(if unreachable { Phase::Unreachable } else { Phase::Empty });
     };

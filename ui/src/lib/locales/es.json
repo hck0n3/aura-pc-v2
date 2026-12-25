@@ -2514,6 +2514,7 @@
 		"hint": "Algo tranquilo para estudiar…",
 		"empty": "No encontré nada para eso. Prueba describiéndolo de otra forma.",
 		"unreachable": "YouTube Music no respondió. Inténtalo de nuevo en un momento.",
+		"refused": "YouTube Music está limitando ahora las peticiones sin cuenta. Inicia sesión o inténtalo de nuevo en unos minutos.",
 		"card_subtitle": "Describe un momento y empieza a sonar",
 		"working": "Buscando música…",
 		"working_count": "{done} de {total} listas",

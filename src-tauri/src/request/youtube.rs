@@ -21,19 +21,21 @@ use crate::state::AppState;
 
 const MOODS_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 const CATALOGUE_PAGES: usize = 2;
+const SEARCH_WAIT: Duration = Duration::from_secs(6);
 
 /// One lookup session. It keeps the full row of every song it hands out.
 pub struct YouTube {
     pub it: InnerTube,
-    /// The account's session, for the lookups YouTube refuses or leaves waiting without one.
+    /// The account's session, when there is one. A request is what the listener typed, so it is asked
+    /// as them, as on Android: YouTube refuses many searches of no one.
     account: Option<InnerTube>,
     pub clients: Clients,
     pub db: Arc<Db>,
     /// The request is for hours of music in one piece, so a recording that long may answer it.
     pub long_too: bool,
     rows: Mutex<HashMap<String, SongItem>>,
-    answered: AtomicBool,
-    failed: AtomicBool,
+    search_answered: AtomicBool,
+    search_failed: AtomicBool,
 }
 
 /// A playlist a search or a category offers.
@@ -59,8 +61,8 @@ impl YouTube {
             db,
             long_too: false,
             rows: Mutex::default(),
-            answered: AtomicBool::new(false),
-            failed: AtomicBool::new(false),
+            search_answered: AtomicBool::new(false),
+            search_failed: AtomicBool::new(false),
         }
     }
 
@@ -71,20 +73,47 @@ impl YouTube {
         Self { account, ..Self::new(it, state.clients.clone(), state.db.clone()) }
     }
 
-    /// Lookups were made and not one was answered: that is no "nothing found".
-    pub fn unreachable(&self) -> bool {
-        self.failed.load(Ordering::Relaxed) && !self.answered.load(Ordering::Relaxed)
+    /// Searches were made and not one was answered: that is no "nothing found".
+    pub fn refused(&self) -> bool {
+        self.search_failed.load(Ordering::Relaxed) && !self.search_answered.load(Ordering::Relaxed)
     }
 
-    async fn ask<T, F>(&self, lookup: impl Fn(InnerTube) -> F) -> Result<T, Error>
+    pub fn has_account(&self) -> bool {
+        self.account.is_some()
+    }
+
+    /// A search, which YouTube may refuse when it still answers for everything else.
+    async fn search<T, F>(&self, search: impl Fn(InnerTube) -> F) -> Result<T, Error>
     where
         F: Future<Output = Result<T, Error>>,
     {
-        let answer = lookup::ask(&self.it, self.account.as_ref(), lookup).await;
-        let flag = if answer.is_ok() { &self.answered } else { &self.failed };
+        let mut answer = Err(Error::Other("no account".into()));
+        if let Some(account) = &self.account {
+            answer = lookup::within(SEARCH_WAIT, account, &search).await;
+            if let Err(e) = &answer {
+                tracing::warn!(error = %e, "request: a search as the account failed");
+            }
+        }
+        if answer.is_err() {
+            answer = lookup::ask(&self.it, None, search).await;
+        }
+        let flag = if answer.is_ok() { &self.search_answered } else { &self.search_failed };
         flag.store(true, Ordering::Relaxed);
+        answer
+    }
+
+    /// Any other page.
+    async fn page<T, F>(&self, page: impl Fn(InnerTube) -> F) -> Result<T, Error>
+    where
+        F: Future<Output = Result<T, Error>>,
+    {
+        let first = self.account.as_ref().unwrap_or(&self.it);
+        let mut answer = lookup::within(lookup::LOOKUP_WAIT, first, &page).await;
+        if answer.is_err() && self.has_account() {
+            answer = lookup::within(lookup::LOOKUP_WAIT, &self.it, page).await;
+        }
         if let Err(e) = &answer {
-            tracing::warn!(error = %e, "request: a lookup failed");
+            tracing::warn!(error = %e, "request: a page could not be read");
         }
         answer
     }
@@ -115,18 +144,48 @@ impl YouTube {
 
     pub async fn songs(&self, query: &str) -> Vec<Song> {
         let Some(client) = self.client() else { return Vec::new() };
-        let found = self.ask(|it| async move { it.search_songs(client, query, false).await }).await;
-        self.keep(found.map(|r| r.items).unwrap_or_default())
+        let found =
+            self.search(|it| async move { it.search_songs(client, query, false).await }).await;
+        match found {
+            Ok(found) => self.keep(found.items),
+            Err(_) => self.suggested(query).await,
+        }
+    }
+
+    /// What the search field offers for these words, when YouTube refuses to search: the songs of
+    /// the artist with exactly this name, or else the songs it completes them to.
+    async fn suggested(&self, query: &str) -> Vec<Song> {
+        let cards = self.suggestions(query).await;
+        let artist = cards.iter().find(|c| c.kind == "artist" && same_name(&c.title, query));
+        if let Some(artist) = artist {
+            if let Some(page) = self.artist_page(&artist.id).await {
+                let mut songs = page.songs;
+                if let Some(list) = page.all_songs {
+                    self.whole_list(&list, &mut songs).await;
+                }
+                if !songs.is_empty() {
+                    return songs;
+                }
+            }
+        }
+        self.keep(cards.into_iter().filter(|c| c.kind == "song").map(row_of).collect())
+    }
+
+    async fn suggestions(&self, words: &str) -> Vec<BrowseItem> {
+        let Some(client) = self.client() else { return Vec::new() };
+        let found = self.page(|it| async move { it.search_suggestions(client, words).await }).await;
+        found.map(|f| f.items).unwrap_or_default()
     }
 
     pub async fn videos(&self, query: &str) -> Vec<Song> {
         let Some(client) = self.client() else { return Vec::new() };
-        let found = self.ask(|it| async move { it.search_videos(client, query).await }).await;
+        let found = self.search(|it| async move { it.search_videos(client, query).await }).await;
         self.keep(found.map(|r| r.items).unwrap_or_default())
     }
 
     async fn cards(&self, client: &YouTubeClient, query: &str, kind: &str) -> Vec<BrowseItem> {
-        let found = self.ask(|it| async move { it.search_cards(client, query, kind).await }).await;
+        let found =
+            self.search(|it| async move { it.search_cards(client, query, kind).await }).await;
         found.unwrap_or_default()
     }
 
@@ -153,14 +212,33 @@ impl YouTube {
             self.cards(client, query, "playlists"),
         );
         let first = |cards: Vec<BrowseItem>| cards.into_iter().filter_map(list_of).take(each);
-        first(featured).chain(first(community)).collect()
+        let found: Vec<List> = first(featured).chain(first(community)).collect();
+        if !found.is_empty() || !self.refused() {
+            return found;
+        }
+        // "Bachata" is completed to songs, "bachata mix" to lists, and a sentence to nothing: the
+        // words at its end go until something comes.
+        let mut words: Vec<&str> = query.split_whitespace().collect();
+        while !words.is_empty() {
+            let (whole, mix) = (words.join(" "), format!("{} mix", words.join(" ")));
+            let (whole, mix) = tokio::join!(self.suggestions(&whole), self.suggestions(&mix));
+            let mut seen = HashSet::new();
+            let lists = whole.into_iter().chain(mix).filter_map(list_of);
+            let lists: Vec<List> =
+                lists.filter(|l| seen.insert(l.id.clone())).take(2 * each).collect();
+            if !lists.is_empty() {
+                return lists;
+            }
+            words.pop();
+        }
+        Vec::new()
     }
 
     /// `None` when the list could not be read.
     pub async fn playlist(&self, id: &str) -> Option<Vec<Song>> {
         let id = if id.starts_with("VL") { id.to_owned() } else { format!("VL{id}") };
         let (client, id) = (self.client()?, id.as_str());
-        let page = self.ask(|it| async move { it.playlist(client, id, None).await }).await;
+        let page = self.page(|it| async move { it.playlist(client, id, None).await }).await;
         Some(self.keep(page.ok()?.items))
     }
 
@@ -168,7 +246,8 @@ impl YouTube {
     pub async fn radio(&self, id: &str) -> Vec<Song> {
         let Some(client) = self.client() else { return Vec::new() };
         let radio = &format!("RDAMVM{id}");
-        let page = self.ask(|it| async move { it.next(client, Some(id), Some(radio)).await }).await;
+        let page =
+            self.page(|it| async move { it.next(client, Some(id), Some(radio)).await }).await;
         let mut songs = self.keep(page.map(|p| p.items).unwrap_or_default());
         songs.retain(|s| s.id != id);
         songs
@@ -176,7 +255,10 @@ impl YouTube {
 
     /// The artist with exactly this name.
     pub async fn artist_named(&self, name: &str) -> Option<Artist> {
-        let cards = self.cards(self.client()?, name, "artists").await;
+        let mut cards = self.cards(self.client()?, name, "artists").await;
+        if cards.is_empty() && self.refused() {
+            cards = self.suggestions(name).await;
+        }
         let mut artists = cards.into_iter().filter(|c| c.kind == "artist");
         let card = artists.find(|c| same_name(&c.title, name))?;
         Some(Artist { name: card.title, id: Some(card.id) })
@@ -184,7 +266,7 @@ impl YouTube {
 
     pub async fn artist_page(&self, id: &str) -> Option<ArtistPage> {
         let client = self.client()?;
-        let page = self.ask(|it| async move { it.artist(client, id).await }).await.ok()?;
+        let page = self.page(|it| async move { it.artist(client, id).await }).await.ok()?;
         let similar = page
             .sections
             .iter()
@@ -220,14 +302,14 @@ impl YouTube {
     /// Whether the list could be read.
     async fn whole_list(&self, id: &str, into: &mut Vec<Song>) -> bool {
         let Some(client) = self.client() else { return false };
-        let page = self.ask(|it| async move { it.playlist(client, id, None).await }).await;
+        let page = self.page(|it| async move { it.playlist(client, id, None).await }).await;
         let Ok(page) = page else { return false };
         into.extend(self.keep(page.items));
         let mut next = page.continuation;
         for _ in 0..CATALOGUE_PAGES {
             let Some(token) = next else { break };
             let token = token.as_str();
-            let page = self.ask(|it| async move { it.playlist_continuation(client, token).await });
+            let page = self.page(|it| async move { it.playlist_continuation(client, token).await });
             let Ok(page) = page.await else { break };
             into.extend(self.keep(page.items));
             next = page.continuation;
@@ -247,7 +329,7 @@ impl YouTube {
     /// An album's songs and year.
     pub async fn album(&self, id: &str) -> Option<(Vec<Song>, Option<i32>)> {
         let client = self.client()?;
-        let page = self.ask(|it| async move { it.album(client, id).await }).await.ok()?;
+        let page = self.page(|it| async move { it.album(client, id).await }).await.ok()?;
         let year = year_in(page.subtitle.as_deref());
         Some((self.keep(page.items), year))
     }
@@ -262,7 +344,7 @@ impl YouTube {
         }
         let Some(client) = self.client() else { return Vec::new() };
         let sections =
-            self.ask(|it| async move { it.moods(client).await }).await.unwrap_or_default();
+            self.page(|it| async move { it.moods(client).await }).await.unwrap_or_default();
         let moods: Vec<_> =
             sections.into_iter().flat_map(|s| s.items).map(|m| (m.title, m.params)).collect();
         if !moods.is_empty() {
@@ -276,7 +358,7 @@ impl YouTube {
         const PAGE: &str = "FEmusic_moods_and_genres_category";
         let Some(client) = self.client() else { return Vec::new() };
         let cards =
-            self.ask(|it| async move { it.browse_grid(client, PAGE, Some(params)).await }).await;
+            self.page(|it| async move { it.browse_grid(client, PAGE, Some(params)).await }).await;
         let cards = cards.unwrap_or_default();
         cards.into_iter().filter_map(list_of).collect()
     }
@@ -294,6 +376,23 @@ impl YouTube {
             Some(song) => Some(song),
             None => pick(self.videos(query.trim()).await),
         }
+    }
+}
+
+/// A song's card as a row of the queue.
+fn row_of(card: BrowseItem) -> SongItem {
+    SongItem {
+        video_id: card.id,
+        title: card.title,
+        artists: card.subtitle.unwrap_or_default(),
+        artist_id: card.artist_runs.iter().find_map(|r| r.id.clone()),
+        artist_runs: card.artist_runs,
+        album_id: card.album_id,
+        duration: card.duration,
+        thumbnail: card.thumbnail,
+        is_video: card.is_video,
+        explicit: card.explicit,
+        ..SongItem::default()
     }
 }
 
@@ -349,9 +448,9 @@ mod tests {
         assert_eq!(year_in(Some("Single • Abba")), None);
     }
 
-    /// The anonymous lookup is refused or never answered; the account's is what the request gets.
+    /// A request goes out as the account at once; with none, a refusal is waited for only once.
     #[tokio::test(start_paused = true)]
-    async fn a_lookup_goes_on_as_the_account() {
+    async fn a_refused_search_does_not_hold_the_request() {
         let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let session = innertube::Session { cookie: Some("SAPISID=x".into()), ..Default::default() };
         let app = InnerTube::new(session, None).unwrap();
@@ -364,18 +463,19 @@ mod tests {
                 false => std::future::pending().await,
             }
         };
-        assert!(!youtube.unreachable(), "nothing was asked");
-        assert!(youtube.ask(silent).await.is_err(), "it does not wait for ever");
-        assert!(youtube.unreachable());
+        assert!(!youtube.refused(), "nothing was asked");
+        let from = Instant::now();
+        for _ in 0..5 {
+            assert!(youtube.search(silent).await.is_err());
+        }
+        assert!(from.elapsed() < Duration::from_secs(5));
+        assert!(youtube.refused());
 
         youtube.account = app.as_account_in(spanish);
         let from = Instant::now();
-        assert_eq!(youtube.ask(silent).await.unwrap(), 1);
-        assert!(from.elapsed() <= lookup::ANONYMOUS_WAIT + Duration::from_secs(1));
-        assert!(!youtube.unreachable());
-        let from = Instant::now();
-        assert_eq!(youtube.ask(silent).await.unwrap(), 1);
-        assert!(from.elapsed() < Duration::from_secs(1), "it waits for the anonymous one once");
+        assert_eq!(youtube.search(silent).await.unwrap(), 1);
+        assert!(from.elapsed() < Duration::from_millis(100));
+        assert!(!youtube.refused());
     }
 
     #[test]

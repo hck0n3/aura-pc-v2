@@ -16,6 +16,7 @@ use aura_reco::request::song::Song;
 use aura_reco::request::style_gate::{judge_with_fallback, Check, Knowledge, MIN_RESULT};
 use aura_reco::request::{live, matching, moods, ranking, region, titles};
 use aura_reco::style_continuity::said_styles;
+use aura_reco::text::{fold, has_word, Edge};
 use rand::seq::SliceRandom;
 use tokio::time::{timeout, Duration, Instant};
 
@@ -499,7 +500,10 @@ impl Search<'_> {
     async fn category_lists(&self) -> Vec<List> {
         let moods = self.youtube.categories().await;
         let names: Vec<&str> = moods.iter().map(|(title, _)| title.as_str()).collect();
-        let at = moods::pick_category(&names, self.prompt, &self.parsed, &self.qualifiers);
+        let of = |words: &[String]| moods::pick_category(&names, self.prompt, &self.parsed, words);
+        // Without searches the category of the style is close enough, if not to the last word.
+        let broad = || of(&[]).filter(|_| self.youtube.refused());
+        let at = of(&self.qualifiers).or_else(broad);
         match at {
             Some(at) => self.youtube.category_lists(&moods[at].1).await,
             None => Vec::new(),
@@ -598,6 +602,9 @@ impl Search<'_> {
                 self.absorb_faithful(songs).await;
             }
         }
+        if self.pool.len() < MIN_RESULT && self.youtube.refused() {
+            self.go_on_from_little().await;
+        }
         if let Some(song) = &self.pinned {
             let base = titles::base_title_key(&song.title);
             if !base.trim().is_empty() && !titles::wants_version(&residual) {
@@ -636,6 +643,32 @@ impl Search<'_> {
         }
     }
 
+    /// The words that say what is asked: "alabanza" of "alabanza para empezar el día". What is left
+    /// when YouTube refuses to search completes those, and not a whole sentence.
+    fn key_words(&self) -> Vec<String> {
+        let said = fold(self.prompt);
+        let groups = moods::concept_groups_for(self.prompt, &self.parsed, &self.qualifiers);
+        let said = |g: &Vec<String>| {
+            g.iter().find(|w| has_word(&said, w, Edge::Both)).or(g.first()).cloned()
+        };
+        groups.iter().filter_map(said).collect()
+    }
+
+    /// With searches refused and next to nothing found: what YouTube plays after it.
+    async fn go_on_from_little(&mut self) {
+        let mut seeds: Vec<String> = self.pool.iter().take(2).map(|s| s.id.clone()).collect();
+        let mut words = self.key_words();
+        while seeds.is_empty() && !words.is_empty() {
+            let songs = self.youtube.songs(&words.join(" ")).await;
+            seeds.extend(songs.into_iter().take(2).map(|s| s.id));
+            words.pop();
+        }
+        for seed in seeds {
+            let radio = self.youtube.radio(&seed).await;
+            self.absorb_faithful(radio).await;
+        }
+    }
+
     /// The lists of the mood, and the lists whose title answers the request.
     async fn matching_lists(&mut self) {
         let mut lists = self.category_lists().await;
@@ -650,10 +683,17 @@ impl Search<'_> {
         if !self.room() || self.query.trim().is_empty() {
             return;
         }
-        let found = self.youtube.playlists(&self.query, LISTS_READ).await;
-        let names: Vec<&str> = found.iter().map(|l| l.title.as_str()).collect();
         let groups = moods::concept_groups_for(self.prompt, &self.parsed, &self.qualifiers);
-        let best = matching::ranked_indices(&names, &self.parsed, &groups);
+        let ranked = |found: &[List]| {
+            let names: Vec<&str> = found.iter().map(|l| l.title.as_str()).collect();
+            matching::ranked_indices(&names, &self.parsed, &groups)
+        };
+        let mut found = self.youtube.playlists(&self.query, LISTS_READ).await;
+        let mut best = ranked(&found);
+        if best.is_empty() && self.youtube.refused() {
+            found = self.youtube.playlists(&self.key_words().join(" "), LISTS_READ).await;
+            best = ranked(&found);
+        }
         let best = best.into_iter().filter(|i| !self.names_excluded(&found[*i].title));
         for i in best.take(LISTS_USED).collect::<Vec<_>>() {
             if self.room() {

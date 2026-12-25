@@ -61,7 +61,7 @@ pub async fn artists_of_genres(
     let searches = rules::artist_searches(&genres);
     let lists = join_all(searches.iter().map(|s| artists_in(youtube, s))).await;
     let mut artists = rules::interleave(&lists, |a| &a.id);
-    if artists.is_empty() && youtube.unreachable() {
+    if artists.is_empty() && youtube.refused() {
         return Err("no artists".into());
     }
     let hidden = blocked::list(&state.db);

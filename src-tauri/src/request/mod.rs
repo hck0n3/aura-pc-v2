@@ -22,6 +22,7 @@ mod tests {
     use crate::db::Db;
 
     /// `ASK="rock de los 80|solo Queen" cargo test -p aura-app live_requests -- --ignored --nocapture`
+    /// `REFUSED=1`: as if YouTube refused every search.
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "asks YouTube Music"]
     async fn live_requests() {
@@ -33,7 +34,11 @@ mod tests {
         let taste = Taste::read(&youtube.db);
         let ctx = Ctx { youtube: &youtube, taste: &taste, year: 2026, on_found: &|| {} };
         let asked = std::env::var("ASK").unwrap_or("rock en español de los 80".into());
+        let mut nothing = Vec::new();
         for asked in asked.split('|') {
+            if std::env::var("REFUSED").is_ok() {
+                crate::lookup::refuse();
+            }
             let from = std::time::Instant::now();
             let found = produce(&ctx, asked, 12, None, None).await.unwrap_or_default();
             println!(
@@ -47,7 +52,10 @@ mod tests {
             for song in &found.songs {
                 println!("   {} - {} ({})", song.names().join(", "), song.title, song.id);
             }
-            assert!(!found.songs.is_empty(), "nothing for {asked}");
+            if found.songs.is_empty() {
+                nothing.push(asked);
+            }
         }
+        assert!(nothing.is_empty(), "nothing for {nothing:?}");
     }
 }
