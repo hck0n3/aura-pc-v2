@@ -140,6 +140,31 @@ jobs:
           nohup docker pull ubuntu:24.04     > /tmp/pull-ubuntu.log 2>&1 &
           echo "pulling debian:sid, archlinux:latest and ubuntu:24.04 in the background"
 
+      # A beta is published with `scripts/publish-beta.sh`, which creates the release and leaves the
+      # manifest to the builds. Done here, long before the merge at the end, so that the merge never
+      # has to tell a manifest that is missing from one the other job is replacing. The two jobs can
+      # race: the loser's upload is refused because the name is taken, which is just as good.
+      - name: Make sure the release has an updater manifest
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          set -euo pipefail
+          has_manifest() {
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              --jq '[.assets[] | select(.name == "latest.json")] | length')" != 0 ]
+          }
+          if ! has_manifest; then
+            mkdir -p seed
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              | jq --arg v "$VERSION" '{version: $v, notes: (.body // ""), pub_date: .published_at, platforms: {}}' \
+              > seed/latest.json
+            gh release upload "$TAG" seed/latest.json --repo "$GITHUB_REPOSITORY" || { sleep 10; has_manifest; }
+            rm -rf seed
+          fi
+
       # Bake a snapshot of the community player-cipher registry into src-tauri/cipher_configs.json,
       # which is `include_str!`d into the binary. Nothing needing a deciphered stream URL plays
       # without a config for the current player.js, and the tracked file is deliberately empty —

@@ -4,13 +4,17 @@
 //
 // The bug this guards: splitting `1.1.0-rc.1` on dots made `0-rc` a NaN, so every RC compared as
 // neither newer nor older, and the banner called the step from 1.1.0-rc.2 to 1.1.0 a rollback.
-import { isNewer, isPrerelease } from './version.ts';
+import { followsBeta, isNewer, isPrerelease } from './version.ts';
 
 function ok(cond: boolean, what: string): void {
 	if (!cond) throw new Error(`FAIL: ${what}`);
 }
 
 ok(isNewer('1.0.1', '1.0.0'), 'patch');
+ok(followsBeta(undefined, '1.6.0-rc.9'), 'a beta build receives betas without touching the switch');
+ok(!followsBeta(undefined, '1.6.0'), 'a release does not');
+ok(!followsBeta('stable', '1.6.0-rc.9'), 'switched off on a beta stays off');
+ok(followsBeta('beta', '1.6.0'), 'switched on survives landing on a release');
 ok(isNewer('1.10.0', '1.9.0'), 'numeric, not lexical');
 ok(!isNewer('1.0.0', '1.0.0'), 'equal is not newer');
 ok(isNewer('1.1.0', '1.1.0-rc.2'), 'a release outranks its RCs');

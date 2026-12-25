@@ -3,6 +3,11 @@
 /** A release candidate or other prerelease: anything with a `-` suffix (`1.1.0-rc.2`). */
 export const isPrerelease = (v: string) => v.includes('-');
 
+/** Whether this install follows the beta channel. Somebody running a beta who never touched the switch
+ *  got that build to test it, so they keep receiving betas; an explicit choice always wins. */
+export const followsBeta = (channel: string | undefined, current: string) =>
+	channel ? channel === 'beta' : isPrerelease(current);
+
 /** `a` is a later release than `b`. `x.y.z` compares numerically, a release outranks its own
  *  prereleases (1.1.0 > 1.1.0-rc.2), and two prereleases of one version compare by suffix
  *  (rc.10 > rc.9). Anything that doesn't parse compares as not-newer, so a weird tag can never

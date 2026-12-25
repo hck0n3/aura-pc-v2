@@ -1088,6 +1088,8 @@
 			"beta": "Beta versions",
 			"beta_hint": "Get new versions a few days early, before everyone else. They are tested less. Turning this off keeps the version you have until the next regular release passes it.",
 			"install_update": "Install and Restart",
+			"downloading_update": "Downloading {percent} %",
+			"installing_update": "Installing...",
 			"download_page": "Open download page",
 			"changelog": "Changelog & Release Notes",
 			"copy": "Copy",
