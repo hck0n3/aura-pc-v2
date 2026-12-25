@@ -160,6 +160,10 @@
 		"scroll_to_end": "Desplazar hasta el final",
 		"skip_back": "Retroceder {seconds} segundos",
 		"skip_forward": "Avanzar {seconds} segundos",
+		"dj_on": "Transición DJ: activada",
+		"dj_off": "Transición DJ: desactivada",
+		"dj_turned_on": "Transición DJ activada. La oirás al cambiar de canción.",
+		"dj_turned_off": "Transición DJ desactivada",
 		"sleep": {
 			"title": "Temporizador de apagado",
 			"minutes": "{minutes} min",

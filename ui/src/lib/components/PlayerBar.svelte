@@ -20,6 +20,7 @@
 		ArrowUp01Icon,
 		ArrowDown01Icon,
 		PreferenceVerticalIcon,
+		TurntableIcon,
 		GoBackward15SecIcon,
 		GoForward15SecIcon
 	} from '@hugeicons/core-free-icons';
@@ -31,12 +32,15 @@
 	import {
 		np,
 		playback,
+		prefs,
 		commitVolume,
 		cycleRepeat,
 		dragVolume,
 		openAddToPlaylist,
+		setDjTransition,
 		SKIP_SECS,
 		skipBy,
+		toast,
 		toggleMute,
 		toggleNowPlayingRating,
 		ui,
@@ -97,6 +101,13 @@
 	const effectsOn = $derived(
 		playback.speed !== 1 || playback.semitones !== 0 || playback.reverb.enabled
 	);
+	const djTitle = $derived(prefs.djTransition ? t('player.dj_on') : t('player.dj_off'));
+	// The song playing keeps its sound, so the press says when the change will be heard.
+	async function toggleDj() {
+		const on = !prefs.djTransition;
+		await setDjTransition(on);
+		if (prefs.djTransition === on) toast.success(on ? t('player.dj_turned_on') : t('player.dj_turned_off'));
+	}
 	const repeat = $derived(playback.queue.repeat ?? 'off');
 	// A podcast episode trades shuffle for speed and gets the 15-second skips either side of play.
 	const episode = $derived(!!playback.now?.isEpisode);
@@ -480,6 +491,17 @@
 		<!-- One cluster, so they sit tighter to each other than to the volume slider. -->
 		<div class="flex items-center gap-0.5">
 			<SleepTimerButton />
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				class={prefs.djTransition ? 'bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary' : ''}
+				onclick={toggleDj}
+				aria-label={t('settings.playback.dj')}
+				aria-pressed={prefs.djTransition}
+				title={djTitle}
+			>
+				<HugeiconsIcon icon={TurntableIcon} class="h-5 w-5" />
+			</Button>
 			<Button
 				variant={ui.tempoPitchOpen ? 'secondary' : 'ghost'}
 				size="icon-sm"
