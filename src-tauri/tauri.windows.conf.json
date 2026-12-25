@@ -11,6 +11,8 @@
       "nsis": {
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
+        "template": "installer.nsi",
+        "languages": ["English", "Spanish"],
         "installerHooks": "installer-hooks.nsh"
       },
       "webviewInstallMode": {
