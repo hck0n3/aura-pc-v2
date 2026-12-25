@@ -92,9 +92,10 @@
 	let {
 		expanded = false,
 		compact = false,
+		large = false,
 		missing = $bindable(false),
 		preview
-	}: { expanded?: boolean; compact?: boolean; missing?: boolean; preview?: api.Lyrics } = $props();
+	}: { expanded?: boolean; compact?: boolean; large?: boolean; missing?: boolean; preview?: api.Lyrics } = $props();
 
 	let lyrics = $state<api.Lyrics | null>(null);
 	let loading = $state(true);
@@ -586,7 +587,9 @@
 		? 'px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
 		: expanded
 			? 'px-10 py-6'
-			: 'px-5 py-6'}"
+			: large
+				? 'lyrics-fade px-5 py-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+				: 'px-5 py-6'}"
 >
 	{#if loading}
 		<div class="space-y-3">
@@ -634,7 +637,7 @@
 					class="block w-full cursor-pointer font-heading font-bold leading-snug transition-[color,opacity,scale] duration-500 ease-[cubic-bezier(0.2,0.7,0.3,1)] hover:text-foreground hover:opacity-100 dark:hover:opacity-100
 						{v?.far ? 'origin-right text-right' : 'origin-left text-left'}
 						{duet && expanded ? (v?.far ? 'pl-[14%]' : 'pr-[14%]') : ''}
-						{expanded ? 'py-3 text-[1.875em]' : compact ? 'py-1 text-[0.875em]' : 'py-2 text-[1.25em]'}
+						{expanded ? 'py-3 text-[1.875em]' : compact ? 'py-1 text-[0.875em]' : large ? 'py-2.5 text-[1.5em] xl:text-[1.8em]' : 'py-2 text-[1.25em]'}
 						{isActive
 						? 'text-foreground motion-safe:scale-100'
 						: isPast
