@@ -157,11 +157,13 @@ export const appearance = $state({
 	 * side panels, which then sit over the now-playing view like they sit over a page (#62).
 	 */
 	tabbedPlayer: true,
-	/** Starting playback opens the now-playing view. Off, it plays and leaves you where you are (#64). */
-	openPlayerOnPlay: true,
-	/** A click on empty player-bar space toggles the now-playing view, and one around the artwork
-	 *  closes it (#302). Off, only the buttons and shortcuts do, for whoever trips it by accident. */
-	emptyClickTogglesPlayer: true,
+	/** Starting playback opens the now-playing view. Off, it plays and leaves you where you are (#64).
+	 *  It was on by default as `openPlayerOnPlay`, which every saved copy holds as `true` whether or
+	 *  not anyone chose it. That name is no longer read, so nobody keeps the old default. */
+	showPlayerOnPlay: false,
+	/** A click around the artwork closes the now-playing view (#302). Off, only the arrow, Esc and the
+	 *  shortcut do. Saved as `emptyClickTogglesPlayer` while it covered the player bar too. */
+	emptyClickClosesPlayer: true,
 	/** Take the accent colour from the playing track's cover, crossfading on each change. */
 	artworkAccent: false,
 	/** Theater mode's second and third columns (#297). Sticky, like every view toggle. */
@@ -617,8 +619,8 @@ export function initTheme(): void {
 			'coverLyricRomanized',
 			'playerAlbum',
 			'tabbedPlayer',
-			'openPlayerOnPlay',
-			'emptyClickTogglesPlayer',
+			'showPlayerOnPlay',
+			'emptyClickClosesPlayer',
 			'artworkAccent',
 			'theaterLyrics',
 			'theaterQueue',
@@ -630,6 +632,8 @@ export function initTheme(): void {
 		] as const) {
 			if (typeof saved?.[k] === 'boolean') appearance[k] = saved[k];
 		}
+		if (typeof saved?.emptyClickTogglesPlayer === 'boolean' && saved.emptyClickClosesPlayer === undefined)
+			appearance.emptyClickClosesPlayer = saved.emptyClickTogglesPlayer;
 		// Not booleans, so they are not in the list above: one value each, checked on its own.
 		if (saved?.theaterClockSide === 'left' || saved?.theaterClockSide === 'right')
 			appearance.theaterClockSide = saved.theaterClockSide;

@@ -1182,9 +1182,16 @@ export interface Download extends DownloadTarget {
 	progress: number;
 }
 export const downloadsList = () => invoke<Download[]>('downloads_list');
-/** `withVideo` keeps a music video's picture with its offline copy. */
-export const downloadsAdd = (songs: SongItem[], kind: DownloadKind, withVideo: boolean) =>
-	invoke<{ added: number; already: number }>('downloads_add', { songs, kind, withVideo });
+/**
+ * `withVideo` keeps a music video's picture with its offline copy. `list` is the album or playlist
+ * the songs were asked for with: its MP3s go in a folder of its own.
+ */
+export const downloadsAdd = (
+	songs: SongItem[],
+	kind: DownloadKind,
+	withVideo: boolean,
+	list?: { id: string; title: string }
+) => invoke<{ added: number; already: number }>('downloads_add', { songs, kind, withVideo, list });
 /** Cancels what is under way and deletes what is done, exported files included. */
 export const downloadsRemove = (targets: DownloadTarget[]) =>
 	invoke<void>('downloads_remove', { targets });
@@ -2486,6 +2493,8 @@ export interface MusicFound {
 
 export interface MusicRequest {
 	phase: { kind: 'idle' | 'empty' | 'unreachable' } | { kind: 'working'; done: number; total: number };
+	/** While it works: music it has come across, not all of which it will play. */
+	seen?: SongItem[];
 	found: MusicFound | null;
 	history: string[];
 }

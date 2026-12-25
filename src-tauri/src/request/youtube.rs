@@ -23,6 +23,9 @@ const MOODS_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 const CATALOGUE_PAGES: usize = 2;
 const SEARCH_WAIT: Duration = Duration::from_secs(6);
 
+/// Told of the songs each lookup finds, as they arrive.
+pub type OnRows = Box<dyn Fn(&[SongItem]) + Send + Sync>;
+
 /// One lookup session. It keeps the full row of every song it hands out.
 pub struct YouTube {
     pub it: InnerTube,
@@ -33,6 +36,7 @@ pub struct YouTube {
     pub db: Arc<Db>,
     /// The request is for hours of music in one piece, so a recording that long may answer it.
     pub long_too: bool,
+    pub on_rows: Option<OnRows>,
     rows: Mutex<HashMap<String, SongItem>>,
     search_answered: AtomicBool,
     search_failed: AtomicBool,
@@ -60,6 +64,7 @@ impl YouTube {
             clients,
             db,
             long_too: false,
+            on_rows: None,
             rows: Mutex::default(),
             search_answered: AtomicBool::new(false),
             search_failed: AtomicBool::new(false),
@@ -123,11 +128,17 @@ impl YouTube {
     }
 
     pub fn keep(&self, items: Vec<SongItem>) -> Vec<Song> {
+        let mut items = items;
+        items.retain(|i| {
+            let song = !i.video_id.is_empty() && !i.is_episode;
+            song && (self.long_too || !length::is_compilation(secs(i)))
+        });
+        if let Some(on_rows) = &self.on_rows {
+            on_rows(&items);
+        }
         let mut rows = self.rows.lock().unwrap_or_else(|e| e.into_inner());
         items
             .into_iter()
-            .filter(|i| !i.video_id.is_empty() && !i.is_episode)
-            .filter(|i| self.long_too || !length::is_compilation(secs(i)))
             .map(|item| {
                 let song = song_of(&item);
                 rows.entry(item.video_id.clone()).or_insert(item);

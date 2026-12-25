@@ -1,6 +1,6 @@
 // Self-check for the "Ask for music" screen rules in `request.ts`. Run by `pnpm test`.
 import type { MusicFound } from './api';
-import { askAgain, chipFixed, ideas, refinements } from './request.ts';
+import { askAgain, categoryOf, chipFixed, facesOf, ideas, refinements } from './request.ts';
 
 const found = {
 	typed: 'rock',
@@ -32,4 +32,8 @@ const fixed = { ...found, fixedFocus: true };
 same(askAgain(fixed, 'discover', ''), undefined, 'words that choose the filter');
 same([fixed, found].map((f) => chipFixed(f, 'rock')), [true, false], 'whose filter is fixed');
 same(chipFixed(fixed, 'salsa'), false, 'a new request frees the filter');
+const every = Array.from({ length: 300 }, (_, n) => ideas(undefined, n % 24)).flat();
+same(every.filter((i) => !categoryOf(i.key)), [], 'a photo to look for in every moment');
+const [a, b, c] = ['a', 'b', 'c'].map((id) => ({ id }));
+same(facesOf([a, b, c], ['c', 'x']), [c, a, b], 'someone they play goes first');
 console.log('ok');
