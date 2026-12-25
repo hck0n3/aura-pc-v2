@@ -865,9 +865,6 @@
 			"reset_all": "Rivendos të gjitha"
 		},
 		"link": {
-			"title": "Hap lidhjen",
-			"desc": "Ngjit një lidhje të YouTube Music ose Spotify për një këngë, listë dëgjimi, album ose artist.",
-			"open": "Hap",
 			"invalid_link": "Kjo nuk është një lidhje e vlefshme e YouTube Music ose Spotify"
 		},
 		"new_playlist": {

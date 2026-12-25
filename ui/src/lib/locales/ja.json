@@ -671,9 +671,6 @@
 			"pitch": "ピッチ（キー）"
 		},
 		"link": {
-			"title": "リンクを開く",
-			"desc": "曲、プレイリスト、アルバム、アーティストのYouTube MusicまたはSpotifyのリンクを貼り付けてください。",
-			"open": "開く",
 			"invalid_link": "YouTube MusicまたはSpotifyのリンクではありません"
 		},
 		"new_playlist": {

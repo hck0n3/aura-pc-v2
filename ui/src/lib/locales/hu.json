@@ -1023,9 +1023,6 @@
 			"reset_all": "Összes visszaállítása"
 		},
 		"link": {
-			"title": "Hivatkozás megnyitása",
-			"desc": "Illessz be egy YouTube Music vagy Spotify hivatkozást egy dalhoz, lejátszási listához, albumhoz vagy előadóhoz.",
-			"open": "Megnyitás",
 			"invalid_link": "Ez nem YouTube Music vagy Spotify hivatkozás"
 		},
 		"new_playlist": {

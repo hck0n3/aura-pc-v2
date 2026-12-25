@@ -714,9 +714,6 @@
 			"pitch": "Tonhöhe (Tonart)"
 		},
 		"link": {
-			"title": "Link öffnen",
-			"desc": "Füge einen YouTube Music- oder Spotify-Link zu einem Song, einer Playlist, einem Album oder einem Künstler ein.",
-			"open": "Öffnen",
 			"invalid_link": "Das ist kein gültiger Link von YouTube Music oder Spotify."
 		},
 		"new_playlist": {

@@ -703,9 +703,6 @@
 			"pitch": "Тоналност (Височина)"
 		},
 		"link": {
-			"title": "Отвори връзка",
-			"desc": "Поставете връзка от YouTube Music или Spotify към песен, плейлист, албум или изпълнител.",
-			"open": "Отвори",
 			"invalid_link": "Това не е валидна връзка от YouTube Music или Spotify"
 		},
 		"new_playlist": {

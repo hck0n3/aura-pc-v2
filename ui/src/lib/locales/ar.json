@@ -656,9 +656,6 @@
 			"pitch": "طبقة الصوت (Pitch)"
 		},
 		"link": {
-			"title": "فتح رابط",
-			"desc": "الصق رابط YouTube Music أو Spotify لأغنية أو قائمة تشغيل أو ألبوم أو فنان.",
-			"open": "فتح",
 			"invalid_link": "هذا ليس رابط YouTube Music أو Spotify صالحاً"
 		},
 		"new_playlist": {

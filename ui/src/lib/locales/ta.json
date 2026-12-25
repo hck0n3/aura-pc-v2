@@ -562,9 +562,6 @@
 			}
 		},
 		"link": {
-			"title": "இணைப்பைத் திற",
-			"desc": "பாடல், பிளேலிஸ்ட், ஆல்பம் அல்லது கலைஞரின் YouTube Music இணைப்பை ஒட்டவும்.",
-			"open": "திற",
 			"invalid_link": "அது சரியான YouTube Music இணைப்பு அல்ல"
 		},
 		"new_playlist": {

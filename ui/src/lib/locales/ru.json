@@ -842,9 +842,6 @@
 			"reset_all": "Сбросить всё"
 		},
 		"link": {
-			"title": "Открыть ссылку",
-			"desc": "Вставьте ссылку YouTube Music или Spotify на трек, плейлист, альбом или исполнителя.",
-			"open": "Открыть",
 			"invalid_link": "Это не ссылка YouTube Music или Spotify"
 		},
 		"new_playlist": {

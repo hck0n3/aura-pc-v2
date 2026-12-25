@@ -901,9 +901,6 @@
 			"reset_all": "Đặt lại tất cả"
 		},
 		"link": {
-			"title": "Mở liên kết",
-			"desc": "Dán liên kết YouTube Music hoặc Spotify của bài hát, danh sách phát, album hoặc nghệ sĩ.",
-			"open": "Mở",
 			"invalid_link": "Đây không phải là liên kết YouTube Music hoặc Spotify hợp lệ"
 		},
 		"new_playlist": {

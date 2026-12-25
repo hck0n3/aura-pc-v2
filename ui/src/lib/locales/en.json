@@ -1428,9 +1428,6 @@
 			"reset_all": "Reset all"
 		},
 		"link": {
-			"title": "Open link",
-			"desc": "Paste a YouTube Music or Spotify link to a song, playlist, album or artist.",
-			"open": "Open",
 			"invalid_link": "That is not a YouTube Music or Spotify link"
 		},
 		"collab_invite": {

@@ -22,7 +22,6 @@
 		CameraVideoIcon,
 		CheckmarkCircle01Icon,
 		HotspotOfflineIcon,
-		Link04Icon,
 		Settings02Icon
 	} from '@hugeicons/core-free-icons';
 	import AuraLoader from './AuraLoader.svelte';
@@ -184,18 +183,6 @@
 		     <header> only, so these children are ordinary buttons — don't add the attribute here. -->
 		<AccountMenu />
 		<div class="mx-1.5 h-4 w-px bg-border"></div>
-
-		<!-- Paste a YouTube Music link and go to it: the only way into a playlist that is shared by
-		     link and never appears in search or the library (#63). -->
-		<button
-			class="flex h-full w-8 items-center justify-center text-muted-foreground transition-colors hover:bg-accent/10 hover:text-foreground"
-			onclick={() => (ui.linkOpen = true)}
-			title={t('dialogs.link.title')}
-			aria-label={t('dialogs.link.title')}
-		>
-			<HugeiconsIcon icon={Link04Icon} class="h-4 w-4" />
-		</button>
-
 
 		<!-- What a guest plays is nobody's scrobble. -->
 		{#if !isGuest}

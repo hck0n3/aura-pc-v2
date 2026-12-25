@@ -892,9 +892,6 @@
 			"reset_all": "אפס הכל"
 		},
 		"link": {
-			"title": "פתיחת קישור",
-			"desc": "הדבק קישור מ-YouTube Music או מ-Spotify לשיר, פלייליסט, אלבום או אמן.",
-			"open": "פתח",
 			"invalid_link": "זה אינו קישור תקין של YouTube Music או Spotify"
 		},
 		"new_playlist": {
