@@ -90,6 +90,8 @@
 		return `${h ? `${h}:` : ''}${mm}:${s.toString().padStart(2, '0')}`;
 	};
 
+	// The open player writes the song's name and shows its cover, so this bar keeps to the buttons.
+	const titled = $derived(np.open && np.titled);
 	const shuffleOn = $derived(playback.queue.shuffle ?? false);
 	// Lit like shuffle while any effect is on: a speed set last week and forgotten is the case to
 	// catch, since the song then just sounds wrong.
@@ -166,6 +168,18 @@
 	}
 </script>
 
+{#snippet autoplayBadge()}
+	{#if autoplayTrack}
+		<span
+			class="shrink-0 text-muted-foreground"
+			title={t('player.autoplay_notice')}
+			in:fade={{ duration: 200 }}
+		>
+			<HugeiconsIcon icon={InfinityIcon} class="h-3.5 w-3.5" />
+		</span>
+	{/if}
+{/snippet}
+
 <!-- The chevron button below is the keyboard equivalent of clicking the bar, so the bar itself
      stays a plain region rather than becoming a focusable control wrapping every other control. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
@@ -178,67 +192,63 @@
 >
 	<!-- Now playing. data-ctx: right-clicking the cover or the title opens the ⋮ menu for the track
 	     that's playing (not the buttons beside them — those keep their own meaning). -->
-	<div class="flex min-w-0 flex-1 items-center gap-3" data-ctx>
-		{#key playback.now?.videoId}
-			{#if playback.now?.thumbnail}
-				<img
-					data-player-art
-					src={thumb(playback.now.thumbnail, 120)}
-					alt=""
-					onerror={coverMissed}
-					style="max-width:none"
-					class="h-12 w-12 shrink-0 rounded-lg object-cover"
-					in:fade={{ duration: 250 }}
-				/>
-			{:else}
-				<div
-					data-player-art
-					class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted"
-				>
-					<CoverFallback />
-				</div>
-			{/if}
-		{/key}
-		<div class="min-w-0">
-			<div class="flex items-center gap-1.5">
-				{#snippet title()}
-					<Marquee
-						text={playback.now?.title ?? t('player.not_playing')}
-						class="text-sm font-medium"
+	<div class="flex min-w-0 flex-1 items-center gap-3 {titled ? 'pl-2' : ''}" data-ctx>
+		{#if titled}
+			{@render autoplayBadge()}
+		{:else}
+			{#key playback.now?.videoId}
+				{#if playback.now?.thumbnail}
+					<img
+						data-player-art
+						src={thumb(playback.now.thumbnail, 120)}
+						alt=""
+						onerror={coverMissed}
+						style="max-width:none"
+						class="h-12 w-12 shrink-0 rounded-lg object-cover"
+						in:fade={{ duration: 250 }}
 					/>
-				{/snippet}
-				<!-- The button wraps the whole marquee rather than the text inside it: mid-scroll the
-				     visible half of the line is the inert trailing copy, so a button around the text
-				     itself is only clickable while the original copy is on screen. The underline goes
-				     on the spans, not the button: text-decoration doesn't reach the trailing copy,
-				     which is absolutely positioned. -->
-				{#if albumId}
-					<button
-						class="min-w-0 cursor-pointer text-left hover:[&_span]:underline"
-						onclick={() => goto(`/album/${encodeURIComponent(albumId)}`)}
-					>
-						{@render title()}
-					</button>
 				{:else}
-					{@render title()}
-				{/if}
-				{#if autoplayTrack}
-					<span
-						class="shrink-0 text-muted-foreground"
-						title={t('player.autoplay_notice')}
-						in:fade={{ duration: 200 }}
+					<div
+						data-player-art
+						class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted"
 					>
-						<HugeiconsIcon icon={InfinityIcon} class="h-3.5 w-3.5" />
-					</span>
+						<CoverFallback />
+					</div>
 				{/if}
+			{/key}
+			<div class="min-w-0">
+				<div class="flex items-center gap-1.5">
+					{#snippet title()}
+						<Marquee
+							text={playback.now?.title ?? t('player.not_playing')}
+							class="text-sm font-medium"
+						/>
+					{/snippet}
+					<!-- The button wraps the whole marquee rather than the text inside it: mid-scroll the
+					     visible half of the line is the inert trailing copy, so a button around the text
+					     itself is only clickable while the original copy is on screen. The underline goes
+					     on the spans, not the button: text-decoration doesn't reach the trailing copy,
+					     which is absolutely positioned. -->
+					{#if albumId}
+						<button
+							class="min-w-0 cursor-pointer text-left hover:[&_span]:underline"
+							onclick={() => goto(`/album/${encodeURIComponent(albumId)}`)}
+						>
+							{@render title()}
+						</button>
+					{:else}
+						{@render title()}
+					{/if}
+					{@render autoplayBadge()}
+				</div>
+				<ArtistLine
+					runs={playback.now?.artistRuns}
+					text={playback.now?.artists ?? ''}
+					marquee
+					class="block max-w-full text-xs text-muted-foreground"
+				/>
 			</div>
-			<ArtistLine
-				runs={playback.now?.artistRuns}
-				text={playback.now?.artists ?? ''}
-				marquee
-				class="block max-w-full text-xs text-muted-foreground"
-			/>
-		</div>
+		{/if}
 		{#if playback.now}
 			<div class="flex items-center">
 				<!-- A local file has no YouTube identity (see api.isLocalId): nothing to like. It can

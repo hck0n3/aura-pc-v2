@@ -79,6 +79,28 @@ fn plain_title(raw: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Whether two names are the same album, whatever the edition: "Super Trouper" is "Super Trouper
+/// (Bonus Track Version)", and is not "ABBA Gold", which has the song too.
+fn same_album(a: &str, b: &str) -> bool {
+    static EDITION: LazyLock<[Regex; 2]> = LazyLock::new(|| {
+        [
+            rx(r"\s*(?:\([^)]*\)|\[[^\]]*\])"),
+            rx(
+                r"(?i)\s*[-–:]\s*(?:single|ep|(?:\S+\s+){0,3}(?:edition|version|remaster(?:ed)?|deluxe)(?:\s+\d{4})?)\s*$",
+            ),
+        ]
+    });
+    let plain = |s: &str| {
+        let mut out = s.to_owned();
+        for edition in EDITION.iter() {
+            out = edition.replace_all(&out, "").into_owned();
+        }
+        // A name that is all brackets is its own name.
+        Some(norm(&out)).filter(|n| !n.is_empty()).unwrap_or_else(|| norm(s))
+    };
+    plain(a) == plain(b)
+}
+
 /// What the answer is filed under, shared with Android and the edge cache. `None` with nothing to
 /// go by.
 fn album_key(artist: &str, album: Option<&str>, title: &str) -> Option<String> {
@@ -270,6 +292,36 @@ fn album_id(item: &Value) -> Option<&str> {
     (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
 }
 
+/// The results worth asking about, best first. With the album known, only results of that album: a
+/// hit is on its own album and on every compilation, and a compilation's loop is another cover.
+fn candidates<'a>(
+    kind: &str,
+    term: &str,
+    artist: &str,
+    album: Option<&str>,
+    rows: &'a [Value],
+) -> Vec<&'a Value> {
+    let (wanted, field) =
+        if kind == "albums" { (Some(term), "name") } else { (album, "albumName") };
+    let mut rows: Vec<(i32, &Value)> = rows
+        .iter()
+        .filter_map(|row| {
+            let attributes = row.get("attributes")?;
+            let on = attributes.get(field).and_then(Value::as_str).unwrap_or_default();
+            if wanted.is_some_and(|wanted| !same_album(wanted, on)) {
+                return None;
+            }
+            Some((score(term, artist, album, attributes)?, row))
+        })
+        .filter(|(score, _)| *score >= MIN_SCORE)
+        .collect();
+    rows.sort_by_key(|(score, _)| -score);
+    // The best few are editions of one album, asked for one by one. With no album to check them
+    // against they are different albums, so only the best one counts.
+    rows.truncate(if wanted.is_some() { 4 } else { 1 });
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
 async fn search(
     kind: &str,
     term: &str,
@@ -288,15 +340,8 @@ async fn search(
     let empty = Vec::new();
     let rows =
         found.pointer(&format!("/results/{kind}/data")).and_then(Value::as_array).unwrap_or(&empty);
-    let mut rows: Vec<(i32, &Value)> = rows
-        .iter()
-        .filter_map(|row| Some((score(term, artist, album, row.get("attributes")?)?, row)))
-        .filter(|(score, _)| *score >= MIN_SCORE)
-        .collect();
-    rows.sort_by_key(|(score, _)| -score);
-    // The best few: past them it is another edition of the same album, asked for one by one.
     let mut asked = Vec::new();
-    for (_, row) in rows.into_iter().take(4) {
+    for row in candidates(kind, term, artist, album, rows) {
         if let Some(url) = row.get("attributes").and_then(motion_url) {
             return Ok(Some(url));
         }
@@ -314,7 +359,7 @@ async fn search(
     Ok(None)
 }
 
-async fn edge(key: &str) -> Option<String> {
+async fn edge(key: &str, album: Option<&str>) -> Option<String> {
     let res = http::client()
         .get(format!("{EDGE}?k={}", urlencoding::encode(key)))
         .timeout(Duration::from_millis(1500))
@@ -326,6 +371,10 @@ async fn edge(key: &str) -> Option<String> {
     }
     let v: Value = serde_json::from_str(&res.text().await.ok()?).ok()?;
     let artwork = v.get("artwork")?;
+    let on = artwork.get("albumName").and_then(Value::as_str).filter(|on| !on.is_empty());
+    if album.zip(on).is_some_and(|(album, on)| !same_album(album, on)) {
+        return None;
+    }
     ["animated", "videoUrl"]
         .iter()
         .find_map(|k| artwork.get(k)?.as_str().filter(|u| u.contains(".m3u8") && trusted(u)))
@@ -339,7 +388,7 @@ async fn find(
     artist: &str,
     album: Option<&str>,
 ) -> Result<Option<String>, Unavailable> {
-    if let Some(url) = edge(key).await {
+    if let Some(url) = edge(key, album).await {
         return Ok(Some(url));
     }
     if let Some(album) = album {
@@ -501,7 +550,9 @@ pub async fn animated_cover(
     let artist = first_artist(&artists);
     let album = album.as_deref().map(str::trim).filter(|a| !a.is_empty());
     let Some(key) = album_key(artist, album, &title) else { return nothing() };
-    let url = match state.db.get_canvas(&key, now_secs()) {
+    // "2": the answers kept before `same_album` could be another album's cover.
+    let kept = format!("2|{key}");
+    let url = match state.db.get_canvas(&kept, now_secs()) {
         Some(known) => known,
         None => {
             let (url, ttl) = match find(&key, &title, artist, album).await {
@@ -509,7 +560,7 @@ pub async fn animated_cover(
                 Ok(None) => (None, NONE_TTL),
                 Err(Unavailable) => (None, FAILED_TTL),
             };
-            state.db.put_canvas(&key, url.as_deref(), now_secs() + ttl);
+            state.db.put_canvas(&kept, url.as_deref(), now_secs() + ttl);
             url
         }
     };
@@ -571,6 +622,29 @@ mod tests {
         assert!(s(row("Skyfall", "Adele", "Skyfall")).unwrap() < MIN_SCORE);
         assert_eq!(s(row("Hello", "Lionel Richie", "25")), None);
         assert_eq!(s(row("Hello", "Adele", "Adele Essentials")), None);
+    }
+
+    #[test]
+    fn an_edition_is_the_same_album_and_a_compilation_is_not() {
+        assert!(same_album("Super Trouper", "Super Trouper (Bonus Track Version)"));
+        assert!(same_album("Abbey Road", "Abbey Road - Remastered 2009"));
+        assert!(same_album("Levitating", "Levitating - Single"));
+        assert!(same_album("(What's the Story)", "(What's The Story)"));
+        assert!(!same_album("Super Trouper", "ABBA Gold: Greatest Hits"));
+        assert!(!same_album("ABBA", "ABBA Gold: Greatest Hits"));
+        assert!(!same_album("25", "2525"));
+    }
+
+    #[test]
+    fn a_song_never_takes_the_cover_of_a_compilation() {
+        let row = |on: &str| json!({ "attributes": { "name": "Super Trouper", "artistName": "ABBA", "albumName": on } });
+        let rows = [row("ABBA Gold: Greatest Hits"), row("Super Trouper (Bonus Track Version)")];
+        let found = |album| candidates("songs", "Super Trouper", "ABBA", album, &rows);
+        assert_eq!(found(Some("Super Trouper")), [&rows[1]]);
+        assert!(found(Some("The Visitors")).is_empty());
+        assert_eq!(found(None).len(), 1);
+        let gold = [json!({ "attributes": { "name": "ABBA Gold", "artistName": "ABBA" } })];
+        assert!(candidates("albums", "ABBA", "ABBA", None, &gold).is_empty());
     }
 
     #[test]
@@ -676,5 +750,9 @@ mod tests {
             println!("{key}: {} KB", bytes.len() / 1024);
             assert_eq!(&bytes[4..8], b"ftyp");
         }
+        // Its own album has no loop; ABBA Gold, which has the song too, does.
+        let (title, artist, album) = ("Super Trouper", "ABBA", Some("Super Trouper"));
+        let key = album_key(artist, album, title).unwrap();
+        assert_eq!(find(&key, title, artist, album).await.unwrap(), None);
     }
 }
