@@ -2458,6 +2458,8 @@ export interface MusicFound {
 
 export interface MusicRequest {
 	phase: { kind: 'idle' | 'empty' | 'unreachable' } | { kind: 'working'; done: number; total: number };
+	/** While it works: music it has come across, not all of which it will play. */
+	seen?: SongItem[];
 	found: MusicFound | null;
 	history: string[];
 }

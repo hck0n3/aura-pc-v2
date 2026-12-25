@@ -224,7 +224,16 @@ export function moodPlaylists(
 	hints: string[],
 	rnd: Rand = Math.random
 ): BrowseItem[] {
-	const words = SHELF_WORDS[mood] ?? [];
+	return shelfPlaylists(SHELF_WORDS[mood] ?? [], shelves, hints, rnd);
+}
+
+/** The same with the words its title should have, which count more than the listener's `hints`. */
+export function shelfPlaylists(
+	words: string[],
+	shelves: Shelf[],
+	hints: string[],
+	rnd: Rand = Math.random
+): BrowseItem[] {
 	const scored = shelves.flatMap((s) => {
 		const items = s.items.filter((i) => i.kind === 'playlist');
 		if (!items.length) return [];

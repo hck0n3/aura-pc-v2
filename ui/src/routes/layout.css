@@ -1873,6 +1873,9 @@ html.art-tint.theme-aura {
    WebKitGTK 2.52, Home: main thread while hovering along a shelf 7.8-11.6% -> 6.5%, worst frame
    27-87 ms -> 20 ms; while scrolling under a resting pointer 40-43% -> 35%. Not for an element
    that is on screen at rest: below 1 it paints through an offscreen group every time. */
+/* A window without much height: big pages draw themselves lower. */
+@custom-variant short (@media (max-height: 52rem));
+
 @utility shown {
 	opacity: 0.999;
 }
@@ -2035,4 +2038,16 @@ input[type='range'].range:active::-webkit-slider-thumb {
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
 	}
+}
+
+/* A pane of glass over a page's photo: the field and the list of "Ask for music". */
+.stage-glass {
+	background: color-mix(in srgb, var(--background) 58%, transparent);
+	box-shadow:
+		inset 0 0 0 1px color-mix(in srgb, var(--foreground) 16%, transparent),
+		0 18px 50px rgb(0 0 0 / 0.35);
+}
+html.chromium .stage-glass {
+	background: color-mix(in srgb, var(--background) 42%, transparent);
+	backdrop-filter: blur(24px) saturate(140%);
 }
