@@ -1467,107 +1467,19 @@
 		"lyrics_hint": "Versuri. Funcția Karaoke este activată, iar comutatorul se află în partea de jos a versurilor."
 	},
 	"recap": {
-		"title": "Recapitularea {year}",
 		"close": "Închide recapitularea",
-		"previous": "Anterior",
-		"next": "Următorul",
 		"go_to": "Diapozitivul {n}",
 		"sound_on": "Redă coloana sonoră",
 		"sound_off": "Oprește coloana sonoră",
 		"volume": "Volumul coloanei sonore",
-		"intro_kicker": "Recapitularea Aura",
-		"intro_title": "Anul tău, redat din nou.",
-		"intro_partial": "Calculat începând cu prima redare păstrată de Aura, din {date}.",
-		"intro_sticker": "{count} melodii",
-		"start": "Să începem",
-		"first_kicker": "Prima zi",
-		"first_lead": "Totul a început cu",
-		"time_lead": "Anul acesta ai ascultat muzică timp de",
-		"time_repeat": "Suficient cât să asculți “{song}” de {count} ori la rând.",
-		"time_hours": "Asta înseamnă {hours} de muzică.",
-		"active_days": "Zile cu muzică",
-		"active_days_of": "din {count}",
-		"every_day": "În fiecare zi.",
-		"longest_streak": "Cea mai lungă serie",
-		"biggest_day": "Cea mai activă zi",
-		"biggest_day_hint": "Ce s-a întâmplat în acea zi?",
 		"guess_kicker": "O întrebare rapidă",
 		"guess_title": "Care crezi că a fost melodia anului tău?",
 		"guess_right": "Exact! Te cunoști bine.",
 		"guess_wrong": "Nu chiar! Aceasta a fost melodia.",
 		"guess_reveal": "Arată-mi",
-		"song_kicker": "Melodia anului",
-		"song_lead": "Melodia pe care nu te mai săturai să o asculți",
-		"song_fact": "{plays}, {time} petrecute ascultând această melodie.",
 		"song_grid": "Zi de zi",
 		"song_days": "Ascultată în zile",
 		"song_streak": "{days} zile consecutive, în perioada de vârf",
-		"runners_up": "Și alte melodii ascultate pe repeat",
-		"artist_kicker": "Artistul preferat",
-		"artist_lead": "Nu te mai săturai să asculți",
-		"artist_fact": "{timp} împreună, adică {procentajul} din tot ce ai ascultat.",
-		"album_kicker": "În rotație frecventă",
-		"album_lead": "Albumul anului tău",
-		"share_line": {
-			"morning": "{percent} din timpul tău de ascultare a fost dimineața.",
-			"afternoon": "{percent} din timpul tău de ascultare a fost după-amiaza.",
-			"evening": "{percent} din timpul tău de ascultare a fost seara.",
-			"night": "{percent} din timpul tău de ascultare a fost noaptea."
-		},
-		"weekday_line": "Cea mai activă zi a săptămânii: {day}.",
-		"peak_hour": "Ora ta de vârf",
-		"part_songs": {
-			"morning": "Coloana ta sonoră de dimineață",
-			"afternoon": "Coloana ta sonoră de după-amiază",
-			"evening": "Coloana ta sonoră de seară",
-			"night": "Coloana ta sonoră de noapte"
-		},
-		"persona_line": {
-			"morning": "Cafeaua într-o mână, muzica în cealaltă.",
-			"afternoon": "Muzica ta atinge apogeul după prânz.",
-			"evening": "Apus de aur, playlist pe măsură.",
-			"night": "Lumea amuțește. Tu apeși pe redare."
-		},
-		"type_kicker": "Tipul tău de ascultător",
-		"types": {
-			"loyalist": {
-				"name": "Fidelul",
-				"line": "Când îți găsești artistul preferat, îi rămâi fidel. {artist} a reprezentat {percent} din anul tău.",
-				"meaning": "Cei fideli își găsesc artiștii preferați și rămân alături de ei. Un singur artist a reprezentat cel puțin un sfert din timpul tău de ascultare."
-			},
-			"replayer": {
-				"name": "Repetitivul",
-				"line": "De ce să cauți o melodie nouă când cea veche încă îți place? “{song}”: {plays}.",
-				"meaning": "Cei care ascultă în repetate rânduri știu ce le place și revin la aceleași melodii. Câteva melodii s-au repetat pe tot parcursul anului."
-			},
-			"explorer": {
-				"name": "Exploratorul",
-				"line": "{songs} de melodii diferite. Nu ai încetat niciodată să descoperi muzică nouă.",
-				"meaning": "Exploratorii sunt mereu în căutarea următoarei melodii. Majoritatea melodiilor ascultate au fost redate doar o dată sau de două ori."
-			},
-			"curator": {
-				"name": "Selecționerul",
-				"line": "{artists} artiști și {songs} melodii, într-un echilibru perfect.",
-				"meaning": "Selecționerii păstrează echilibrul. Niciun artist sau nicio melodie nu a dominat anul."
-			}
-		},
-		"type_means": "Ce înseamnă",
-		"type_all": "Cele patru tipuri",
-		"outro_kicker": "Așa se încheie anul {year}",
-		"outro_title": "Ia amintirile cu tine",
-		"outro_body": "Distribuie cardul sau păstrează cele mai ascultate melodii într-un playlist.",
-		"save_image": "Salvează imaginea",
-		"copy_image": "Copiază imaginea",
-		"saved": "Imaginea recapitulării a fost salvată",
-		"copied": "Imaginea recapitulării a fost copiată",
-		"save_playlist": "Salvează cele mai ascultate melodii într-un playlist",
-		"play_top": "Redă cele mai ascultate melodii",
-		"playlist_name": "Cele mai ascultate melodii ale mele din {year}",
-		"again": "Vezi din nou",
-		"card_alt": "Cardul recapitulării tale",
-		"card_song": "Melodia anului",
-		"card_minutes": "minute de ascultare",
-		"empty_title": "Încă nu ai amintiri de rememorat",
-		"empty": "Ascultă muzică în Aura, iar recapitularea ta pentru {year} va apărea aici."
+		"again": "Vezi din nou"
 	}
 }

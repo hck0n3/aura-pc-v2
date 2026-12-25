@@ -344,7 +344,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 40] = [
+pub(crate) const UI_SETTINGS: [&str; 41] = [
     "volume",
     "proxy",
     "quality",
@@ -368,6 +368,7 @@ pub(crate) const UI_SETTINGS: [&str; 40] = [
     "lyrics_prefer_words",
     "music_videos",
     "videos_first",
+    crate::state::QUALITY_SETTING,
     "sponsorblock",
     "animated_covers",
     "ambient_light",
@@ -407,8 +408,12 @@ pub async fn video_stream(
     if crate::local::off_youtube(&video_id) {
         return Ok(None);
     }
-    // The webview picks the height from its own box, so clamp it here rather than trusting it.
-    let max_height = max_height.clamp(144, 1080);
+    // The webview picks the height from its own box, so clamp it here rather than trusting it. The
+    // quality the user picked goes before it.
+    let max_height = match state.chosen_picture() {
+        0 => max_height.clamp(144, 1080),
+        chosen => chosen,
+    };
     match state.orchestrator.resolve_video(&video_id, max_height, &state.disabled_clients()).await {
         Some(url) => {
             state.put_video_url(&video_id, url);
@@ -563,6 +568,15 @@ pub async fn forget_video_stream(state: St<'_>, video_id: String) -> Result<(), 
     Ok(())
 }
 
+/// The qualities the music video playing can be watched in, and the one picked for all of them.
+#[tauri::command]
+pub async fn video_qualities(
+    state: St<'_>,
+    video_id: String,
+) -> Result<crate::state::Qualities, String> {
+    Ok(state.picture_qualities(&video_id))
+}
+
 /// Who draws the window frame, as the SPA needs to know it (issue #65). Read-only, derived: the
 /// stored `system_titlebar` preference on Linux/Windows, and always `overlay` on macOS, where the
 /// traffic lights come from `tauri.macos.conf.json`'s `titleBarStyle: Overlay` and there is no
@@ -640,6 +654,9 @@ pub async fn set_setting(
     // A music video track already playing gets its picture now rather than from the next track.
     if key == "music_videos" && value == "true" {
         state.inner().attach_current_video().await;
+    }
+    if key == crate::state::QUALITY_SETTING {
+        state.inner().picture_quality_picked().await;
     }
     // And the rest of the queue moves to the version the settings now pick.
     if key == "music_videos" || key == "videos_first" {
@@ -1084,6 +1101,13 @@ pub async fn set_mini_compact(app: tauri::AppHandle, compact: bool) -> Result<()
 #[tauri::command]
 pub fn take_launch_args() -> Vec<String> {
     crate::LAUNCH_ARGS.lock().unwrap().take().unwrap_or_default()
+}
+
+/// Play the music files among what Aura was opened with (open_files.rs). False when there are none
+/// and the arguments are something else, such as a link.
+#[tauri::command]
+pub fn open_files(state: St<'_>, args: Vec<String>) -> bool {
+    crate::open_files::open(state.inner().clone(), &args)
 }
 
 /// The last time a window's web process died or hung and the page was reloaded (#807), handed
@@ -1659,7 +1683,14 @@ pub async fn get_playlist(
     }
     let client = metadata_client(&state)?;
     let sort = sort.map(|s| (s, desc.unwrap_or(false)));
-    let mut page = state.it.playlist(client, &id, sort).await.map_err(|e| e.to_string())?;
+    let mut page = match state.it.playlist(client, &id, sort).await {
+        Ok(page) => page,
+        // No connection: what is downloaded of it.
+        Err(e) => {
+            return crate::download_shelves::playlist_page(&state.db, &id)
+                .ok_or_else(|| e.to_string())
+        }
+    };
     // Alongside YouTube's own thumbnail, not over it: the dialog offers to drop the custom one.
     page.cover = custom_cover(&state, &id);
     // YouTube's header only calls a playlist collaborative once someone has joined it, so one
@@ -1913,21 +1944,23 @@ pub async fn get_album(
     state: St<'_>,
     id: String,
 ) -> Result<AlbumPage, String> {
-    // A local album is built from SQLite, so it opens the same page while offline (local.rs).
-    if let Some(key) = id.strip_prefix(crate::local::ALBUM_PREFIX) {
-        return Ok(crate::local::album_page(&state.db, key));
-    }
-    // A local artist rides this route too: same page shape, and none of the artist route's
-    // YouTube furniture applies to files on disk (see `local::artist_page`).
-    if let Some(name) = id.strip_prefix(crate::local::ARTIST_PREFIX) {
-        return Ok(crate::local::artist_page(&state.db, name));
+    // A local album or artist is built from SQLite, so it opens the same page while offline, with
+    // what was learnt of it from the web before. The page then asks for more (`complete_local`).
+    if let Some(page) = crate::local_web::page(&state.db, &id) {
+        return Ok(page);
     }
     // A release YouTube Music has no album for, played from its songs (discography.rs).
     if id.starts_with(::discography::build::PREFIX) {
         return crate::discography::album_page(&app, &state, &id).await;
     }
     let client = metadata_client(&state)?;
-    let mut page = state.it.album(client, &id).await.map_err(|e| e.to_string())?;
+    let mut page = match state.it.album(client, &id).await {
+        Ok(page) => page,
+        // No connection: what is downloaded of it.
+        Err(e) => {
+            return crate::download_shelves::album_page(&state.db, &id).ok_or_else(|| e.to_string())
+        }
+    };
     // No header and no tracks: YouTube took the album down, which it does when it re-releases one
     // under a new id (#797). The old tracks still play and still link here.
     if page.title.is_none() && page.items.is_empty() {

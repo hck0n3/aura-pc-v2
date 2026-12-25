@@ -40,7 +40,8 @@ pub use models::metadata::{
 };
 pub use models::player::{
     find_format, find_mp4_formats, find_video_format, hls_audio_rendition, pick_hls_variant,
-    AudioQuality, Format, Live, PlaybackTracking, PlayerResponse, StreamingData,
+    video_heights, video_quality, AudioQuality, Format, Live, PlaybackTracking, PlayerResponse,
+    StreamingData, VIDEO_HEIGHTS,
 };
 pub use radio::{RadioCard, RelatedRadios, SongPage};
 pub use rustypipe_fallback::{FallbackError, StreamCandidate};

@@ -1260,8 +1260,6 @@
 	},
 	"recap": {
 		"close": "Zavřít shrnutí",
-		"previous": "Minulé",
-		"next": "Další",
 		"go_to": "Strana {n}",
 		"sound_on": "Přehrát skladbu",
 		"sound_off": "Ztlumit skladbu"

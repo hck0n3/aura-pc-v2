@@ -20,6 +20,7 @@ import { forgetPages } from './pagekeep';
 import { forgetAhead } from './ahead';
 import * as pl from './personal';
 import type { Personal } from './personal';
+import type { Story } from './wrapped';
 import { appearance } from './theme.svelte';
 import { currentLocale, pushLocaleToRust, t } from './i18n.svelte';
 import { friendlyNetError, isUnreachable, needsAccount } from './neterr';
@@ -354,6 +355,8 @@ export async function setDjTransition(on: boolean): Promise<void> {
  *  coming rather than showing a black box for a track with none.
  *  ponytail: grows by one short key per music video played, for the session. */
 export const videoReady: Record<string, true> = $state({});
+/** The quality mpv has each of those in, as a height. */
+export const videoHeights: Record<string, number> = $state({});
 
 /** videoId → the in-flight or settled loopback URL for its music video (null when it has none).
  *
@@ -400,6 +403,9 @@ export function forgetVideoUrl(videoId: string) {
 	videoUrls.delete(videoId);
 	api.forgetVideoStream(videoId).catch(() => {});
 }
+
+/** Forget every one of them: another quality was picked. */
+export const forgetVideoUrls = () => videoUrls.clear();
 
 /** When the user last started something that has not begun playing yet (`opensForVideo`). */
 let pressedAt: number | null = null;
@@ -1657,7 +1663,7 @@ export const ui = $state({
 	scrobbleTrack: null as SongItem | null, // "Edit scrobble" from a track menu: the track to edit
 	paletteOpen: false, // the Ctrl+K search palette
 	theaterOpen: false, // fullscreen theater view (artwork + lyrics and/or queue)
-	recapOpen: null as number | null, // the year whose Recap is up, a full-window story over the app (Recap.svelte)
+	wrappedStory: null as Story | null, // the year (or month) told card by card over the app (WrappedStory.svelte)
 	shortcutsOpen: false, // the Ctrl+H (⌘/ on macOS) keyboard-shortcuts list
 	channelPickerOpen: false,
 	channelPickerRequired: false, // true while a multi-channel login is not finalized yet
@@ -2037,6 +2043,7 @@ export function initApp(mini = false): () => void {
 		// override map as well as the player bar: the same song is on screen as a list row too,
 		// and `ratingOf` reads that map for every row that is not the playing one.
 		api.onVideoReady((videoId) => (videoReady[videoId] = true)),
+		api.onVideoQuality((videoId, height) => (videoHeights[videoId] = height)),
 		api.onRating((videoId, rating) => {
 			ratings[videoId] = rating;
 			capOverrides(ratings);

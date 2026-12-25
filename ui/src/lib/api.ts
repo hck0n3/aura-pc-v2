@@ -369,6 +369,10 @@ export interface AlbumPage {
 	sections?: ArtistCarousel[];
 	/** The album asked for is gone from YouTube and this is its re-release, under this id (#797). */
 	movedTo?: string;
+	/** A local album or artist: the same one on YouTube Music (Rust `local_web.rs`). */
+	webId?: string;
+	/** On such a page, the ids of the rows that play from the user's own files. */
+	own?: string[];
 }
 
 export interface ArtistPage {
@@ -571,6 +575,12 @@ export const videoStream = (videoId: string, maxHeight: number) =>
 /** Drop the backend's memory of this track's video URL, after the element failed to load it. */
 export const forgetVideoStream = (videoId: string) =>
 	invoke<void>('forget_video_stream', { videoId });
+
+/** What the quality menu offers for a music video. `chosen` is 0 for automatic. `fixed`: a video
+ *  that only comes one way (downloaded, or a podcast's). */
+export type VideoQualities = { chosen: number; heights: number[]; fixed: boolean };
+export const videoQualities = (videoId: string) =>
+	invoke<VideoQualities>('video_qualities', { videoId });
 
 /** Linux and Windows: where the page's hole for the music video is (`[x, y, w, h]`, CSS pixels,
  *  relative to the viewport), or null when there is none. mpv draws the picture there, under the
@@ -866,7 +876,18 @@ export const worded = (text: string): string =>
 			if (songs) return t('library.songs_count', { count: Number(songs[1]) });
 			if (part === 'Various artists') return t('library.various_artists');
 			if (part === 'On this device') return t('library.on_this_device');
-			return part === 'In your cloud' ? t('library.in_your_cloud') : part;
+			if (part === 'In your cloud') return t('library.in_your_cloud');
+			const long = /^(?:(\d+) hours?)?(?:, )?(?:(\d+) minutes?)?$/.exec(part);
+			if (!long?.[0]) return part;
+			const unit = (n: string, unit: string) =>
+				new Intl.NumberFormat(currentLocale.id.replace('_', '-'), {
+					style: 'unit',
+					unit,
+					unitDisplay: 'long'
+				}).format(Number(n));
+			return [long[1] && unit(long[1], 'hour'), long[2] && unit(long[2], 'minute')]
+				.filter(Boolean)
+				.join(', ');
 		})
 		.join(' • ');
 const wordedCard = (item: BrowseItem): BrowseItem =>
@@ -876,12 +897,19 @@ const wordedLibrary = (lib: LocalLibrary): LocalLibrary => ({
 	albums: lib.albums.map(wordedCard),
 	artists: lib.artists.map(wordedCard)
 });
-const wordedPage = <T extends { subtitle?: string | null; second_subtitle?: string | null }>(
+const wordedPage = <
+	T extends {
+		subtitle?: string | null;
+		second_subtitle?: string | null;
+		secondSubtitle?: string | null;
+	}
+>(
 	page: T
 ): T => ({
 	...page,
 	subtitle: page.subtitle && worded(page.subtitle),
-	second_subtitle: page.second_subtitle && worded(page.second_subtitle)
+	second_subtitle: page.second_subtitle && worded(page.second_subtitle),
+	secondSubtitle: page.secondSubtitle && worded(page.secondSubtitle)
 });
 
 /** Same reason as On Repeat: Rust's "12 songs" on a playlist kept on this machine. */
@@ -928,7 +956,7 @@ export const getPlaylist = (id: string, sort?: ServerSort, desc?: boolean) =>
 		id !== ON_REPEAT_ID
 			? page.title === 'Liked Music' && /^\d+ songs$/.test(page.subtitle ?? '')
 				? { ...wordedPage(page), title: t('import.liked_songs') }
-				: page
+				: wordedPage(page)
 			: {
 					...page,
 					title: t('library.on_repeat'),
@@ -1159,6 +1187,35 @@ export interface Download extends DownloadTarget {
 	addedAt: number;
 	progress: number;
 }
+/** The album or playlist songs are asked for with. */
+export interface DownloadedList {
+	id: string;
+	title: string;
+	thumbnail?: string;
+}
+/** What is downloaded, sorted (Rust `download_shelves.rs`). */
+export interface LocalShelves {
+	albums: BrowseItem[];
+	eps: BrowseItem[];
+	/** Songs, and the singles of more than one. */
+	singles: BrowseItem[];
+	playlists: BrowseItem[];
+	/** Every downloaded song once, the newest first. */
+	songs: SongItem[];
+	bytes: number;
+	/** The local library's songs and albums that are these same files. */
+	covered: string[];
+	/** Which of the local library's other albums are an EP or a single. */
+	files: Record<string, 'ep' | 'single' | undefined>;
+}
+export const localShelves = () =>
+	invoke<LocalShelves>('local_shelves').then((s) => ({
+		...s,
+		albums: s.albums.map(wordedCard),
+		eps: s.eps.map(wordedCard),
+		singles: s.singles.map(wordedCard),
+		playlists: s.playlists.map(wordedCard)
+	}));
 export const downloadsList = () => invoke<Download[]>('downloads_list');
 /**
  * `withVideo` keeps a music video's picture with its offline copy. `list` is the album or playlist
@@ -1168,7 +1225,7 @@ export const downloadsAdd = (
 	songs: SongItem[],
 	kind: DownloadKind,
 	withVideo: boolean,
-	list?: { id: string; title: string }
+	list?: DownloadedList
 ) => invoke<{ added: number; already: number }>('downloads_add', { songs, kind, withVideo, list });
 /** Cancels what is under way and deletes what is done, exported files included. */
 export const downloadsRemove = (targets: DownloadTarget[]) =>
@@ -1189,6 +1246,12 @@ export const setAutoDownloadPlaylist = (id: string, on: boolean) =>
 	invoke<void>('set_auto_download_playlist', { id, on });
 
 export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id }).then(wordedPage);
+/** A `LOCALALBUM:` or `LOCALARTIST:` page once the web was asked about it (Rust `local_web.rs`). */
+export const completeLocal = (id: string) =>
+	invoke<AlbumPage>('complete_local', { id }).then(wordedPage);
+/** The song a file is on YouTube Music; null when that isn't certain. */
+export const localSongOnWeb = (id: string) =>
+	invoke<SongItem | null>('local_song_on_web', { id });
 /** By the name asked for. Absent: not known yet. Empty: iTunes has none. */
 export const artistGenres = (names: string[]) =>
 	invoke<Record<string, string>>('artist_genres', { names });
@@ -1760,6 +1823,11 @@ export const onRating = (cb: (videoId: string, rating: Rating) => void): Promise
 /** Linux and Windows: mpv has this track's music video (or will as soon as the track starts). */
 export const onVideoReady = (cb: (videoId: string) => void): Promise<UnlistenFn> =>
 	listen<string>('video-ready', (e) => cb(e.payload));
+/** Linux and Windows: mpv has this track's music video open, in this quality. */
+export const onVideoQuality = (cb: (videoId: string, height: number) => void): Promise<UnlistenFn> =>
+	listen<{ videoId: string; height: number }>('video-quality', (e) =>
+		cb(e.payload.videoId, e.payload.height)
+	);
 export const onQueueChanged = (cb: (q: QueueState) => void): Promise<UnlistenFn> =>
 	listen<QueueState>('queue-changed', (e) => cb(e.payload));
 /**
@@ -1800,6 +1868,8 @@ export const onUiVisible = (cb: (v: boolean) => void): Promise<UnlistenFn> =>
 	listen<boolean>('ui-visible', (e) => cb(e.payload));
 /** `aura-app <link>` (#348): the arguments a cold launch was given, handed over once... */
 export const takeLaunchArgs = () => invoke<string[]>('take_launch_args');
+/** Play the music files among launch arguments. False when there are none. */
+export const openFiles = (args: string[]) => invoke<boolean>('open_files', { args });
 /**
  * A window whose web process crashed or stopped responding was reloaded at Home (#807). Handed
  * over once: the main window shows it. Always null off Linux.

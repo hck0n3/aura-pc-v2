@@ -87,6 +87,13 @@ pub enum PlayerEvent {
     /// worth trying. The open is a network round trip, so a skip or a crossfade can land first,
     /// and the file named is then no longer the one playing.
     VideoFailed(String),
+    /// The music video of the audio file named (exactly as mpv was handed it) is open, and its
+    /// frames are this big.
+    VideoAttached {
+        audio: String,
+        width: i64,
+        height: i64,
+    },
     /// The file named (exactly as mpv was handed it) keeps running dry mid-song: it downloads
     /// slower than it plays (#956). Sent once per stretch of playback, never for the buffering a
     /// load or a seek causes (`starve.rs`). Whether another copy of the stream is worth asking for

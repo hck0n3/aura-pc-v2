@@ -11,11 +11,14 @@
 	let {
 		id,
 		album,
+		items,
 		genre,
 		released
 	}: {
 		id: string;
 		album: AlbumPage;
+		/** The rows on screen: with no connection, a local album is only what is on this computer. */
+		items: SongItem[];
 		genre?: string;
 		/** `YYYY-MM-DD`. */
 		released?: string | null;
@@ -25,34 +28,39 @@
 		/^[\d:]+$/.test(s.duration ?? '')
 			? s.duration!.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
 			: 0;
-	const length = $derived(album.items.reduce((sum, s) => sum + seconds(s), 0));
+	const length = $derived(items.reduce((sum, s) => sum + seconds(s), 0));
 	const date = $derived.by(() => {
 		// Midday, so no time zone moves the day.
 		const at = released ? new Date(`${released}T12:00:00`) : null;
 		return at && !Number.isNaN(at.getTime())
 			? new Intl.DateTimeFormat(tagOf(currentLocale.id), { dateStyle: 'long' }).format(at)
-			: album.items.find((i) => i.year)?.year;
+			: items.find((i) => i.year)?.year;
 	});
-	const online = $derived(!api.isLocalId(id));
-	const part = (count: number) => t('album_info.of', { count, total: album.items.length });
+	const online = $derived(!api.isLocalId(id) || !!album.webId);
+	const local = $derived(api.isLocalId(id) && !!album.own);
+	/** Every song of theirs on this computer: no record with a date. */
+	const artist = $derived(id.startsWith(api.LOCAL_ARTIST_PREFIX));
+	const own = $derived(new Set(album.own));
+	const part = (count: number) => t('album_info.of', { count, total: items.length });
+	const here = $derived.by(() => {
+		if (artist || !(local || online)) return '';
+		const saved = (s: SongItem) => downloads.any(s.video_id)?.status === 'done';
+		return part(items.filter((s) => (local ? own.has(s.video_id) : saved(s))).length);
+	});
 	const facts = $derived([
-			{ label: t('album_info.released'), value: date },
+			{ label: t('album_info.released'), value: artist ? '' : date },
 			{ label: t('columns.genre'), value: genre },
-			{ label: t('album_info.tracks'), value: album.continuation ? '' : String(album.items.length) },
+			{ label: t('album_info.tracks'), value: album.continuation ? '' : String(items.length) },
 			{
 				label: t('album_info.length'),
 				value: album.continuation || !length ? '' : listened(length, tagOf(currentLocale.id))
 			},
-			{ label: t('album_info.favourites'), value: online ? part(album.items.filter(isLiked).length) : '' },
+			{ label: t('album_info.favourites'), value: online ? part(items.filter(isLiked).length) : '' },
 			{
-				label: t('album_info.downloaded'),
-				value: online
-					? part(
-							album.items.filter((s) => downloads.any(s.video_id)?.status === 'done').length
-						)
-					: ''
+				label: local ? t('local.on_this_computer') : t('album_info.downloaded'),
+				value: here
 			}
 	]);
 </script>
 
-<FactsCard title={t('album_info.about')} {facts} />
+<FactsCard title={t(artist ? 'album_info.artist' : 'album_info.about')} {facts} />

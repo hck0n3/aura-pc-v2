@@ -155,7 +155,7 @@
 	{/if}
 {/snippet}
 
-<div class="p-6">
+<div class="relative isolate p-6">
 	<div class="mb-6 flex items-center justify-between">
 		<h1 class="font-heading text-2xl font-bold">{t('library.title')}</h1>
 		<div class="flex items-center gap-2">

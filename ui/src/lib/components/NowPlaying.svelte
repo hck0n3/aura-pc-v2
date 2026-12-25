@@ -52,6 +52,7 @@
 	import CommentsView from './CommentsView.svelte';
 	import Ambient from './Ambient.svelte';
 	import CoverLyric from './CoverLyric.svelte';
+	import VideoQuality from './VideoQuality.svelte';
 	import CanvasCover from './CanvasCover.svelte';
 
 	// Off in settings, this view drops its tabs and the queue/lyrics panels stay in charge of both
@@ -653,6 +654,9 @@
 							<div bind:this={picBox} class="relative" onwheel={onWheel}>
 								{#if volFlash}{@render volPlate()}{/if}
 								{@render picture()}
+								<VideoQuality
+									class="absolute top-3 right-3 z-10 rounded-[10px] bg-black/45 px-3 py-1.5 text-white hover:bg-black/65"
+								/>
 							</div>
 
 							{#if appearance.coverLyric}<CoverLyric onopen={openLyrics} />{/if}
@@ -775,6 +779,9 @@
 								</button>
 							{/if}
 							{#if showVideo()}
+								<VideoQuality
+									class="rounded-md bg-black/40 px-2 py-1 text-white/70 hover:text-white"
+								/>
 								<!-- Opens theater straight into cinema, like the new layout's button. -->
 								<button
 									type="button"

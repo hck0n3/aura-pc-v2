@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 
 use innertube::{
     find_format, find_mp4_formats, find_video_format, hls_audio_rendition, pick_hls_variant,
-    rustypipe_fallback, AudioQuality, Clients, Format, InnerTube, Live, PlayerResponse,
-    StreamingData, YouTubeClient, MAIN_CLIENT, STREAM_FALLBACK_ORDER, UPLOAD_FALLBACK_ORDER,
+    rustypipe_fallback, video_heights, AudioQuality, Clients, Format, InnerTube, Live,
+    PlayerResponse, StreamingData, YouTubeClient, MAIN_CLIENT, STREAM_FALLBACK_ORDER,
+    UPLOAD_FALLBACK_ORDER,
 };
 use tokio::sync::Mutex;
 
@@ -164,10 +165,13 @@ pub struct Orchestrator {
     web_remix_failed: Arc<Mutex<HashMap<String, Instant>>>,
     /// videoId → (usable until, the `streamingData` of a music video's WEB_REMIX reply). `resolve`
     /// already paid for that reply and it lists the picture next to the audio, so
-    /// [`resolve_video`](Self::resolve_video) takes it from here instead of asking again. Taken
-    /// once: the URL made from it is cached upstream (`AppState::video_urls`).
+    /// [`resolve_video`](Self::resolve_video) takes it from here instead of asking again, also when
+    /// the user picks another quality. Gone once a picture made from it fails.
     /// ponytail: cleared wholesale at 8 entries, like `video_urls`.
     video_replies: std::sync::Mutex<HashMap<String, (Instant, StreamingData)>>,
+    /// videoId → the qualities its picture comes in, from the last reply that listed them.
+    /// Cleared wholesale like the rest.
+    video_heights: std::sync::Mutex<HashMap<String, Vec<i32>>>,
     /// videoId → when its picture failed to load after it was handed out. Same TTL as
     /// `web_remix_failed`; see [`mark_video_failed`](Self::mark_video_failed).
     video_failed: std::sync::Mutex<HashMap<String, Instant>>,
@@ -228,6 +232,7 @@ impl Orchestrator {
             potoken,
             web_remix_failed: Arc::new(Mutex::new(HashMap::new())),
             video_replies: Default::default(),
+            video_heights: Default::default(),
             video_failed: Default::default(),
         }
     }
@@ -877,12 +882,31 @@ impl Orchestrator {
         let Some(sd) = resp.streaming_data.as_ref().filter(|_| is_video == Some(true)) else {
             return;
         };
+        self.keep_video_streams(video_id, sd);
+    }
+
+    fn keep_video_streams(&self, video_id: &str, sd: &StreamingData) {
         let Some(secs) = sd.expires_in_seconds.and_then(|s| u64::try_from(s).ok()) else { return };
         let Ok(mut kept) = self.video_replies.lock() else { return };
         if kept.len() >= 8 {
             kept.clear();
         }
         kept.insert(video_id.to_owned(), (Instant::now() + Duration::from_secs(secs), sd.clone()));
+    }
+
+    fn note_heights(&self, video_id: &str, sd: &StreamingData) {
+        let Ok(mut known) = self.video_heights.lock() else { return };
+        if known.len() >= 64 {
+            known.clear();
+        }
+        known.insert(video_id.to_owned(), video_heights(sd));
+    }
+
+    /// The qualities `video_id`'s picture comes in, tallest first. Known once it was resolved, so
+    /// for any video being watched; empty before that.
+    pub fn heights_of(&self, video_id: &str) -> Vec<i32> {
+        let known = self.video_heights.lock().ok();
+        known.and_then(|m| m.get(video_id).cloned()).unwrap_or_default()
     }
 
     /// The picture from WEB_REMIX: the reply `resolve` kept when there is one, else a `/player` of
@@ -893,7 +917,7 @@ impl Orchestrator {
     async fn web_remix_video(&self, video_id: &str, max_height: i32) -> Option<String> {
         let client = self.clients.get(MAIN_CLIENT)?;
         let visitor = self.it.visitor_data();
-        let kept = self.video_replies.lock().ok().and_then(|mut m| m.remove(video_id));
+        let kept = self.video_replies.lock().ok().and_then(|m| m.get(video_id).cloned());
         let sd = match kept.filter(|(until, _)| *until > Instant::now()) {
             Some((_, sd)) => sd,
             None => {
@@ -909,9 +933,12 @@ impl Orchestrator {
                     tracing::debug!(video_id, status = %resp.playability_status.status, "video: WEB_REMIX not OK");
                     return None;
                 }
-                resp.streaming_data?
+                let sd = resp.streaming_data?;
+                self.keep_video_streams(video_id, &sd);
+                sd
             }
         };
+        self.note_heights(video_id, &sd);
         let format = find_video_format(&sd, max_height)?;
         let url = self.find_url(format, video_id).await?;
         let url = self.sign(url, Some(client), video_id, visitor.as_deref()).await;
@@ -948,6 +975,7 @@ impl Orchestrator {
             return None;
         }
         let sd = resp.streaming_data.as_ref()?;
+        self.note_heights(video_id, sd);
         find_video_format(sd, max_height).and_then(|f| f.direct_url()).map(str::to_owned)
     }
 

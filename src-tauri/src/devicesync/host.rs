@@ -47,7 +47,8 @@ pub fn wire_item(s: &SongItem) -> NowItem {
         id: s.video_id.clone(),
         title: s.title.clone(),
         artist: s.artists.clone(),
-        cover: s.thumbnail.clone().unwrap_or_default(),
+        // Not the path of a cover on this disk.
+        cover: s.thumbnail.clone().filter(|c| c.starts_with("http")).unwrap_or_default(),
     }
 }
 
