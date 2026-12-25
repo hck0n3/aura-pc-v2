@@ -89,6 +89,10 @@ pub struct SongItem {
     /// 15-second skips (#500). Set by the episode rows and by `/player`'s `musicVideoType`.
     #[serde(default)]
     pub is_episode: bool,
+    /// YouTube Music does not say this row is music ([`is_music_row`]): a lesson, a talk or some
+    /// other upload. Only rows read from YouTube are marked, and it is not kept.
+    #[serde(skip)]
+    pub not_music: bool,
     /// Woven into the queue by a smart mix, not a song of the list that is playing: the title of
     /// the list's song it is related to, or empty when that isn't known. Pure queue metadata,
     /// never parsed.
@@ -296,6 +300,27 @@ impl SongItem {
             return split_artists(&self.artists);
         }
         linked
+    }
+
+    /// Take who sings this from `full`, YouTube's own row of the same song, when this one does not
+    /// link the artist: a card can carry a bare name, or only the length or the kind of the result.
+    pub fn adopt_credit(&mut self, full: &SongItem) {
+        let is_channel = |id: Option<&str>| id.is_some_and(|id| id.starts_with("UC"));
+        let first = self.artist_runs.iter().find(|r| r.id.is_some()).map(|r| r.id.as_deref());
+        if full.video_id != self.video_id
+            || is_channel(first.unwrap_or(self.artist_id.as_deref()))
+            || !full.artists.chars().any(char::is_alphabetic)
+        {
+            return;
+        }
+        let line = self.artists.trim();
+        let is_name = line.chars().any(char::is_alphabetic) && !is_type_label(line);
+        if is_name && !full.artist_runs.iter().any(|r| is_channel(r.id.as_deref())) {
+            return;
+        }
+        self.artists.clone_from(&full.artists);
+        self.artist_id.clone_from(&full.artist_id);
+        self.artist_runs.clone_from(&full.artist_runs);
     }
 }
 
@@ -714,6 +739,7 @@ pub(crate) fn parse_list_item(node: &Value) -> Option<SongItem> {
         counterpart_segments: Vec::new(),
         is_upload: is_upload_row(node),
         is_episode: is_episode_row(node),
+        not_music: !is_music_row(node),
         suggested: None,
         explicit: is_explicit(node),
         library: library_toggle(node),
@@ -1109,6 +1135,7 @@ fn parse_panel_video(node: &Value) -> Option<SongItem> {
         counterpart_segments: Vec::new(),
         is_upload: is_upload_row(node),
         is_episode: is_episode_row(node),
+        not_music: !is_music_row(node),
         suggested: None,
         // Queue-panel rows carry no badges today; asking anyway costs a map lookup and picks the
         // flag up for free if YouTube ever adds one.
@@ -2333,5 +2360,51 @@ mod tests {
             ..SongItem::default()
         };
         assert_eq!(linked.artist_names(), ["Jowell y Randy", "Ozuna"]);
+    }
+
+    #[test]
+    fn a_song_learns_its_singer_from_youtubes_own_row() {
+        let row = |artists: &str, id: Option<&str>| SongItem {
+            video_id: "v".into(),
+            artists: artists.into(),
+            artist_id: id.map(Into::into),
+            artist_runs: id
+                .map(|id| ArtistRun { text: artists.into(), id: Some(id.into()) })
+                .into_iter()
+                .collect(),
+            ..SongItem::default()
+        };
+        let full = row("Marcos Witt", Some("UC1"));
+        for bare in ["", "3:45", "Song", "marcos witt"] {
+            let mut card = row(bare, None);
+            card.adopt_credit(&full);
+            assert_eq!(card.artist_names(), ["Marcos Witt"], "{bare:?}");
+            assert_eq!(card.artist_id.as_deref(), Some("UC1"));
+        }
+        let mut known = row("Maná", Some("UC2"));
+        known.adopt_credit(&full);
+        assert_eq!(known.artists, "Maná");
+        let mut named = row("Maná", None);
+        named.adopt_credit(&row("Maná MX", None));
+        assert_eq!(named.artists, "Maná");
+        let mut other = SongItem { video_id: "w".into(), ..row("", None) };
+        other.adopt_credit(&full);
+        assert_eq!(other.artists, "");
+    }
+
+    #[test]
+    fn an_upload_that_is_not_labelled_as_music_is_marked() {
+        let row = |kind: Option<&str>| {
+            let config = json!({ "watchEndpointMusicConfig": { "musicVideoType": kind } });
+            let watch = json!({ "videoId": "v", "watchEndpointMusicSupportedConfigs": config });
+            parse_panel_video(&json!({
+                "videoId": "v", "title": { "runs": [{ "text": "T" }] },
+                "navigationEndpoint": { "watchEndpoint": watch },
+            }))
+            .unwrap()
+        };
+        assert!(row(None).not_music);
+        assert!(!row(Some("MUSIC_VIDEO_TYPE_ATV")).not_music);
+        assert!(!row(Some(USER_VIDEO_TYPE)).not_music);
     }
 }

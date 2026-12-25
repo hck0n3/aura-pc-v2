@@ -222,8 +222,20 @@ impl SmartQueue {
         let seed = song_of(chosen);
         let heard = self.heard(std::slice::from_ref(chosen)).await;
         let radio = self.with_own(mem, &seed, radio, &heard, true).await;
+        // The singer's page is what tells their style, so it is read next to the genres.
         self.start_study(mem);
-        self.know_genres(&seed, &radio, ENRICH_ARTISTS, Some(ENRICH_WAIT)).await;
+        let mut study = mem.study.subscribe();
+        let study = async {
+            let studied = {
+                let mut st = mem.state();
+                st.study_awaited = st.studied;
+                st.studied
+            };
+            if studied {
+                let _ = tokio::time::timeout(ENRICH_WAIT, study.wait_for(|done| *done)).await;
+            }
+        };
+        tokio::join!(self.know_genres(&seed, &radio, ENRICH_ARTISTS, Some(ENRICH_WAIT)), study);
         let (in_lane, sunk) = self.lane_split(&radio, &seed);
         let tail =
             if in_lane.len() >= 2 { in_lane } else { in_lane.into_iter().chain(sunk).collect() };

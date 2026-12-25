@@ -1385,11 +1385,17 @@ mod tests {
         let account = it.as_account_in(spanish.clone()).unwrap();
         account.search_songs(web, "x", false).await.unwrap();
         it.search_songs(web, "x", false).await.unwrap();
+        account.search_songs_page(web, "x", None).await.unwrap();
+        account.search_songs_page(web, "x", Some("t")).await.unwrap();
+        it.search_songs_page(web, "x", None).await.unwrap();
         assert!(anonymous.as_account_in(spanish).is_none());
 
         let sent = server.requests();
         let has = |i: usize, name: &str| sent[i].headers.iter().any(|(k, _)| k == name);
-        assert_eq!([0, 1, 2].map(|i| has(i, "cookie")), [false, true, false]);
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5].map(|i| has(i, "cookie")),
+            [false, true, false, true, true, false]
+        );
         assert!(has(0, "x-goog-visitor-id"));
         assert_eq!([0, 1, 2].map(|i| sent[i].body.contains(r#""gl":"HN""#)), [true, true, false]);
     }

@@ -336,7 +336,7 @@ impl Session {
     }
 
     /// These styles, or what the listener said instead.
-    fn applied(&self, styles: Styles) -> Styles {
+    pub fn applied(&self, styles: Styles) -> Styles {
         let target = Target { styles, ..Target::default() };
         apply_override(target, self.said_style.as_ref()).styles
     }

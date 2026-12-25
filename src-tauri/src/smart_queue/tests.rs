@@ -95,6 +95,21 @@ async fn the_seeds_own_singer_is_not_punished() {
 }
 
 #[tokio::test]
+async fn a_card_without_its_singer_learns_it_from_the_radio() {
+    let (q, _told) = queue();
+    let full = item("aaaaaaaaaaa", "Seed", "One");
+    let mut card = SongItem { artists: "3:10".into(), ..full.clone() };
+    card.artist_runs.clear();
+    let mem = radio_of(&q, &card);
+    assert!(mem.context().seed_artists().is_empty());
+    card.adopt_credit(&full);
+    mem.credit(&card);
+    assert_eq!(mem.context().seed_artists(), [("One".to_owned(), "UCOne".to_owned())]);
+    mem.credit(&item("bbbbbbbbbbb", "Other", "Two"));
+    assert_eq!(mem.context().seed_artists().len(), 1, "another song is not the seed");
+}
+
+#[tokio::test]
 async fn a_disliked_song_leaves_the_queue_and_the_rest_keeps_its_order() {
     let (q, _told) = queue();
     let seed = item("aaaaaaaaaaa", "Seed", "One");

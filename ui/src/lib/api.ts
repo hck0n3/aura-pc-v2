@@ -2305,6 +2305,26 @@ export interface MyTaste {
 	styles: { name: string; percent: number }[];
 	day: { name: 'morning' | 'afternoon' | 'night' | 'late'; percent: number }[];
 	maxPins: number;
+	/** The same in a few sentences (`tastesummary.ts`); null while there are too few plays. */
+	summary: TasteSummary | null;
+}
+export interface FavouriteArtist {
+	id: string | null;
+	name: string;
+	plays: number;
+	/** The cover of their most heard song. */
+	thumbnail: string | null;
+}
+export interface TasteSummary {
+	/** Nearly always one style, between two, or a bit of everything. */
+	focus: 'one' | 'two' | 'many' | null;
+	styles: string[];
+	artists: FavouriteArtist[];
+	/** 1990 for the nineties. */
+	decades: number[];
+	part: 'morning' | 'afternoon' | 'night' | 'late' | null;
+	newArtist: FavouriteArtist | null;
+	plays: number;
 }
 export type TasteCorrection = 'pin' | 'unpin' | 'less' | 'enough' | 'forget';
 /** The genres to choose from (`discover.genres.<id>`) and the ones chosen. */

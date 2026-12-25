@@ -227,6 +227,14 @@ impl QueueMemory {
         lock(&self.context).clone()
     }
 
+    /// Who sings the song the queue started from, once its radio says it better than its card did.
+    pub fn credit(&self, seed: &SongItem) {
+        if let Some(anchor) = lock(&self.context).anchor.as_mut().filter(|a| a.id == seed.video_id)
+        {
+            *anchor = song_of(seed);
+        }
+    }
+
     fn pool(&self) -> Arc<Vec<SongItem>> {
         lock(&self.pool_items).clone()
     }
@@ -269,6 +277,12 @@ impl QueueMemory {
     pub fn is_smart(&self, id: &str) -> bool {
         let st = self.state();
         st.added.contains(id) || st.session.gated.contains(id)
+    }
+
+    /// Whether this is one of the seed singer's own songs, which go before the rest of the radio.
+    pub fn goes_first(&self, id: &str) -> bool {
+        let st = self.state();
+        st.chip.is_none() && st.in_place.contains(id)
     }
 
     /// The listener put this song where it is: it is theirs from now on.
