@@ -961,7 +961,8 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             ranks.get(&s.title).copied().unwrap_or_else(|| rank(Shelf::Other, s))
         };
         out.sort_by_key(rank_of);
-        let tail = out.iter().position(|s| rank_of(s) > GUEST_RANK).unwrap_or(out.len());
+        let after = |last| out.iter().position(|s| rank_of(s) > last).unwrap_or(out.len());
+        let (library, tail) = (after(VIDEO_RANK), after(GUEST_RANK));
 
         let candidates: Vec<Candidate> = own
             .iter()
@@ -984,13 +985,15 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         let all: Vec<Item> = own.iter().flat_map(|(_, items)| items).cloned().collect();
         let albums = own.iter().find(|(k, _)| *k == Shelf::Albums).map_or(&[][..], |(_, l)| l);
         let essentials = crate::latest::essentials(&side.essentials, &extras.stands, &all, albums);
-        Layout { sections: out, tail, latest, essentials }
+        Layout { sections: out, library, tail, latest, essentials }
     }
 }
 
 /// An artist's page as it is drawn.
 pub struct Layout {
     pub sections: Vec<ArtistCarousel>,
+    /// Where among `sections` the user's own songs of the artist go: after the records and videos.
+    pub library: usize,
     /// Where among `sections` the "Appears on" shelf goes.
     pub tail: usize,
     pub latest: Option<Item>,
@@ -998,6 +1001,7 @@ pub struct Layout {
     pub essentials: Vec<(Item, Option<String>)>,
 }
 
+const VIDEO_RANK: usize = 5;
 const GUEST_RANK: usize = 9;
 
 /// A shelf's place on the page (`appleArtistSectionRank`), after the songs, the latest release and
@@ -1010,7 +1014,7 @@ fn rank(kind: Shelf, s: &ArtistCarousel) -> usize {
         Shelf::Live => 7,
         Shelf::Compilations => 8,
         Shelf::Other if crate::videos::is_live_videos(s) => 7,
-        Shelf::Other if crate::videos::is_music_videos(s) => 5,
+        Shelf::Other if crate::videos::is_music_videos(s) => VIDEO_RANK,
         Shelf::Other if is_guest_title(&s.title) => GUEST_RANK,
         Shelf::Other if all("playlist") => 6,
         Shelf::Other if all("artist") => 10,

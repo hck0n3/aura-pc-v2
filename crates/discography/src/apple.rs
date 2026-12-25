@@ -73,6 +73,8 @@ const SHELVES: [(Shelf, &str, &str); 5] = [
 
 #[derive(Clone, Debug, Default)]
 pub struct Page {
+    /// Where the artist is in Apple's catalogue: `us/471744`.
+    pub artist: Option<String>,
     pub shelves: Shelves,
     /// Apple's editorial playlists of the artist, by whom in `credit`.
     pub playlists: Vec<Release>,
@@ -489,6 +491,7 @@ where
         known.date = dated(&known.id).and_then(|r| r.date);
     }
     page.bio.url = Some(url.to_owned());
+    page.artist = Some(format!("{store}/{artist_id}"));
     Some(Page { shelves, complete, ..page })
 }
 

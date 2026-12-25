@@ -321,7 +321,7 @@
 	"artist": {
 		"subscribe": "Suscribirse",
 		"subscribed": "Suscrito",
-		"top_songs": "Canciones principales",
+		"top_songs": "Canciones populares",
 		"subscribe_to": "Suscribirse a {name}",
 		"unsubscribe_from": "Desuscribirse de {name}",
 		"appears_on": "Aparece en",
@@ -329,9 +329,9 @@
 		"shelf_singles": "Sencillos y EP",
 		"shelf_live": "Álbumes en vivo",
 		"shelf_compilations": "Recopilaciones",
-		"shelf_playlists": "Listas",
+		"shelf_playlists": "Listas de reproducción",
 		"shelf_videos": "Videos musicales",
-		"shelf_similar": "A los fans también les podría interesar",
+		"shelf_similar": "Puede que también te guste",
 		"latest_release": "Último lanzamiento",
 		"essential_albums": "Álbumes imprescindibles",
 		"bio_source": "Fuente: {source}",
@@ -339,6 +339,9 @@
 		"show_original": "Ver original",
 		"show_translation": "Ver traducción",
 		"about": "{name} es un artista musical.",
+		"spotify_listeners": "{count} oyentes mensuales en Spotify",
+		"your_library": "Tu biblioteca",
+		"about_title": "Acerca de",
 		"about_songs": "{name} es un artista musical. Canciones populares: {songs}."
 	},
 	"library": {

@@ -130,6 +130,21 @@ pub fn remember(id: &str, page: &ArtistPage) {
     MEMORY.pages.put(id, page.clone());
 }
 
+/// How many popular songs an artist's page has, as on Android.
+const POPULAR: usize = 80;
+
+/// The popular songs of an artist whose own list is `listed`: the ones the page shows, then the
+/// rest. Kept, so completing the page puts all of them in order.
+pub fn popular(id: &str, listed: Vec<SongItem>) -> Vec<SongItem> {
+    let shown = MEMORY.pages.get(id).map(|p| p.top_songs).unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    let all = shown.into_iter().chain(listed);
+    let songs: Vec<SongItem> =
+        all.filter(|s| seen.insert(s.video_id.clone())).take(POPULAR).collect();
+    MEMORY.popular.put(id, songs.clone());
+    songs
+}
+
 fn folder(app: &AppHandle) -> PathBuf {
     app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir()).join("discography")
 }
@@ -156,16 +171,19 @@ fn tag(language: &str) -> String {
 
 /// `view` without what the user's settings hide: it may have been kept before they were changed.
 fn screened(mut view: View, it: &innertube::InnerTube) -> View {
-    let (mut n, mut before) = (0, 0);
-    let tail = view.tail;
+    let (mut n, mut before) = (0, [0, 0]);
+    let marks = [view.library, view.tail];
     view.sections.retain_mut(|s| {
         s.items.retain(|i| it.may_show(i));
         let gone = s.items.is_empty();
-        before += usize::from(gone && n < tail);
+        for (gone_before, mark) in before.iter_mut().zip(marks) {
+            *gone_before += usize::from(gone && n < mark);
+        }
         n += 1;
         !gone
     });
-    view.tail = tail - before;
+    view.library -= before[0];
+    view.tail -= before[1];
     view
 }
 
@@ -201,7 +219,10 @@ pub async fn complete_artist(
 ) -> Result<(), String> {
     let state = state.inner().clone();
     until_stopped(run, move || async move {
-        let page = page_of(&state, &id).await?;
+        let mut page = page_of(&state, &id).await?;
+        if let Some(songs) = MEMORY.popular.get(&id) {
+            page.top_songs = songs;
+        }
         let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
         let (region, language) = (country(&region), tag(&language));
         let engine = Engine {

@@ -1012,11 +1012,11 @@ impl InnerTube {
         client: &YouTubeClient,
         artist_id: &str,
         songs_id: &str,
-    ) -> Result<Vec<BrowseItem>, Error> {
+    ) -> Result<(Vec<BrowseItem>, Vec<SongItem>), Error> {
         let songs = self.playlist(client, songs_id, None).await?;
         let mut items = browse::appears_on(&songs.items, artist_id);
         self.drop_blocked_cards(&mut items);
-        Ok(items)
+        Ok((items, songs.items))
     }
 
     /// A browse target that returns a grid of cards (e.g. an artist's "all albums" page reached

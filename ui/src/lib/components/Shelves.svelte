@@ -14,14 +14,14 @@
 
 {#each rows as row, r (r + ':' + row[0].title)}
 	{#if row.length === 1}
-		<Shelf title={row[0].title} items={row[0].items} onMore={row[0].onMore} />
+		<Shelf title={row[0].title} items={row[0].items} onMore={row[0].onMore} videos />
 	{:else}
 		{@const stretch = row[1].items.length > FEW || row[0].items.length <= FEW ? 1 : 0}
 		<!-- The longer one takes what is left. In a window too narrow for both they stack. -->
 		<div class="flex flex-wrap gap-x-6 gap-y-8">
 			{#each row as s, i (i + ':' + s.title)}
 				<div class="min-w-0 max-w-full" style="flex: {i === stretch ? '1 1 22rem' : `0 1 ${width(s)}rem`}">
-					<Shelf title={s.title} items={s.items} onMore={s.onMore} />
+					<Shelf title={s.title} items={s.items} onMore={s.onMore} videos />
 				</div>
 			{/each}
 		</div>

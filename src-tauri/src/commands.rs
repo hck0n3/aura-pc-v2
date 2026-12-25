@@ -2068,16 +2068,49 @@ pub async fn get_artist(state: St<'_>, id: String) -> Result<ArtistPage, String>
     Ok(page)
 }
 
-/// The artist page's "Appears on" shelf (#456). `songs_id` is the page's `topSongsId`. Its own
+/// The artist page's popular songs and its "Appears on" shelf (#456). `songs_id` is the page's `topSongsId`. Its own
 /// call so the page paints without waiting on the second browse it costs.
 #[tauri::command]
 pub async fn get_artist_appears_on(
     state: St<'_>,
     id: String,
     songs_id: String,
-) -> Result<Vec<BrowseItem>, String> {
+) -> Result<ArtistSongs, String> {
     let client = metadata_client(&state)?;
-    state.it.artist_appears_on(client, &id, &songs_id).await.map_err(|e| e.to_string())
+    let (appears_on, songs) =
+        state.it.artist_appears_on(client, &id, &songs_id).await.map_err(|e| e.to_string())?;
+    Ok(ArtistSongs { appears_on, songs: crate::discography::popular(&id, songs) })
+}
+
+/// What an artist's own list of songs adds to their page.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistSongs {
+    appears_on: Vec<BrowseItem>,
+    /// Their popular songs, the page's first.
+    songs: Vec<SongItem>,
+}
+
+/// The liked songs of an artist, the most played first.
+#[tauri::command]
+pub async fn artist_liked_songs(
+    state: St<'_>,
+    id: Option<String>,
+    name: String,
+) -> Result<Vec<SongItem>, String> {
+    let state = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let plays: std::collections::HashMap<String, i64> =
+            state.db.play_counts(0).into_iter().collect();
+        let mut songs: Vec<SongItem> = crate::taste::likes_by(&state.db, id.as_deref(), &name)
+            .into_iter()
+            .map(|l| l.song)
+            .collect();
+        songs.sort_by_key(|s| -plays.get(&s.video_id).unwrap_or(&0));
+        songs
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Moods & Genres, the tiles the search page opens on.
