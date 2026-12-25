@@ -338,6 +338,8 @@ export function setAutoplay(on: boolean): void {
  *  coming rather than showing a black box for a track with none.
  *  ponytail: grows by one short key per music video played, for the session. */
 export const videoReady: Record<string, true> = $state({});
+/** The quality mpv has each of those in, as a height. */
+export const videoHeights: Record<string, number> = $state({});
 
 /** videoId → the in-flight or settled loopback URL for its music video (null when it has none).
  *
@@ -384,6 +386,9 @@ export function forgetVideoUrl(videoId: string) {
 	videoUrls.delete(videoId);
 	api.forgetVideoStream(videoId).catch(() => {});
 }
+
+/** Forget every one of them: another quality was picked. */
+export const forgetVideoUrls = () => videoUrls.clear();
 
 /** No-op when the user has turned the auto-open off (#64): playback starts, the view stays put. */
 export const openPlayer = () => {
@@ -2004,6 +2009,7 @@ export function initApp(mini = false): () => void {
 		// override map as well as the player bar: the same song is on screen as a list row too,
 		// and `ratingOf` reads that map for every row that is not the playing one.
 		api.onVideoReady((videoId) => (videoReady[videoId] = true)),
+		api.onVideoQuality((videoId, height) => (videoHeights[videoId] = height)),
 		api.onRating((videoId, rating) => {
 			ratings[videoId] = rating;
 			capOverrides(ratings);

@@ -1744,6 +1744,7 @@ pub fn run() {
             downloads::set_auto_download_playlist,
             commands::video_stream,
             commands::forget_video_stream,
+            commands::video_qualities,
             commands::native_video_rect,
             commands::ambient_frame,
             commands::get_matugen_theme,
@@ -2204,6 +2205,9 @@ fn spawn_event_pump(
                     state.on_lookahead_failed().await;
                 }
                 PlayerEvent::LookaheadDropped => state.on_lookahead_dropped().await,
+                PlayerEvent::VideoAttached { audio, width, height } => {
+                    state.on_video_attached(&audio, width, height)
+                }
                 PlayerEvent::VideoFailed(audio) => state.on_video_failed(&audio).await,
                 PlayerEvent::Starving(path) => state.on_starving(&path).await,
                 PlayerEvent::DjMemory(m) => state.db.set_setting(state::DJ_MEMORY, &m),

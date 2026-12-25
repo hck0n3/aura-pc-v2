@@ -572,6 +572,12 @@ export const videoStream = (videoId: string, maxHeight: number) =>
 export const forgetVideoStream = (videoId: string) =>
 	invoke<void>('forget_video_stream', { videoId });
 
+/** What the quality menu offers for a music video. `chosen` is 0 for automatic. `fixed`: a video
+ *  that only comes one way (downloaded, or a podcast's). */
+export type VideoQualities = { chosen: number; heights: number[]; fixed: boolean };
+export const videoQualities = (videoId: string) =>
+	invoke<VideoQualities>('video_qualities', { videoId });
+
 /** Linux and Windows: where the page's hole for the music video is (`[x, y, w, h]`, CSS pixels,
  *  relative to the viewport), or null when there is none. mpv draws the picture there, under the
  *  webview. Resolves whether the picture is up; `false` for a rect means it never will be (no
@@ -1745,6 +1751,11 @@ export const onRating = (cb: (videoId: string, rating: Rating) => void): Promise
 /** Linux and Windows: mpv has this track's music video (or will as soon as the track starts). */
 export const onVideoReady = (cb: (videoId: string) => void): Promise<UnlistenFn> =>
 	listen<string>('video-ready', (e) => cb(e.payload));
+/** Linux and Windows: mpv has this track's music video open, in this quality. */
+export const onVideoQuality = (cb: (videoId: string, height: number) => void): Promise<UnlistenFn> =>
+	listen<{ videoId: string; height: number }>('video-quality', (e) =>
+		cb(e.payload.videoId, e.payload.height)
+	);
 export const onQueueChanged = (cb: (q: QueueState) => void): Promise<UnlistenFn> =>
 	listen<QueueState>('queue-changed', (e) => cb(e.payload));
 /**

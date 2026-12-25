@@ -4,6 +4,7 @@ mod artist_mix;
 mod dj;
 mod endless;
 pub mod likes;
+mod picture;
 mod repeats;
 mod shuffle;
 mod smart_mix;
@@ -26,6 +27,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
 
 pub(crate) use dj::{saved_dj, MEMORY as DJ_MEMORY, SETTING as DJ_SETTING};
+pub use picture::Qualities;
+pub(crate) use picture::QUALITY_SETTING;
 pub use smart_mix::SmartMix;
 
 use crate::account_push::{is_video_id, AccountPush};
@@ -190,6 +193,7 @@ pub struct AppState {
     /// ponytail: cleared wholesale at 8 entries rather than LRU-evicted. The player view only ever
     /// looks at one track at a time, so a real LRU would be book-keeping for nothing.
     video_urls: std::sync::Mutex<std::collections::HashMap<String, (String, i64)>>,
+    pictures: picture::Pictures,
     /// Fingerprint of the item list the UI was last sent (see `queue_fingerprint`). When it is
     /// unchanged, `emit_queue` sends the small `queue-index` event instead of megabytes of JSON:
     /// a Tauri event inlines its payload into a JavaScript source string, so a 5,000-track queue
@@ -729,6 +733,7 @@ impl AppState {
             pending_seek: std::sync::Mutex::new(None),
             device_retry: std::sync::Mutex::new(None),
             video_urls: std::sync::Mutex::new(std::collections::HashMap::new()),
+            pictures: Default::default(),
             latest_position: AtomicU64::new(0),
             last_pos_persist: AtomicU64::new(0),
             last_media_push: AtomicU64::new(0),
@@ -761,80 +766,6 @@ impl AppState {
     pub fn forget_video_url(&self, id: &str) {
         if let Ok(mut map) = self.video_urls.lock() {
             map.remove(id);
-        }
-    }
-
-    /// Give the player `video_id`'s music video for the audio file it was handed as `audio_url`,
-    /// when this window draws videos itself (nativevideo.rs) and the user has music videos on.
-    /// Detached: the resolve is a `/player` round trip, and the audio never waits on a picture.
-    fn attach_video(self: &Arc<Self>, video_id: &str, is_video: bool, audio_url: &str) {
-        if !is_video
-            || !native_video()
-            || (crate::local::off_youtube(video_id) && !crate::podcast::is_url_id(video_id))
-            || self.db.get_setting("music_videos").as_deref() != Some("true")
-        {
-            return;
-        }
-        let (st, id, audio) = (self.clone(), video_id.to_owned(), audio_url.to_owned());
-        tauri::async_runtime::spawn(async move {
-            if let Some(file) = crate::downloads::offline_video(&st.db, &id) {
-                st.player.set_video_for(&audio, &file);
-                let _ = st.app.emit("video-ready", &id);
-                return;
-            }
-            let url = match st.video_url(&id) {
-                Some(u) => u,
-                // Not one YouTube can be asked about: it has the picture its feed named, or none.
-                None if crate::podcast::is_url_id(&id) => return,
-                None => {
-                    // ponytail: 720p, the ceiling the <video> path settled on for the player view.
-                    // mpv scales whatever it gets; raise it if theater mode ever shows the video.
-                    let disabled = st.disabled_clients();
-                    let Some(u) = st.orchestrator.resolve_video(&id, 720, &disabled).await else {
-                        return;
-                    };
-                    st.put_video_url(&id, u.clone());
-                    u
-                }
-            };
-            // Through the same chunked loopback proxy as the audio, for the same reason: mpv's
-            // open-ended range request is throttled to ~2x realtime (audioproxy.rs). Direct when
-            // the user has a proxy, as `mpv_stream_url` does.
-            let proxied = if crate::http::has_proxy() {
-                None
-            } else {
-                crate::audioproxy::register(&url, &std::collections::HashMap::new())
-            };
-            st.player.set_video_for(&audio, proxied.as_deref().unwrap_or(&url));
-            let _ = st.app.emit("video-ready", &id);
-        });
-    }
-
-    /// mpv could not open the picture it was handed for `audio` (only the playing deck ever opens
-    /// one). Drop that URL and try once more, which now goes to VISIONOS first
-    /// (`Orchestrator::mark_video_failed`); a second failure within the TTL leaves the artwork.
-    ///
-    /// Ignored once `audio` is no longer the file playing: the open is a round trip, and a skip or
-    /// a crossfade landing during it would otherwise pin the failure on the next track. A crossfade
-    /// swaps decks before it sends `TrackEnded`, and events arrive in order, so by the time the
-    /// next track's own failure gets here the queue has moved to it too. The old track keeps its
-    /// dead URL until it next plays, fails again, and is handled then.
-    pub async fn on_video_failed(self: &Arc<Self>, audio: &str) {
-        if self.player.current_path().as_deref() != Some(audio) {
-            tracing::debug!("video: a failed picture for a track no longer playing, ignored");
-            return;
-        }
-        let Some(item) = self.current_item().await else { return };
-        self.forget_video_url(&item.video_id);
-        if self.orchestrator.mark_video_failed(&item.video_id) {
-            self.attach_current_video().await;
-        }
-    }
-
-    /// [`Self::attach_video`] for the track already playing, when music videos were just turned on.
-    pub async fn attach_current_video(self: &Arc<Self>) {
-        if let (Some(item), Some(path)) = (self.current_item().await, self.player.current_path()) {
-            self.attach_video(&item.video_id, item.is_video, &path);
         }
     }
 

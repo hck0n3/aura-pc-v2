@@ -125,6 +125,7 @@ const SETTINGS: &[&str] = &[
     "track_notifications",
     "track_notifications_focused",
     "update_banner",
+    "video_quality",
     "videos_first",
     "volume",
 ];
