@@ -53,7 +53,7 @@ export const playback = $state({
 });
 
 /**
- * The full-window now-playing view (NowPlaying.svelte): big artwork, plus the Queue/Lyrics/Comments tabs.
+ * The full-window now-playing view (NowPlaying.svelte): big artwork, plus the Queue/Lyrics tabs.
  * It lives here rather than in the layout because starting something playing can open it (a
  * setting, off by default), and every "play this" path already goes through this module. The open has to happen at the click: a
  * gapless advance looks exactly like a user play from the `now-playing` event alone.
@@ -61,7 +61,7 @@ export const playback = $state({
  */
 export const np = $state({
 	open: false,
-	tab: 'queue' as 'queue' | 'lyrics' | 'comments',
+	tab: 'queue' as 'queue' | 'lyrics',
 	titled: false
 });
 
@@ -1280,23 +1280,6 @@ export async function retryKaraoke(_manual = true): Promise<void> {
 	} catch {
 		// Never throws
 	}
-}
-
-/**
- * Play `videoId` from `secs`: a timecode in a comment. The playing track just seeks; one that is
- * in the queue is jumped to; anything else (comments held on a track that has left the queue)
- * starts as a song radio. The last two hand the offset to the backend rather than seeking
- * afterwards, because a seek sent while the new track is still loading hits the old one or fails.
- */
-export function playAt(videoId: string, secs: number, title?: string) {
-	if (playback.now?.videoId === videoId) return seekTo(secs);
-	const i = playback.queue.items.findIndex((s) => s.video_id === videoId);
-	if (i >= 0) {
-		expectVideo();
-		api.playIndex(i, secs).catch((e) => toast.error(String(e)));
-		return;
-	}
-	startRadio('song', videoId, title, secs);
 }
 
 // Mute *is* volume 0 — no separate flag, so dragging the slider off zero un-mutes for free and the

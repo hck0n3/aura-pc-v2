@@ -195,8 +195,7 @@
 		"add_to_playlist": "プレイリストに追加",
 		"pin_to_top": "先頭に固定",
 		"unpin": "固定を解除",
-		"edit_scrobble": "Scrobble情報を編集",
-		"comments": "コメント"
+		"edit_scrobble": "Scrobble情報を編集"
 	},
 	"home": {
 		"good_morning": "おはようございます",

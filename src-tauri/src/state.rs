@@ -134,9 +134,6 @@ pub struct AppState {
     said_hidden_at: AtomicI64,
     /// The song whose volume being raised has already counted.
     volume_counted: std::sync::Mutex<String>,
-    /// The comments panel's tokens and commands. Cleared by `get_comments` and on every auth
-    /// change ([`Self::clear_comments`]). Never held across an `.await`.
-    pub comments: std::sync::Mutex<innertube::CommentsSession>,
     /// A one-shot resume position `(videoId, secs)` set by `restore_queue` and consumed by the
     /// next `start_current` — applied only when that track is the one being started, so jumping to
     /// a different track first doesn't inherit the old position (context/11).
@@ -729,7 +726,6 @@ impl AppState {
             artist_drops: Mutex::default(),
             said_hidden_at: AtomicI64::new(0),
             volume_counted: std::sync::Mutex::default(),
-            comments: std::sync::Mutex::new(innertube::CommentsSession::default()),
             pending_seek: std::sync::Mutex::new(None),
             device_retry: std::sync::Mutex::new(None),
             video_urls: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -1100,7 +1096,6 @@ impl AppState {
         self.forget_playlist_index();
         self.it.set_data_sync_id(selected.data_sync_id.clone());
         self.it.set_page_id(selected.data_sync_id.clone().zip(selected.page_id.clone()));
-        self.clear_comments();
         let _ = self.app.emit("auth-changed", &account);
         Ok(account)
     }
@@ -1202,7 +1197,6 @@ impl AppState {
             self.forget_playlist_index();
             let snapshot = self.account_snapshot();
             let _ = self.app.emit("account-selection-required", ());
-            self.clear_comments();
             let _ = self.app.emit("auth-changed", &snapshot);
             return Ok(snapshot);
         }
@@ -1233,7 +1227,6 @@ impl AppState {
         self.sync_active_account();
         self.forget_playlist_index();
         let snapshot = self.account_snapshot();
-        self.clear_comments();
         let _ = self.app.emit("auth-changed", &snapshot);
         Ok(snapshot)
     }
@@ -1258,13 +1251,6 @@ impl AppState {
         }
     }
 
-    /// A sign-in, sign-out, account or channel switch, or a heal that re-minted the session: the
-    /// comments' tokens belong to who was signed in before, so none of them may be used again.
-    /// Called wherever `auth-changed` is emitted.
-    fn clear_comments(&self) {
-        self.comments.lock().unwrap().clear();
-    }
-
     /// Drop the live session back to guest, leaving the saved rows alone.
     fn clear_session(&self) {
         self.it.set_cookie(None);
@@ -1273,7 +1259,6 @@ impl AppState {
         self.db.delete_setting("active_account");
         self.forget_playlist_index();
         let _ = self.db.clear_auth_identity();
-        self.clear_comments();
         let _ = self.app.emit("auth-changed", serde_json::json!({ "signedIn": false }));
     }
 

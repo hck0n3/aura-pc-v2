@@ -4,7 +4,6 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
-		Comment01Icon,
 		Maximize01Icon,
 		Minimize01Icon,
 		FullScreenIcon,
@@ -49,7 +48,6 @@
 	import QueueList from './QueueList.svelte';
 	import LyricsView from './LyricsView.svelte';
 	import TrackMenu from './TrackMenu.svelte';
-	import CommentsView from './CommentsView.svelte';
 	import Ambient from './Ambient.svelte';
 	import CoverLyric from './CoverLyric.svelte';
 	import VideoQuality from './VideoQuality.svelte';
@@ -59,8 +57,6 @@
 	// (see +layout): they paint above this (z-30 over z-20), so all this needs is to hand back the
 	// width they take at lg+ instead of letting them cover a third of the artwork. Below lg they're
 	// a scrimmed overlay and there's nothing to shrink into. In tabbed mode both are always closed.
-	// `lyricsOpen` is the lyrics/comments slot: the comments panel takes the lyrics' place, so either
-	// one open counts as that one panel.
 	// `onLyrics` opens the lyrics panel, which +layout owns: the lyric line's click when untabbed.
 	let {
 		queueOpen,
@@ -417,12 +413,6 @@
 						<HugeiconsIcon icon={Mic01Icon} class="h-4 w-4" />
 						{t('player.lyrics')}
 					</Tabs.Trigger>
-					{#if !api.isLocalId(playback.now?.videoId)}
-						<Tabs.Trigger value="comments" class={stage ? pill : 'gap-2.5'}>
-							<HugeiconsIcon icon={Comment01Icon} class="h-4 w-4" />
-							{t('player.comments')}
-						</Tabs.Trigger>
-					{/if}
 				</Tabs.List>
 				{#if np.tab === 'lyrics'}
 					<button
@@ -449,10 +439,6 @@
 			{#if np.tab === 'queue'}
 				<Tabs.Content value="queue" class="flex min-h-0 flex-col">
 					<QueueList />
-				</Tabs.Content>
-			{:else if np.tab === 'comments'}
-				<Tabs.Content value="comments" class="flex min-h-0 flex-col">
-					<CommentsView />
 				</Tabs.Content>
 			{:else}
 				<Tabs.Content value="lyrics" class="flex min-h-0 flex-col">
