@@ -1679,6 +1679,13 @@
 		"more": "Más de {artist}",
 		"go_artist": "Ver artista"
 	},
+	"genre": {
+		"genre": "Género",
+		"mood": "Estado de ánimo",
+		"artists": "Artistas del género",
+		"artists_mood": "Artistas para este momento",
+		"songs_of": "Canciones de {name}"
+	},
 	"playlist_info": {
 		"about": "Sobre la playlist",
 		"artists": "Artistas de la playlist",

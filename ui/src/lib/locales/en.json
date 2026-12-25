@@ -1,4 +1,11 @@
 {
+	"genre": {
+		"genre": "Genre",
+		"mood": "Mood",
+		"artists": "Artists in this genre",
+		"artists_mood": "Artists for this mood",
+		"songs_of": "Songs from {name}"
+	},
 	"playlist_info": {
 		"about": "About this playlist",
 		"artists": "Artists in this playlist",
