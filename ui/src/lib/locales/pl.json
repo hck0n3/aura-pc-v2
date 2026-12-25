@@ -863,9 +863,6 @@
 			"reset_all": "Resetuj wszystko"
 		},
 		"link": {
-			"title": "Otwórz link",
-			"desc": "Wklej link YouTube Music lub Spotify do utworu, playlisty, albumu lub wykonawcy.",
-			"open": "Otwórz",
 			"invalid_link": "To nie jest link YouTube Music ani Spotify"
 		},
 		"new_playlist": {

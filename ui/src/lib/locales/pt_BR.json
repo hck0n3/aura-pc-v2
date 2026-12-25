@@ -844,9 +844,6 @@
 			"reset_all": "Redefinir tudo"
 		},
 		"link": {
-			"title": "Abrir link",
-			"desc": "Cole um link do YouTube Music ou do Spotify para uma música, playlist, álbum ou artista.",
-			"open": "Abrir",
 			"invalid_link": "Esse não é um link do YouTube Music ou do Spotify"
 		},
 		"new_playlist": {

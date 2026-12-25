@@ -844,9 +844,6 @@
 			"normal": "Normal"
 		},
 		"link": {
-			"title": "Ouvrir un lien",
-			"desc": "Collez un lien YouTube Music ou Spotify vers un morceau, une playlist, un album ou un artiste.",
-			"open": "Ouvrir",
 			"invalid_link": "Ce lien n'est pas un lien YouTube Music ou Spotify valide"
 		},
 		"new_playlist": {

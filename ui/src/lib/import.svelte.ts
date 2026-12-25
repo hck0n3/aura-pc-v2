@@ -1,6 +1,6 @@
 // Spotify import (#375): the dialog's state, what a background import says while the dialog is
-// closed, and the ways in from elsewhere (a file or link dropped on the window, a Spotify link in
-// Open link or on the command line). The work itself is Rust's (`import.rs`); this only follows
+// closed, and the ways in from elsewhere (a file or link dropped on the window, a Spotify link on
+// the command line). The work itself is Rust's (`import.rs`); this only follows
 // the `import-progress` events.
 import { goto } from '$app/navigation';
 import * as api from './api';
@@ -152,7 +152,7 @@ export async function updateFromSpotify(playlistId: string) {
 }
 
 /**
- * A Spotify link from Open link or the command line: a playlist goes to the import, a track plays
+ * A Spotify link from the command line: a playlist goes to the import, a track plays
  * (with its radio, like any song you click), an album or artist opens its YouTube Music page.
  */
 export async function openSpotifyLink(link: string) {

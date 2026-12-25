@@ -851,9 +851,6 @@
 			"reset_all": "Скинути все"
 		},
 		"link": {
-			"title": "Відкрити посилання",
-			"desc": "Вставте посилання з YouTube Music або Spotify на пісню, список відтворення, альбом чи виконавця.",
-			"open": "Відкрити",
 			"invalid_link": "Це не посилання YouTube Music або Spotify"
 		},
 		"new_playlist": {

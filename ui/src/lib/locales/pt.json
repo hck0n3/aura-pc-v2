@@ -1076,9 +1076,6 @@
 			"reset_all": "Repor tudo"
 		},
 		"link": {
-			"title": "Abrir ligação",
-			"desc": "Cola uma ligação do YouTube Music ou do Spotify para uma música, lista de reprodução, álbum ou artista.",
-			"open": "Abrir",
 			"invalid_link": "Isso não é uma ligação do YouTube Music nem do Spotify"
 		},
 		"new_playlist": {

@@ -876,9 +876,6 @@
 			"reset_all": "重設所有"
 		},
 		"link": {
-			"title": "開啟連結",
-			"desc": "貼上歌曲、播放清單、專輯或演出者的 YouTube Music 或 Spotify 連結。",
-			"open": "開啟",
 			"invalid_link": "這不是有效的 YouTube Music 或 Spotify 連結"
 		},
 		"new_playlist": {

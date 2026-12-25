@@ -1075,9 +1075,6 @@
 			"reset_all": "Restablecer todo"
 		},
 		"link": {
-			"title": "Abrir enlace",
-			"desc": "Pega un enlace de YouTube Music o Spotify para una canción, playlist, álbum o artista.",
-			"open": "Abrir",
 			"invalid_link": "Ese no es un enlace de YouTube Music o Spotify"
 		},
 		"new_playlist": {

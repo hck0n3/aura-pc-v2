@@ -876,9 +876,6 @@
 			"reset_all": "모두 초기화"
 		},
 		"link": {
-			"title": "링크 열기",
-			"desc": "YouTube Music 또는 Spotify의 곡, 재생목록, 앨범, 아티스트 링크를 붙여넣으세요.",
-			"open": "열기",
 			"invalid_link": "올바른 YouTube Music 또는 Spotify 링크가 아닙니다"
 		},
 		"new_playlist": {

@@ -844,9 +844,6 @@
 			"reset_all": "Ripristina tutto"
 		},
 		"link": {
-			"title": "Apri link",
-			"desc": "Incolla un link di YouTube Music o Spotify relativo a un brano, una playlist, un album o un artista.",
-			"open": "Apri",
 			"invalid_link": "Questo non è un link valido di YouTube Music o Spotify"
 		},
 		"new_playlist": {

@@ -853,9 +853,6 @@
 			"reset_all": "Resetează tot"
 		},
 		"link": {
-			"title": "Deschide link",
-			"desc": "Lipește un link YouTube Music către o melodie, un playlist, un album sau un artist.",
-			"open": "Deschide",
 			"invalid_link": "Acesta nu este un link YouTube Music valid"
 		},
 		"new_playlist": {
