@@ -680,9 +680,9 @@ jobs:
           # beta install's signature check. The pointer never moves backwards here, so a re-dispatch
           # against an old tag cannot roll the beta channel back; that is done by hand (RELEASING.md §8).
           #
-          # macOS is not launched yet (it waits for an Apple developer account), so a release is
-          # complete without it. Add "darwin-aarch64" back here the day it ships, together with
-          # MACOS in scripts/release.sh.
+          # macOS is published too, but nobody waits for it: GitHub is often short of Mac runners, and
+          # Windows and Linux should not be held back by that. Its leg joins the manifest, and moves
+          # the beta pointer again, whenever it finishes.
           REQUIRED_PLATFORMS='["linux-x86_64","windows-x86_64"]'
           retry 3 fetch_manifest final
           HAVE="$(jq -c '.platforms | keys' final/latest.json)"
