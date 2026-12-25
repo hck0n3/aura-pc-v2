@@ -6,6 +6,9 @@
 //! never in it, so a copy on a USB stick or a shared folder gives nobody access to anything.
 //! [`FORBIDDEN`] is the second lock on that door, for a name added to the list by mistake.
 //!
+//! A copy holds everything, or the [`Part`]s the user picked. A whole one replaces what is here when
+//! it is restored; one with parts is only ever added to it, as on Android ("Migración selectiva").
+//!
 //! The file is a zip of `manifest.json` (what is inside, and a checksum) and `data.json`. Rows are
 //! dumped by column name, so a copy from an older version restores into a newer table.
 //!
@@ -24,7 +27,10 @@ use sha2::{Digest, Sha256};
 use crate::db::Db;
 
 const FORMAT: &str = "aura-pc-backup";
-const VERSION: u32 = 1;
+/// A copy with only some parts says 2: a build that knows only whole copies would take what is
+/// missing from it for deleted.
+const VERSION: u32 = 2;
+const WHOLE_VERSION: u32 = 1;
 const EXTENSION: &str = "backup";
 const AUTO_PREFIX: &str = "Aura_auto_";
 const KEEP: usize = 5;
@@ -189,11 +195,193 @@ pub fn is_web_preference(key: &str) -> bool {
 
 pub type Web = BTreeMap<String, String>;
 
+/// What the user can pick for a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Part {
+    Playlists,
+    Likes,
+    History,
+    /// Artists, radio stations and podcasts.
+    Following,
+    /// What Aura learned about the listener, and what they hid.
+    Taste,
+    Lyrics,
+    Settings,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Choice {
+    pub parts: Vec<Part>,
+    /// Which playlists, by id.
+    pub playlists: Vec<i64>,
+}
+
+/// The part a table belongs to. `None`: it says nothing outside a whole copy (where a shuffle got
+/// to, playlist ids that are only good on this computer).
+fn table_part(table: &str) -> Option<Part> {
+    Some(match table {
+        "local_playlists" | "local_playlist_tracks" | "import_matches" => Part::Playlists,
+        "liked_songs" => Part::Likes,
+        "listens" | "listen_songs" | "recognitions" => Part::History,
+        "live_stations" => Part::Following,
+        // Its `followed_artists` are Following; see `choose`.
+        "reco_store" => Part::Taste,
+        "lyrics_cache" => Part::Lyrics,
+        _ => return None,
+    })
+}
+
+fn setting_part(key: &str) -> Part {
+    match key {
+        "pinnedPodcasts" | "podcastProgress" | "podcastSpeeds" | "radar_followed" => {
+            Part::Following
+        }
+        "blocked_artists" | "onboarding_genres" => Part::Taste,
+        _ if SETTING_PREFIXES.iter().any(|p| key.starts_with(p)) => Part::Playlists,
+        _ => Part::Settings,
+    }
+}
+
+/// The window's entries that name playlists by an id only this computer knows.
+const WEB_BY_ID: &[&str] = &["aura:personal", "playlist_sort", "playlist_suggestions_hidden"];
+
+/// The playlist a `spotify_source:` setting is for, when it is one of ours.
+pub fn source_of(key: &str) -> Option<(&str, i64)> {
+    let (prefix, id) = key.rsplit_once(':')?;
+    prefix.ends_with(":LOCALPLAYLIST").then_some(())?;
+    Some((prefix, id.parse().ok()?))
+}
+
+/// Leave in `data` only what was picked.
+fn choose(data: &mut Data, choice: &Choice) {
+    let has = |p: Part| choice.parts.contains(&p);
+    let picked = |v: &Value| v.as_i64().is_some_and(|id| choice.playlists.contains(&id));
+    data.tables.retain(|name, rows| {
+        let Some(part) = table_part(name) else { return false };
+        let column = |c: &str| rows.columns.iter().position(|x| x == c);
+        match name.as_str() {
+            "reco_store" => {
+                let Some(at) = column("name") else { return false };
+                rows.rows.retain(|r| {
+                    let follows = r[at] == "followed_artists";
+                    has(if follows { Part::Following } else { Part::Taste })
+                });
+                !rows.rows.is_empty()
+            }
+            "local_playlists" | "local_playlist_tracks" => {
+                let id = if name == "local_playlists" { "id" } else { "playlist_id" };
+                let Some(at) = column(id) else { return false };
+                rows.rows.retain(|r| picked(&r[at]));
+                has(part)
+            }
+            _ => has(part),
+        }
+    });
+    data.settings.retain(|key, _| {
+        has(setting_part(key))
+            && (!key.starts_with(SETTING_PREFIXES[0])
+                || source_of(key).is_some_and(|(_, id)| choice.playlists.contains(&id)))
+    });
+    data.web.retain(|key, _| has(Part::Settings) && !WEB_BY_ID.contains(&key.as_str()));
+}
+
+/// Settings that are lists of the user's own things: a copy with parts adds to them. The rest are
+/// choices, where the copy's is the one that stays.
+fn is_list(key: &str) -> bool {
+    setting_part(key) != Part::Settings
+}
+
+/// `theirs` added to `mine`, two values of a setting that is a list. What is in both stays as here.
+fn join_lists(mine: &str, theirs: &str) -> String {
+    let (a, b) = (serde_json::from_str(mine), serde_json::from_str(theirs));
+    match (a, b) {
+        (Ok(Value::Array(mut a)), Ok(Value::Array(b))) => {
+            let name = |v: &Value| match v.get("id").filter(|id| !id.is_null()) {
+                Some(id) => id.clone(),
+                None => v.get("name").unwrap_or(v).clone(),
+            };
+            for v in b {
+                if !a.iter().any(|x| name(x) == name(&v)) {
+                    a.push(v);
+                }
+            }
+            Value::Array(a).to_string()
+        }
+        (Ok(Value::Object(mut a)), Ok(Value::Object(b))) => {
+            for (k, v) in b {
+                a.entry(k).or_insert(v);
+            }
+            Value::Object(a).to_string()
+        }
+        // `onboarding_genres`: ids with commas between them.
+        (Err(_), _) | (_, Err(_)) => {
+            let mut all: Vec<&str> = mine.split(',').filter(|s| !s.is_empty()).collect();
+            for id in theirs.split(',').filter(|s| !s.is_empty()) {
+                if !all.contains(&id) {
+                    all.push(id);
+                }
+            }
+            all.join(",")
+        }
+        _ => mine.to_owned(),
+    }
+}
+
+/// What there is to pick from, for the question asked before saving.
+#[derive(Debug, Serialize)]
+pub struct Contents {
+    playlists: Vec<PlaylistEntry>,
+    likes: usize,
+    history: usize,
+    following: usize,
+    lyrics: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct PlaylistEntry {
+    id: i64,
+    title: String,
+    songs: i64,
+}
+
+pub fn contents(db: &Db) -> Result<Contents, String> {
+    let count = |table: &str, filter: &str| -> Result<usize, String> {
+        Ok(db.count_rows(table, filter).map_err(|_| "database")?)
+    };
+    let podcasts = db
+        .get_setting("pinnedPodcasts")
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+        .map_or(0, |l| l.len());
+    let lyrics = TABLES.iter().find(|(t, _)| *t == "lyrics_cache").map_or("0", |(_, f)| f);
+    Ok(Contents {
+        playlists: db
+            .local_playlists()
+            .into_iter()
+            .map(|p| PlaylistEntry { id: p.id, title: p.title, songs: p.count })
+            .collect(),
+        likes: count("liked_songs", "1")?,
+        history: count("listens", "1")?,
+        following: count("reco_store", "name = 'followed_artists'")?
+            + count("live_stations", "favorite_at IS NOT NULL")?
+            + podcasts,
+        lyrics: count("lyrics_cache", lyrics)?,
+    })
+}
+
 /// One table's rows, by the columns they had when they were written.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Rows {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
+}
+
+impl Rows {
+    /// One value of a row, null when the copy has no such column.
+    pub fn get<'a>(&self, row: &'a [Value], column: &str) -> &'a Value {
+        let at = self.columns.iter().position(|c| c == column);
+        at.and_then(|i| row.get(i)).unwrap_or(&Value::Null)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -214,6 +402,8 @@ pub struct Summary {
     pub songs: usize,
     pub listens: usize,
     pub likes: usize,
+    /// What was picked for it; empty when it holds everything.
+    pub parts: Vec<Part>,
 }
 
 impl Summary {
@@ -259,6 +449,7 @@ fn summarize(data: &Data, now: i64) -> Summary {
         songs: count("local_playlist_tracks"),
         listens: count("listens"),
         likes: count("liked_songs"),
+        parts: Vec::new(),
     }
 }
 
@@ -266,7 +457,7 @@ fn pack(data: &Data, summary: &Summary) -> Result<Vec<u8>, String> {
     let json = serde_json::to_vec(data).map_err(|e| e.to_string())?;
     let manifest = Manifest {
         format: FORMAT.into(),
-        version: VERSION,
+        version: if summary.parts.is_empty() { WHOLE_VERSION } else { VERSION },
         sha256: format!("{:x}", Sha256::digest(&json)),
         summary: summary.clone(),
     };
@@ -335,9 +526,27 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-pub fn save(db: &Db, web: &Web, path: &Path, now: i64) -> Result<Summary, String> {
-    let data = collect(db, web)?;
-    let summary = summarize(&data, now);
+/// `choice`: only that; everything without one.
+pub fn save(
+    db: &Db,
+    web: &Web,
+    path: &Path,
+    choice: Option<&Choice>,
+    now: i64,
+) -> Result<Summary, String> {
+    let mut data = collect(db, web)?;
+    if let Some(choice) = choice {
+        if choice.parts.is_empty() {
+            return Err("nothing_chosen".into());
+        }
+        choose(&mut data, choice);
+    }
+    let mut summary = summarize(&data, now);
+    if let Some(choice) = choice {
+        summary.parts = choice.parts.clone();
+        summary.parts.sort_unstable();
+        summary.parts.dedup();
+    }
     write_file(path, &pack(&data, &summary)?)?;
     Ok(summary)
 }
@@ -346,26 +555,46 @@ pub fn inspect(path: &Path) -> Result<Summary, String> {
     unpack(path).map(|(_, summary)| summary)
 }
 
-/// Replace what is here with the copy, all of it or none of it, and hand back the window's part.
+/// What the window has to do after a restore.
+#[derive(Debug, Serialize)]
+pub struct Restored {
+    /// What to write into localStorage.
+    pub entries: Web,
+    /// What to clear first, so what a whole copy lacks goes back to its default.
+    pub keys: &'static [&'static str],
+}
+
+/// Put a copy back, all of it or none of it: a whole one replaces what is here, one with parts is
+/// added to it.
 /// What was here is written to `safety` first. The app has to restart afterwards: the open window
 /// and the player still hold the old data.
-pub fn restore(db: &Db, web: &Web, path: &Path, safety: &Path, now: i64) -> Result<Web, String> {
-    let (data, _) = unpack(path)?;
+pub fn restore(
+    db: &Db,
+    web: &Web,
+    path: &Path,
+    safety: &Path,
+    now: i64,
+) -> Result<Restored, String> {
+    let (data, summary) = unpack(path)?;
     if let Some(dir) = safety.parent() {
         std::fs::create_dir_all(dir).map_err(|_| "write_failed")?;
     }
-    save(db, web, safety, now)?;
-    db.restore_backup(&data, &TABLES, setting_allowed).map_err(|e| {
+    save(db, web, safety, None, now)?;
+    let whole = summary.parts.is_empty();
+    let done = if whole {
+        db.restore_backup(&data, &TABLES, setting_allowed)
+    } else {
+        db.merge_backup(&data, &TABLES, |key, mine, theirs| match mine {
+            Some(mine) if is_list(key) => join_lists(mine, theirs),
+            _ => theirs.to_owned(),
+        })
+    };
+    done.map_err(|e| {
         tracing::warn!(error = %e, "backup: restore rolled back");
         "database".to_owned()
     })?;
-    tracing::info!("backup: restored");
-    Ok(data.web)
-}
-
-/// The window entries a restore replaces, so the page can clear the ones the copy doesn't have.
-pub fn web_keys() -> &'static [&'static str] {
-    WEB_KEYS
+    tracing::info!(whole, "backup: restored");
+    Ok(Restored { entries: data.web, keys: if whole { WEB_KEYS } else { &[] } })
 }
 
 // --- the scheduled copy --------------------------------------------------------------------------
@@ -552,7 +781,7 @@ mod tests {
         let d = dir("roundtrip");
         let from = filled(&d.join("a.db"));
         let file = d.join("copy.backup");
-        let summary = save(&from, &web(), &file, 99).unwrap();
+        let summary = save(&from, &web(), &file, None, 99).unwrap();
         assert_eq!((summary.playlists, summary.songs, summary.listens), (1, 2, 1));
         assert_eq!(inspect(&file).unwrap(), summary);
 
@@ -566,7 +795,8 @@ mod tests {
         to.set_setting("session_cookie", "SAPISID=mine");
         to.set_setting("autoplay", "false");
         let back = restore(&to, &Web::new(), &file, &d.join("safe/before.backup"), 100).unwrap();
-        assert_eq!(back, Web::from([("appearance".into(), "{\"accent\":1}".into())]));
+        assert_eq!(back.keys, WEB_KEYS);
+        assert_eq!(back.entries, Web::from([("appearance".into(), "{\"accent\":1}".into())]));
         let lists = to.local_playlists();
         assert_eq!(lists.len(), 1);
         assert_eq!(lists[0].title, "Road trip");
@@ -577,6 +807,93 @@ mod tests {
         assert!(to.get_lyrics("a", 6, 100).is_some());
         assert!(to.get_lyrics("b", 6, 100).is_none(), "a cached lyric is not the user's data");
         assert_eq!(inspect(&d.join("safe/before.backup")).unwrap().playlists, 1);
+    }
+
+    #[test]
+    fn a_copy_with_parts_is_added_and_deletes_nothing() {
+        let d = dir("parts");
+        let from = filled(&d.join("a.db"));
+        let second = from.create_local_playlist("Left out", 20).unwrap();
+        from.set_setting(&format!("spotify_source:LOCALPLAYLIST:{second}"), "{}");
+        from.set_setting("blocked_artists", r#"[{"id":"UC1","name":"X"},{"name":"Y"}]"#);
+        from.reco_put("followed_artists", &[("UCf".into(), "f".into())]);
+        from.reco_put("dislikes", &[("bad".into(), "1".into())]);
+        let file = d.join("part.backup");
+        let choice = |parts: &[Part], playlists: &[i64]| Choice {
+            parts: parts.to_vec(),
+            playlists: playlists.to_vec(),
+        };
+        let none = save(&from, &web(), &file, Some(&choice(&[], &[1])), 9);
+        assert_eq!(none.unwrap_err(), "nothing_chosen");
+
+        let parts = [Part::Taste, Part::Playlists, Part::History];
+        let s = save(&from, &web(), &file, Some(&choice(&parts, &[1])), 99).unwrap();
+        assert_eq!((s.playlists, s.songs, s.listens), (1, 2, 1));
+        assert_eq!(s.parts, [Part::Playlists, Part::History, Part::Taste]);
+        assert_eq!(open(&file).unwrap().1.version, VERSION, "refused by an older Aura");
+        let (data, _) = unpack(&file).unwrap();
+        assert!(data.web.is_empty() && !data.settings.contains_key("crossfade"));
+        assert!(!data.tables.contains_key("lyrics_cache"));
+        assert_eq!(data.tables["reco_store"].rows.len(), 1, "who is followed was not picked");
+        assert_eq!(data.settings.keys().filter(|k| k.starts_with("spotify_source")).count(), 1);
+
+        let to = Db::open(&d.join("b.db")).unwrap();
+        let mine = to.create_local_playlist("Mine", 1).unwrap();
+        to.add_local_playlist_tracks(mine, &[("m".into(), "{}".into())], 2).unwrap();
+        to.record_listen("m", r#"{"video_id":"m"}"#, 500, 100);
+        to.set_setting("crossfade", "false");
+        to.set_setting("blocked_artists", r#"[{"id":"UC1","name":"mine"}]"#);
+        to.reco_put("dislikes", &[("other".into(), "1".into())]);
+        for _ in 0..2 {
+            let back = restore(&to, &Web::new(), &file, &d.join("safe.backup"), 100).unwrap();
+            assert!(back.keys.is_empty() && back.entries.is_empty());
+            let lists = to.local_playlists();
+            assert_eq!(lists.len(), 2, "added once, and mine is still here");
+            let added = lists.iter().find(|p| p.title == "Road trip").unwrap();
+            assert_ne!(added.id, mine);
+            assert_eq!(to.local_playlist_tracks(added.id).len(), 2);
+            assert_eq!(to.local_playlist_tracks(mine).len(), 1);
+            let source = format!("spotify_source:LOCALPLAYLIST:{}", added.id);
+            assert!(to.get_setting(&source).is_some(), "the link follows the new id");
+            assert_eq!(to.count_rows("listens", "1").unwrap(), 2);
+            assert_eq!(to.count_rows("reco_store", "name = 'dislikes'").unwrap(), 2);
+            assert_eq!(to.get_setting("crossfade").as_deref(), Some("false"));
+            assert_eq!(
+                to.get_setting("blocked_artists").as_deref(),
+                Some(r#"[{"id":"UC1","name":"mine"},{"name":"Y"}]"#)
+            );
+        }
+    }
+
+    #[test]
+    fn picked_settings_and_lyrics_land_over_the_ones_here() {
+        let d = dir("parts-settings");
+        let from = filled(&d.join("a.db"));
+        let file = d.join("part.backup");
+        let mut page = web();
+        page.insert("aura:personal".into(), "{}".into());
+        let choice = Choice { parts: vec![Part::Settings, Part::Lyrics], playlists: vec![1] };
+        let s = save(&from, &page, &file, Some(&choice), 99).unwrap();
+        assert_eq!((s.playlists, s.songs, s.listens), (0, 0, 0));
+        let to = Db::open(&d.join("b.db")).unwrap();
+        to.put_lyrics("a", Some(r#"{"source":"cached"}"#), 5);
+        to.set_setting("crossfade", "false");
+        to.set_setting("autoplay", "false");
+        let back = restore(&to, &Web::new(), &file, &d.join("safe.backup"), 100).unwrap();
+        assert_eq!(back.entries.keys().collect::<Vec<_>>(), ["appearance"], "no pins by id");
+        assert_eq!(to.get_setting("crossfade").as_deref(), Some("true"));
+        assert_eq!(to.get_setting("autoplay").as_deref(), Some("false"), "not in the copy");
+        assert_eq!(contents(&to).unwrap().lyrics, 1, "a picked lyric beats a cached one");
+    }
+
+    #[test]
+    fn lists_are_joined_by_what_names_them() {
+        assert_eq!(join_lists("rock,pop", "pop,jazz"), "rock,pop,jazz");
+        assert_eq!(join_lists(r#"{"a":1}"#, r#"{"a":2,"b":3}"#), r#"{"a":1,"b":3}"#);
+        assert_eq!(
+            join_lists(r#"[{"id":"1"}]"#, r#"[{"id":"1"},{"id":"2"}]"#),
+            r#"[{"id":"1"},{"id":"2"}]"#
+        );
     }
 
     #[test]

@@ -63,6 +63,85 @@ pub fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+/// A value of a backup's row.
+fn sql_value(v: &serde_json::Value) -> rusqlite::types::Value {
+    use rusqlite::types::Value;
+    match v {
+        serde_json::Value::Null => Value::Null,
+        serde_json::Value::Bool(b) => i64::from(*b).into(),
+        serde_json::Value::Number(n) => {
+            n.as_i64().map(Into::into).or(n.as_f64().map(Into::into)).unwrap_or(Value::Null)
+        }
+        serde_json::Value::String(s) => s.clone().into(),
+        other => other.to_string().into(),
+    }
+}
+
+/// Add a copy's playlists: each one's number in the copy, to its number here and whether it is new.
+/// The one it was copied from, or an earlier restore of it, only gets the songs it lacks.
+fn merge_playlists(
+    tx: &Connection,
+    data: &crate::backup::Data,
+) -> rusqlite::Result<std::collections::HashMap<i64, (i64, bool)>> {
+    let mut out = std::collections::HashMap::new();
+    let (Some(lists), Some(tracks)) =
+        (data.tables.get("local_playlists"), data.tables.get("local_playlist_tracks"))
+    else {
+        return Ok(out);
+    };
+    for row in &lists.rows {
+        let get = |c: &str| lists.get(row, c);
+        let (Some(old), Some(title), Some(created)) =
+            (get("id").as_i64(), get("title").as_str(), get("created_at").as_i64())
+        else {
+            continue;
+        };
+        let here: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM local_playlists WHERE title = ?1 AND created_at = ?2",
+                rusqlite::params![title, created],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match here {
+            Some(id) => id,
+            None => {
+                tx.execute(
+                    "INSERT INTO local_playlists(title, description, created_at, updated_at)
+                     VALUES(?1, ?2, ?3, ?4)",
+                    rusqlite::params![
+                        title,
+                        get("description").as_str().unwrap_or_default(),
+                        created,
+                        get("updated_at").as_i64().unwrap_or(created),
+                    ],
+                )?;
+                tx.last_insert_rowid()
+            }
+        };
+        out.insert(old, (id, here.is_none()));
+    }
+    let mut rows: Vec<_> = tracks.rows.iter().collect();
+    rows.sort_by_key(|r| (tracks.get(r, "pos").as_i64(), tracks.get(r, "id").as_i64()));
+    let mut add = tx.prepare(
+        "INSERT OR IGNORE INTO local_playlist_tracks(playlist_id, video_id, song_json, added_at, pos)
+         VALUES(?1, ?2, ?3, ?4,
+         (SELECT COALESCE(MAX(pos), 0) + 1 FROM local_playlist_tracks WHERE playlist_id = ?1))",
+    )?;
+    for row in rows {
+        let get = |c: &str| tracks.get(row, c);
+        let Some((id, _)) = get("playlist_id").as_i64().and_then(|old| out.get(&old)) else {
+            continue;
+        };
+        let (Some(video), Some(song)) = (get("video_id").as_str(), get("song_json").as_str())
+        else {
+            continue;
+        };
+        add.execute(rusqlite::params![id, video, song, get("added_at").as_i64().unwrap_or(0)])?;
+    }
+    Ok(out)
+}
+
 /// A table's columns, empty when it doesn't exist.
 fn table_columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
     let mut stmt = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
@@ -1954,17 +2033,7 @@ impl Db {
                 format!("INSERT OR REPLACE INTO {table}({}) VALUES({marks})", names.join(", "));
             let mut stmt = tx.prepare(&sql)?;
             for row in &from.rows {
-                let values = at.iter().map(|&i| match &row[i] {
-                    serde_json::Value::Null => rusqlite::types::Value::Null,
-                    serde_json::Value::Bool(b) => i64::from(*b).into(),
-                    serde_json::Value::Number(n) => n
-                        .as_i64()
-                        .map(Into::into)
-                        .or(n.as_f64().map(Into::into))
-                        .unwrap_or(rusqlite::types::Value::Null),
-                    serde_json::Value::String(s) => s.clone().into(),
-                    other => other.to_string().into(),
-                });
+                let values = at.iter().map(|&i| sql_value(&row[i]));
                 stmt.execute(rusqlite::params_from_iter(values))?;
             }
         }
@@ -1978,6 +2047,90 @@ impl Db {
         }
         for (key, value) in data.settings.iter().filter(|(k, _)| ours(k)) {
             tx.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)", [key, value])?;
+        }
+        tx.commit()
+    }
+
+    /// How many rows of `table` match `filter`, both the backup's own as in [`Self::dump_table`].
+    pub fn count_rows(&self, table: &str, filter: &str) -> rusqlite::Result<usize> {
+        let sql = format!("SELECT COUNT(*) FROM {table} WHERE {filter}");
+        self.0.lock().unwrap().query_row(&sql, [], |r| r.get::<_, i64>(0)).map(|n| n as usize)
+    }
+
+    /// Add what a copy with parts holds to what is here, in one transaction. No row of the user's
+    /// is deleted or changed; `setting` says what a setting becomes, given (key, mine, theirs).
+    pub fn merge_backup(
+        &self,
+        data: &crate::backup::Data,
+        tables: &[(&str, &str)],
+        setting: impl Fn(&str, Option<&str>, &str) -> String,
+    ) -> rusqlite::Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        let playlists = merge_playlists(&tx, data)?;
+        for (table, filter) in tables {
+            let Some(from) = data.tables.get(*table) else { continue };
+            // The column that numbers the rows means nothing on another computer, so those tables
+            // are compared by what a row says.
+            let (number, same): (&str, &[&str]) = match *table {
+                "local_playlists" | "local_playlist_tracks" => continue,
+                "listens" => ("id", &["video_id", "played_at"]),
+                "recognitions" => ("id", &["at", "json"]),
+                // A cached row in the place of one the user picked gives way.
+                "lyrics_cache" => ("", &["video_id"]),
+                "import_matches" => ("", &["key"]),
+                _ => ("", &[]),
+            };
+            let known = table_columns(&tx, table)?;
+            let (at, names): (Vec<usize>, Vec<&str>) = from
+                .columns
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| known.contains(c) && *c != number)
+                .map(|(i, c)| (i, c.as_str()))
+                .unzip();
+            let alike: Option<Vec<String>> = same
+                .iter()
+                .map(|c| Some(format!("{c} = ?{}", names.iter().position(|n| n == c)? + 1)))
+                .collect();
+            // Without the columns that tell rows apart, adding could only make duplicates.
+            let (false, Some(alike)) = (names.is_empty(), alike) else { continue };
+            let marks: Vec<String> = (1..=names.len()).map(|i| format!("?{i}")).collect();
+            let mut sql = format!(
+                "INSERT OR IGNORE INTO {table}({}) SELECT {}",
+                names.join(", "),
+                marks.join(", ")
+            );
+            if !alike.is_empty() {
+                let alike = alike.join(" AND ");
+                sql.push_str(&format!(
+                    " WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE {alike} AND ({filter}))"
+                ));
+                if number.is_empty() {
+                    sql = sql.replacen("OR IGNORE", "OR REPLACE", 1);
+                }
+            }
+            let mut stmt = tx.prepare(&sql)?;
+            for row in &from.rows {
+                stmt.execute(rusqlite::params_from_iter(at.iter().map(|&i| sql_value(&row[i]))))?;
+            }
+        }
+        for (key, theirs) in &data.settings {
+            // Named after a playlist: it goes with the new one, under its new number.
+            let key = match crate::backup::source_of(key) {
+                Some((prefix, id)) => match playlists.get(&id) {
+                    Some((new, true)) => format!("{prefix}:{new}"),
+                    _ => continue,
+                },
+                None => key.clone(),
+            };
+            let mine: Option<String> = tx
+                .query_row("SELECT value FROM settings WHERE key = ?1", [&key], |r| r.get(0))
+                .optional()?;
+            tx.execute(
+                "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
+                [&key, &setting(&key, mine.as_deref(), theirs)],
+            )?;
         }
         tx.commit()
     }
