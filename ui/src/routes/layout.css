@@ -45,6 +45,11 @@
 	margin-bottom: calc(var(--chrome-top, 0px) - 1px);
 }
 
+/* Lyrics written straight on the player view: lines leave at the top and the foot without an edge.
+   Not on WebKitGTK, which would run the mask on every frame of the word sweep. */
+html.chromium .lyrics-fade {
+	mask-image: linear-gradient(transparent, #000 2.5rem calc(100% - 2.5rem), transparent);
+}
 /* A bar that stays at the top while the page scrolls under it, dressed only while `data-stuck`: plain
    background here, glass that dissolves downwards in the Aura theme. --tail: how far that reaches
    below the bar. */

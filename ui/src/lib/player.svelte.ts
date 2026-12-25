@@ -55,8 +55,13 @@ export const playback = $state({
  * It lives here rather than in the layout because starting something playing opens it, and every
  * "play this" path already goes through this module. The open has to happen at the click: a
  * gapless advance looks exactly like a user play from the `now-playing` event alone.
+ * `titled`: the view writes the song's name large, so the player bar need not repeat it.
  */
-export const np = $state({ open: false, tab: 'queue' as 'queue' | 'lyrics' | 'comments' });
+export const np = $state({
+	open: false,
+	tab: 'queue' as 'queue' | 'lyrics' | 'comments',
+	titled: false
+});
 
 /** Which views are fully over the routed page: set once a view's fly or fade in is done, cleared
  *  when its way out starts. While either holds, the layout takes the page out of rendering. */
