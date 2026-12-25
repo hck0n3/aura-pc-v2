@@ -330,6 +330,10 @@
 		"live": "Live",
 		"skip_back": "Back {seconds} seconds",
 		"skip_forward": "Forward {seconds} seconds",
+		"dj_on": "DJ transition: on",
+		"dj_off": "DJ transition: off",
+		"dj_turned_on": "DJ transition on. You'll hear it when the song changes.",
+		"dj_turned_off": "DJ transition off",
 		"sleep": {
 			"title": "Sleep timer",
 			"minutes": "{minutes} min",
