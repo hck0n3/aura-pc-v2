@@ -200,7 +200,7 @@ export async function addItemToPlaylist(item: BrowseItem): Promise<void> {
 /** The download window for a whole album or playlist, from a card or a sidebar row. */
 export function downloadItem(item: BrowseItem): Promise<void> {
 	const album = item.kind === 'album';
-	return openDownloadList(item.title, album ? undefined : item.id, () =>
+	return openDownloadList(item.title, item.id, album ? undefined : item.id, () =>
 		album ? api.getAlbum(item.id) : api.getPlaylist(item.id)
 	);
 }
