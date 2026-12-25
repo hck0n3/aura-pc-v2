@@ -52,8 +52,8 @@ export const playback = $state({
 
 /**
  * The full-window now-playing view (NowPlaying.svelte): big artwork, plus the Queue/Lyrics/Comments tabs.
- * It lives here rather than in the layout because starting something playing opens it, and every
- * "play this" path already goes through this module. The open has to happen at the click: a
+ * It lives here rather than in the layout because starting something playing can open it (a
+ * setting, off by default), and every "play this" path already goes through this module. The open has to happen at the click: a
  * gapless advance looks exactly like a user play from the `now-playing` event alone.
  * `titled`: the view writes the song's name large, so the player bar need not repeat it.
  */
@@ -385,12 +385,12 @@ export function forgetVideoUrl(videoId: string) {
 	api.forgetVideoStream(videoId).catch(() => {});
 }
 
-/** No-op when the user has turned the auto-open off (#64): playback starts, the view stays put. */
+/** Shows the player view only for whoever turned that on (#64): playback starts, the page stays put. */
 export const openPlayer = () => {
-	if (appearance.openPlayerOnPlay) np.open = true;
+	if (appearance.showPlayerOnPlay) np.open = true;
 };
 
-/** Play one track (a search row, a song card, a shelf), and show it. */
+/** Play one track (a search row, a song card, a shelf). */
 export function playSong(song: SongItem) {
 	openPlayer();
 	return api.play(song);
