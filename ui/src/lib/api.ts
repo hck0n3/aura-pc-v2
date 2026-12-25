@@ -408,6 +408,16 @@ export const searchSuggestions = (query: string) =>
 /** The same out of what was searched on this computer, with nothing to wait for. */
 export const searchPredictions = (query: string) =>
 	invoke<SearchSuggestions>('search_predictions', { query });
+/** Only words, from YouTube's search box, for when YouTube Music does not answer. */
+export const searchCompletions = (query: string) =>
+	invoke<SearchSuggestions>('search_completions', { query });
+/** The photo or cover of what a suggestion names. */
+export interface SuggestionPicture {
+	url: string;
+	artist: boolean;
+}
+export const suggestionPicture = (text: string) =>
+	invoke<SuggestionPicture | null>('suggestion_picture', { text });
 /** Filtered "Show more" card search for one category (albums / artists / playlists). */
 export const searchCards = (query: string, category: 'albums' | 'artists' | 'playlists') =>
 	invoke<BrowseItem[]>('search_cards', { query, category });

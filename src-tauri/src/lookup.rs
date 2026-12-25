@@ -17,14 +17,25 @@ const REFUSED_FOR: Duration = Duration::from_secs(30 * 60);
 /// The same with none: asking on only makes everyone wait, and keeps YouTube refusing.
 const REST: Duration = Duration::from_secs(2 * 60);
 
-/// What YouTube offers while a search is typed.
+/// How long YouTube Music is left alone after refusing suggestions: one more question per letter only
+/// keeps it refusing.
+const TYPING_REST: Duration = Duration::from_secs(30);
+
+/// What YouTube Music offers while a search is typed.
 pub async fn while_typing(
     it: &InnerTube,
     client: &YouTubeClient,
     db: &Db,
     text: &str,
 ) -> Result<SearchSuggestions, Error> {
-    it.suggestions_while_typing(client, text, locale(db)).await
+    static REFUSED: Mutex<Option<Instant>> = Mutex::new(None);
+    let refused = || REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    if refused().is_some_and(|at| at.elapsed() < TYPING_REST) {
+        return Err(Error::Other("YouTube refused suggestions a moment ago".into()));
+    }
+    let answer = it.suggestions_while_typing(client, text, locale(db)).await;
+    *refused() = answer.is_err().then(Instant::now);
+    answer
 }
 
 static REFUSED: Mutex<Option<Instant>> = Mutex::new(None);
