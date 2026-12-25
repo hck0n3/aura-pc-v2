@@ -2,7 +2,7 @@
 //
 //     node --experimental-strip-types ui/src/lib/playlistcover.check.ts
 import type { SongItem } from './api';
-import { hueOf, isFramed, lightOf, maybeCollage, whiteContrast } from './playlistcover.ts';
+import { firstCover, hueOf, lightOf, maybeCollage, whiteContrast } from './playlistcover.ts';
 import { topArtists } from './playlistfacts.ts';
 
 function ok(cond: boolean, what: string): void {
@@ -13,11 +13,13 @@ ok(maybeCollage('https://yt3.googleusercontent.com/abc=s576'), "YouTube's own 2x
 ok(!maybeCollage('https://yt3.googleusercontent.com/abc=w544-h544-l90-rj'), 'a cover somebody chose');
 ok(!maybeCollage(undefined), 'no picture');
 
-ok(isFramed(undefined) && isFramed('https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg'), "YouTube's");
-ok(isFramed('https://lh3.googleusercontent.com/abc=w544-h544-l90-rj'), "Google's CDN");
-ok(!isFramed('https://yt3.ggpht.com/abc=s576?studio_square_thumbnail'), 'uploaded by hand');
-ok(!isFramed('/home/me/cover.png') && !isFramed('https://i.scdn.co/image/abc'), 'not YouTube');
-ok(!isFramed('https://evil.test/ytimg.com/'), 'the host decides');
+const id = 'a'.repeat(40);
+ok(
+	firstCover(`https://mosaic.scdn.co/640/${id}${'b'.repeat(120)}`) === `https://i.scdn.co/image/${id}`,
+	"the first of Spotify's four"
+);
+ok(firstCover('/home/me/cover.png') === '/home/me/cover.png', 'any other as it is');
+ok(firstCover(null) === undefined, 'none');
 
 // "PL1".hashCode() is 79285 in Java: slot 1 of 12.
 ok(hueOf('PL1') === 30 && hueOf('VLPL1') === 30, "Android's colour, with or without VL");

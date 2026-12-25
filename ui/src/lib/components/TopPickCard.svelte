@@ -5,7 +5,9 @@
 	import AuraLoader from './AuraLoader.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import MoodArt from './MoodArt.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import type { SongItem } from '$lib/api';
+	import { groundOf } from '$lib/playlistcover';
 	import { thumb } from '$lib/thumb';
 	import { PALETTES, type Mood, type Pick } from '$lib/toppicks';
 
@@ -62,7 +64,7 @@
 	);
 	const cover = $derived(
 		song?.thumbnail ??
-			(pick?.type === 'release' || pick?.type === 'mix' ? pick.item.thumbnail : undefined)
+			(pick?.type === 'release' ? pick.item.thumbnail : undefined)
 	);
 	const photo = $derived(pick?.type === 'featured' ? pick.photo : undefined);
 	let failed = $state<Record<string, boolean>>({});
@@ -78,7 +80,9 @@
 			? mood[0]
 			: pick?.type === 'discovery'
 				? 'linear-gradient(#24104F, #4B1FA6)'
-				: undefined}
+				: pick?.type === 'mix'
+					? groundOf(pick.item.id)
+					: undefined}
 	onclick={onplay}
 	disabled={busy}
 	title={[eyebrow, title].filter(Boolean).join(' · ')}
@@ -118,6 +122,12 @@
 			{/each}
 			<circle cx="37.5" cy="34" r="2.6" fill="#fff" />
 		</svg>
+	{:else if pick?.type === 'mix'}
+		<!-- A playlist: its own cover, carried down to the text by the same colour. -->
+		<div class="absolute inset-x-0 top-0 aspect-square [mask-image:linear-gradient(#000_88%,transparent)]">
+			<PlaylistCover item={pick.item} px={240} />
+		</div>
+		<div class="foot absolute inset-0"></div>
 	{:else if photo && !failed[photo]}
 		<img
 			src={thumb(photo, 600)}

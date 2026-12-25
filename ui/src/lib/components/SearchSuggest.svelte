@@ -8,6 +8,7 @@
 	// (run it in place, or navigate to /search).
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Search01Icon, HistoryIcon } from '@hugeicons/core-free-icons';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import { Input } from '$lib/components/ui/input';
 	import { Skeleton } from '$lib/components/ui/skeleton';
@@ -207,7 +208,9 @@
 						}}
 						onclick={() => choose(item)}
 					>
-						{#if item.thumbnail}
+						{#if item.kind === 'playlist'}
+							<div class="h-10 w-10 shrink-0 rounded-md"><PlaylistCover {item} px={48} /></div>
+						{:else if item.thumbnail}
 							<!-- 400, the same size the cards ask for: the CDN doesn't serve every rewritten size,
 							     that one is verified, and the row lands on an image the grid already fetched. -->
 							<img

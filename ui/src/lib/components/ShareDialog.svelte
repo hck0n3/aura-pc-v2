@@ -19,6 +19,7 @@
 	import { playback, ui, toast } from '$lib/player.svelte';
 	import { windowCorners } from '$lib/win.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 
 	// Playlist browseIds carry a `VL` prefix that the watch/playlist URLs don't take.
@@ -175,7 +176,9 @@
 			</div>
 
 			<div class="flex items-center gap-4">
-				{#if ui.share.thumbnail}
+				{#if ui.share.kind === 'playlist'}
+					<div class="h-20 w-20 shrink-0 rounded-lg"><PlaylistCover item={ui.share} px={80} /></div>
+				{:else if ui.share.thumbnail}
 					<img
 						src={thumb(ui.share.thumbnail, 400)}
 						alt=""

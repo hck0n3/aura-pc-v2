@@ -4,6 +4,7 @@
 	// kind, and the few rows YouTube pairs with it (an artist's hits, a song's other takes).
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon } from '@hugeicons/core-free-icons';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import type { BrowseItem } from '$lib/api';
@@ -93,7 +94,9 @@
 					? 'rounded-full'
 					: 'rounded-xl'}"
 			>
-				{#if item.thumbnail && attempt < 2}
+				{#if item.kind === 'playlist'}
+					<PlaylistCover {item} px={112} />
+				{:else if item.thumbnail && attempt < 2}
 					<img
 						{src}
 						alt=""

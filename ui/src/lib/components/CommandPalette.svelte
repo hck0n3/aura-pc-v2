@@ -10,6 +10,7 @@
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Search01Icon, HistoryIcon } from '@hugeicons/core-free-icons';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import * as Command from '$lib/components/ui/command/index.js';
 	import { Skeleton } from '$lib/components/ui/skeleton';
@@ -149,7 +150,9 @@
 							onmouseenter={() => (ctxItem = item)}
 							class="gap-3 px-2 py-1.5"
 						>
-							{#if item.thumbnail}
+							{#if item.kind === 'playlist'}
+								<div class="h-10 w-10 shrink-0 rounded-md"><PlaylistCover {item} px={48} /></div>
+							{:else if item.thumbnail}
 								<!-- 400, the same size the cards ask for: the CDN doesn't serve every rewritten
 								     size, that one is verified, and the row lands on an image the grid already
 								     fetched. -->

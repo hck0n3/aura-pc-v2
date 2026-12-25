@@ -1,5 +1,5 @@
 // A playlist's cover (`PlaylistCover.svelte`), by the rules of Aura on Android, so a list looks the
-// same on both: AuraFramedCover.kt, AuraGeneratedCover.kt and AuraListCollage.kt.
+// same on both, only that here every playlist wears it, also with a cover of its own (the owner's call): AuraFramedCover.kt, AuraGeneratedCover.kt and AuraListCollage.kt.
 
 /** The new design's twelve grounds, 30 degrees of hue apart (`AuraFlatGround.toneArgb`). */
 const HUES = 12;
@@ -42,15 +42,12 @@ export function groundOf(id: string): string {
 	return `linear-gradient(${at(lightOf(hue))}, ${at(lightOf(hue) * 0.65)})`;
 }
 
-/**
- * Whether a list wears the frame: its picture is YouTube's, or it has none. A cover somebody uploaded
- * by hand, one picked on this machine and Spotify's own artwork stay as they are.
- */
-export function isFramed(url: string | null | undefined): boolean {
-	if (!url) return true;
-	if (url.includes('studio_square_thumbnail')) return false;
-	return /^https:\/\/([\w-]+\.)*(ytimg|googleusercontent|ggpht)\.com\//.test(url);
-}
+/** Spotify's own grid names its four covers in the address, so its first one can be asked for. */
+export const firstCover = (url: string | null | undefined): string | undefined =>
+	url?.replace(
+		/^https:\/\/mosaic\.scdn\.co\/\d+\/([0-9a-f]{40})(?:[0-9a-f]{40}){3}$/,
+		'https://i.scdn.co/image/$1'
+	);
 
 /**
  * YouTube's automatic picture of a list is its first four covers in a 2x2 grid, and Aura shows only

@@ -23,6 +23,7 @@
 	import { Switch } from '$lib/components/ui/switch';
 	import * as api from '$lib/api';
 	import { copyText } from '$lib/clipboard';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import { thumb } from '$lib/thumb';
 	import { toast } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
@@ -87,7 +88,7 @@
 		});
 	});
 
-	const preview = $derived(thumb(cover ?? fallback, 400));
+	const preview = $derived(cover ?? fallback);
 	// Kept on this machine (#251): nobody else can see it, so there is no visibility to set, and the
 	// artwork has no account to upload to.
 	const local = $derived(api.isLocalPlaylist(id));
@@ -225,7 +226,7 @@
 						aria-label={t('dialogs.edit_playlist.change_cover')}
 					>
 						{#if preview}
-							<img src={preview} alt="" class="h-full w-full object-cover" />
+							<PlaylistCover item={{ id, thumbnail: preview }} px={128} />
 						{/if}
 						<!-- One conditional base opacity, not `opacity-0` plus a second `opacity-100`:
 						     two utilities of the same specificity are settled by stylesheet order, so

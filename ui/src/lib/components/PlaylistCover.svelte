@@ -9,14 +9,14 @@
 	import CoverFallback from './CoverFallback.svelte';
 	import { LIKED_MUSIC_ID, ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
-	import { groundOf, isCollage, isFramed, maybeCollage } from '$lib/playlistcover';
+	import { groundOf, isCollage, firstCover, maybeCollage } from '$lib/playlistcover';
 	import { thumb } from '$lib/thumb';
 
 	let {
 		item,
 		px = 200
 	}: {
-		item: BrowseItem;
+		item: Pick<BrowseItem, 'id'> & { thumbnail?: string | null };
 		/** The slot's size, in CSS pixels. */
 		px?: number;
 	} = $props();
@@ -24,13 +24,13 @@
 	const emblem = $derived(
 		item.id === ON_REPEAT_ID ? ListRestartIcon : item.id === LIKED_MUSIC_ID ? FavouriteIcon : null
 	);
-	const framed = $derived(!!emblem || isFramed(item.thumbnail));
+	const cover = $derived(firstCover(item.thumbnail));
 
 	// Undefined until YouTube's picture is known to be one cover or four: drawing it before would show
 	// the grid for a moment.
 	let quarter = $state<boolean>();
 	$effect(() => {
-		const url = item.thumbnail;
+		const url = cover;
 		if (!url || !maybeCollage(url)) return void (quarter = false);
 		quarter = undefined;
 		let gone = false;
@@ -41,15 +41,15 @@
 	});
 
 	const sharp = $derived(px * 2);
-	const sized = $derived(thumb(item.thumbnail, quarter ? sharp * 2 : sharp));
+	const sized = $derived(thumb(cover, quarter ? sharp * 2 : sharp));
 	// The CDN doesn't have every size: the address as it came is the second try (see MediaCard).
 	let attempt = $state(0);
 	$effect(() => {
-		item.thumbnail;
+		cover;
 		attempt = 0;
 	});
-	const src = $derived(attempt === 0 ? sized : attempt === 1 ? item.thumbnail : undefined);
-	const missed = () => (attempt = attempt === 0 && sized !== item.thumbnail ? 1 : 2);
+	const src = $derived(attempt === 0 ? sized : attempt === 1 ? cover : undefined);
+	const missed = () => (attempt = attempt === 0 && sized !== cover ? 1 : 2);
 </script>
 
 {#snippet picture()}
@@ -69,30 +69,26 @@
 
 <div
 	class="relative h-full w-full overflow-hidden rounded-[inherit]"
-	style:background={framed ? groundOf(item.id) : undefined}
+	style:background={groundOf(item.id)}
 	data-playlist-cover
 >
-	{#if framed}
-		{#each emblem ? [0] : [-1, 1, 0] as turn (turn)}
-			<div
-				class="absolute inset-[11%] overflow-hidden rounded-[3.8%] bg-black/20"
-				style:transform={turn
-					? `translateX(${turn * 7.7}%) rotate(${turn * 8}deg) scale(.94)`
-					: undefined}
-			>
-				{#if emblem}
-					<div class="grid h-full w-full place-items-center text-white">
-						<HugeiconsIcon icon={emblem} class="h-1/2 w-1/2" />
-					</div>
-				{:else}
-					{@render picture()}
-				{/if}
-				{#if turn}<div class="absolute inset-0 bg-black/45"></div>{/if}
-			</div>
-		{/each}
-		<AuraRings class="absolute right-0 top-0 h-[15%] w-[15%] text-white" />
-		<div class="absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_rgb(255_255_255/.16)]"></div>
-	{:else}
-		{@render picture()}
-	{/if}
+	{#each emblem ? [0] : [-1, 1, 0] as turn (turn)}
+		<div
+			class="absolute inset-[11%] overflow-hidden rounded-[3.8%] bg-black/20"
+			style:transform={turn
+				? `translateX(${turn * 7.7}%) rotate(${turn * 8}deg) scale(.94)`
+				: undefined}
+		>
+			{#if emblem}
+				<div class="grid h-full w-full place-items-center text-white">
+					<HugeiconsIcon icon={emblem} class="h-1/2 w-1/2" />
+				</div>
+			{:else}
+				{@render picture()}
+			{/if}
+			{#if turn}<div class="absolute inset-0 bg-black/45"></div>{/if}
+		</div>
+	{/each}
+	<AuraRings class="absolute right-0 top-0 h-[15%] w-[15%] text-white" />
+	<div class="absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_rgb(255_255_255/.16)]"></div>
 </div>
