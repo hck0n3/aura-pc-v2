@@ -3,9 +3,11 @@
 // is slow or refuses, the words come from YouTube's own search box.
 import { SvelteMap } from 'svelte/reactivity';
 import * as api from './api';
-import type { BrowseItem, SearchSuggestions, SuggestionPicture } from './api';
+import type { ArtistPage, BrowseItem, SearchSuggestions, SuggestionPicture } from './api';
+import { artistPage } from './browse';
 import { searchesLike, searchKey } from './personal';
 import { personal } from './player.svelte';
+import { stageArtist } from './searchstage';
 
 type Query = SearchSuggestions['queries'][number];
 
@@ -27,9 +29,20 @@ export class Typeahead {
 	queries = $state.raw<Query[]>([]);
 	/** Nobody has answered for the text in the field. */
 	loading = $state(false);
+	/** The page of whose music the best match is, once here. */
+	page = $state.raw<ArtistPage | null>(null);
+	pageLoading = $state(false);
 
+	#withPage: boolean;
+	#artist: string | undefined;
+	#pageTimer: ReturnType<typeof setTimeout> | undefined;
 	#text = '';
 	#timers: ReturnType<typeof setTimeout>[] = [];
+
+	/** `withPage`: also look up `page`, for a list that lays it out. */
+	constructor(withPage = false) {
+		this.#withPage = withPage;
+	}
 
 	/** The rows of the letters before stay until the new ones come, so the list does not blink. */
 	type(raw: string) {
@@ -60,6 +73,7 @@ export class Typeahead {
 				.then((found) => {
 					if (!now() || answered) return;
 					this.items = [];
+					this.#forget();
 					this.#show(own, found.queries, text);
 					this.loading = false;
 				})
@@ -73,6 +87,7 @@ export class Typeahead {
 				answered = true;
 				this.items = found.items;
 				this.#show(own, found.queries, text);
+				this.#lookUp();
 			}
 		} catch {
 			// The words are asked for below.
@@ -81,6 +96,7 @@ export class Typeahead {
 		if (!now()) return;
 		if (!answered) {
 			this.items = [];
+			this.#forget();
 			await askForWords();
 		}
 		if (now()) this.loading = false;
@@ -97,6 +113,23 @@ export class Typeahead {
 				pictures.set(key, { url: item.thumbnail, artist: item.kind === 'artist' });
 		}
 		this.#timers.push(setTimeout(() => this.#picture(text), PICTURES_MS));
+	}
+
+	/** Once the best match settles; the same artist a letter later keeps the page. */
+	#lookUp() {
+		if (!this.#withPage) return;
+		const id = stageArtist(this.items);
+		if (id === this.#artist) return;
+		this.#forget();
+		if (!id) return;
+		this.#artist = id;
+		this.pageLoading = true;
+		this.#pageTimer = setTimeout(async () => {
+			const page = await artistPage(id);
+			if (this.#artist !== id) return;
+			this.page = page;
+			this.pageLoading = false;
+		}, PICTURES_MS);
 	}
 
 	#picture(text: string) {
@@ -129,6 +162,14 @@ export class Typeahead {
 		this.items = [];
 		this.queries = [];
 		this.loading = false;
+		this.#forget();
+	}
+
+	#forget() {
+		clearTimeout(this.#pageTimer);
+		this.#artist = undefined;
+		this.page = null;
+		this.pageLoading = false;
 	}
 }
 

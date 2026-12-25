@@ -446,7 +446,7 @@
 	>
 		<form
 			id="search-form"
-			class="relative max-w-2xl"
+			class="relative max-w-[67.5rem]"
 			onsubmit={(e) => {
 				e.preventDefault();
 				submitSearch();

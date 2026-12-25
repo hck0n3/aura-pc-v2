@@ -7,7 +7,7 @@
 	import * as api from '$lib/api';
 	import RequestTile from '$lib/components/RequestTile.svelte';
 	import { forYou, playToday } from '$lib/foryou.svelte';
-	import { scallop } from '$lib/homehero';
+	import PlayBadge from '$lib/components/PlayBadge.svelte';
 	import { playTasteMix, smartHome } from '$lib/smarthome.svelte';
 	import { auth, library, personal } from '$lib/player.svelte';
 	import { thumb, wideThumb } from '$lib/thumb';
@@ -84,7 +84,6 @@
 				]
 			: [])
 	]);
-	const badge = scallop();
 </script>
 
 <header class="relative">
@@ -159,19 +158,11 @@
 					{/if}
 				</div>
 			</div>
-			<button
-				onclick={playToday}
+			<PlayBadge
+				label={t('a11y.play_item', { title: t('home.today_title') })}
 				disabled={!queued}
-				aria-label={t('a11y.play_item', { title: t('home.today_title') })}
-				class="relative grid h-20 w-20 shrink-0 cursor-pointer place-items-center text-primary-foreground transition-transform hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-[0.38]"
-			>
-				<svg viewBox="0 0 100 100" class="absolute inset-0 fill-primary drop-shadow-lg" aria-hidden="true">
-					<path d={badge} />
-				</svg>
-				<svg viewBox="0 0 24 24" class="relative ml-1 h-8 w-8 fill-current" aria-hidden="true">
-					<path d="M6 4.2v15.6a1 1 0 0 0 1.5.87l13-7.8a1 1 0 0 0 0-1.74l-13-7.8A1 1 0 0 0 6 4.2Z" />
-				</svg>
-			</button>
+				onclick={playToday}
+			/>
 		</div>
 		{#if tiles.length}
 			<div class="mt-7 flex max-w-3xl flex-wrap gap-3">

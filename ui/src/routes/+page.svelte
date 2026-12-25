@@ -531,13 +531,13 @@
 				icon={Search01Icon}
 				class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground"
 			/>
-			<!-- The panel is wider than this field and hangs off its right edge: the rows carry artwork
-			     and two lines of text, which 15rem can't hold. -->
+			<!-- The panel is wider than this field and hangs off its right edge: it lays out a photo and
+			     shelves of covers, which 15rem can't hold. -->
 			<SearchSuggest
 				bind:value={searchQuery}
 				placeholder={t('common.search')}
 				inputClass="rounded-full pl-9"
-				panelClass="right-0 w-[26rem]"
+				panelClass="right-0 max-h-[calc(100vh-7rem-var(--bar,0px))] w-[min(64rem,calc(100vw-var(--rail,16rem)-3rem))]"
 			/>
 		</form>
 		<button
