@@ -14,7 +14,7 @@
 	import TrackColumns, { ListColumns } from './TrackColumns.svelte';
 	import * as api from '$lib/api';
 	import type { MusicFound, MusicReason, SongItem } from '$lib/api';
-	import { openAddToPlaylist, playback, refreshLocalPlaylists, toast } from '$lib/player.svelte';
+	import { expectVideo, openAddToPlaylist, playback, refreshLocalPlaylists, toast } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
 	import { currentLocale, t, type TranslationKey } from '$lib/i18n.svelte';
 
@@ -73,7 +73,9 @@
 	});
 
 	function play(start: number) {
-		if (option) api.playPlaylist(option.songs, start, option.sourceId, found.title);
+		if (!option) return;
+		expectVideo();
+		api.playPlaylist(option.songs, start, option.sourceId, found.title);
 	}
 
 	async function save() {

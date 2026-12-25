@@ -26,6 +26,7 @@ import { friendlyNetError, isUnreachable, needsAccount } from './neterr';
 import { whenBackOnline } from './reconnect';
 import { parseScrobbleConfig } from './scrobble';
 import { shuffleProgress } from './shufflememory';
+import { opensForVideo } from './autoopen';
 
 export const playback = $state({
 	now: null as NowPlaying | null,
@@ -398,8 +399,18 @@ export function forgetVideoUrl(videoId: string) {
 	api.forgetVideoStream(videoId).catch(() => {});
 }
 
-/** Shows the player view only for whoever turned that on (#64): playback starts, the page stays put. */
+/** When the user last started something that has not begun playing yet (`opensForVideo`). */
+let pressedAt: number | null = null;
+
+/** The user just started something: if it turns out to be a video, the player view opens on it. */
+export const expectVideo = () => {
+	pressedAt = Date.now();
+};
+
+/** Playing something leaves the page as it is, unless a video starts or the user turned this on
+ *  for everything (#64). Call it before the play itself: the track's start is what it waits for. */
 export const openPlayer = () => {
+	expectVideo();
 	if (appearance.showPlayerOnPlay) np.open = true;
 };
 
@@ -1275,6 +1286,7 @@ export function playAt(videoId: string, secs: number, title?: string) {
 	if (playback.now?.videoId === videoId) return seekTo(secs);
 	const i = playback.queue.items.findIndex((s) => s.video_id === videoId);
 	if (i >= 0) {
+		expectVideo();
 		api.playIndex(i, secs).catch((e) => toast.error(String(e)));
 		return;
 	}
@@ -1514,6 +1526,7 @@ export async function playFrom(
 ) {
 	if (shuffle && sourceId && !(await askShuffleMemory(sourceId, items, !!continuation))) return;
 	startFrom(source, sourceId);
+	openPlayer();
 	return api.playPlaylist(items, start, sourceId, source.title, shuffle, continuation);
 }
 
@@ -1526,7 +1539,6 @@ function startFrom(source: BrowseItem, sourceId?: string) {
 	} else pendingRecent = { source, sourceId };
 	pl.touchPick(personal, source.id);
 	savePersonal();
-	openPlayer();
 }
 
 /**
@@ -1553,6 +1565,7 @@ async function askShuffleMemory(sourceId: string, items: SongItem[], more: boole
 export async function playSmartMix(source: BrowseItem, items: SongItem[], sourceId: string) {
 	if (!items.length) return;
 	toast(t('discover.mix.making'));
+	openPlayer();
 	try {
 		const mix = await api.playSmartMix(items, sourceId, source.title);
 		startFrom(source, sourceId);
@@ -2000,6 +2013,9 @@ export function initApp(mini = false): () => void {
 			playback.now = n;
 			// Nothing playing: nothing more to show.
 			if (!n) return;
+			// Without music videos on there is no picture, only its sound.
+			if (!mini && prefs.musicVideos && opensForVideo(pressedAt, n, Date.now())) np.open = true;
+			pressedAt = null;
 			playback.rating = n.rating ?? 'indifferent'; // the track's real rating when known
 			syncKaraokeStatus();
 			// Feeds Shortcuts recency. Every track start lands here, gapless advances included, so
@@ -2186,7 +2202,10 @@ export function initApp(mini = false): () => void {
 				st.error = undefined;
 			}
 		}),
-		api.onPlaybackError((msg) => toast.error(msg)),
+		api.onPlaybackError((msg) => {
+			pressedAt = null; // it is not going to start
+			toast.error(msg);
+		}),
 		api.onPlaybackNotice((msg) => toast(noticeText(msg))), // auto-skipped an unplayable track
 		api.onCoverError((msg) => toast.error(msg)), // playlist artwork YouTube wouldn't take
 		api.onPlaylistToggled((e) => {

@@ -24,7 +24,7 @@
 	import { blockWindows, fullWindow, type RowWindow } from '$lib/rows';
 	import { rowScroller } from '$lib/rows.svelte';
 	import { dragScroll, QUEUE_ROW_MIME } from '$lib/dnd';
-	import { playback, prefs, setAutoplay, openAddToPlaylist } from '$lib/player.svelte';
+	import { expectVideo, playback, prefs, setAutoplay, openAddToPlaylist } from '$lib/player.svelte';
 	import { reasonText } from '$lib/hidden.svelte';
 	import { appearance } from '$lib/theme.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
@@ -260,6 +260,7 @@
 
 	function play(i: number) {
 		clicked = i;
+		expectVideo();
 		api.playIndex(i);
 	}
 </script>

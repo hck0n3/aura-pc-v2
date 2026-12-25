@@ -890,7 +890,7 @@
 			"zoom_hint": "Scales everything in the window. The zoom shortcuts change it too, and it is remembered between launches.",
 			"load_font_file_hint": "Load a .ttf, .otf or .woff from anywhere on this computer. It joins both dropdowns above.",
 			"open_player": "Open the player when you press play",
-			"open_player_hint": "On, playing a song, album or playlist brings up the full player view. Off, it starts playing and leaves you on the page you were browsing.",
+			"open_player_hint": "On, playing a song, album or playlist brings up the full player view. Off, it starts playing and leaves you on the page you were browsing, and the view only opens when what you played is a video.",
 			"click_outside_player": "Click around the artwork to close the player",
 			"click_outside_player_hint": "On, clicking an empty part of the open player closes it. Off, only the arrow button, Esc and the keyboard shortcut do.",
 			"tabbed_player": "Queue and lyrics in the player view",
