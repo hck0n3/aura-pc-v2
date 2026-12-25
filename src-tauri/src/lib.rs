@@ -1674,6 +1674,7 @@ pub fn run() {
             commands::license_check,
             commands::license_start_demo,
             commands::license_activate,
+            commands::license_copied_key,
             commands::license_link_start,
             commands::license_link_stop,
             commands::music_request,
