@@ -550,6 +550,17 @@ impl Db {
                 Err(e) => tracing::warn!(error = %e, "keeping the beta channel failed, will retry"),
             }
         }
+        // Which version last said what was new in it. An install from before it was written down has
+        // it empty, so that the update which brings this shows its news too; a new one has none.
+        if conn.query_row("PRAGMA user_version", [], |r| r.get(0)) == Ok(6) {
+            if version > 0 {
+                let _ = conn.execute(
+                    "INSERT OR IGNORE INTO settings(key, value) VALUES('seen_version', '')",
+                    [],
+                );
+            }
+            let _ = conn.execute_batch("PRAGMA user_version = 7");
+        }
         // One-time migration of the pre-multi-account single session into `accounts`. The legacy
         // settings rows stay in place as projections of the active account (see `StoredAccount`).
         let legacy_cookie = conn
@@ -3048,6 +3059,29 @@ mod tests {
         assert_eq!((songs[0].1, songs[0].2), (2, 185 + 90), "capped at 3:05, short play kept");
         assert_eq!(songs[1].2, 900, "no length, left alone");
         drop(d);
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// The news of a version are for somebody who updated to it, not for a new install.
+    #[test]
+    fn opening_the_db_tells_an_update_from_a_new_install() {
+        let path = std::env::temp_dir().join("aura-seen-version-test.sqlite");
+        for suffix in ["", "-wal", "-shm"] {
+            std::fs::remove_file(format!("{}{suffix}", path.display())).ok();
+        }
+        let seen = || Db::open(&path).unwrap().get_setting("seen_version");
+        assert_eq!(seen(), None, "new install");
+        assert_eq!(seen(), None, "and its next start");
+        let rewind = |v: i64| {
+            let d = Db::open(&path).unwrap();
+            let conn = d.0.lock().unwrap();
+            conn.execute_batch(&format!("PRAGMA user_version = {v}")).unwrap();
+        };
+        rewind(5);
+        assert_eq!(seen().as_deref(), Some(""), "an install from before it was written down");
+        Db::open(&path).unwrap().set_setting("seen_version", "1.6.0");
+        rewind(6);
+        assert_eq!(seen().as_deref(), Some("1.6.0"), "what was written stays");
         std::fs::remove_file(&path).ok();
     }
 

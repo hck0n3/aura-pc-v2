@@ -38,6 +38,7 @@
 	import BackupSettings from '$lib/components/BackupSettings.svelte';
 	import DevicesSettings from '$lib/components/DevicesSettings.svelte';
 	import Changelog from '$lib/components/Changelog.svelte';
+	import NewsList from '$lib/components/NewsList.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
 	import { KARAOKE_TIERS, tierMB } from '$lib/karaoke-tiers';
 	import GuestNotice from './GuestNotice.svelte';
@@ -1378,7 +1379,11 @@
 											? availableMessage(updateState.available)
 											: t('settings.about.up_to_date'),
 									control: updateButton,
-									below: updateResult && !updateState.available ? updateAlert : undefined
+									below: updateState.available?.news.length
+										? updateNews
+										: updateResult && !updateState.available
+											? updateAlert
+											: undefined
 								})}
 								{@render row({
 									title: t('settings.general.update_banner'),
@@ -1738,6 +1743,10 @@
 	<Alert variant={updateResult?.error ? 'destructive' : 'default'}>
 		<AlertDescription>{updateResult?.message}</AlertDescription>
 	</Alert>
+{/snippet}
+
+{#snippet updateNews()}
+	<NewsList items={updateState.available?.news ?? []} />
 {/snippet}
 
 {#snippet changelog()}

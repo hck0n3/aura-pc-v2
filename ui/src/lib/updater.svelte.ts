@@ -16,6 +16,7 @@ import {
 	openExternal,
 	releaseNotes
 } from './api';
+import { newsItems, type NewsItem } from './newsitems';
 import { followsBeta, isNewer, isPrerelease, quietCheckDue } from './version';
 import { getVersion } from '@tauri-apps/api/app';
 import { updatesConfigured } from './updatekey';
@@ -27,10 +28,13 @@ const QUIET_INTERVAL_MS = 15 * 60 * 1000;
 /** How long a banner closed with ✕ stays away. */
 const DISMISSED_MS = 24 * 60 * 60 * 1000;
 
+/** `news` is what the version brings; empty for a rollback, whose notes are old. */
+type Available = { version: string; rollback: boolean; news: NewsItem[] };
+
 export const updateState = $state({
 	// Set when Latest differs from this build. `rollback` is true when Latest is OLDER than this
 	// build, which is what a pulled release looks like from the inside (see `look()`).
-	available: null as { version: string; rollback: boolean } | null,
+	available: null as Available | null,
 	canInstall: true, // false on packaged Linux builds; always resolved before `available` is set
 	checking: false, // Settings "Check for updates" is in flight
 	installing: false, // downloading/installing the update
@@ -39,6 +43,12 @@ export const updateState = $state({
 
 // The resolved handle to download; kept out of reactive state (it's not serializable/renderable).
 let pending: Update | null = null;
+
+const offer = (version: string, rollback: boolean, body = ''): Available => ({
+	version,
+	rollback,
+	news: rollback ? [] : newsItems(body)
+});
 
 async function look(): Promise<boolean> {
 	let u: Update | null;
@@ -87,15 +97,16 @@ async function look(): Promise<boolean> {
 		// Any difference counts, like the main path above: `isNewer` here would refuse a rollback on
 		// exactly the platforms whose manifest is broken. Note the releases API lists by creation
 		// date, not by the Latest flag, so this only follows a rollback when the pulled release is
-		// also demoted to a prerelease (which `release_notes` filters out). It lists no prereleases
+		// also demoted to a prerelease (which the `find` skips). It takes no prereleases
 		// either, so an RC build only hears about a release that has passed it, the same rule as
 		// `allowDowngrades` above.
 		logUi('warn', `update manifest unusable, asking the releases API: ${String(e)}`);
-		const latest = (await releaseNotes())[0]?.version;
+		const release = (await releaseNotes()).find((r) => !r.prerelease);
+		const latest = release?.version;
 		if (!latest || latest === current) return false;
 		if (isPrerelease(current) && !isNewer(latest, current)) return false;
 		updateState.canInstall = false;
-		updateState.available = { version: latest, rollback: isNewer(current, latest) };
+		updateState.available = offer(latest, isNewer(current, latest), release.body);
 		return true;
 	}
 	if (u) {
@@ -104,7 +115,7 @@ async function look(): Promise<boolean> {
 		// (unlikely) IPC failure, fall back to the download link: it works everywhere, while
 		// "Update now" on a packaged build does not.
 		updateState.canInstall = await canSelfUpdate().catch(() => false);
-		updateState.available = { version: u.version, rollback: isNewer(u.currentVersion, u.version) };
+		updateState.available = offer(u.version, isNewer(u.currentVersion, u.version), u.body);
 		return true;
 	}
 	return false;
@@ -136,7 +147,7 @@ export async function checkForUpdatesQuiet() {
 		if ((await getSettings()).update_banner === 'false') return;
 		if (!(await look())) return;
 		// Assigned by `look`, which TypeScript's narrowing above can't see.
-		const found = updateState.available as { version: string; rollback: boolean } | null;
+		const found = updateState.available as Available | null;
 		if (!found) return;
 		if (found.version === dismissed.version && Date.now() - dismissed.at < DISMISSED_MS) {
 			updateState.available = null;

@@ -1254,6 +1254,11 @@
 		"descending": "descendente",
 		"top": "Más votado"
 	},
+	"news": {
+		"title": "Novedades de la {version}",
+		"updated": "Aura se actualizó. Esto es lo que trae:",
+		"ok": "Entendido"
+	},
 	"changelog": {
 		"version": "Versión {version}",
 		"installed": "instalada",

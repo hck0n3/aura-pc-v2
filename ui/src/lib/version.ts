@@ -29,3 +29,11 @@ export function isNewer(a: string, b: string): boolean {
 	// ponytail: numeric collation, not semver's full identifier rules; right for rc.N / beta.N
 	return sa.localeCompare(sb, 'en', { numeric: true }) > 0;
 }
+
+/** What to do about the news of `current` on start. `seen` is the version whose news were last shown:
+ *  absent on a new install, which has nothing to compare with, and empty on one from before it was
+ *  written down. Going back to an older version is not news either. */
+export function newsDue(seen: string | undefined, current: string): 'show' | 'note' | 'nothing' {
+	if (seen === current) return 'nothing';
+	return seen === '' || (seen && isNewer(current, seen)) ? 'show' : 'note';
+}
