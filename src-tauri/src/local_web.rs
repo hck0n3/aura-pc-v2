@@ -837,8 +837,17 @@ pub async fn local_song_on_web(state: St<'_>, id: String) -> Result<Option<SongI
         return Ok(known);
     }
     let tracks = state.db.all_own_tracks();
-    let Some(track) = tracks.iter().find(|t| t.path == path) else { return Ok(None) };
-    song_of(&state, track).await
+    if let Some(track) = tracks.iter().find(|t| t.path == path) {
+        return song_of(&state, track).await;
+    }
+    // Opened from outside the Local folders (open_files.rs): only the file itself knows it.
+    let (file, covers) = (path.to_owned(), local::covers_dir(&state.app));
+    let read = tauri::async_runtime::spawn_blocking(move || {
+        let at = Path::new(&file);
+        at.is_file().then(|| local::read_track(at, &file, local::mtime_of(at), &covers))
+    });
+    let Ok(Some(track)) = read.await else { return Ok(None) };
+    song_of(&state, &track).await
 }
 
 /// The song `track` is on YouTube Music, which is remembered. The file needn't be in the collection.
