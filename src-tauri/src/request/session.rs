@@ -43,6 +43,8 @@ const MIN_OPTION: usize = 3;
 const MAX_OPTION_ATTEMPTS: usize = 3;
 const OPTION_SEEDS: usize = 3;
 const SUGGESTIONS: usize = 5;
+/// Covers shown while a search goes on.
+const SEEN: usize = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -103,6 +105,8 @@ pub struct Found {
 #[serde(rename_all = "camelCase")]
 pub struct View {
     phase: Phase,
+    /// While it works: music it has come across, not all of which it will play.
+    seen: Vec<SongItem>,
     found: Option<Found>,
     history: VecDeque<String>,
 }
@@ -238,6 +242,7 @@ pub async fn ask(state: &Arc<AppState>, said: &str, chip: Focus) {
         let replaces = replaces.map(|l| l.source_id.clone());
         run.turn += 1;
         run.view.phase = Phase::Working { done: 0, total: 0 };
+        run.view.seen.clear();
         Asked { said, typed, chip, replaces, year, turn: run.turn }
     };
     // What plays stops until the music asked for starts, unless that music will follow it.
@@ -315,6 +320,17 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Result<(), Phase> {
     let total = intent.count.map_or(SONGS, |n| n.clamp(5, 100) as usize);
     let mut youtube = YouTube::of(state);
     youtube.long_too = length::wants_long(&prompt);
+    let (me, turn) = (state.clone(), asked.turn);
+    youtube.on_rows = Some(Box::new(move |rows| {
+        let news = {
+            let mut run = run();
+            let working = matches!(run.view.phase, Phase::Working { .. });
+            working && run.turn == turn && show(&mut run.view.seen, rows)
+        };
+        if news {
+            tell(&me);
+        }
+    }));
     let mut request = Request {
         prompt,
         source_id: targets::new_context(),
@@ -426,6 +442,17 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Result<(), Phase> {
         });
     }
     Ok(())
+}
+
+/// Add the first new cover of `rows`, one per lookup so that they do not all come from one search.
+/// Whether there was one.
+fn show(seen: &mut Vec<SongItem>, rows: &[SongItem]) -> bool {
+    let cover = |s: &SongItem| s.thumbnail.clone().filter(|t| !t.is_empty());
+    let known: HashSet<_> = seen.iter().filter_map(cover).collect();
+    let new = rows.iter().find(|r| cover(r).is_some_and(|c| !known.contains(&c)));
+    let new = new.filter(|_| seen.len() < SEEN).cloned();
+    seen.extend(new.clone());
+    new.is_some()
 }
 
 /// What the queue goes on with after these songs.
@@ -722,6 +749,24 @@ mod tests {
         let queen = Lock { name: "Queen".into(), id: None };
         let queen = aim("rock de los 80", Some(queen)).style.unwrap();
         assert!(queen.styles.iter().next().is_none(), "the artist says it, not the style");
+    }
+
+    #[test]
+    fn a_search_shows_each_cover_once() {
+        let with = |id: &str, cover: &str| {
+            let mut song = item(id, id, "x");
+            song.thumbnail = Some(cover.into());
+            song
+        };
+        let mut seen = Vec::new();
+        assert!(show(&mut seen, &[item("a", "A", "x"), with("b", "1"), with("c", "2")]));
+        assert!(show(&mut seen, &[with("d", "1"), with("e", "2")]));
+        assert!(!show(&mut seen, &[with("f", "1")]));
+        assert_eq!(seen.iter().map(|s| s.video_id.as_str()).collect::<Vec<_>>(), ["b", "e"]);
+        for n in 0..20 {
+            show(&mut seen, &[with("g", &format!("n{n}"))]);
+        }
+        assert_eq!(seen.len(), SEEN);
     }
 
     #[test]

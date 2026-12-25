@@ -6,8 +6,9 @@
 		label,
 		onclick,
 		disabled = false,
+		playing = false,
 		class: extra = 'h-20 w-20'
-	}: { label: string; onclick: () => void; disabled?: boolean; class?: string } = $props();
+	}: { label: string; onclick: () => void; disabled?: boolean; playing?: boolean; class?: string } = $props();
 	const badge = scallop();
 </script>
 
@@ -26,6 +27,10 @@
 		<path d={badge} />
 	</svg>
 	<svg viewBox="0 0 24 24" class="relative ml-[5%] h-[40%] w-[40%] fill-current" aria-hidden="true">
-		<path d="M6 4.2v15.6a1 1 0 0 0 1.5.87l13-7.8a1 1 0 0 0 0-1.74l-13-7.8A1 1 0 0 0 6 4.2Z" />
+		{#if playing}
+			<path d="M6.5 4h2.6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm7.4 0h2.6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2.6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z" />
+		{:else}
+			<path d="M6 4.2v15.6a1 1 0 0 0 1.5.87l13-7.8a1 1 0 0 0 0-1.74l-13-7.8A1 1 0 0 0 6 4.2Z" />
+		{/if}
 	</svg>
 </button>

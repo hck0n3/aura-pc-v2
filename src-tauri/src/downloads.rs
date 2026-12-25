@@ -36,6 +36,8 @@ const FLOAT_MAX_SECS: i64 = 2 * 3600;
 const MAX_SECS: i64 = 6 * 3600;
 const PLAYLIST_CHECK: Duration = Duration::from_secs(30 * 60);
 
+const VIDEOS: &str = "Videos";
+
 pub const FOLDER_SETTING: &str = "download_folder";
 pub const SUBFOLDERS_SETTING: &str = "download_subfolders";
 pub const ON_LIKE_SETTING: &str = "download_on_like";
@@ -55,7 +57,18 @@ pub const SCHEMA: &str = r#"
         error      TEXT,
         added_at   INTEGER NOT NULL,
         borrowed   INTEGER NOT NULL DEFAULT 0,
+        folder     TEXT,
         UNIQUE (video_id, kind)
+    );
+    -- The folder of an album or playlist saved as MP3, so asking again finds the same one.
+    CREATE TABLE IF NOT EXISTS download_folders (list_id TEXT PRIMARY KEY, path TEXT NOT NULL);
+    -- A song in more lists than one has a file in each folder: `downloads.path` is one of them and
+    -- these are the rest. No path yet: still to be copied.
+    CREATE TABLE IF NOT EXISTS download_copies (
+        video_id TEXT NOT NULL,
+        folder   TEXT NOT NULL,
+        path     TEXT,
+        PRIMARY KEY (video_id, folder)
     );
     CREATE TABLE IF NOT EXISTS auto_download_playlists (id TEXT PRIMARY KEY);
 "#;
@@ -115,6 +128,9 @@ pub struct Download {
     pub error: Option<String>,
     pub added_at: i64,
     pub progress: u8,
+    /// Where an MP3 asked for with its album or playlist goes, instead of artist and album folders.
+    #[serde(skip)]
+    folder: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -122,6 +138,13 @@ pub struct Download {
 pub struct Target {
     pub video_id: String,
     pub kind: Kind,
+}
+
+/// The album or playlist the songs were asked for with.
+#[derive(Debug, Deserialize)]
+pub struct List {
+    pub id: String,
+    pub title: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -167,7 +190,7 @@ impl From<std::io::Error> for Fail {
 // --- the table ----------------------------------------------------------------------------------
 
 const COLUMNS: &str = "seq, video_id, kind, status, song_json, path, video_path, with_video, bytes,
-    error, added_at, borrowed";
+    error, added_at, borrowed, folder";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Option<Download>> {
     // A row whose song no longer parses (a `SongItem` shape change) is skipped, not fatal.
@@ -186,6 +209,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Option<Download>> {
         added_at: r.get(10)?,
         borrowed: r.get(11)?,
         progress: 0,
+        folder: r.get(12)?,
     }))
 }
 
@@ -213,15 +237,21 @@ impl Db {
         self.conn().query_row(sql, [video_id], |r| r.get(0)).ok().flatten()
     }
 
-    fn queue_download(&self, song: &SongItem, kind: Kind, with_video: bool) -> bool {
+    fn queue_download(
+        &self,
+        song: &SongItem,
+        kind: Kind,
+        with_video: bool,
+        folder: Option<&str>,
+    ) -> bool {
         let Ok(json) = serde_json::to_string(song) else { return false };
         // REPLACE hands out a new `seq`, so a job still winding down can't finish this row.
         self.conn()
             .execute(
                 "INSERT OR REPLACE INTO downloads
-                    (video_id, kind, status, song_json, with_video, added_at)
-                 VALUES (?1, ?2, 'queued', ?3, ?4, ?5)",
-                params![song.video_id, kind.key(), json, with_video, now_secs()],
+                    (video_id, kind, status, song_json, with_video, added_at, folder)
+                 VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?6)",
+                params![song.video_id, kind.key(), json, with_video, now_secs(), folder],
             )
             .is_ok()
     }
@@ -284,6 +314,144 @@ impl Db {
 
     fn forget_download(&self, seq: i64) {
         let _ = self.conn().execute("DELETE FROM downloads WHERE seq = ?1", [seq]);
+    }
+
+    /// The folder of an album or playlist inside `root`: the one it already has there, else a new
+    /// name. `artist` tells two albums called the same apart.
+    fn list_folder(&self, root: &Path, list: &List, artist: Option<&str>) -> Option<PathBuf> {
+        let id = list.id.strip_prefix("VL").unwrap_or(&list.id);
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT list_id, path FROM download_folders").ok()?;
+        let known: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default();
+        if let Some((_, p)) =
+            known.iter().find(|(l, p)| l == id && Path::new(p).parent() == Some(root))
+        {
+            return Some(p.into());
+        }
+        let name = safe_name(&list.title).or_else(|| safe_name(id))?;
+        // Windows and macOS tell no upper case from lower.
+        let taken = |name: &str| {
+            let path = root.join(name);
+            let lower = path.to_string_lossy().to_lowercase();
+            name.eq_ignore_ascii_case(VIDEOS)
+                || known.iter().any(|(_, p)| p.to_lowercase() == lower)
+                || is_shelf(&path)
+        };
+        let with_artist = artist.and_then(|a| safe_name(&format!("{name} ({a})")));
+        let name = [Some(name.clone()), with_artist]
+            .into_iter()
+            .flatten()
+            .chain((2..).map(|n| format!("{name} ({n})")))
+            .find(|n| !taken(n))?;
+        let path = root.join(name);
+        conn.execute(
+            "INSERT OR REPLACE INTO download_folders (list_id, path) VALUES (?1, ?2)",
+            params![id, path.to_string_lossy()],
+        )
+        .ok()?;
+        Some(path)
+    }
+
+    /// A song that already has its MP3, or is getting it, is wanted in `folder` as well. False when
+    /// it is there already.
+    fn want_copy(&self, d: &Download, folder: &str) -> bool {
+        let here = match &d.path {
+            Some(p) if d.status == "done" => Path::new(p).parent() == Some(Path::new(folder)),
+            _ => d.folder.as_deref() == Some(folder),
+        };
+        if here {
+            return false;
+        }
+        let conn = self.conn();
+        let had = conn.query_row(
+            "SELECT path FROM download_copies WHERE video_id = ?1 AND folder = ?2",
+            [&d.video_id, folder],
+            |r| r.get::<_, Option<String>>(0),
+        );
+        // Still to be made counts as there; one the user deleted is made again.
+        if had.is_ok_and(|p| p.is_none_or(|p| Path::new(&p).is_file())) {
+            return false;
+        }
+        conn.execute(
+            "INSERT OR REPLACE INTO download_copies (video_id, folder) VALUES (?1, ?2)",
+            [&d.video_id, folder],
+        )
+        .is_ok()
+    }
+
+    /// Copies still to be made whose MP3 is ready: song, folder, and the file to copy.
+    fn pending_copies(&self) -> Vec<(String, String, String)> {
+        let conn = self.conn();
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT c.video_id, c.folder, d.path FROM download_copies c
+             JOIN downloads d ON d.video_id = c.video_id AND d.kind = 'mp3'
+             WHERE c.path IS NULL AND d.status = 'done' AND d.path IS NOT NULL",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
+    /// `None`: it could not be made, and is not tried again until it is asked for. False when the
+    /// song was removed meanwhile.
+    fn copy_made(&self, video_id: &str, folder: &str, path: Option<&Path>) -> bool {
+        let conn = self.conn();
+        match path {
+            Some(p) => conn.execute(
+                "UPDATE download_copies SET path = ?3 WHERE video_id = ?1 AND folder = ?2",
+                params![video_id, folder, p.to_string_lossy()],
+            ),
+            None => conn.execute(
+                "DELETE FROM download_copies WHERE video_id = ?1 AND folder = ?2",
+                [video_id, folder],
+            ),
+        }
+        .is_ok_and(|n| n > 0)
+    }
+
+    /// Drop a song's copies from the table; their files are the caller's to delete.
+    fn take_copies(&self, video_id: &str) -> Vec<String> {
+        let conn = self.conn();
+        let sql = "DELETE FROM download_copies WHERE video_id = ?1 RETURNING path";
+        let Ok(mut stmt) = conn.prepare(sql) else { return Vec::new() };
+        stmt.query_map([video_id], |r| r.get::<_, Option<String>>(0))
+            .map(|rows| rows.flatten().flatten().collect())
+            .unwrap_or_default()
+    }
+
+    /// Files in the library a second time, only because two lists hold the song.
+    pub fn download_copies(&self) -> HashSet<String> {
+        let conn = self.conn();
+        let sql = "SELECT path FROM download_copies WHERE path IS NOT NULL";
+        let Ok(mut stmt) = conn.prepare(sql) else { return HashSet::new() };
+        stmt.query_map([], |r| r.get(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// The user deleted one list's folder: the song's file in another takes over.
+    fn promote_copy(&self, d: &Download) -> bool {
+        if d.kind != Kind::Mp3 {
+            return false;
+        }
+        let conn = self.conn();
+        let sql = "SELECT path FROM download_copies WHERE video_id = ?1 AND path IS NOT NULL";
+        let paths: Vec<String> = conn
+            .prepare(sql)
+            .and_then(|mut s| {
+                s.query_map([&d.video_id], |r| r.get(0)).map(|r| r.flatten().collect())
+            })
+            .unwrap_or_default();
+        let Some(path) = paths.into_iter().find(|p| Path::new(p).is_file()) else { return false };
+        let _ = conn.execute("DELETE FROM download_copies WHERE path = ?1", [&path]);
+        conn.execute(
+            "UPDATE downloads SET path = ?2, borrowed = 0 WHERE seq = ?1",
+            params![d.seq, path],
+        )
+        .is_ok()
     }
 
     /// Let a guest's fresh database play what is downloaded here. It gets the rows and not the
@@ -450,6 +618,7 @@ async fn work(state: Arc<AppState>, lane: Lane) {
     let wake = &me.wake[lane as usize];
     let mut exported = false;
     loop {
+        exported |= lane == Lane::Export && make_copies(&state).await;
         if !state.db.has_queued_downloads(lane) {
             if std::mem::take(&mut exported) {
                 add_to_library(&state).await;
@@ -489,6 +658,47 @@ async fn work(state: Arc<AppState>, lane: Lane) {
     }
 }
 
+/// Put the songs that were already here in the folders of the lists they were asked for with.
+async fn make_copies(state: &Arc<AppState>) -> bool {
+    let mut any = false;
+    for (id, folder, from) in state.db.pending_copies() {
+        let to = PathBuf::from(&folder);
+        let made =
+            tauri::async_runtime::spawn_blocking(move || copy_into(Path::new(&from), &to)).await;
+        let path = match made {
+            Ok(Ok(p)) => Some(p),
+            Ok(Err(e)) => {
+                tracing::warn!(video_id = %id, error = %e.kind(), "download: not copied to its list");
+                None
+            }
+            Err(_) => None,
+        };
+        if state.db.copy_made(&id, &folder, path.as_deref()) {
+            any |= path.is_some();
+        } else if let Some(p) = path {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    any
+}
+
+/// Copy an MP3 into `dir`. One already there, down to the last byte, is that song.
+fn copy_into(from: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let target = dir.join(from.file_name().unwrap_or_default());
+    if target.is_file() && std::fs::read(&target)? == std::fs::read(from)? {
+        return Ok(target);
+    }
+    let part = target.with_extension("aura-part");
+    let copied = std::fs::copy(from, &part);
+    let dest = free_name(&target);
+    if let Err(e) = copied.and_then(|_| std::fs::rename(&part, &dest)) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    Ok(dest)
+}
+
 /// Watch the export folder as a music folder, so what lands there is in the library at once.
 async fn add_to_library(state: &Arc<AppState>) {
     let folder = folder(state);
@@ -511,20 +721,38 @@ fn folder(state: &AppState) -> PathBuf {
     paths.audio_dir().or_else(|_| paths.home_dir()).unwrap_or_else(|_| ".".into()).join("Aura")
 }
 
-fn add(state: &AppState, songs: Vec<SongItem>, kind: Kind, with_video: bool) -> Added {
+fn add(
+    state: &AppState,
+    songs: Vec<SongItem>,
+    kind: Kind,
+    with_video: bool,
+    list: Option<List>,
+) -> Added {
     let mut out = Added { added: 0, already: 0 };
+    let folder = list.filter(|_| kind == Kind::Mp3 && !songs.is_empty()).and_then(|l| {
+        let artist = crate::local::primary_artist(&songs[0].artists);
+        let one = songs.iter().all(|s| crate::local::primary_artist(&s.artists) == artist);
+        state.db.list_folder(&folder(state), &l, Some(artist).filter(|_| one))
+    });
+    let folder = folder.as_ref().map(|f| f.to_string_lossy());
     for song in songs {
         if song.video_id.is_empty() || crate::local::off_youtube(&song.video_id) {
             continue;
         }
-        let settled = match state.db.download(&song.video_id, kind) {
-            Some(d) if d.status == "done" => d.path.is_some_and(|p| Path::new(&p).is_file()),
-            Some(d) => d.status != "failed",
-            None => false,
-        };
-        if settled {
-            out.already += 1;
-        } else if state.db.queue_download(&song, kind, with_video) {
+        let settled = state.db.download(&song.video_id, kind).filter(|d| match d.status.as_str() {
+            "done" => {
+                d.path.as_ref().is_some_and(|p| Path::new(p).is_file()) || state.db.promote_copy(d)
+            }
+            status => status != "failed",
+        });
+        if settled.is_some() {
+            // Read again: its file may just have become another one.
+            let d = state.db.download(&song.video_id, kind);
+            match (d, &folder) {
+                (Some(d), Some(f)) if state.db.want_copy(&d, f) => out.added += 1,
+                _ => out.already += 1,
+            }
+        } else if state.db.queue_download(&song, kind, with_video, folder.as_deref()) {
             out.added += 1;
         }
     }
@@ -542,7 +770,7 @@ fn add(state: &AppState, songs: Vec<SongItem>, kind: Kind, with_video: bool) -> 
 async fn sync_playlist(state: &Arc<AppState>, id: &str) {
     match crate::commands::playlist_songs(state, id).await {
         Ok(songs) => {
-            let r = add(state, songs, Kind::Offline, false);
+            let r = add(state, songs, Kind::Offline, false, None);
             if r.added > 0 {
                 tracing::info!(playlist = id, added = r.added, "auto-download: queued");
             }
@@ -790,6 +1018,9 @@ impl Task<'_> {
     }
 
     fn destination(&self, tags: &export::id3::Tags, ext: &str) -> PathBuf {
+        if let Some(list) = self.d.folder.as_ref().filter(|_| ext == "mp3") {
+            return destination(Path::new(list), tags, ext, false);
+        }
         let subfolders = self.state.db.get_setting(SUBFOLDERS_SETTING).as_deref() != Some("false");
         destination(&folder(self.state), tags, ext, subfolders)
     }
@@ -944,6 +1175,12 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// A folder that holds folders is an artist's, or the user's own: no album goes in it.
+fn is_shelf(path: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(path) else { return false };
+    entries.flatten().any(|e| e.path().is_dir())
+}
+
 /// `Artist/Album/Artist - Title.mp3`, and `Videos/Artist - Title.mp4`.
 fn destination(root: &Path, tags: &export::id3::Tags, ext: &str, subfolders: bool) -> PathBuf {
     let artist = tags.artist.as_deref().unwrap_or_default();
@@ -953,7 +1190,7 @@ fn destination(root: &Path, tags: &export::id3::Tags, ext: &str, subfolders: boo
     };
     let mut dir = root.to_owned();
     if ext == "mp4" {
-        dir.push("Videos");
+        dir.push(VIDEOS);
     } else if subfolders {
         let owner = tags.album_artist.as_deref().unwrap_or(crate::local::primary_artist(artist));
         dir.extend(safe_name(owner));
@@ -1150,8 +1387,12 @@ pub async fn downloads_list(state: St<'_>) -> Result<Vec<Download>, String> {
         }
     }
     // A file the user deleted or moved is no longer a download.
-    list.retain(|d| {
+    list.retain_mut(|d| {
         let gone = d.status == "done" && d.path.as_ref().is_none_or(|p| !Path::new(p).is_file());
+        if gone && state.db.promote_copy(d) {
+            d.path = state.db.download(&d.video_id, d.kind).and_then(|d| d.path);
+            return true;
+        }
         if gone && d.path.as_ref().is_some_and(|p| drive_is_there(Path::new(p))) {
             state.db.forget_download(d.seq);
         }
@@ -1171,8 +1412,9 @@ pub async fn downloads_add(
     songs: Vec<SongItem>,
     kind: Kind,
     with_video: Option<bool>,
+    list: Option<List>,
 ) -> Result<Added, String> {
-    Ok(add(&state, songs, kind, with_video.unwrap_or(false)))
+    Ok(add(&state, songs, kind, with_video.unwrap_or(false), list))
 }
 
 /// The files a removal deletes, or `None` for a download that is not this profile's to remove. One
@@ -1194,7 +1436,8 @@ pub async fn downloads_remove(state: St<'_>, targets: Vec<Target>) -> Result<(),
         if let Some(job) = downloads().and_then(|m| m.jobs.lock().unwrap().get(&d.seq).cloned()) {
             job.cancel.store(true, Ordering::Relaxed);
         }
-        for path in files {
+        let copies = if t.kind == Kind::Mp3 { state.db.take_copies(&d.video_id) } else { vec![] };
+        for path in files.into_iter().chain(&copies) {
             match std::fs::remove_file(path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                     changed(&state);
@@ -1276,7 +1519,7 @@ pub async fn download_liked(state: St<'_>, song: SongItem, liked: bool) -> Resul
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(5)).await;
         if me.liked.lock().unwrap().remove(&id) {
-            add(&state, vec![song], Kind::Offline, false);
+            add(&state, vec![song], Kind::Offline, false, None);
         }
     });
     Ok(())
@@ -1321,9 +1564,9 @@ mod tests {
     #[test]
     fn each_lane_takes_its_own_downloads_in_the_order_they_were_asked_for() {
         let db = db();
-        db.queue_download(&song("a"), Kind::Mp3, false);
-        db.queue_download(&song("b"), Kind::Offline, true);
-        db.queue_download(&song("c"), Kind::Video, false);
+        db.queue_download(&song("a"), Kind::Mp3, false, None);
+        db.queue_download(&song("b"), Kind::Offline, true, None);
+        db.queue_download(&song("c"), Kind::Video, false, None);
         let next = |lane| db.claim_download(lane).map(|d| (d.video_id, d.kind));
         assert_eq!(next(Lane::Export), Some(("a".into(), Kind::Mp3)));
         assert_eq!(next(Lane::Export), Some(("c".into(), Kind::Video)));
@@ -1340,10 +1583,10 @@ mod tests {
     #[test]
     fn a_cancelled_job_cannot_finish_the_one_that_replaced_it() {
         let db = db();
-        db.queue_download(&song("a"), Kind::Offline, false);
+        db.queue_download(&song("a"), Kind::Offline, false, None);
         let first = db.claim_download(Lane::Offline).unwrap();
         db.forget_download(first.seq);
-        db.queue_download(&song("a"), Kind::Offline, false);
+        db.queue_download(&song("a"), Kind::Offline, false, None);
         assert!(!db.finish_download(first.seq, &made(Path::new("/x"))));
         assert_eq!(db.download("a", Kind::Offline).unwrap().status, "queued");
     }
@@ -1353,7 +1596,7 @@ mod tests {
         let db = db();
         let file = std::env::temp_dir().join(format!("aura-dl-{}.audio", std::process::id()));
         std::fs::write(&file, b"x").unwrap();
-        db.queue_download(&song("a"), Kind::Offline, false);
+        db.queue_download(&song("a"), Kind::Offline, false, None);
         assert!(offline_copy(&db, "a").is_none(), "still queued");
         let d = db.claim_download(Lane::Offline).unwrap();
         assert!(db.finish_download(d.seq, &made(&file)));
@@ -1378,12 +1621,12 @@ mod tests {
             ..song("a")
         };
         for (s, kind) in [(&liked, Kind::Offline), (&song("a"), Kind::Mp3)] {
-            owner.queue_download(s, kind, false);
+            owner.queue_download(s, kind, false, None);
             let lane = if kind == Kind::Offline { Lane::Offline } else { Lane::Export };
             let seq = owner.claim_download(lane).unwrap().seq;
             assert!(owner.finish_download(seq, &made(&file)));
         }
-        owner.queue_download(&song("b"), Kind::Offline, false);
+        owner.queue_download(&song("b"), Kind::Offline, false, None);
         owner.lend_downloads(&guest).unwrap();
 
         assert_eq!(guest.downloads().len(), 2, "not the one still on its way");
@@ -1443,6 +1686,66 @@ mod tests {
         assert_eq!(at("mp3", true), root.join("A").join("C_D").join("A feat. B - Vol. 2.mp3"));
         assert_eq!(at("mp3", false), root.join("A feat. B - Vol. 2.mp3"));
         assert_eq!(at("mp4", true), root.join("Videos").join("A feat. B - Vol. 2.mp4"));
+    }
+
+    #[test]
+    fn a_list_keeps_its_folder_and_never_shares_it() {
+        let db = db();
+        let root = std::env::temp_dir().join(format!("aura-lists-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Queen").join("Jazz")).unwrap();
+        std::fs::create_dir_all(root.join("Hot Space")).unwrap();
+        let name = |id: &str, title: &str, artist| {
+            let list = List { id: id.into(), title: title.into() };
+            let path = db.list_folder(&root, &list, artist).unwrap();
+            assert_eq!(path.parent(), Some(root.as_path()));
+            path.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        assert_eq!(name("a1", "Greatest Hits", Some("Queen")), "Greatest Hits");
+        assert_eq!(name("a2", "GREATEST hits", Some("ABBA")), "GREATEST hits (ABBA)");
+        assert_eq!(name("a3", "Greatest Hits", Some("ABBA")), "Greatest Hits (2)");
+        assert_eq!(name("a1", "Greatest Hits", Some("Queen")), "Greatest Hits", "asked again");
+        assert_eq!(name("VLp1", "Fiesta: 80/90?", None), "Fiesta_ 80_90_");
+        assert_eq!(name("p1", "Renamed", None), "Fiesta_ 80_90_");
+        assert_eq!(name("a4", "Queen", Some("Queen")), "Queen (Queen)", "the artist's folder");
+        assert_eq!(name("a5", "Hot Space", None), "Hot Space", "from before a reinstall");
+        assert_eq!(name("p2", "videos", None), "videos (2)");
+        assert_eq!(name("p3", "...", None), "p3");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_song_in_two_lists_has_a_file_in_both_folders() {
+        let db = db();
+        let root = std::env::temp_dir().join(format!("aura-copies-{}", std::process::id()));
+        let (one, two) = (root.join("One"), root.join("Two"));
+        std::fs::create_dir_all(&one).unwrap();
+        let (file, to) = (one.join("A - T.mp3"), two.to_string_lossy().into_owned());
+        std::fs::write(&file, b"song").unwrap();
+        let now = || db.download("a", Kind::Mp3).unwrap();
+
+        db.queue_download(&song("a"), Kind::Mp3, false, one.to_str());
+        assert!(!db.want_copy(&now(), one.to_str().unwrap()));
+        assert!(db.want_copy(&now(), &to));
+        assert!(!db.want_copy(&now(), &to), "asked for twice");
+        assert!(db.pending_copies().is_empty(), "nothing to copy yet");
+        let d = db.claim_download(Lane::Export).unwrap();
+        db.finish_download(d.seq, &made(&file));
+        assert!(!db.want_copy(&now(), one.to_str().unwrap()));
+        let (id, folder, from) = db.pending_copies().remove(0);
+        let copy = copy_into(Path::new(&from), Path::new(&folder)).unwrap();
+        assert_eq!(copy_into(Path::new(&from), Path::new(&folder)).unwrap(), copy);
+        assert!(db.copy_made(&id, &folder, Some(&copy)));
+        assert!(!db.want_copy(&now(), &to) && db.pending_copies().is_empty());
+
+        // Another song under the same name is not taken for this one.
+        std::fs::write(&copy, b"else").unwrap();
+        assert_eq!(copy_into(&file, &two).unwrap(), two.join("A - T (2).mp3"));
+
+        std::fs::remove_dir_all(&one).unwrap();
+        assert!(db.promote_copy(&now()));
+        assert_eq!(now().path.as_deref(), copy.to_str());
+        assert!(db.download_copies().is_empty() && !db.promote_copy(&now()));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

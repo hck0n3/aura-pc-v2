@@ -26,6 +26,34 @@ const MOMENTS: TranslationKey[] = [
 ];
 const MOMENTS_SHOWN = 6;
 
+/** The YouTube category each moment takes its photo from, and the words of the shelf wanted in it.
+ *  Read off the live page 2026-12-25. */
+const CATEGORIES: Partial<Record<TranslationKey, { params: string; words?: string[] }>> = {
+	'request.suggestion_study': { params: 'ggMPOg1uX0NvNGNhWThMYWRh' },
+	'request.suggestion_focus': { params: 'ggMPOg1uX0NvNGNhWThMYWRh' },
+	'request.suggestion_gym': { params: 'ggMPOg1uXzIxYkNac21YZ2Z0' },
+	'request.suggestion_sleep': { params: 'ggMPOg1uX1MxaFQ3Z0JMZkN4' },
+	'request.suggestion_drive': { params: 'ggMPOg1uX044Z2o5WERLckpU' },
+	'request.suggestion_party': { params: 'ggMPOg1uX2w1aW1CRDFTSUNo' },
+	'request.suggestion_morning': { params: 'ggMPOg1uXzZQbDB5eThLRTQ3' },
+	'request.suggestion_afternoon': { params: 'ggMPOg1uX1JOQWZFeDByc2Jm' },
+	'request.suggestion_night': { params: 'ggMPOg1uX1JCQnB2QXVYVEIz' },
+	'request.suggestion_rain': { params: 'ggMPOg1uX3NISTh4UmtWcFgz' },
+	'request.suggestion_sunday': { params: 'ggMPOg1uX1JOQWZFeDByc2Jm' },
+	'request.suggestion_cleaning': { params: 'ggMPOg1uX2lRZUZiMnNrQnJW' },
+	'request.suggestion_throwback': { params: 'ggMPOg1uX3NjZllsNGVEMkZo', words: ['2000', '00s'] },
+	'request.suggestion_deepcuts': { params: 'ggMPOg1uX21NWWpBbU01SDgy' },
+	'request.suggestion_worship': { params: 'ggMPOg1uX3E1VnpSRHhLVElG' },
+	'request.suggestion_new': { params: 'ggMPOg1uX1BmNzc2V2p0YXJ5' }
+};
+export const categoryOf = (key: TranslationKey) => CATEGORIES[key];
+
+/** Whose photo a moment may carry: those the listener plays first, then those with most songs in it. */
+export function facesOf<T extends { id: string }>(artists: T[], played: string[]): T[] {
+	const known = artists.filter((a) => played.includes(a.id));
+	return [...known, ...artists.filter((a) => !played.includes(a.id))];
+}
+
 /** Something like what is playing, the time of day, then a few moments at random. */
 export function ideas(artist: string | undefined, hour: number, random = Math.random): Idea[] {
 	const daypart: TranslationKey =

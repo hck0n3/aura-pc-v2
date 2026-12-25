@@ -3,9 +3,10 @@
 	// pick is written into the sentence ("something like " + "Marc Anthony"), which can go on.
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { ArrowUp02Icon, Mic01Icon, SparklesIcon } from '@hugeicons/core-free-icons';
+	import { Mic01Icon, SparklesIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import { Button } from '$lib/components/ui/button';
+	import PlayBadge from './PlayBadge.svelte';
 	import {
 		cancelDictation,
 		connectDictation,
@@ -19,8 +20,15 @@
 	let {
 		value = $bindable(''),
 		busy = false,
+		docked = false,
 		onsend
-	}: { value?: string; busy?: boolean; onsend: () => void } = $props();
+	}: {
+		value?: string;
+		busy?: boolean;
+		/** At the foot of the page, under a result: the names open upwards and the focus stays put. */
+		docked?: boolean;
+		onsend: () => void;
+	} = $props();
 
 	const WAIT_MS = 300;
 
@@ -104,6 +112,12 @@
 	};
 	const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
+	// While they talk, sending is saying that they are done.
+	function submit() {
+		if (talking) finishDictation();
+		else if (value.trim()) send();
+	}
+
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape' && found.length) {
 			e.preventDefault();
@@ -123,12 +137,12 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && cancelDictation()} />
 
 <form
-	class="relative max-w-3xl"
+	class="stage-glass relative flex h-[4.5rem] items-center gap-1 rounded-full pl-6 pr-2 transition-shadow focus-within:ring-2 focus-within:ring-ring/60 {docked
+		? ''
+		: 'max-w-[52rem]'}"
 	onsubmit={(e) => {
 		e.preventDefault();
-		// While they talk, sending is saying that they are done.
-		if (talking) finishDictation();
-		else send();
+		submit();
 	}}
 	onfocusout={(e) => {
 		if (!e.currentTarget.contains(e.relatedTarget as Node | null)) close();
@@ -136,13 +150,13 @@
 >
 	<HugeiconsIcon
 		icon={SparklesIcon}
-		class="pointer-events-none absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-primary"
+		class="pointer-events-none h-5 w-5 shrink-0 text-primary"
 	/>
 	<!-- svelte-ignore a11y_autofocus -->
 	<input
 		bind:this={input}
 		bind:value
-		autofocus
+		autofocus={!docked}
 		disabled={busy}
 		placeholder={t('request.hint')}
 		aria-label={t('request.label')}
@@ -154,9 +168,7 @@
 		aria-activedescendant={active >= 0 ? `request-name-${active}` : undefined}
 		oninput={typed}
 		{onkeydown}
-		class="h-14 w-full rounded-full border border-input bg-input/30 pl-14 {model && model.kind !== 'unsupported'
-			? 'pr-28'
-			: 'pr-16'} text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60"
+		class="h-full min-w-0 flex-1 bg-transparent px-3 text-lg outline-none placeholder:text-foreground/60 disabled:opacity-60"
 	/>
 	{#if model && model.kind !== 'unsupported'}
 		<button
@@ -166,9 +178,9 @@
 			aria-pressed={talking}
 			aria-label={t(talking ? 'request.voice_done' : 'request.voice')}
 			title={t(talking ? 'request.voice_done' : 'request.voice')}
-			class="absolute right-14 top-2 grid h-10 w-10 cursor-pointer place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-40 {talking
+			class="relative grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-40 {talking
 				? 'bg-primary/20 text-primary'
-				: 'text-muted-foreground hover:bg-muted hover:text-foreground'}"
+				: 'text-foreground/85 hover:bg-foreground/10 hover:text-foreground'}"
 		>
 			{#if talking}
 				<span
@@ -180,20 +192,20 @@
 			<HugeiconsIcon icon={Mic01Icon} class="relative h-5 w-5" />
 		</button>
 	{/if}
-	<button
-		disabled={busy || !value.trim()}
-		aria-label={t('request.send')}
-		title={t('request.send')}
-		class="absolute right-2 top-2 grid h-10 w-10 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:pointer-events-none disabled:opacity-40"
-	>
-		<HugeiconsIcon icon={ArrowUp02Icon} class="h-5 w-5" />
-	</button>
+	<PlayBadge
+		label={t('request.send')}
+		disabled={busy || !(value.trim() || talking)}
+		class="h-14 w-14"
+		onclick={submit}
+	/>
 	{#if found.length}
 		<div
 			id="request-names"
 			role="listbox"
 			aria-label={t('request.label')}
-			class="absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-2xl border bg-popover p-1.5 text-popover-foreground shadow-lg"
+			class="absolute inset-x-0 {docked
+				? 'bottom-full mb-2'
+				: 'top-full mt-2'} z-20 overflow-hidden rounded-2xl border bg-popover p-1.5 text-popover-foreground shadow-lg"
 		>
 			{#each found as name, i (name.kind + name.text + i)}
 				<!-- Mousedown is held back so the field keeps the focus. -->
@@ -230,7 +242,7 @@
 </form>
 
 <!-- What the microphone is doing, or what it needs. -->
-<div class="max-w-3xl" aria-live="polite">
+<div class="max-w-[52rem]" aria-live="polite">
 	{#if talking}
 		<div class="mt-3 flex items-center gap-3 px-5 text-sm">
 			<p class="flex-1 text-foreground/80">
