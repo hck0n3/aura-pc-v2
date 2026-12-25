@@ -419,6 +419,9 @@ async fn two_devices_share_the_music() {
     }));
     until("started there", || phone.playing().as_deref() == Some("y")).await;
     assert_eq!(pc.playing(), None);
+    // Both engines share `USER_START` here: until the phone's has noted its own start, it could take
+    // the press below for itself.
+    until("told of the new song", || pc.remote()["items"][1]["t"] == "Title y").await;
 
     // The user presses play on the computer itself: the phone gives way.
     pc.play(&["z"], 0, 0);
