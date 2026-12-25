@@ -429,11 +429,15 @@ fn add_video(decks: &Arc<Decks>, deck: usize, audio: String, url: String) {
         let tracks = video_tracks(&mpv);
         // The one just opened, by name: another quality picked meanwhile may have opened first.
         let mine = tracks.iter().rev().find(|t| t.file.as_deref() == Some(&url));
-        let Some(mine) = mine.or(tracks.last()) else { return };
         if videos.superseded(&audio, &url) {
-            let _ = mpv.command("video-remove", &[&mine.id.to_string()]);
+            // Only by name: the later pick may have removed this one already, and the last track
+            // is then that pick, on screen.
+            if let Some(mine) = mine {
+                let _ = mpv.command("video-remove", &[&mine.id.to_string()]);
+            }
             return;
         }
+        let Some(mine) = mine.or(tracks.last()) else { return };
         let shown = decks.video_visible.load(Ordering::SeqCst) && picture_deck(&decks) == deck;
         let _ = match shown {
             true => mpv.set_property("vid", mine.id),
