@@ -1,5 +1,7 @@
 //! The genres someone says they like before they have played anything. They are a start for the
-//! taste engine, which learns genres under iTunes' names. Port of `reco/OnboardingGenres.kt`.
+//! taste engine, which learns genres under iTunes' names. Port of `reco/OnboardingGenres.kt`, but
+//! for where its artists come from: YouTube Music's own playlists of each genre. Searching artists
+//! by a genre's name finds the ones called like it ("Classic Rock", with a thousand followers).
 
 use std::collections::HashSet;
 
@@ -66,6 +68,34 @@ pub fn artist_searches(ids: &[String]) -> Vec<&'static str> {
     picked(ids).map(|g| g.search).filter(|s| seen.insert(*s)).take(MAX_ARTIST_SEARCHES).collect()
 }
 
+/// The playlists to look for, for what [`artist_searches`] gives, where its words alone find
+/// another thing: Turkish pop, Bollywood folk, phonk.
+pub fn playlist_search(search: &str) -> &str {
+    match search {
+        "Pop" => "Pop éxitos",
+        "Latina" => "Éxitos latinos",
+        "Cristiana Gospel" => "Música cristiana",
+        "Folk" => "Folk esencial",
+        "Punk" => "Pop punk",
+        "Soul" => "Soul clásico",
+        "Funk" => "Classic funk",
+        other => other,
+    }
+}
+
+/// Who the songs of a playlist credit most, most first and otherwise in the playlist's order.
+pub fn most_credited(credits: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
+    let mut artists: Vec<((String, String), usize)> = Vec::new();
+    for artist in credits {
+        match artists.iter_mut().find(|((id, _), _)| *id == artist.0) {
+            Some((_, times)) => *times += 1,
+            None => artists.push((artist, 1)),
+        }
+    }
+    artists.sort_by_key(|(_, times)| std::cmp::Reverse(*times));
+    artists.into_iter().map(|(artist, _)| artist).collect()
+}
+
 /// One from each genre's artists in turn, so that every genre is at the top, each artist once.
 pub fn interleave<T: Clone>(lists: &[Vec<T>], id: impl Fn(&T) -> &str) -> Vec<T> {
     let mut seen = HashSet::new();
@@ -99,6 +129,13 @@ mod tests {
     fn artists_are_looked_for_in_three_genres_at_most() {
         let all = ids(&["christian", "?", "pop", "pop", "rock", "jazz"]);
         assert_eq!(artist_searches(&all), ["Cristiana Gospel", "Pop", "Rock"]);
+    }
+
+    #[test]
+    fn who_is_credited_most_goes_first() {
+        let credit = |id: &str| (id.to_owned(), format!("The {id}"));
+        let found = most_credited(["a", "b", "c", "b", "c"].map(credit));
+        assert_eq!(found, ["b", "c", "a"].map(credit));
     }
 
     #[test]

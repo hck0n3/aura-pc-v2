@@ -149,7 +149,7 @@ fn artist_score(src: &[String], cand: &SongItem) -> f64 {
     };
     let hay = format!(" {} {} ", norm(&cand.artists), norm(&cand.title));
     let pieces: Vec<String> =
-        cand.artists.split([',', '&']).map(norm).filter(|p| !p.is_empty()).collect();
+        cand.artist_names().into_iter().map(norm).filter(|p| !p.is_empty()).collect();
     let found = |a: &String| {
         let a = norm(a);
         !a.is_empty()

@@ -1967,7 +1967,7 @@ fn replacement<'a>(
     let ids: Vec<&str> = heard.iter().filter_map(|s| s.artist_id.as_deref()).collect();
     let names: Vec<String> = heard
         .iter()
-        .filter_map(|s| s.artists.split([',', '&']).next().map(norm))
+        .filter_map(|s| s.artist_names().first().map(|n| norm(n)))
         .filter(|n| !n.is_empty())
         .collect();
     let by = |c: &BrowseItem| {

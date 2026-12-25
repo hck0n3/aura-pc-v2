@@ -323,6 +323,14 @@ impl Search<'_> {
             if lists.iter().any(only) {
                 lists.retain(only);
             }
+            // "Rock de los 90" is no answer to "rock en español de los 90", though it says the style.
+            let in_language = |l: &List| {
+                self.intent.language.is_none_or(|lang| intent::names_language(&l.title, lang))
+            };
+            let sure_of_language = lists.iter().any(in_language);
+            if sure_of_language {
+                lists.retain(in_language);
+            }
             let mut seen = HashSet::new();
             lists.retain(|l| seen.insert(l.id.clone()));
             if let Some(year) = self.intent.year.map(|y| y.to_string()) {
@@ -334,6 +342,10 @@ impl Search<'_> {
                     break;
                 }
                 let Some(mut songs) = self.youtube.playlist(&list.id).await else { continue };
+                if !sure_of_language {
+                    self.absorb_faithful(songs).await;
+                    continue;
+                }
                 self.list_songs.extend(songs.iter().cloned());
                 songs.shuffle(&mut rand::thread_rng());
                 if self.christian && songs.len() > POOL / (LISTS_USED + 1) {
@@ -757,7 +769,8 @@ impl Search<'_> {
         let ctx = self.ctx;
         let fresh: Vec<Song> =
             self.pool.iter().filter(|s| is_pinned(s) || !ctx.is_recent(&s.id)).cloned().collect();
-        let pool = if fresh.is_empty() { &self.pool } else { &fresh };
+        // Two new songs are no answer: the ones served a while ago come back behind them.
+        let pool = if fresh.len() < self.target.min(MIN_RESULT) { &self.pool } else { &fresh };
         let taste = |song: &Song| {
             let fit = ctx.taste.score(song);
             if newest_first && fit > AVOID / 2.0 {
@@ -772,7 +785,7 @@ impl Search<'_> {
             |s| s.primary().map(String::from),
             taste,
             AVOID,
-            |s| u8::from(self.unconfirmed.contains(&s.id)),
+            |s| u8::from(self.unconfirmed.contains(&s.id)) + 2 * u8::from(ctx.is_recent(&s.id)),
         );
         let songs: Vec<Song> = pinned.iter().cloned().chain(picked).collect();
         ctx.mark_served(&songs);

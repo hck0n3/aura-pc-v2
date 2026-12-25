@@ -48,7 +48,7 @@ fn of_the_list(item: &SongItem) -> bool {
 fn artist_key(item: &SongItem) -> Option<String> {
     item.artist_id
         .clone()
-        .or_else(|| Some(item.artists.split(['&', ',']).next()?.trim().to_lowercase()))
+        .or_else(|| Some(item.artist_names().first()?.to_lowercase()))
         .filter(|a| !a.is_empty())
 }
 

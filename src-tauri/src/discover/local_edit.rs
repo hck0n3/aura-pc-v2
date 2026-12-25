@@ -218,7 +218,8 @@ fn clauses(wish: &str) -> Option<Vec<Clause>> {
 }
 
 fn credits(song: &SongItem) -> impl Iterator<Item = String> + '_ {
-    song.artists.split([',', '&']).map(fold).map(|a| a.trim().to_owned()).filter(|a| !a.is_empty())
+    let names = song.artist_names().into_iter();
+    names.map(fold).map(|a| a.trim().to_owned()).filter(|a| !a.is_empty())
 }
 
 fn number(word: &str) -> Option<usize> {
@@ -257,10 +258,8 @@ fn which(what: &str, songs: &[SongItem]) -> Option<Vec<usize>> {
             picked(&|s| has(s, &["acustico", "acustica", "acoustic", "unplugged"]))
         }
         ["instrumental" | "instrumentales" | "instrumentals"] => {
-            let is = |s: &SongItem| {
-                let artists: Vec<&str> = s.artists.split(',').map(str::trim).collect();
-                is_instrumental(&s.title, s.album.as_deref(), &artists)
-            };
+            let is =
+                |s: &SongItem| is_instrumental(&s.title, s.album.as_deref(), &s.artist_names());
             picked(&is)
         }
         ["explicitas" | "explicitos" | "explicit"] => picked(&|s| s.explicit),

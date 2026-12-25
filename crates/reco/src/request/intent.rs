@@ -530,6 +530,14 @@ pub fn playlist_matches(
         && (!christian || names_faith(title))
 }
 
+/// Whether a list's title says its songs are in that language.
+pub fn names_language(title: &str, language: &str) -> bool {
+    let latin = [" latino ", " latina ", " latinos ", " latinas ", " latin "];
+    let text = padded(title);
+    super::query::build(title).language == Some(language)
+        || (language == "es" && latin.iter().any(|w| text.contains(w)))
+}
+
 pub fn names_faith(text: &str) -> bool {
     has_any(&padded(text), t::CHRISTIAN_WORDS) || genre_lane::says_christian(&[Some(text)])
 }
@@ -540,4 +548,17 @@ pub fn mentions_excluded(intent: &Intent, text: &str) -> bool {
     }
     let text = padded(text);
     intent.excluded_terms.iter().any(|term| has(&text, term))
+}
+#[cfg(test)]
+mod tests {
+    use super::names_language;
+
+    #[test]
+    fn a_list_says_its_language_or_does_not() {
+        assert!(names_language("Rock en Español de los 90s", "es"));
+        assert!(names_language("Pop Latino del año 2000 al 2009", "es"));
+        assert!(names_language("Las 100 Mejores Canciones de Rock en Ingles", "en"));
+        assert!(!names_language("Éxitos del pop rock: los noventa", "es"));
+        assert!(!names_language("Baladas en Ingles de los 80", "es"));
+    }
 }

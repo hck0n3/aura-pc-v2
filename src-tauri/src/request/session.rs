@@ -12,7 +12,7 @@ use aura_reco::request::focus::{self, Focus, Reason};
 use aura_reco::request::karaoke;
 use aura_reco::request::song::{Artist, Song};
 use aura_reco::request::understood::Understood;
-use aura_reco::request::{intent, live, personal, refine, type_ahead, words};
+use aura_reco::request::{intent, length, live, personal, refine, type_ahead, words};
 use aura_reco::style_continuity::Target;
 use futures_util::FutureExt;
 use innertube::{BrowseItem, SongItem};
@@ -312,6 +312,8 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Result<(), Phase> {
     let who = who.map_err(|_| Phase::Empty)?;
     let intent = intent::parse(&prompt, asked.year);
     let total = intent.count.map_or(SONGS, |n| n.clamp(5, 100) as usize);
+    let mut youtube = YouTube::of(state);
+    youtube.long_too = length::wants_long(&prompt);
     let mut request = Request {
         prompt,
         source_id: targets::new_context(),
@@ -319,7 +321,7 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Result<(), Phase> {
         total,
         year: asked.year,
         who,
-        youtube: YouTube::of(state),
+        youtube,
         lock: None,
         seed: None,
     };

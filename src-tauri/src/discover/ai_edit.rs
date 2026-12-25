@@ -115,7 +115,7 @@ async fn songs_of(state: &AppState, artist: &str) -> Option<Vec<SongItem>> {
     let client = state.clients.get(innertube::METADATA_CLIENT)?;
     let page = state.it.search_songs(client, artist, false).await.ok()?;
     let theirs = |s: &SongItem| {
-        s.artists.split([',', '&']).any(|a| aura_reco::request::artist::same_name(a.trim(), artist))
+        s.artist_names().iter().any(|a| aura_reco::request::artist::same_name(a, artist))
     };
     Some(page.items.into_iter().filter(theirs).collect())
 }

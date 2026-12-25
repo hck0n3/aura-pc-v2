@@ -25,7 +25,7 @@
 	const working = $derived(phase.kind === 'working');
 	const singer = () =>
 		playback.now?.artistRuns?.find((r) => r.id)?.text ||
-		playback.now?.artists?.split(/[,&]/)[0].trim() ||
+		playback.now?.artists?.split(/[,&]| y /)[0].trim() ||
 		undefined;
 	const artist = $derived(singer());
 	// Chosen once per visit: ideas that move while being read cannot be clicked.
