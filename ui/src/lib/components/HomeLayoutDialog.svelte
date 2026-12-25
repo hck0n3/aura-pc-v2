@@ -10,12 +10,19 @@
 	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
 	import {
 		ArrowTurnBackwardIcon,
+		Calendar03Icon,
 		Cancel01Icon,
 		Clock01Icon,
+		Compass01Icon,
+		PodcastIcon,
 		DashboardSquare02Icon,
 		DashboardSquareEditIcon,
 		DragDropVerticalIcon,
+		MusicNote01Icon,
 		RefreshIcon,
+		RepeatIcon,
+		SparklesIcon,
+		Sun03Icon,
 		Tick02Icon,
 		UserStar01Icon,
 		YoutubeIcon
@@ -48,10 +55,22 @@
 
 	// The sections the app builds get their own glyph; everything else is a YouTube shelf.
 	const OURS: Record<string, IconSvgElement> = {
+		'@picks': SparklesIcon,
 		'@shortcuts': DashboardSquare02Icon,
 		'@recent': ArrowTurnBackwardIcon,
 		'@familiar': UserStar01Icon,
-		'@forgotten': Clock01Icon
+		'@podcasts': PodcastIcon,
+		'@forgotten': Clock01Icon,
+		'@mixes': SparklesIcon,
+		'@seasonal': Calendar03Icon,
+		'@day_mix': Sun03Icon,
+		'@weekly': Compass01Icon,
+		'@daily': Compass01Icon,
+		'@on_repeat': RepeatIcon,
+		'@style_mix': MusicNote01Icon,
+		'@one_year_ago': Calendar03Icon,
+		'@last_year': Calendar03Icon,
+		'@similar': MusicNote01Icon
 	};
 
 	const SIZE_LABEL: Record<CardSize, TranslationKey> = {

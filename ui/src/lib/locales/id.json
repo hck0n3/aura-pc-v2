@@ -164,7 +164,8 @@
 		"link_paused_on": "Dijeda di {name}",
 		"link_continue_here": "Lanjutkan di sini",
 		"this_computer": "Komputer ini",
-		"karaoke": "Karaoke: hilangkan vokal"
+		"karaoke": "Karaoke: hilangkan vokal",
+		"shuffle_hint": "Lagu-lagu ini diputar secara acak"
 	},
 	"home": {
 		"good_morning": "Selamat pagi",
@@ -466,7 +467,9 @@
 			"theater_clock_format_24": "24 jam",
 			"cover_lyric_romanized": "Lirik romanisasi di bawah sampul",
 			"cover_lyric_romanized_hint": "Baris lirik di bawah sampul menampilkan romanisasi alih-alih aksara aslinya, untuk lagu yang memilikinya. Tab lirik tetap memiliki tombol Romanisasi tersendiri. Hanya untuk tata letak baru.",
-			"cover_lyric": "Baris lirik di bawah artwork"
+			"cover_lyric": "Baris lirik di bawah artwork",
+			"cover_lyric_hint": "Menampilkan baris yang dinyanyikan di antara sampul dan judul lagunya, untuk lagu dengan lirik tersinkron. Mengetuk itu membuka tampilan lirik secara penuh. Hanya untuk tata letak baru.",
+			"player_album": "Album dan tahun di bawah judul lagu"
 		},
 		"playback": {
 			"audio_quality": "Kualitas audio",
@@ -748,7 +751,7 @@
 			"reset_zoom": "Atur ulang skala",
 			"show_this_list": "Tampilkan daftar ini",
 			"refresh_page": "Segarkan halaman",
-			"quit_app": "Keluar dari Aura",
+			"quit_app": "Keluar dari Aura Hi-Res",
 			"like_song": "Sukai atau batalkan suka pada lagu"
 		},
 		"tempo_pitch": {
@@ -818,9 +821,6 @@
 			"reset_all": "Reset semuanya"
 		},
 		"link": {
-			"title": "Buka tautan",
-			"desc": "Tempelkan tautan YouTube Music atau Spotify untuk lagu, daftar putar, album, atau artis.",
-			"open": "Buka",
 			"invalid_link": "Itu bukan tautan YouTube Music atau Spotify"
 		},
 		"new_playlist": {
@@ -931,7 +931,6 @@
 		"translation": "Terjemahan",
 		"translation_hint": "Tampilkan terjemahan yang disediakan beberapa sumber di bawah setiap baris",
 		"about": {
-			"boidu": "Basis data Better Lyrics. Kata demi kata, untuk lagu yang pernah dicari seseorang sebelumnya.",
 			"lyricsplus": "Lirik Apple Music, kata demi kata, dengan romanisasi resmi Apple.",
 			"lrclib": "Pustaka terbuka untuk lirik tersinkronisasi. Cakupan lagu terluas.",
 			"youtube": "Lirik resmi YouTube Music jika memiliki lisensi.",
@@ -1433,5 +1432,21 @@
 			"proxy": "Karaoke tidak tersedia saat proksi diatur.",
 			"stopped": "Karaoke berhenti secara tak terduga. Mulai ulang Aura untuk memakainya lagi."
 		}
+	},
+	"recap": {
+		"close": "Tutup Kilas Balik",
+		"go_to": "Slide {n}",
+		"sound_on": "Mainkan soundtracknya",
+		"sound_off": "Bisukan sountracknya",
+		"volume": "volume soundtrack",
+		"guess_kicker": "Pertanyaan singkat",
+		"guess_title": "Lagu mana yang paling sering kamu putar tahun ini?",
+		"guess_right": "Tepat sekali. Kamu memang paling tahu seleramu.",
+		"guess_wrong": "Tidak tepat! Yang benar adalah ini.",
+		"guess_reveal": "Lihat lagu",
+		"song_grid": "Hari per hari",
+		"song_days": "Dimainkan di {days}",
+		"song_streak": "{days} berturut-turut di puncaknya",
+		"again": "Tonton kembali"
 	}
 }

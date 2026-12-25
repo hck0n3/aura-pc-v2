@@ -1,24 +1,23 @@
 <script lang="ts">
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { PlayIcon, ListRestartIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import { PlayIcon } from '@hugeicons/core-free-icons';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
-	import { ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
-	import { openItem, playItem } from '$lib/browse';
+	import { openItem, opens, playItem } from '$lib/browse';
 	import ItemMenu from './ItemMenu.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import LiveBadge from './LiveBadge.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import { playlistLine } from '$lib/playlistline';
 	import { t } from '$lib/i18n.svelte';
 
 	let { item, compact = false }: { item: BrowseItem; compact?: boolean } = $props();
 
 	const round = $derived(item.kind === 'artist');
-	// On Repeat has no artwork by nature, so its cover is the icon rather than the neutral
-	// placeholder every failed thumbnail lands on.
-	const onRepeat = $derived(item.id === ON_REPEAT_ID);
+	const subtitle = $derived(item.kind === 'playlist' ? playlistLine(item) : item.subtitle);
 
 	// Google's CDN doesn't serve every rewritten size — asking for one it doesn't have 404s, and the
 	// browser then paints its broken-image glyph. So: try the sized URL, retry the original once, and
@@ -68,6 +67,7 @@
 		tabindex="0"
 		draggable="true"
 		ondragstart={(e) => setDragItem(e, item)}
+		data-open={opens(item)}
 		onclick={() => openItem(item)}
 		onkeydown={(e) => {
 			if (e.target !== e.currentTarget) return;
@@ -101,14 +101,12 @@
 					? 'rounded-full'
 					: 'rounded-lg'}"
 			>
-				{#if onRepeat}
-					<div class="flex h-full w-full items-center justify-center bg-primary/10 text-primary">
-						<HugeiconsIcon icon={ListRestartIcon} class={compact ? 'h-7 w-7' : 'h-10 w-10'} />
-					</div>
+				{#if item.kind === 'playlist'}
+					<PlaylistCover {item} px={compact ? 120 : 200} />
 				{:else}
-					<!-- The logo sits under the cover: it shows while the cover loads, and stays when
+					<!-- Aura's picture sits under the cover: it shows while the cover loads, and stays when
 					     there is none. ponytail: a cover with transparency shows it through. -->
-					<LogoMark class="absolute inset-0 m-auto size-3/4 text-muted-foreground/20" />
+					<CoverFallback late={!!item.thumbnail && attempt < 2} class="absolute inset-0" />
 					{#if item.thumbnail && attempt < 2}
 						<!-- No hover zoom (#341). On Chromium (WebView2) a transform transition is a
 						     composited animation, and each one starting or ending re-layerizes the whole
@@ -155,7 +153,7 @@
 		</div>
 		<div class="min-w-0 {round ? 'text-center' : ''}">
 			<div class="truncate font-medium {compact ? 'text-xs' : 'text-sm'}">{item.title}</div>
-			{#if item.subtitle || item.explicit}
+			{#if subtitle || item.explicit}
 				<div
 					class="flex items-center gap-1 text-muted-foreground {round
 						? 'justify-center'
@@ -164,7 +162,7 @@
 					{#if item.explicit}
 						<ExplicitIcon class="h-3 w-3 shrink-0" />
 					{/if}
-					<span class="truncate">{item.subtitle}</span>
+					<span class="truncate">{subtitle}</span>
 				</div>
 			{/if}
 		</div>

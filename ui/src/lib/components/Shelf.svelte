@@ -17,6 +17,7 @@
 	//   songs     -> columns of readable, numbered rows you page through: no artwork worth showing,
 	//                all information
 	//   artists   -> tall poster frames with the name set on the photograph
+	//   videos    -> their own wide frame, on the pages that ask for it (`videos`)
 	//   playlists -> a cover with the stack behind it showing
 	//   anything else, or a mixed shelf -> the plain card, unchanged
 	//
@@ -30,25 +31,30 @@
 		MusicNote01Icon,
 		PlayIcon,
 		PlayListIcon,
+		Video01Icon,
 		UserMultiple02Icon
 	} from '@hugeicons/core-free-icons';
 	import MediaCard from './MediaCard.svelte';
 	import CommunityCard from './CommunityCard.svelte';
 	import PortraitCard from './PortraitCard.svelte';
-	import StackCard from './StackCard.svelte';
 	import SectionHeading from './SectionHeading.svelte';
 	import TrackRow from './TrackRow.svelte';
+	import VideoCard from './VideoCard.svelte';
 	import * as api from '$lib/api';
-	import type { BrowseItem } from '$lib/api';
+	import type { BrowseItem, SongItem } from '$lib/api';
 	import type { CardSize } from '$lib/personal';
 	import { asSong } from '$lib/browse';
 	import { openAddToPlaylist, openPlayer, playSong, playback } from '$lib/player.svelte';
+	import { playVideos } from '$lib/playvideos';
 	import { t } from '$lib/i18n.svelte';
 	import { untrack } from 'svelte';
 
 	let {
 		title,
-		items,
+		items = [],
+		tracks,
+		videos = false,
+		onplay,
 		onMore,
 		community = false,
 		icon,
@@ -57,7 +63,13 @@
 		size = 'medium'
 	}: {
 		title?: string;
-		items: BrowseItem[];
+		items?: BrowseItem[];
+		/** The songs themselves, in place of `items`, where the caller has them whole. */
+		tracks?: SongItem[];
+		/** Draw a shelf of music videos as videos, and play them with their picture. */
+		videos?: boolean;
+		/** What a click on song `start` does, and "Play all" (0), in place of queueing the shelf. */
+		onplay?: (start: number) => void;
 		/** Renders a "See all" button in the header when provided. */
 		onMore?: () => void;
 		/**
@@ -82,9 +94,11 @@
 	// A shelf is only worth a form of its own when it's overwhelmingly one kind of thing. Below the
 	// threshold it's a mixed bag ("Listen again"), and the plain card is the honest way to draw it.
 	const MOSTLY = 0.75;
-	type Mode = 'song' | 'album' | 'artist' | 'playlist' | 'card';
+	type Mode = 'song' | 'video' | 'album' | 'artist' | 'playlist' | 'card';
 	const mode = $derived.by<Mode>(() => {
+		if (tracks) return 'song';
 		if (community || !rich || !items.length) return 'card';
+		if (videos && items.every((i) => i.kind === 'song' && i.isVideo)) return 'video';
 		const counts = new Map<string, number>();
 		for (const i of items) counts.set(i.kind, (counts.get(i.kind) ?? 0) + 1);
 		const [kind, n] = [...counts].sort((a, b) => b[1] - a[1])[0];
@@ -93,6 +107,7 @@
 
 	const ICONS: Record<Mode, IconSvgElement | undefined> = {
 		song: MusicNote01Icon,
+		video: Video01Icon,
 		album: CdIcon,
 		artist: UserMultiple02Icon,
 		playlist: PlayListIcon,
@@ -104,9 +119,14 @@
 	// rest, so it leads the shelf as a plain card instead, the same thing the other modes do with an
 	// item that doesn't fit their form. Search's "Top results" is exactly this shape (the artist you
 	// searched for plus three of their songs), and dropping it hid the match entirely.
-	const ROWS = 4;
-	const songs = $derived(mode === 'song' ? items.filter((i) => i.kind === 'song').map(asSong) : []);
+	const songs = $derived.by<SongItem[]>(() => {
+		if (tracks) return tracks;
+		if (mode !== 'song' && mode !== 'video') return [];
+		return items.filter((i) => i.kind === 'song').map(asSong);
+	});
 	const others = $derived(mode === 'song' ? items.filter((i) => i.kind !== 'song') : []);
+	// A page's own handful of songs (`tracks`) spreads over the columns instead of filling one.
+	const ROWS = $derived(tracks ? Math.min(4, Math.ceil(songs.length / 3)) : 4);
 	const columns = $derived(
 		Array.from({ length: Math.ceil(songs.length / ROWS) }, (_, c) =>
 			songs.slice(c * ROWS, c * ROWS + ROWS)
@@ -115,6 +135,8 @@
 	// Clicking any row starts there and queues the whole shelf, so a shelf plays as the set it is.
 	// Unless the shelf isn't a set (`queueAll={false}`), where only the clicked song plays.
 	const play = (start: number) => {
+		if (onplay) return onplay(start);
+		if (mode === 'video') return playVideos(songs, start, title);
 		if (!queueAll) return playSong(songs[start]);
 		openPlayer();
 		return api.playPlaylist(songs, start, undefined, title);
@@ -122,6 +144,7 @@
 	// The header's Play button queues the whole shelf regardless of `queueAll` (#236): on home a row
 	// click is "play this one", and this is the explicit way to ask for all of them.
 	const playAll = () => {
+		if (onplay || mode === 'video') return play(0);
 		openPlayer();
 		return api.playPlaylist(songs, 0, undefined, title);
 	};
@@ -132,9 +155,11 @@
 	// stale dev stylesheet that hasn't generated one collapses the card to its artwork's size.
 	const SONG_SLOT = 'basis-full sm:basis-1/2 xl:basis-1/3';
 	const WIDTH: Record<CardSize, number> = { small: 8, medium: 10, large: 13 };
+	/** A video's frame is about as tall as a cover. */
+	const VIDEO_WIDTH = 20;
 	const cardWidth = (playlist = false) => `width:${WIDTH[size] + (playlist ? 1 : 0)}rem`;
 	// A card is about its width plus 7.5rem of heading, caption and padding.
-	const height = $derived(mode === 'song' ? '17rem' : `${WIDTH[size] + 7.5}rem`);
+	const height = $derived(mode === 'song' ? '17rem' : mode === 'video' ? '18rem' : `${WIDTH[size] + 7.5}rem`);
 
 	let row = $state<HTMLDivElement | null>(null);
 	let canLeft = $state(false);
@@ -155,6 +180,7 @@
 	function firstScreen() {
 		if (mode === 'song') return others.length + 4; // at most three columns show, plus one
 		if (community) return 5; // at most four show
+		if (mode === 'video') return Math.ceil(window.innerWidth / (VIDEO_WIDTH * REM)) + 1;
 		const pitch = (WIDTH[size] + (mode === 'playlist' ? 1 : 0) + 0.5) * REM;
 		return Math.ceil(window.innerWidth / pitch) + 1;
 	}
@@ -204,6 +230,7 @@
 	// nothing above fires.
 	$effect(() => {
 		items;
+		tracks;
 		size;
 		if (laidOut) update();
 	});
@@ -264,6 +291,12 @@
 						{/each}
 					</div>
 				{/each}
+			{:else if mode === 'video'}
+				{#each items as item, i (item.id + ':' + i)}
+					<div class="min-w-0 max-w-full shrink-0 snap-start" style="width:{VIDEO_WIDTH}rem">
+						{#if i < shown}<VideoCard {item} onplay={() => play(i)} />{/if}
+					</div>
+				{/each}
 			{:else}
 				{#each items as item, i (item.id + ':' + i)}
 					<!-- A shelf keeps its form even where one item doesn't fit it: a stray song in an
@@ -285,8 +318,6 @@
 							<CommunityCard {item} />
 						{:else if mode === 'artist'}
 							<PortraitCard {item} />
-						{:else if mode === 'playlist'}
-							<StackCard {item} />
 						{:else}
 							<MediaCard {item} />
 						{/if}

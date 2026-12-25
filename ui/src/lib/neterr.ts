@@ -26,6 +26,11 @@ export function isUnreachable(raw: string): boolean {
 	return UNREACHABLE.test(raw);
 }
 
+/** The orchestrator's `SignInRequired`: YouTube plays nothing on this network without an account. */
+export function needsAccount(raw: string): boolean {
+	return /^YouTube would not serve \S+ without an account/.test(raw);
+}
+
 /**
  * Swap the transport's raw wording for `friendly`, keeping whatever context the caller wrapped it
  * in. `"Couldn't sort this playlist: http: error sending request for url (…)"` keeps its first

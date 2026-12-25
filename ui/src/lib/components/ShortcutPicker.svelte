@@ -8,10 +8,13 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Cancel01Icon, Tick02Icon, Add01Icon } from '@hugeicons/core-free-icons';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { addPick, library, loadLibrary, personal } from '$lib/player.svelte';
 	import { mergeSaved } from '$lib/personal';
 	import { t } from '$lib/i18n.svelte';
 	import { windowCorners } from '$lib/win.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 
 	let { onclose }: { onclose: () => void } = $props();
 
@@ -65,14 +68,17 @@
 						disabled={on}
 						onclick={() => addPick(item)}
 					>
-						{#if item.thumbnail}
+						{#if item.kind === 'playlist'}
+							<div class="h-10 w-10 shrink-0 rounded-md"><PlaylistCover {item} px={48} /></div>
+						{:else if item.thumbnail}
 							<img
 								src={thumb(item.thumbnail, 96)}
 								alt=""
+								onerror={coverMissed}
 								class="h-10 w-10 shrink-0 rounded-md object-cover"
 							/>
 						{:else}
-							<div class="h-10 w-10 shrink-0 rounded-md bg-muted"></div>
+							<div class="h-10 w-10 shrink-0 rounded-md"><CoverFallback /></div>
 						{/if}
 						<div class="min-w-0 flex-1">
 							<div class="truncate text-sm font-medium">{item.title}</div>

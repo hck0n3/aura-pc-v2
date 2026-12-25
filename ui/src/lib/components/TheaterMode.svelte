@@ -44,7 +44,7 @@
 		VolumeHighIcon,
 		VolumeMute02Icon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import * as api from '$lib/api';
 	import {
 		commitVolume,
@@ -70,7 +70,8 @@
 		setHole,
 		showVideo,
 		video,
-		videoSide
+		videoSide,
+		view as windowView
 	} from '$lib/video.svelte';
 	import { artRoom } from '$lib/artroom.svelte';
 	import { appearance, setAppearance } from '$lib/theme.svelte';
@@ -83,9 +84,11 @@
 	import M3SeekWave from './M3SeekWave.svelte';
 	import QueueList from './QueueList.svelte';
 	import SpeedPicker from './SpeedPicker.svelte';
+	import CanvasCover from './CanvasCover.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 	import Ambient from './Ambient.svelte';
 	import TheaterClock from './TheaterClock.svelte';
+	import VideoQuality from './VideoQuality.svelte';
 
 	const close = () => (ui.theaterOpen = false);
 
@@ -132,7 +135,8 @@
 		wake();
 		return () => clearTimeout(idleTimer);
 	});
-	const calm = $derived(idle && !playback.paused && !overDock);
+	let qualityOpen = $state(false);
+	const calm = $derived(idle && !playback.paused && !overDock && !qualityOpen);
 	// Cinema: the picture fills the screen, the title, lyrics and queue step aside and the header
 	// and dock float over it.
 	const cinema = $derived(cinemaOn());
@@ -233,6 +237,7 @@
 	});
 	const album = $derived(playback.now?.album ?? currentSong?.album);
 	const albumId = $derived(!local ? currentSong?.album_id : undefined);
+	const year = $derived(currentSong?.year);
 
 	// Lyrics and queue, each a sticky switch (lyrics on by default). Below lg there is no room for
 	// either beside a picture this size, so the spotlight is all there is and the switches hide.
@@ -404,7 +409,7 @@
 		if (holding) setHole(null);
 	}
 	function holeFor(el: HTMLElement) {
-		if (!settled) return;
+		if (!settled || !windowView.visible) return;
 		holding = true;
 		const measure = () => {
 			if (released) return;
@@ -437,13 +442,15 @@
      Transparent while mpv's picture shows through it; `inert:` is the fade out, when Svelte stops
      updating classes here and the background has to come back on its own.
      Calm hides the pointer on everything inside, not just here: a `cursor-pointer` child (a lyrics
-     line, the cover, cinema's play/pause) overrides an inherited `cursor-none` (#573). -->
+     line, the cover, cinema's play/pause) overrides an inherited `cursor-none` (#573).
+     `select-none`: Ctrl+A painted a selection over the whole overlay, and nothing in theater is text
+     anyone copies. Dragging that selection crashed the app (#976); `blockStrayDrag` stops that. -->
 <section
 	bind:this={view}
 	transition:fade={{ duration: 220 }}
 	onintroend={() => (settled = pageCover.theater = true)}
 	onoutrostart={leave}
-	class="fixed inset-0 z-40 flex flex-col overflow-hidden text-foreground inert:bg-background {video.hole
+	class="fixed inset-0 z-40 flex flex-col overflow-hidden text-foreground select-none inert:bg-background {video.hole
 		? ''
 		: cinema
 			? 'bg-black'
@@ -618,11 +625,12 @@
 											/>
 										{:else}
 											<div
-												class="flex aspect-square w-full items-center justify-center rounded-2xl bg-muted text-muted-foreground/20"
+												class="flex aspect-square w-full items-center justify-center rounded-2xl bg-muted"
 											>
-												<LogoMark class="size-3/4" />
+												<CoverFallback large />
 											</div>
 										{/if}
+										<CanvasCover />
 										<!-- A hairline round the edge, so a cover that is mostly the background's
 										     colour still has one. A ring, not a shadow. -->
 										<div
@@ -664,7 +672,7 @@
 									class="text-foreground/75"
 								/>
 								{#if album}
-									<span class="shrink-0 text-muted-foreground/60" aria-hidden="true">·</span>
+									<span class="shrink-0 text-muted-foreground/60" aria-hidden="true">•</span>
 									<!-- There is no page per song, so the album is where "more about this" goes. -->
 									{#if albumId}
 										<button
@@ -676,6 +684,10 @@
 										</button>
 									{:else}
 										<span class="min-w-0 truncate text-muted-foreground">{album}</span>
+									{/if}
+									{#if year}
+										<span class="shrink-0 text-muted-foreground/60" aria-hidden="true">•</span>
+										<span class="shrink-0 text-muted-foreground">{year}</span>
 									{/if}
 								{/if}
 							</p>
@@ -1048,6 +1060,11 @@
 				</div>
 				<!-- Last, where every video player keeps it. -->
 				{#if showVideo()}
+					<VideoQuality
+						bind:open={qualityOpen}
+						side="top"
+						class="h-9 shrink-0 rounded-full px-3 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+					/>
 					<button
 						type="button"
 						onclick={toggleCinema}

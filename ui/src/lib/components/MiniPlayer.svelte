@@ -30,7 +30,7 @@
 		GoBackward15SecIcon,
 		GoForward15SecIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { fade } from 'svelte/transition';
 	import * as api from '$lib/api';
 	import {
@@ -45,6 +45,7 @@
 		wheelVolume
 	} from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import LyricsView from './LyricsView.svelte';
 	import M3SeekWave from './M3SeekWave.svelte';
 	import Marquee from './Marquee.svelte';
@@ -144,16 +145,17 @@
 				<img
 					src={thumb(now.thumbnail, 480)}
 					alt=""
+					onerror={coverMissed}
 					in:fade={{ duration: 300 }}
 					class="pointer-events-none absolute inset-y-0 left-0 h-full w-[88px] object-cover"
 					style="mask-image:linear-gradient(to right,#000 0,#000 65%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 65%,transparent 100%)"
 				/>
 			{:else}
 				<div
-					class="pointer-events-none absolute inset-y-0 left-0 flex w-[88px] items-center justify-center bg-muted text-muted-foreground/20"
+					class="pointer-events-none absolute inset-y-0 left-0 flex w-[88px] items-center justify-center bg-muted"
 					style="mask-image:linear-gradient(to right,#000 0,#000 65%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 65%,transparent 100%)"
 				>
-					<LogoMark class="size-3/4" />
+					<CoverFallback />
 				</div>
 			{/if}
 		{/key}
@@ -237,10 +239,18 @@
 				<img
 					src={thumb(now.thumbnail, 480)}
 					alt=""
+					onerror={coverMissed}
 					in:fade={{ duration: 300 }}
 					class="pointer-events-none absolute inset-y-0 left-0 h-full w-[56%] object-cover"
 					style="mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%)"
 				/>
+			{:else}
+				<div
+					class="pointer-events-none absolute inset-y-0 left-0 w-[56%]"
+					style="mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%)"
+				>
+					<CoverFallback large />
+				</div>
 			{/if}
 		{/key}
 		<!-- Enough shade to keep white text readable over a bright cover, following the same fade so it
@@ -339,7 +349,7 @@
 							/>
 						</span>
 					</button>
-					<!-- Dislike skips the track and drops it from the queue (see dropDisliked), which is
+					<!-- Dislike skips the track and drops it from the queue (Rust `set_rating`), which is
 					     the whole point of the request: no need to reopen the main window for it. -->
 					<button
 						class={artBtn}
@@ -429,14 +439,15 @@
 							<img
 								src={thumb(item.thumbnail, 64)}
 								alt=""
+								onerror={coverMissed}
 								style="max-width:none"
 								class="h-6 w-6 shrink-0 rounded object-cover"
 							/>
 						{:else}
 							<div
-								class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground/20"
+								class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-muted"
 							>
-								<LogoMark class="size-3/4" />
+								<CoverFallback />
 							</div>
 						{/if}
 						<span class="truncate text-xs">{item.title}</span>

@@ -1,31 +1,36 @@
 <script lang="ts">
-	// Ctrl+K search, without leaving the page you're on. Runs the same debounced suggestions request
-	// the search field runs (SearchSuggest), so the two show the same rows. The matching rows come
+	// Ctrl+K search, without leaving the page you're on. The same typeahead as the search field
+	// (SearchSuggest), so the two show the same rows. The matching rows come
 	// before the query completions because bits-ui highlights the first row after every update, and
 	// that keeps Enter on the best match rather than on a completion of what you typed.
 	//
 	// shouldFilter={false}: the rows come back already ranked by YouTube, and re-scoring them against
 	// the raw query locally would hide results whose title doesn't contain what you typed.
 	// vimBindings={false}: those bind ctrl+k to "move up", which is the key that opens this.
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Search01Icon, HistoryIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import { Search01Icon } from '@hugeicons/core-free-icons';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import * as Command from '$lib/components/ui/command/index.js';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import ItemMenu from './ItemMenu.svelte';
-	import { searchSuggestions, type BrowseItem, type SearchSuggestions } from '$lib/api';
-	import { openItem, rowMeta } from '$lib/browse';
+	import SuggestionRow from './SuggestionRow.svelte';
+	import type { BrowseItem } from '$lib/api';
+	import { learnFromSearch, openItem, rowMeta } from '$lib/browse';
 	import { ui } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
+	import { Typeahead } from '$lib/typeahead.svelte';
 	import { t } from '$lib/i18n.svelte';
 
 	let query = $state('');
-	let items = $state<BrowseItem[]>([]);
-	let queries = $state<SearchSuggestions['queries']>([]);
-	let loading = $state(false);
-	let loadedFor = ''; // query `items` belongs to, so a stale response can't land
+	const found = new Typeahead();
+	// Enter takes the first row, so none of the letters before may be left there.
+	const items = $derived(found.loading ? [] : found.items);
+	const queries = $derived(found.queries);
 	// The row a right-click menu belongs to: whatever the pointer last entered. One menu for the
 	// whole dialog, because `data-ctx` sits on the dialog itself (see below) and only one row can be
 	// under the pointer.
@@ -39,22 +44,9 @@
 		return t instanceof Element && !!t.closest('[data-menu]');
 	};
 
-	// Opening is itself a keystroke, so nothing is fetched until the typing pauses. `loading` is set
-	// on the keystroke rather than when the timer fires: otherwise the empty list reads as "no
-	// results" for the whole debounce, on every query.
 	$effect(() => {
-		const q = query.trim();
-		if (q.length < 2) {
-			[items, queries] = [[], []];
-			loading = false;
-			loadedFor = '';
-			return;
-		}
-		if (q === loadedFor) return;
-		[items, queries] = [[], []];
-		loading = true;
-		const timer = setTimeout(() => load(q), 300);
-		return () => clearTimeout(timer);
+		const typed = query;
+		untrack(() => found.type(typed));
 	});
 
 	// Closing clears the field, which the effect above turns into an empty list: reopening starts
@@ -72,20 +64,9 @@
 		if (ui.addSongs || ui.share) ui.paletteOpen = false;
 	});
 
-	async function load(q: string) {
-		loadedFor = q;
-		try {
-			const next = await searchSuggestions(q);
-			if (loadedFor === q) ({ items, queries } = next);
-		} catch {
-			if (loadedFor === q) [items, queries] = [[], []];
-		} finally {
-			if (loadedFor === q) loading = false;
-		}
-	}
-
 	function choose(item: BrowseItem) {
 		ui.paletteOpen = false;
+		learnFromSearch(item);
 		openItem(item); // a song plays, everything else opens its page
 	}
 
@@ -95,6 +76,21 @@
 		goto(`/search?q=${encodeURIComponent(q)}`);
 	}
 </script>
+
+{#snippet all()}
+	{#if query.trim()}
+		<Command.Group>
+			<Command.Item
+				value="__all__"
+				onSelect={() => search(query.trim())}
+				class="gap-2 text-muted-foreground"
+			>
+				<HugeiconsIcon icon={Search01Icon} class="h-3.5 w-3.5" />
+				<span class="truncate">{t('common.all_results_for', { query: query.trim() })}</span>
+			</Command.Item>
+		</Command.Group>
+	{/if}
+{/snippet}
 
 <Command.Dialog
 	bind:open={ui.paletteOpen}
@@ -123,7 +119,9 @@
 >
 	<Command.Input bind:value={query} placeholder={t('common.search_placeholder')} />
 	<Command.List class="max-h-[22rem]">
-		{#if loading}
+		<!-- First until there are matches: a completion must not be what Enter runs. -->
+		{#if !items.length}{@render all()}{/if}
+		{#if found.loading && !items.length && !queries.length}
 			{#each Array(4) as _, i (i)}
 				<div class="flex items-center gap-3 px-3 py-2">
 					<Skeleton class="h-10 w-10 shrink-0 rounded-md" />
@@ -135,7 +133,7 @@
 			{/each}
 		{:else if !items.length && !queries.length}
 			<div class="px-4 py-6 text-center text-sm text-muted-foreground">
-				{query.trim().length < 2 ? t('common.type_to_search') : t('common.nothing_quick')}
+				{!query.trim() ? t('common.type_to_search') : t('common.nothing_quick')}
 			</div>
 		{:else}
 			{#if items.length}
@@ -147,25 +145,28 @@
 							onmouseenter={() => (ctxItem = item)}
 							class="gap-3 px-2 py-1.5"
 						>
-							{#if item.thumbnail}
+							{#if item.kind === 'playlist'}
+								<div class="h-10 w-10 shrink-0 rounded-md"><PlaylistCover {item} px={48} /></div>
+							{:else if item.thumbnail}
 								<!-- 400, the same size the cards ask for: the CDN doesn't serve every rewritten
 								     size, that one is verified, and the row lands on an image the grid already
 								     fetched. -->
 								<img
 									src={thumb(item.thumbnail, 400)}
 									alt=""
+									onerror={coverMissed}
 									class="h-10 w-10 shrink-0 object-cover {item.kind === 'artist'
 										? 'rounded-full'
 										: 'rounded-md'}"
 								/>
 							{:else}
 								<div
-									class="flex h-10 w-10 shrink-0 items-center justify-center bg-muted text-muted-foreground/20 {item.kind ===
+									class="flex h-10 w-10 shrink-0 items-center justify-center bg-muted {item.kind ===
 									'artist'
 										? 'rounded-full'
 										: 'rounded-md'}"
 								>
-									<LogoMark class="size-3/4" />
+									<CoverFallback />
 								</div>
 							{/if}
 							<div class="min-w-0 flex-1">
@@ -190,34 +191,16 @@
 							value={`q:${q.text}`}
 							onSelect={() => search(q.text)}
 							onmouseenter={() => (ctxItem = null)}
-							class="gap-3 px-2 py-2"
+							class="gap-3 px-2 py-1.5"
 						>
-							<!-- altIcon/showAlt, not a ternary: HugeiconsIcon freezes `icon` at mount. -->
-							<HugeiconsIcon
-								icon={Search01Icon}
-								altIcon={HistoryIcon}
-								showAlt={q.history}
-								class="h-4 w-4 shrink-0 text-muted-foreground"
-							/>
-							<span class="truncate text-sm">{q.text}</span>
+							<SuggestionRow text={q.text} history={q.history} picture={found.picture(q)} />
 						</Command.Item>
 					{/each}
 				</Command.Group>
 			{/if}
 		{/if}
 
-		{#if query.trim().length >= 2}
-			<Command.Group>
-				<Command.Item
-					value="__all__"
-					onSelect={() => search(query.trim())}
-					class="gap-2 text-muted-foreground"
-				>
-					<HugeiconsIcon icon={Search01Icon} class="h-3.5 w-3.5" />
-					<span class="truncate">{t('common.all_results_for', { query: query.trim() })}</span>
-				</Command.Item>
-			</Command.Group>
-		{/if}
+		{#if items.length}{@render all()}{/if}
 	</Command.List>
 	<!-- No visible trigger: a palette row is too small for a hover-only ⋯, and this only ever opens
 	     from a right-click. -->

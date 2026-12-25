@@ -6,13 +6,12 @@
 	//
 	// object-position sits above centre: press photos are shot with headroom, and a square-ish crop
 	// of the middle lands on a chest.
-	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { UserIcon } from '@hugeicons/core-free-icons';
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
-	import { openItem } from '$lib/browse';
+	import { openItem, opens } from '$lib/browse';
 	import PlaylistMenu from './PlaylistMenu.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 
 	let { item }: { item: BrowseItem } = $props();
 
@@ -34,6 +33,7 @@
 		tabindex="0"
 		draggable="true"
 		ondragstart={(e) => setDragItem(e, item)}
+		data-open={opens(item)}
 		onclick={() => openItem(item)}
 		onkeydown={(e) => {
 			if (e.target !== e.currentTarget) return;
@@ -54,9 +54,7 @@
 				onerror={imgFailed}
 			/>
 		{:else}
-			<div class="flex h-full w-full items-center justify-center text-muted-foreground/40">
-				<HugeiconsIcon icon={UserIcon} class="h-10 w-10" />
-			</div>
+			<CoverFallback />
 		{/if}
 		<!-- Two stops, weighted to the bottom third: enough to hold small white text without
 		     graying out the face above it. -->

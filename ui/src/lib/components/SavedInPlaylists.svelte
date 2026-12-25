@@ -12,7 +12,9 @@
 	import { hrefFor } from '$lib/browse';
 	import { anchorMenu, fitMenu, NO_ANCHOR, toBody } from '$lib/menu';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { t } from '$lib/i18n.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
 
 	let { playlists }: { playlists: BrowseItem[] } = $props();
 
@@ -95,10 +97,7 @@
 				class:lifted={lifted === i}
 				style="--x:{fan[i][0]}px;--r:{fan[i][1]}deg;--i:{i};z-index:{lifted === i ? 9 : 3 - i}"
 			>
-				{#if pl.thumbnail}
-					<!-- thumb(): a playlist on this machine can wear a local file's art, a path. -->
-					<img src={thumb(pl.thumbnail, 96)} alt="" class="h-full w-full object-cover" />
-				{/if}
+				<PlaylistCover item={pl} px={56} />
 			</div>
 		{/each}
 	</div>

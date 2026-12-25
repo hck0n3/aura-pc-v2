@@ -187,7 +187,8 @@
 		"live": "Na żywo",
 		"skip_back": "Cofnij o {seconds} sekund",
 		"skip_forward": "Przewiń o {seconds} sekund",
-		"speed": "Prędkość odtwarzania"
+		"speed": "Prędkość odtwarzania",
+		"shuffle_hint": "Te piosenki w losowej kolejności"
 	},
 	"home": {
 		"good_morning": "Dzień dobry",
@@ -499,7 +500,9 @@
 			"cover_lyric_romanized": "Zromanizowany tekst piosenki pod grafiką",
 			"cover_lyric_romanized_hint": "Linijka tekstu piosenki pod grafiką wyświetla transkrypcję fonetyczną (romanizację) zamiast oryginalnego zapisu, jeśli dany utwór go posiada. Karta tekstu piosenki zachowuje własny przełącznik romanizacji. Dotyczy wyłącznie nowego układu.",
 			"cover_lyric": "Linia tekstu pod okładką",
-			"cover_lyric_hint": "Pokazuje linie która jest śpiewana pomiędzy okładką a tytułem piosenki, dla piosenek z synchronizowanymi słowami. Klikanie na nią otwiera napisy. Jedynie działa na nowym układzie."
+			"cover_lyric_hint": "Pokazuje linie która jest śpiewana pomiędzy okładką a tytułem piosenki, dla piosenek z synchronizowanymi słowami. Klikanie na nią otwiera napisy. Jedynie działa na nowym układzie.",
+			"player_album": "Album oraz rok pod tytułem",
+			"player_album_hint": "Pokazuje album i rok wydania piosenki po nazwie artysty. Klikanie albumu go otwiera. Tylko dla nowego układu."
 		},
 		"playback": {
 			"audio_quality": "Jakość dźwięku",
@@ -633,7 +636,7 @@
 			"action_seek_backward": "Przewiń do tyłu",
 			"action_seek_backward_hint": "Przeskocz o 10 sekund do tyłu w utworze.",
 			"action_toggle_shuffle": "Przełącz losowo",
-			"action_toggle_shuffle_hint": "Włącz lub wyłącz losowe odtwarzanie dla kolejki.",
+			"action_toggle_shuffle_hint": "Przestaw kolejke z losowego odtwarzania, dynamicznego losowego odtwarzania i normalnego odtwarzania.",
 			"action_toggle_repeat": "Przełącz powtarzanie",
 			"action_toggle_repeat_hint": "Przełączaj tryb powtarzania: wyłączone, wszystko, jeden.",
 			"action_show_app": "Pokaż aplikację",
@@ -751,7 +754,14 @@
 			"artwork_note": "Grafika jest stosowana tutaj od razu i przesyłana do YouTube Music w tle. Najlepiej sprawdza się kwadratowy JPEG lub PNG.",
 			"pick_artwork": "Wybierz grafikę playlisty",
 			"image_filter": "Obrazy",
-			"local_artwork_note": "Grafika pozostaje na tym komputerze. Najlepiej sprawdza się kwadratowy JPEG lub PNG."
+			"local_artwork_note": "Grafika pozostaje na tym komputerze. Najlepiej sprawdza się kwadratowy JPEG lub PNG.",
+			"public_unlisted": "Jedynie osoby z linkiem mogą zobaczyć tą playliste.",
+			"collaborate": "Współpracuj",
+			"collaborate_on": "Osoby z zaproszeniem mogą dodawać piosenki do tej playlisty.",
+			"collaborate_off": "Zezwól innym żeby dodawali piosenki z linkiem zapraszającym.",
+			"collaborate_private_note": "Inni mogą dodawać piosenki z linkiem zapraszającym. Włączanie tego spowoduje, że ta playliste zostanie ukryta.",
+			"get_invite_link": "Zdobądź link zapraszający",
+			"invite_link": "Link zapraszający"
 		},
 		"share": {
 			"title": "Udostępnij",
@@ -783,7 +793,7 @@
 			"zoom_out": "Pomniejsz",
 			"reset_zoom": "Resetuj powiększenie",
 			"show_this_list": "Pokaż tę listę",
-			"quit_app": "Zamknij Aura",
+			"quit_app": "Zamknij Aura Hi-Res",
 			"like_song": "Polub albo cofnij polubienie piosenki"
 		},
 		"tempo_pitch": {
@@ -853,9 +863,6 @@
 			"reset_all": "Resetuj wszystko"
 		},
 		"link": {
-			"title": "Otwórz link",
-			"desc": "Wklej link YouTube Music lub Spotify do utworu, playlisty, albumu lub wykonawcy.",
-			"open": "Otwórz",
 			"invalid_link": "To nie jest link YouTube Music ani Spotify"
 		},
 		"new_playlist": {
@@ -866,6 +873,15 @@
 			"device_desc": "Konto nie jest potrzebne — pozostaje na tym komputerze",
 			"device_only": "Pozostanie na tym komputerze, konto nie jest potrzebne. Zaloguj się, aby zamiast tego tworzyć playlisty na YouTube Music.",
 			"local_files": "Utwory z Twojego komputera mogą trafić tylko do playlisty na tym urządzeniu."
+		},
+		"collab_invite": {
+			"desc": "Zostałeś zaproszony do współpracy na tej playliście. Dołączenie pozawal ci dodawać piosenki i zapisuje playliste do twojej biblioteki.",
+			"fallback_title": "Playlista ze współpracą",
+			"loading": "Ładowanie detali playlisty…",
+			"sign_in_required": "Zaloguj sie do konta Youtube Music żeby współpracować na tej playliście.",
+			"view_only": "Zobacz",
+			"join": "Dołącz i współpracuj",
+			"joining": "Dołączanie…"
 		}
 	},
 	"integrations": {
@@ -923,7 +939,8 @@
 		"show_artwork": "Pokaż grafikę",
 		"show_video": "Pokaż wideo",
 		"close_comments": "Zamknij komentarze",
-		"share_start_time": "Czas rozpoczęcia"
+		"share_start_time": "Czas rozpoczęcia",
+		"collaborate_playlist": "Współpracuj na playliście"
 	},
 	"lyrics": {
 		"title": "Tekst",
@@ -965,7 +982,6 @@
 		"translation": "Tłumaczenie",
 		"translation_hint": "Pokazuj tłumaczenie, które niektóre źródła dodają pod każdą linią",
 		"about": {
-			"boidu": "Baza danych Better Lyrics. Słowo po słowie, dla utworów, które ktoś już wyszukał.",
 			"lyricsplus": "Teksty Apple Music, słowo po słowie, z własną romanizacją Apple.",
 			"lrclib": "Otwarta biblioteka zsynchronizowanych tekstów. Najszersze pokrycie.",
 			"youtube": "Własne teksty YouTube Music, tam gdzie są licencjonowane.",
@@ -1439,5 +1455,21 @@
 			"credit": "Autorzy modelu"
 		},
 		"lyrics_hint": "Tekst. Karaoke jest włączone, a jego przełącznik znajduje się na dole tekstu."
+	},
+	"recap": {
+		"close": "Zamknij Recap",
+		"go_to": "Slajd {n}",
+		"sound_on": "Odtwórz ścieżke dźwiękową",
+		"sound_off": "Wycisz ścieżke dźwiękową",
+		"volume": "Głośność ścieżki dźwiękowej",
+		"guess_kicker": "Szybkie pytanie",
+		"guess_title": "Która piosenka była twoją piosenką roku?",
+		"guess_right": "Strzał w dziesiątke! Znasz siebie.",
+		"guess_wrong": "Prawie! Ta piosenka była.",
+		"guess_reveal": "Zobacz ją",
+		"song_grid": "Dzień po dniu",
+		"song_days": "Odtworzona na {days}",
+		"song_streak": "{days} pod rząd w najlepszych dniach",
+		"again": "Oglądaj ponownie"
 	}
 }

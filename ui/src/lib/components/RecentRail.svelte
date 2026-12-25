@@ -10,17 +10,16 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		PlayIcon,
-		ListRestartIcon,
 		ArrowTurnBackwardIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import SectionHeading from './SectionHeading.svelte';
-	import { ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
-	import { openItem, playItem } from '$lib/browse';
+	import { openItem, opens, playItem } from '$lib/browse';
 	import { t } from '$lib/i18n.svelte';
 	import ItemMenu from './ItemMenu.svelte';
 
@@ -60,6 +59,7 @@
 				tabindex="0"
 				draggable="true"
 				ondragstart={(e) => setDragItem(e, item)}
+				data-open={opens(item)}
 				onclick={() => openItem(item)}
 				onkeydown={(e) => {
 					if (e.target !== e.currentTarget) return;
@@ -75,7 +75,9 @@
 						? 'rounded-full'
 						: 'rounded-md'}"
 				>
-					{#if item.thumbnail && !failed[item.thumbnail]}
+					{#if item.kind === 'playlist'}
+						<PlaylistCover {item} px={48} />
+					{:else if item.thumbnail && !failed[item.thumbnail]}
 						<!-- 400 for a 40px slot: it's the size every card on the page already asked for, so
 						     it comes straight out of the webview's cache. -->
 						<img
@@ -87,18 +89,7 @@
 							onerror={() => (failed = { ...failed, [item.thumbnail!]: true })}
 						/>
 					{:else}
-						{@const onRepeat = item.id === ON_REPEAT_ID}
-						<div
-							class="flex h-full w-full items-center justify-center {onRepeat
-								? 'bg-primary/10 text-primary'
-								: 'text-muted-foreground/20'}"
-						>
-							{#if onRepeat}
-								<HugeiconsIcon icon={ListRestartIcon} class="h-4 w-4" />
-							{:else}
-								<LogoMark class="size-3/4" />
-							{/if}
-						</div>
+						<CoverFallback />
 					{/if}
 				</div>
 				<div class="min-w-0 flex-1">

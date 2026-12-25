@@ -2,6 +2,14 @@
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
     "targets": ["app", "dmg"],
+    "fileAssociations": [
+      {
+        "ext": ["mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape", "wv", "mka"],
+        "name": "Audio",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ],
     "macOS": {
       "minimumSystemVersion": "15.0"
     }
@@ -10,7 +18,7 @@
     "windows": [
       {
         "create": false,
-        "title": "Aura",
+        "title": "Aura Hi-Res",
         "width": 1200,
         "height": 800,
         "minWidth": 640,

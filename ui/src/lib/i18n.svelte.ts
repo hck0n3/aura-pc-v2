@@ -2,6 +2,7 @@
 // first paint has to be in the right language, and an async read paints English and flips a frame
 // later. Rust gets a copy too, because YouTube's own text is part of the language: see
 // `pushLocaleToRust`.
+import { setWebPref } from './webprefs';
 import { browser } from '$app/environment';
 import { invoke } from '@tauri-apps/api/core';
 import { translations, LOCALES, type LocaleId, type Translations } from './locales';
@@ -52,7 +53,7 @@ export function pushLocaleToRust(locale: LocaleId): Promise<void> {
 export function setLocale(locale: LocaleId): Promise<void> {
 	if (!Object.hasOwn(translations, locale)) return Promise.resolve();
 	activeLocale = locale;
-	localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+	setWebPref(LOCALE_STORAGE_KEY, locale);
 	return pushLocaleToRust(locale);
 }
 
@@ -75,9 +76,14 @@ function getNestedValue(obj: unknown, path: string): unknown {
  *
  *   t('nav.home')
  *   t('settings.about.version', { version: '0.5.5' })
+ *
+ * Exactly one of something reads the key's `_one` twin, where the language has it.
  */
 export function t(key: TranslationKey, params?: Record<string, string | number>): string {
-	let str = getNestedValue(translations[activeLocale], key);
+	let str: unknown;
+	if (String(params?.count ?? params?.days) === '1')
+		str = getNestedValue(translations[activeLocale], `${key}_one`);
+	if (typeof str !== 'string' || str === '') str = getNestedValue(translations[activeLocale], key);
 	// A translation tool writes an untranslated string as "", so empty counts as missing: a half-finished
 	// catalog must render English, not a blank label.
 	if (typeof str !== 'string' || str === '') str = getNestedValue(translations.en, key);

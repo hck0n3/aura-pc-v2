@@ -17,12 +17,14 @@
 	import { Button } from '$lib/components/ui/button';
 	import TrackFilter, { filterTracks } from './TrackFilter.svelte';
 	import TrackRow from './TrackRow.svelte';
+	import TrackColumns, { ListColumns } from './TrackColumns.svelte';
 	import TrackRowSkeleton from './TrackRowSkeleton.svelte';
 	import ErrorState from './ErrorState.svelte';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { getCached, putCached, LIBRARY_SONGS_KEY } from '$lib/pagecache';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import {
 		openAddToPlaylist,
 		openPlayer,
@@ -226,6 +228,9 @@
 		openPlayer();
 		api.playPlaylist(songs, start, undefined, SOURCE, shuffle, token);
 	}
+
+	// Not #each's slice: what the columns can say is a matter of the whole list.
+	const cols = new ListColumns(() => shownSongs);
 </script>
 
 {#if loading}
@@ -256,11 +261,11 @@
 			{#if covers.length >= 4}
 				<div class="grid h-28 w-28 shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-xl shadow-lg">
 					{#each covers.slice(0, 4) as cover (cover)}
-						<img src={thumb(cover, 400)} alt="" class="h-full w-full object-cover" />
+						<img src={thumb(cover, 400)} alt="" onerror={coverMissed} class="h-full w-full object-cover" />
 					{/each}
 				</div>
 			{:else if covers.length}
-				<img src={thumb(covers[0], 400)} alt="" class="h-28 w-28 shrink-0 rounded-xl object-cover shadow-lg" />
+				<img src={thumb(covers[0], 400)} alt="" onerror={coverMissed} class="h-28 w-28 shrink-0 rounded-xl object-cover shadow-lg" />
 			{:else}
 				<div class="flex h-28 w-28 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
 					<HugeiconsIcon icon={uploads ? CloudUploadIcon : MusicNote01Icon} class="h-10 w-10" />
@@ -296,7 +301,8 @@
 	</div>
 
 	{#if shownSongs.length}
-		<div class="content-in">
+		<div class="content-in" bind:clientWidth={cols.px}>
+			<TrackColumns available={cols.available} columns={cols.shown} sticky={!limit} />
 			<!-- Keyed on the id *and* the position: nothing stops the same song sitting in a library
 			     twice, and a repeated key is a crash. -->
 			{#each shownSongs.slice(0, limit ?? shown) as song, i (song.video_id + i)}
@@ -304,6 +310,7 @@
 					{song}
 					index={i}
 					lazy
+					columns={cols.shown}
 					active={song.video_id === nowId}
 					inLibraryList={!uploads}
 					onplay={() => play(songs.indexOf(song))}

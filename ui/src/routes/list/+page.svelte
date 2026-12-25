@@ -1,12 +1,16 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import VideoCard from '$lib/components/VideoCard.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import * as api from '$lib/api';
-	import type { BrowseItem } from '$lib/api';
+	import type { BrowseItem, Completion } from '$lib/api';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptUntil } from '$lib/pagekeep';
 	import { reveal } from '$lib/reveal.svelte';
+	import { asSong } from '$lib/browse';
+	import { playVideos } from '$lib/playvideos';
 	import { t } from '$lib/i18n.svelte';
 
 	let items = $state<BrowseItem[]>([]);
@@ -18,6 +22,8 @@
 
 	const id = $derived(page.url.searchParams.get('id') ?? '');
 	const params = $derived(page.url.searchParams.get('params') ?? undefined);
+	/** Set when an artist's shelf opened this list, which is then completed. */
+	const artist = $derived(page.url.searchParams.get('artist'));
 	const title = $derived(page.url.searchParams.get('title') ?? 'More');
 
 	async function load(browseId: string, p?: string) {
@@ -33,22 +39,51 @@
 			rv.reset();
 		}
 		error = null;
+		let shown = !!hit;
 		try {
-			const fresh = await api.getBrowseGrid(browseId, p);
+			const asked = api.getBrowseGrid(browseId, p);
+			const kept = hit ? null : await keptUntil(key, asked);
+			if (kept && browseId === id && p === params) {
+				items = kept.data;
+				loading = false;
+				shown = true;
+			}
+			const fresh = await asked;
 			if (browseId !== id || p !== params) return; // superseded by navigation
-			items = fresh;
-			rv.reset();
-			putCached(key, fresh);
+			// A completed list stays up until the next completion has its say, not cut back meanwhile.
+			if (!shown || !artist) {
+				items = fresh;
+				rv.reset();
+				putCached(key, fresh);
+			}
+			if (artist && !left) {
+				run?.stop();
+				run = api.completeList(artist, title, fresh, (all) => {
+					items = all;
+					putCached(key, all);
+				});
+				// A failure leaves the list as YouTube Music has it.
+				run.done.catch(() => {});
+			}
 		} catch (e) {
 			if (browseId !== id || p !== params) return;
-			if (!hit) error = String(e);
+			if (!shown) error = String(e);
 		} finally {
 			if (browseId === id && p === params) loading = false;
 		}
 	}
 
+	const videos = $derived(items.length > 0 && items.every((i) => i.kind === 'song' && i.isVideo));
+
+	// The page can be gone by the time its first request answers.
+	let left = false;
+	let run: Completion | undefined;
 	$effect(() => {
 		if (id) load(id, params);
+		return () => run?.stop();
+	});
+	$effect(() => () => {
+		left = true;
 	});
 </script>
 
@@ -63,9 +98,17 @@
 	{:else if error}
 		<ErrorState message={error} onRetry={() => load(id, params)} />
 	{:else if items.length}
-		<div class="card-grid content-in">
-			{#each items.slice(0, rv.count(items.length)) as item (item.id + item.title)}
-				<MediaCard {item} />
+		<div
+			class={videos
+				? 'content-in grid grid-cols-[repeat(auto-fill,minmax(min(17rem,100%),1fr))] gap-2'
+				: 'card-grid content-in'}
+		>
+			{#each items.slice(0, rv.count(items.length)) as item, i (item.id + item.title)}
+				{#if videos}
+					<VideoCard {item} onplay={() => playVideos(items.map(asSong), i, title)} />
+				{:else}
+					<MediaCard {item} />
+				{/if}
 			{/each}
 		</div>
 		<!-- Outside the grid, or it would be laid out as a cell. -->

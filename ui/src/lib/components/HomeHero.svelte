@@ -1,10 +1,16 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { HistoryIcon, Search01Icon } from '@hugeicons/core-free-icons';
-	import SearchSuggest from '$lib/components/SearchSuggest.svelte';
-	import { auth, personal, playback } from '$lib/player.svelte';
-	import { thumb } from '$lib/thumb';
+	// "Tu sonido de hoy": the day's artist across the top of Home, and one button that plays the day.
+	// The same section as Aura Android's (`AuraHomeHero.kt`). Without anybody to show it falls back a
+	// step at a time: the first quick pick's cover, then a plain greeting over an accent wash.
+	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
+	import { ChampionIcon, Download04Icon, FavouriteIcon, ShuffleIcon } from '@hugeicons/core-free-icons';
+	import * as api from '$lib/api';
+	import RequestTile from '$lib/components/RequestTile.svelte';
+	import { forYou, playToday } from '$lib/foryou.svelte';
+	import PlayBadge from '$lib/components/PlayBadge.svelte';
+	import { playTasteMix, smartHome } from '$lib/smarthome.svelte';
+	import { auth, library, personal } from '$lib/player.svelte';
+	import { thumb, wideThumb } from '$lib/thumb';
 	import { t, type TranslationKey } from '$lib/i18n.svelte';
 
 	// Fixed at mount — a greeting that flips mid-session is uncanny.
@@ -17,108 +23,178 @@
 				: hour < 18
 					? 'home.good_afternoon'
 					: 'home.good_evening';
-	const daypart = $derived(t(daypartKey));
+	const firstName = $derived(auth.account?.name?.split(' ')[0]);
 
-	let searchQuery = $state('');
+	const first = $derived(forYou.quick[0]);
+	const queued = $derived(forYou.quick.length > 0 || !!forYou.hero);
+	const lead = $derived(forYou.hero?.artist.name ?? first?.artists);
+	const faces = $derived(
+		forYou.hero?.faces ??
+			[...new Set(forYou.quick.flatMap((s) => (s.thumbnail ? [s.thumbnail] : [])))].slice(0, 3)
+	);
 
-	function goSearch() {
-		if (!searchQuery.trim()) return;
-		goto(`/search?${new URLSearchParams({ q: searchQuery }).toString()}`);
-	}
-
-	// Google's CDN doesn't serve every rewritten size, so a 404'd backdrop must degrade to nothing
-	// rendered, never a broken-image glyph. Re-arm whenever the track changes, mirroring MediaCard.
-	let artFailed = $state(false);
+	// Google's CDN doesn't serve every rewritten size, so a miss steps down to the URL as it came and
+	// then to nothing, never to a broken-image glyph.
+	const sources = $derived(
+		!personal.home.backdrop
+			? []
+			: forYou.hero
+				? [wideThumb(forYou.hero.photo, 1920), forYou.hero.photo]
+				: forYou.heroReady && first?.thumbnail
+					? [thumb(first.thumbnail, 1200)!, first.thumbnail]
+					: []
+	);
+	let missed = $state(0);
 	$effect(() => {
-		playback.now?.thumbnail; // re-arm when the track changes
-		artFailed = false;
+		void sources;
+		missed = 0;
 	});
 
+	/** Shortcuts under the title, in Android's colours. A new one is a row here. */
+	type Tile = { href: string; title: string; note: string; icon: IconSvgElement; colors: string };
+	const liked = $derived(library.items.find((i) => i.id === api.LIKED_MUSIC_ID));
+	const tiles = $derived<Tile[]>([
+		...(auth.account?.signedIn
+			? [
+					{
+						href: `/playlist/${api.LIKED_MUSIC_ID}`,
+						title: t('home.tile_liked'),
+						note: liked?.subtitle?.split('•').at(-1)?.trim() || t('home.tile_liked_note'),
+						icon: FavouriteIcon,
+						colors: '#FF5C8A, #B3205C'
+					}
+				]
+			: []),
+		{
+			href: '/downloads',
+			title: t('home.tile_downloads'),
+			note: t('home.tile_downloads_note'),
+			icon: Download04Icon,
+			colors: '#1FC9B0, #0B6E6E'
+		},
+		...(forYou.taste.length
+			? [
+					{
+						href: `/playlist/${api.ON_REPEAT_ID}`,
+						title: t('home.tile_top'),
+						note: t('home.tile_top_note'),
+						icon: ChampionIcon,
+						colors: '#FFB547, #B5620B'
+					}
+				]
+			: [])
+	]);
 </script>
 
 <header class="relative">
-	<!-- The canvas. It used to be clipped to the header with a rule under it, which boxed the greeting
-	     in a strip; now it runs on well past the header, under the mood chips and the first section,
-	     and fades into the page instead of ending at a line. -z-10 puts it under everything that
-	     follows, inside the stacking context home's wrapper opens (`isolate`), so it can never slip
-	     behind the window's own background.
-	     `art-wash` is on the canvas, not the image, so the wash and the gradients that fade it out
-	     rasterize into one layer. With the image promoted alone, WebKitGTK's animated wheel scroll
-	     put the two layers a pixel apart at some offsets, and a row of the raw wash flickered under
-	     the fade's last line (perf/navprobe.py --hold --wheel: 8 of 20 captures). -->
+	<!-- Under the chips and the first section, inside the stacking context home's wrapper opens
+	     (`isolate`). The fade is painted over the photo rather than masked out of it: a mask puts the
+	     picture on a layer of its own, which WebKitGTK re-rasterizes on every scroll frame. -->
 	<div
-		class="art-wash pointer-events-none absolute inset-x-0 top-0 -z-10 h-[30rem] overflow-hidden"
+		class="page-wash pointer-events-none absolute right-0 -z-10 h-[42rem] overflow-hidden"
+		style="top:calc(-1 * var(--home-top, 0px))"
 		aria-hidden="true"
 	>
-		{#if personal.home.backdrop && playback.now?.thumbnail && !artFailed}
-			<!-- 96px, not display size: blur-2xl is a 40px blur, so every detail above a handful of
-			     pixels is thrown away anyway. The old 1200px source decoded to 5.7 MiB for this, and
-			     re-decoded on every track change. -->
-			<img
-				src={thumb(playback.now.thumbnail, 96)}
-				alt=""
-				class="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-2xl"
-				onerror={() => (artFailed = true)}
-			/>
-		{:else}
-			<!-- Nothing playing, or the artwork switched off in Edit home: an accent wash keeps it a
-			     header rather than a bare greeting. Inline style so it can't be lost to a stale dev
-			     stylesheet, and it rides --primary so every preset theme gets its own. -->
+		{#if sources[missed]}
+			{#key sources[missed]}
+				<img
+					src={sources[missed]}
+					alt=""
+					class="absolute inset-0 h-full w-full object-cover object-[center_22%]"
+					draggable="false"
+					onerror={() => (missed += 1)}
+				/>
+			{/key}
 			<div
-				class="absolute inset-0 opacity-[0.2]"
-				style="background:radial-gradient(90% 75% at 10% 0%, var(--primary) 0%, transparent 70%)"
+				class="absolute inset-0 bg-gradient-to-b from-background/45 via-background/10 via-35% to-background"
 			></div>
+			<div
+				class="absolute inset-0 bg-gradient-to-r from-background/80 via-background/35 via-40% to-transparent to-65%"
+			></div>
+		{:else}
+			<!-- Inline so it can't be lost to a stale dev stylesheet; it rides --primary so every theme
+			     gets its own. -->
+			<div
+				class="absolute inset-0 opacity-[0.22]"
+				style="background:radial-gradient(90% 75% at 20% 0%, var(--primary) 0%, transparent 70%)"
+			></div>
+			<div class="absolute inset-0 bg-gradient-to-b from-transparent to-background"></div>
 		{/if}
-		<!-- Ends on the page's own background exactly at the canvas's bottom edge, so there is no seam. -->
-		<div
-			class="absolute inset-0 bg-gradient-to-b from-background/25 via-background/70 to-background"
-		></div>
-		<div
-			class="absolute inset-0 bg-gradient-to-r from-background/60 via-background/15 to-transparent"
-		></div>
 	</div>
 
-	<div class="flex items-center justify-between gap-6 px-6 pb-4 pt-10">
-		<div class="flex min-w-0 items-center gap-4">
-			{#if auth.account?.signedIn && auth.account.thumbnail}
-				<!-- max-width:none defeats Tailwind Preflight's `img{max-width:100%}`, which in a tight box
-				     clamps width to the content-box while height stays fixed → a vertical oval. Inline so
-				     it's immune to Preflight and to stale dev CSS. -->
-				<img
-					src={thumb(auth.account.thumbnail, 128)}
-					alt=""
-					style="width:3rem;height:3rem;max-width:none"
-					class="shrink-0 rounded-full object-cover shadow-md"
-				/>
-			{/if}
-			<h1 class="truncate font-heading text-4xl font-bold tracking-tight drop-shadow-sm">
-				{daypart}{auth.account?.name ? `, ${auth.account.name.split(' ')[0]}` : ''}
-			</h1>
+	<div class="px-6 pb-2 pt-5">
+		<p class="text-xs font-bold tracking-[0.16em]">AURA HI-RES</p>
+		<p class="mt-2 text-[15px] font-semibold uppercase">
+			{t(daypartKey)}{#if firstName},
+				<span class="text-primary">{firstName}</span>{/if}
+		</p>
+		<!-- The badge sits at the end of the title's block, over the picture. -->
+		<div class="flex max-w-3xl items-end gap-10">
+			<div class="min-w-0">
+				<h1
+					class="mt-2 max-w-[6em] text-balance font-heading text-6xl font-black leading-[0.98] tracking-[-0.04em] xl:text-[5rem]"
+				>
+					{t('home.today_title')}
+				</h1>
+				<div class="mt-4 flex h-9 items-center gap-3">
+					{#if lead}
+						<div class="flex shrink-0">
+							{#each faces as face, i (face)}
+								<img
+									src={thumb(face, 96)}
+									alt=""
+									draggable="false"
+									style="max-width:none;z-index:{3 - i}"
+									class="relative h-9 w-9 rounded-full border-2 border-background object-cover object-[center_20%] {i
+										? '-ml-3'
+										: ''}"
+								/>
+							{/each}
+						</div>
+						<p class="min-w-0 truncate text-base text-foreground/75">
+							{t('home.starts_with')}
+							<b class="font-semibold text-foreground">{lead}</b>
+						</p>
+					{/if}
+				</div>
+			</div>
+			<PlayBadge
+				label={t('a11y.play_item', { title: t('home.today_title') })}
+				disabled={!queued}
+				onclick={playToday}
+			/>
 		</div>
-		<div class="flex shrink-0 items-center gap-2">
-			<!-- History is the thing you reach for from the home page. -->
-			<button
-				onclick={() => goto('/history')}
-				title={t('nav.history')}
-				aria-label={t('nav.history')}
-				class="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-			>
-				<HugeiconsIcon icon={HistoryIcon} class="h-5 w-5" />
-			</button>
-			<form class="relative w-full max-w-xs" onsubmit={(e) => { e.preventDefault(); goSearch(); }}>
-				<HugeiconsIcon
-					icon={Search01Icon}
-					class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-				/>
-				<!-- The panel is wider than this field and hangs off its right edge: the rows carry
-				     artwork and two lines of text, which 20rem can't hold. -->
-				<SearchSuggest
-					bind:value={searchQuery}
-					placeholder={t('common.search')}
-					inputClass="rounded-full pl-9"
-					panelClass="right-0 w-[26rem]"
-				/>
-			</form>
-		</div>
+		{#if tiles.length}
+			<div class="mt-7 flex max-w-3xl flex-wrap gap-3">
+				{#each tiles as tile (tile.href)}
+					<a
+						href={tile.href}
+						class="flex w-52 items-center gap-3 rounded-2xl px-4 py-3 text-white transition-[filter] hover:brightness-110"
+						style="background:linear-gradient(135deg, {tile.colors})"
+					>
+						<HugeiconsIcon icon={tile.icon} class="h-5 w-5 shrink-0" />
+						<span class="min-w-0">
+							<span class="block truncate text-sm font-bold">{tile.title}</span>
+							<span class="block truncate text-xs text-white/85">{tile.note}</span>
+						</span>
+					</a>
+				{/each}
+				{#if forYou.taste.length}
+					<button
+						onclick={playTasteMix}
+						disabled={smartHome.mixing}
+						class="flex w-52 cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-left text-white transition-[filter] hover:brightness-110 disabled:cursor-default disabled:opacity-60"
+						style="background:linear-gradient(135deg, #9B6BFF, #5A2BB8)"
+					>
+						<HugeiconsIcon icon={ShuffleIcon} class="h-5 w-5 shrink-0" />
+						<span class="min-w-0">
+							<span class="block truncate text-sm font-bold">{t('home.smart.taste_mix')}</span>
+							<span class="block truncate text-xs text-white/85">{t('home.smart.taste_mix_note')}</span>
+						</span>
+					</button>
+				{/if}
+			</div>
+		{/if}
 	</div>
+	<div class="px-6 pb-4"><RequestTile /></div>
 </header>

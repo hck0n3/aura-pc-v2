@@ -894,9 +894,6 @@
 			"reset_all": ""
 		},
 		"link": {
-			"title": "",
-			"desc": "",
-			"open": "",
 			"invalid_link": ""
 		},
 		"new_playlist": {
@@ -1012,7 +1009,6 @@
 		"translation": "",
 		"translation_hint": "",
 		"about": {
-			"boidu": "",
 			"unison": "",
 			"lyricsplus": "",
 			"lrclib": "",

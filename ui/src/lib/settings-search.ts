@@ -13,9 +13,9 @@ export type SettingsTab =
 	| 'general'
 	| 'themes'
 	| 'playback'
-	| 'audio'
 	| 'hotkeys'
 	| 'scrobbling'
+	| 'devices'
 	| 'data'
 	| 'about';
 
@@ -37,12 +37,13 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	['general', null, [['settings.tabs.general', 'settings.tabs.general_hint']]],
 	['themes', null, [['settings.tabs.themes', 'settings.tabs.themes_hint']]],
 	['playback', null, [['settings.tabs.playback', 'settings.tabs.playback_hint']]],
-	['audio', null, [['settings.tabs.audio', 'settings.tabs.audio_hint']]],
 	['hotkeys', null, [['settings.tabs.hotkeys', 'settings.tabs.hotkeys_hint']]],
 	['scrobbling', null, [['settings.tabs.scrobbling', 'settings.tabs.scrobbling_hint']]],
+	['devices', null, [['settings.tabs.devices', 'settings.tabs.devices_hint']]],
 	['data', null, [['settings.tabs.data', 'settings.tabs.data_hint']]],
 	['about', null, [['settings.tabs.about', 'settings.tabs.about_hint']]],
 
+	['general', 'settings.sections.license', [['settings.general.license']]],
 	['general', 'settings.sections.language', [['settings.general.language', 'settings.general.language_hint']]],
 	['general', 'settings.sections.activity', [['player.history', 'settings.playback.play_history_hint']]],
 	[
@@ -101,8 +102,9 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.themes.classic_player', 'settings.themes.classic_player_hint'],
 			['settings.themes.cover_lyric', 'settings.themes.cover_lyric_hint'],
 			['settings.themes.cover_lyric_romanized', 'settings.themes.cover_lyric_romanized_hint'],
+			['settings.themes.player_album', 'settings.themes.player_album_hint'],
 			['settings.themes.open_player', 'settings.themes.open_player_hint'],
-			['settings.themes.empty_click_player', 'settings.themes.empty_click_player_hint'],
+			['settings.themes.click_outside_player', 'settings.themes.click_outside_player_hint'],
 			['settings.themes.tabbed_player', 'settings.themes.tabbed_player_hint'],
 			['settings.themes.artwork_background', 'settings.themes.artwork_background_hint'],
 			['settings.themes.theater_clock', 'settings.themes.theater_clock_hint'],
@@ -118,7 +120,9 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.audio_quality', 'settings.playback.audio_quality_hint'],
 			['settings.playback.normalize_volume', 'settings.playback.normalize_volume_hint'],
 			['settings.playback.autoplay', 'settings.playback.autoplay_hint'],
+			['hidden.focus.title', 'hidden.focus.desc'],
 			['settings.playback.crossfade', 'settings.playback.crossfade_hint'],
+			['settings.playback.dj', 'settings.playback.dj_hint', 'settings.playback.crossfade'],
 			['settings.playback.crossfade_duration', 'settings.playback.crossfade_duration_hint', 'settings.playback.crossfade'],
 			['settings.playback.prevent_duplicates', 'settings.playback.prevent_duplicates_hint'],
 			['settings.playback.auto_pause_other_audio', 'settings.playback.auto_pause_other_audio_hint'],
@@ -133,10 +137,12 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.music_videos', 'settings.playback.music_videos_hint'],
 			['settings.playback.videos_first', 'settings.playback.videos_first_hint', 'settings.playback.music_videos'],
 			['settings.playback.ambient_light', 'settings.playback.ambient_light_hint', 'settings.playback.music_videos'],
+			['settings.playback.sponsorblock', 'settings.playback.sponsorblock_hint'],
+			['settings.playback.animated_covers', 'settings.playback.animated_covers_hint'],
 			['settings.playback.hide_videos', 'settings.playback.hide_videos_hint']
 		]
 	],
-	['playback', 'settings.sections.blocked', [['settings.playback.blocked_artists', 'settings.playback.blocked_artists_hint']]],
+	['playback', 'hidden.title', [['hidden.title', 'hidden.desc']]],
 	[
 		'playback',
 		'settings.sections.lyrics',
@@ -156,7 +162,8 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			],
 			['settings.themes.lyrics_glow', 'settings.themes.lyrics_glow_hint', 'settings.themes.enhanced_lyrics'],
 			['settings.playback.lyrics_sources', 'settings.playback.lyrics_sources_hint'],
-			['settings.playback.lyrics_prefer_words', 'settings.playback.lyrics_prefer_words_hint']
+			['settings.playback.lyrics_prefer_words', 'settings.playback.lyrics_prefer_words_hint'],
+			['settings.playback.lyrics_whole_line', 'settings.playback.lyrics_whole_line_hint']
 		]
 	],
 	[
@@ -174,36 +181,21 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	['playback', 'settings.sections.advanced', [['settings.general.stream_clients']]],
 
 	['hotkeys', null, [['settings.hotkeys.enable', 'settings.hotkeys.description']]],
-
 	[
-		'audio',
-		'settings.audio.section_general',
-		[['settings.audio.enabled', 'settings.audio.enabled_hint'], ['settings.audio.preamp', 'settings.audio.preamp_hint'], ['settings.audio.device', 'settings.audio.device_hint']]
-	],
-	[
-		'audio',
-		'settings.audio.section_eq',
-		[['settings.audio.eq_mode', 'settings.audio.eq_mode_hint'], ['settings.audio.preset', 'settings.audio.preset_hint'], ['settings.audio.autoeq', 'settings.audio.autoeq_hint']]
-	],
-	[
-		'audio',
-		'settings.audio.section_processing',
+		'hotkeys',
+		'settings.hotkeys.section_library',
 		[
-			['settings.audio.loudness', 'settings.audio.loudness_hint'],
-			['settings.audio.bass', 'settings.audio.bass_hint'],
-			['settings.audio.width', 'settings.audio.width_hint'],
-			['settings.audio.exciter', 'settings.audio.exciter_hint'],
-			['settings.audio.tube', 'settings.audio.tube_hint'],
-			['settings.audio.dialogue', 'settings.audio.dialogue_hint'],
-			['settings.audio.mb_comp', 'settings.audio.mb_comp_hint'],
-			['settings.audio.spatial', 'settings.audio.spatial_hint'],
-			['settings.audio.crossfeed', 'settings.audio.crossfeed_hint']
+			[
+				'settings.hotkeys.target_playlist',
+				'settings.hotkeys.target_playlist_hint',
+				'settings.hotkeys.enable'
+			],
+			[
+				'settings.hotkeys.playlist_notify',
+				'settings.hotkeys.playlist_notify_hint',
+				'settings.hotkeys.enable'
+			]
 		]
-	],
-	[
-		'audio',
-		'settings.audio.section_mastering',
-		[['settings.audio.limiter', 'settings.audio.limiter_hint'], ['settings.audio.deesser', 'settings.audio.deesser_hint']]
 	],
 
 	[
@@ -213,6 +205,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			// The account cards have no title of their own; these read as one in a result.
 			['integrations.lastfm_scrobble_to', 'settings.scrobbling.account_disconnected'],
 			['settings.scrobbling.lb_token_placeholder', 'settings.scrobbling.lb_disconnected'],
+			['settings.scrobbling.lb_taste', 'settings.scrobbling.lb_taste_hint'],
 			['settings.scrobbling.enable', 'settings.scrobbling.enable_hint'],
 			['settings.scrobbling.now_playing', 'settings.scrobbling.now_playing_hint']
 		]
@@ -248,6 +241,46 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 	],
 
 	['data', 'settings.sections.network', [['settings.general.proxy', 'settings.general.proxy_hint']]],
+	[
+		'devices',
+		'settings.sections.devices',
+		[
+			['settings.devices.status'],
+			['settings.devices.auto', 'settings.devices.auto_hint'],
+			['settings.devices.handoff', 'settings.devices.handoff_hint'],
+			['settings.devices.library', 'settings.devices.library_hint'],
+			['settings.devices.name', 'settings.devices.name_hint']
+		]
+	],
+	[
+		'devices',
+		'settings.sections.pair_code',
+		[
+			['settings.devices.code', 'settings.devices.code_hint'],
+			['settings.devices.code_join', 'settings.devices.code_join_hint']
+		]
+	],
+
+	[
+		'data',
+		'settings.sections.backup',
+		[
+			['settings.backup.save', 'settings.backup.save_hint'],
+			['settings.backup.restore', 'settings.backup.restore_hint'],
+			['settings.backup.auto', 'settings.backup.auto_hint'],
+			['settings.backup.how_often', undefined, 'settings.backup.auto'],
+			['settings.backup.folder', 'settings.backup.folder_none', 'settings.backup.auto']
+		]
+	],
+	[
+		'data',
+		'settings.sections.downloads',
+		[
+			['downloads.settings.folder', 'downloads.settings.folder_hint'],
+			['downloads.settings.subfolders', 'downloads.settings.subfolders_hint'],
+			['downloads.settings.on_like', 'downloads.settings.on_like_hint']
+		]
+	],
 	[
 		'data',
 		'settings.sections.storage',

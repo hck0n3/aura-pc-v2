@@ -795,7 +795,7 @@
 			"zoom_in": "Zmadho pamjen",
 			"zoom_out": "Zvogëlo pamjen",
 			"reset_zoom": "Rivendos shkallëzimin",
-			"quit_app": "Dil nga Aura",
+			"quit_app": "Dil nga Aura Hi-Res",
 			"show_this_list": "Shfaq këtë listë"
 		},
 		"tempo_pitch": {
@@ -865,9 +865,6 @@
 			"reset_all": "Rivendos të gjitha"
 		},
 		"link": {
-			"title": "Hap lidhjen",
-			"desc": "Ngjit një lidhje të YouTube Music ose Spotify për një këngë, listë dëgjimi, album ose artist.",
-			"open": "Hap",
 			"invalid_link": "Kjo nuk është një lidhje e vlefshme e YouTube Music ose Spotify"
 		},
 		"new_playlist": {
@@ -981,7 +978,6 @@
 		"translation": "Përkthimi",
 		"translation_hint": "Shfaq përkthimin që disa burime shtojnë poshtë çdo rreshti",
 		"about": {
-			"boidu": "Baza e të dhënave Better Lyrics. Fjalë për fjalë, për këngë që dikush i ka kërkuar më parë.",
 			"lyricsplus": "Tekstet e Apple Music, fjalë për fjalë, me transliterimin zyrtar të Apple.",
 			"lrclib": "Bibliotekë e hapur e teksteve të sinkronizuara. Mbulimi më i gjerë.",
 			"youtube": "Tekstet vetjake të YouTube Music, kur janë të licencuara.",

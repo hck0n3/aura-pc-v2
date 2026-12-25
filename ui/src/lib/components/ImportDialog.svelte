@@ -1,5 +1,5 @@
 <script lang="ts">
-	// "Import from Spotify" (#375). The step on screen is read off the import itself, not kept here,
+	// "Import your music" (#375): Spotify, Deezer, Tidal and Amazon Music. The step on screen is read off the import itself, not kept here,
 	// so closing the dialog mid-import and coming back (from the sidebar, after a toast) lands on
 	// whatever the import is doing now. Closing never stops anything; Stop does.
 	import { untrack } from 'svelte';
@@ -11,12 +11,12 @@
 		CloudIcon,
 		ComputerIcon,
 		Copy01Icon,
-		FileImportIcon,
 		Link01Icon,
-		MusicNote01Icon,
 		PlayIcon,
 		Search01Icon,
+		Playlist02Icon as PlaylistIcon,
 		SpotifyIcon,
+		UserAccountIcon,
 		Tick02Icon
 	} from '@hugeicons/core-free-icons';
 	import { goto } from '$app/navigation';
@@ -24,14 +24,18 @@
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as Tabs from '$lib/components/ui/tabs';
 	import * as Popover from '$lib/components/ui/popover';
+	import * as Select from '$lib/components/ui/select';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import ExperimentalBadge from './ExperimentalBadge.svelte';
+	import CoverFallback from './CoverFallback.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import * as api from '$lib/api';
 	import { copyText } from '$lib/clipboard';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { parseYtLink } from '$lib/ytlink';
 	import { rowScroller } from '$lib/rows.svelte';
 	import { rowWindow } from '$lib/rows';
@@ -43,10 +47,35 @@
 		dismissImport,
 		imp,
 		importError,
+		readAccount,
 		readFile,
 		readLink,
 		startImport
 	} from '$lib/import.svelte';
+
+	// Amazon keeps a separate account per country, so the user says which is theirs. The countries it
+	// has no store of its own for sign in at the American one.
+	const AMAZON: Record<string, string> = {
+		US: 'com',
+		GB: 'co.uk',
+		DE: 'de',
+		AT: 'de',
+		FR: 'fr',
+		IT: 'it',
+		ES: 'es',
+		JP: 'co.jp',
+		CA: 'ca',
+		AU: 'com.au',
+		BR: 'com.br',
+		MX: 'com.mx',
+		IN: 'in',
+		AE: 'ae',
+		SA: 'sa',
+		EG: 'eg'
+	};
+	const AMAZON_STORES = [...new Set(Object.values(AMAZON))].map((tld) => `music.amazon.${tld}`);
+	const region = new Intl.Locale(navigator.language || 'en').region ?? '';
+	let store = $state(`music.amazon.${AMAZON[region] ?? 'com'}`);
 
 	const SPOTIFY_PRIVACY = 'https://www.spotify.com/account/privacy/';
 
@@ -55,7 +84,11 @@
 	const job = $derived(imp.snapshot && !imp.snapshot.update ? imp.snapshot : null);
 	const view = $derived(job ? job.phase : imp.preview ? 'pick' : 'source');
 	const listName = (l: { kind: api.ImportListKind; name: string }) =>
-		l.kind === 'liked' ? t('import.liked_songs') : l.name;
+		l.kind === 'liked'
+			? t('import.liked_songs')
+			: l.kind === 'albums'
+				? t('import.saved_albums')
+				: l.name;
 	const pct = (done: number, total: number) => (total ? Math.round((done / total) * 100) : 100);
 	const mmss = (ms?: number | null) => {
 		if (!ms) return '';
@@ -91,9 +124,11 @@
 	// --- pick ------------------------------------------------------------------------------------
 
 	let picked = $state<boolean[]>([]);
-	// Everything ticked whenever a new read lands.
+	// Everything ticked whenever a new read lands, but for the songs of every saved album: hundreds
+	// nobody chose one by one, at two seconds each.
 	$effect(() => {
-		picked = (imp.preview?.lists ?? []).map(() => true);
+		const lists = imp.preview?.lists ?? [];
+		picked = lists.map((l) => lists.length === 1 || l.kind !== 'albums');
 	});
 	const pickedIdx = $derived(picked.flatMap((p, i) => (p ? [i] : [])));
 	const pickedSongs = $derived(
@@ -204,7 +239,8 @@
 		if (!job) return;
 		const names: Record<number, string> = {};
 		job.lists.forEach((l, i) => {
-			if (l.kind === 'liked') names[i] = t('import.liked_songs_playlist');
+			if (l.kind === 'liked') names[i] = t('import.liked_from', { service: imp.from });
+			else if (l.kind === 'albums') names[i] = t('import.albums_from', { service: imp.from });
 		});
 		if (job.lists.length === 1 && name.trim()) names[0] = name.trim();
 		try {
@@ -269,11 +305,9 @@
 
 {#snippet art(url: string | null | undefined, cls: string)}
 	{#if url}
-		<img src={thumb(url, 96)} alt="" class="{cls} shrink-0 rounded-md object-cover" loading="lazy" />
+		<img src={thumb(url, 96)} alt="" onerror={coverMissed} class="{cls} shrink-0 rounded-md object-cover" loading="lazy" />
 	{:else}
-		<div class="{cls} flex shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-			<HugeiconsIcon icon={MusicNote01Icon} class="h-4 w-4" />
-		</div>
+		<div class="{cls} shrink-0 rounded-md"><CoverFallback /></div>
 	{/if}
 {/snippet}
 
@@ -301,7 +335,7 @@
 	>
 		<Dialog.Header>
 			<Dialog.Title class="flex items-center gap-2">
-				<HugeiconsIcon icon={SpotifyIcon} class="h-5 w-5 text-primary" />
+				<HugeiconsIcon icon={PlaylistIcon} class="h-5 w-5 text-primary" />
 				{#if view === 'matching'}{t('import.matching_title')}
 				{:else if view === 'review'}{t('import.review_title')}
 				{:else if view === 'creating'}{t('import.creating_title')}
@@ -333,7 +367,35 @@
 				</form>
 				<div class="flex flex-col gap-2 rounded-2xl border p-4">
 					<div class="flex items-center gap-2 text-sm font-medium">
-						<HugeiconsIcon icon={FileImportIcon} class="h-4 w-4 text-muted-foreground" />
+						<HugeiconsIcon icon={UserAccountIcon} class="h-4 w-4 text-muted-foreground" />
+						{t('import.account_title')}
+					</div>
+					<p class="text-xs text-muted-foreground">{t('import.account_desc')}</p>
+					<div class="flex flex-wrap items-center gap-2">
+						<Button size="sm" disabled={imp.reading} onclick={() => readAccount('tidal')}>Tidal</Button>
+						<Button size="sm" disabled={imp.reading} onclick={() => readAccount('amazon', store)}>
+							Amazon Music
+						</Button>
+						<Select.Root type="single" bind:value={store}>
+							<Select.Trigger size="sm" class="ml-auto" aria-label={t('import.amazon_store')}>
+								{store.replace('music.', '')}
+							</Select.Trigger>
+							<Select.Content>
+								{#each AMAZON_STORES as s (s)}
+									<Select.Item value={s}>{s.replace('music.', '')}</Select.Item>
+								{/each}
+							</Select.Content>
+						</Select.Root>
+					</div>
+					{#if imp.readingAt}
+						<p class="text-xs text-muted-foreground" aria-live="polite">
+							{t('import.reading_lists', { done: imp.readingAt.done, total: imp.readingAt.total })}
+						</p>
+					{/if}
+				</div>
+				<div class="flex flex-col gap-2 rounded-2xl border p-4">
+					<div class="flex items-center gap-2 text-sm font-medium">
+						<HugeiconsIcon icon={SpotifyIcon} class="h-4 w-4 text-muted-foreground" />
 						{t('import.data_title')}
 					</div>
 					<p class="text-xs text-muted-foreground">{t('import.data_desc')}</p>
@@ -360,7 +422,13 @@
 			{#if p.lists.length === 1}
 				{@const l = p.lists[0]}
 				<div class="flex items-center gap-4 rounded-2xl border p-4">
-					{@render art(l.cover, 'h-20 w-20')}
+					{#if l.kind === 'playlist'}
+						<div class="h-20 w-20 shrink-0 rounded-md">
+							<PlaylistCover item={{ id: l.name, thumbnail: l.cover }} px={80} />
+						</div>
+					{:else}
+						{@render art(l.cover, 'h-20 w-20')}
+					{/if}
 					<div class="min-w-0">
 						<div class="truncate text-lg font-semibold">{listName(l)}</div>
 						{#if l.owner}<div class="truncate text-sm text-muted-foreground">{t('import.by', { owner: l.owner })}</div>{/if}

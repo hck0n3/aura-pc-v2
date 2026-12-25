@@ -22,7 +22,7 @@
 		"albums": "Albums",
 		"artists": "Artistes",
 		"playlists": "Playlists",
-		"song_singular": "Titre",
+		"song_singular": "Chanson",
 		"album_singular": "Album",
 		"artist_singular": "Artiste",
 		"playlist_singular": "Playlist",
@@ -159,11 +159,17 @@
 		"skip_back": "Reculer de {seconds} secondes",
 		"skip_forward": "Avancer de {seconds} secondes",
 		"speed": "Vitesse de lecture",
-		"live": "En direct"
+		"live": "En direct",
+		"link_playing_on": "Lecture sur {name}",
+		"link_paused_on": "En pause sur {name}",
+		"link_continue_here": "Continuer ici",
+		"this_computer": "Cet ordinateur",
+		"shuffle_hint": "Ces morceaux dans un ordre aléatoire",
+		"karaoke": "Karaoké : supprimer les voix"
 	},
 	"home": {
 		"good_morning": "Bonjour",
-		"good_afternoon": "Bonjour",
+		"good_afternoon": "Bon après-midi",
 		"good_evening": "Bonsoir",
 		"good_night": "Bonne nuit",
 		"forgotten_favourites": "Favoris oubliés",
@@ -209,7 +215,8 @@
 			"new_releases": "Nouvelles sorties",
 			"mixed_for_you": "Mix pour vous",
 			"daily_discover": "Votre découverte du jour",
-			"music_videos": "Clips vidéo pour vous"
+			"music_videos": "Clips vidéo pour vous",
+			"listen_together": "Écouter ensemble"
 		},
 		"live_now": "En direct maintenant"
 	},
@@ -448,7 +455,22 @@
 			"lyrics_anim_strength": "Intensité de l'animation",
 			"lyrics_anim_strength_hint": "La distance parcourue par les mots pendant leur animation de chant.",
 			"lyrics_glow": "Intensité de la lueur",
-			"lyrics_glow_hint": "Intensité de la lueur douce sur les mots chantés."
+			"lyrics_glow_hint": "Intensité de la lueur douce sur les mots chantés.",
+			"cover_lyric": "Ligne de paroles sous la pochette",
+			"cover_lyric_hint": "Affiche la ligne chantée entre la pochette et le titre du morceau, pour les morceaux avec paroles synchronisées. Cliquer dessus ouvre les paroles. Nouvelle disposition uniquement.",
+			"cover_lyric_romanized": "Paroles romanisées sous la pochette",
+			"cover_lyric_romanized_hint": "La ligne de paroles sous la pochette affiche la romanisation au lieu de l'écriture originale, pour les morceaux qui en disposent. L'onglet paroles conserve son propre interrupteur Romanisées. Nouvelle disposition uniquement.",
+			"player_album": "Album et année sous le titre",
+			"player_album_hint": "Affiche l'album et l'année de sortie du morceau après les artistes. Cliquer sur l'album l'ouvre. Nouvelle disposition uniquement.",
+			"theater_clock": "Horloge en mode théâtre",
+			"theater_clock_hint": "Affiche l'heure dans un coin du mode théâtre, lorsqu'il occupe l'écran et que l'horloge système n'est pas visible.",
+			"theater_clock_side": "Coin de l'horloge",
+			"theater_clock_left": "En haut à gauche",
+			"theater_clock_right": "En haut à droite",
+			"theater_clock_format": "Format de l'horloge",
+			"theater_clock_format_auto": "Automatique",
+			"theater_clock_format_12": "12 heures",
+			"theater_clock_format_24": "24 heures"
 		},
 		"playback": {
 			"audio_quality": "Qualité audio",
@@ -500,12 +522,30 @@
 			"lyrics_use_source": "Utiliser {name}",
 			"lyrics_sources_none": "Toutes les sources sont désactivées : aucune parole ne sera trouvée.",
 			"videos_first": "Lire d'abord la vidéo",
-			"videos_first_hint": "Les titres d'album qui ont un clip vidéo démarrent en vidéo. Désactivez cette option pour commencer par le titre. Le sélecteur Titre/Vidéo dans la vue du lecteur permet de passer de l'un à l'autre dans les deux cas.",
+			"videos_first_hint": "Les morceaux d'album et de playlist qui disposent d'un clip musical démarrent avec la vidéo. Désactivez cette option pour démarrer avec le morceau. Le bouton Morceau/Vidéo dans la vue du lecteur permet de basculer entre les deux dans tous les cas.",
 			"lyrics_prefer_words": "Préférer les paroles mot à mot",
-			"lyrics_prefer_words_hint": "Les paroles mot à mot de n'importe quelle source l'emportent sur celles ligne par ligne d'une source située au-dessus. La première fois qu'un titre est lu, ses paroles peuvent mettre quelques secondes de plus à apparaître."
+			"lyrics_prefer_words_hint": "Les paroles mot à mot de n'importe quelle source l'emportent sur celles ligne par ligne d'une source située au-dessus. La première fois qu'un titre est lu, ses paroles peuvent mettre quelques secondes de plus à apparaître.",
+			"auto_pause_other_audio": "Mettre en pause lorsque d'autres applications lisent un média",
+			"auto_pause_other_audio_hint": "Met en pause lorsqu'une autre application, comme un onglet de navigateur ou un lecteur vidéo, lit un média, et reprend lorsqu'elle s'arrête. Les sons de notification et les jeux ne comptent pas.",
+			"lyrics_whole_line": "Mettre en surbrillance des lignes entières",
+			"lyrics_whole_line_hint": "La ligne entière s'illumine au fur et à mesure qu'elle est chantée, au lieu de chaque mot l'un après l'autre."
 		},
 		"data": {
-			"clear_cache_button": "Vider le cache maintenant"
+			"clear_cache_button": "Vider le cache",
+			"used": "Espace utilisé",
+			"used_hint": "Tout ce que Aura conserve sur cet ordinateur.",
+			"library": "Bibliothèque et paramètres",
+			"library_hint": "Vos paramètres, historique d'écoute, paroles enregistrées et bibliothèque musicale locale.",
+			"audio": "Cache audio",
+			"audio_hint": "L'audio conservé pendant la lecture des morceaux, et les liens enregistrés pour les démarrer plus vite. Le vider peut aussi corriger les morceaux qui cessent de charger.",
+			"karaoke": "Versions karaoké",
+			"models": "Modèles de karaoké",
+			"models_hint": "Les modèles de suppression des voix que vous avez téléchargés, et le moteur qui les exécute.",
+			"manage": "Gérer",
+			"web": "Images et cache web",
+			"web_hint": "Illustrations et autres fichiers chargés par la fenêtre de l'application, conservés par le moteur web de votre système.",
+			"other": "Autre",
+			"other_hint": "Journaux, illustrations issues de vos fichiers locaux et petits fichiers dont Aura a besoin pour lire les morceaux."
 		},
 		"about": {
 			"description": "Un lecteur de musique de bureau élégant, rapide et léger, propulsé par Tauri et Svelte.",
@@ -520,7 +560,7 @@
 			"copy": "Copier",
 			"diagnostics": "Copier les informations de diagnostic",
 			"diagnostics_hint": "Votre version, les informations système et la fin du journal de l'application, prêts à être collés dans un rapport de bug. Les cookies, jetons, liens signés, chemins de fichiers et adresses IP sont masqués préalablement.",
-			"diagnostics_copied": "Copié dans le presse-papiers",
+			"diagnostics_copied": "Copié",
 			"diagnostics_save": "Enregistrer les diagnostics dans un fichier",
 			"diagnostics_save_hint": "Les mêmes informations au format .txt, prêtes à être glissées dans un ticket au lieu d'un copier-coller.",
 			"diagnostics_saved": "Enregistré avec succès",
@@ -541,7 +581,7 @@
 			"off": "Désactivé",
 			"rebind": "Modifier",
 			"recording": "Maintenez une touche de modification et appuyez sur une touche…",
-			"wayland_hint": "Peut ne pas fonctionner sous GNOME (Wayland).",
+			"wayland_hint": "Sous Wayland, ceux-ci ne fonctionnent que lorsque Aura a le focus. Pour en utiliser un n'importe où, copiez sa commande et associez-lui une touche dans les paramètres de votre environnement de bureau.",
 			"clear": "Effacer le raccourci",
 			"reset": "Rétablir les valeurs par défaut",
 			"conflict": "Ce raccourci est déjà attribué à « {action} »",
@@ -566,11 +606,22 @@
 			"action_seek_backward": "Reculer",
 			"action_seek_backward_hint": "Reculer de 10 secondes dans le morceau.",
 			"action_toggle_shuffle": "Basculer la lecture aléatoire",
-			"action_toggle_shuffle_hint": "Activer ou désactiver la lecture aléatoire pour la file d'attente.",
+			"action_toggle_shuffle_hint": "Faire passer la file d'attente entre lecture aléatoire, lecture aléatoire dynamique et désactivée.",
 			"action_toggle_repeat": "Changer le mode de répétition",
 			"action_toggle_repeat_hint": "Alterner entre les modes de répétition : désactivé, tout, un seul.",
 			"action_show_app": "Afficher l'application",
-			"action_show_app_hint": "Amener la fenêtre de Aura au premier plan."
+			"action_show_app_hint": "Amener la fenêtre de Aura au premier plan.",
+			"hyprland_hint": "Sous Hyprland, ceux-ci ne fonctionnent que lorsque Aura a le focus. Pour en utiliser un n'importe où, copiez sa ligne dans hyprland.lua.",
+			"copy_command": "Copier la commande",
+			"copied": "Copié",
+			"section_library": "Bibliothèque",
+			"action_toggle_playlist": "Ajouter / retirer de la playlist",
+			"action_toggle_playlist_hint": "Ajouter le morceau en cours de lecture à la playlist cible, ou appuyer à nouveau pour le retirer.",
+			"target_playlist": "Playlist cible",
+			"target_playlist_hint": "Playlist utilisée par le raccourci d'ajout / de retrait.",
+			"target_playlist_none": "Aucune",
+			"playlist_notify": "Afficher une notification",
+			"playlist_notify_hint": "Afficher une notification sur le bureau lorsqu'un morceau est ajouté ou retiré."
 		},
 		"scrobbling": {
 			"account_disconnected": "Connectez votre compte Last.fm pour scrobbler ce que vous écoutez.",
@@ -653,9 +704,18 @@
 			"lb_problem_email": "Vérifiez votre mail de MetaBrainz pour que ListenBrainz accepte vos écoutes.",
 			"lb_problem_rejected": "ListenBrainz n'accepte plus ce token. Reconnectez-vous avec un nouveau token.",
 			"lb_verify_email": "Vérifier votre email",
+			"lb_custom_instance": "Instance ListenBrainz personnalisée",
+			"lb_url_label": "Adresse de l'API de l'instance",
 			"preview": "Aperçu",
 			"preview_live": "En cours de lecture",
 			"preview_sample": "Morceau d'exemple"
+		},
+		"search": {
+			"placeholder": "Rechercher dans les paramètres",
+			"hint": "Entrée ouvre le premier résultat, Échap efface la recherche.",
+			"empty": "Aucun paramètre ne correspond à « {query} »",
+			"empty_hint": "Essayez un mot plus court, ou un mot tiré de la description d'un paramètre.",
+			"shown_when": "Affiché lorsque « {setting} » est activé"
 		}
 	},
 	"dialogs": {
@@ -675,7 +735,14 @@
 			"artwork_note": "L'image est appliquée immédiatement ici et téléversée sur YouTube Music en arrière-plan. Une image carrée au format JPEG ou PNG est idéale.",
 			"pick_artwork": "Choisir l'image de la playlist",
 			"image_filter": "Images",
-			"local_artwork_note": "L'image reste stockée sur cet ordinateur. Une image carrée au format JPEG ou PNG est idéale."
+			"local_artwork_note": "L'image reste stockée sur cet ordinateur. Une image carrée au format JPEG ou PNG est idéale.",
+			"public_unlisted": "Seules les personnes disposant du lien peuvent voir cette playlist.",
+			"collaborate": "Collaborer",
+			"collaborate_on": "Les personnes disposant du lien d'invitation peuvent ajouter des morceaux à cette playlist.",
+			"collaborate_off": "Autoriser d'autres personnes à ajouter des morceaux avec un lien d'invitation.",
+			"collaborate_private_note": "D'autres personnes peuvent ajouter des morceaux avec un lien d'invitation. Activer cette option rend la playlist non répertoriée.",
+			"get_invite_link": "Obtenir le lien d'invitation",
+			"invite_link": "Lien d'invitation"
 		},
 		"share": {
 			"title": "Partager",
@@ -707,7 +774,8 @@
 			"reset_zoom": "Réinitialiser le zoom",
 			"show_this_list": "Afficher cette liste",
 			"refresh_page": "Actualiser la page",
-			"quit_app": "Quitter Aura"
+			"quit_app": "Quitter Aura Hi-Res",
+			"like_song": "Aimer ou ne plus aimer le morceau"
 		},
 		"tempo_pitch": {
 			"title": "Tempo, tonalité et réverbération",
@@ -717,7 +785,7 @@
 			"presets": "Préréglages",
 			"builtin": {
 				"nightcore": "Nightcore",
-				"practice": "Entraînement",
+				"practice": "Pratique",
 				"hall": "Salle de concert",
 				"original": "Original",
 				"slowed": "Slowed + reverb"
@@ -776,9 +844,6 @@
 			"normal": "Normal"
 		},
 		"link": {
-			"title": "Ouvrir un lien",
-			"desc": "Collez un lien YouTube Music ou Spotify vers un morceau, une playlist, un album ou un artiste.",
-			"open": "Ouvrir",
 			"invalid_link": "Ce lien n'est pas un lien YouTube Music ou Spotify valide"
 		},
 		"new_playlist": {
@@ -789,6 +854,15 @@
 			"device_desc": "Aucun compte requis, les données restent sur cet ordinateur",
 			"device_only": "Enregistré uniquement sur cet ordinateur, aucun compte n'est nécessaire. Connectez-vous pour créer des playlists sur YouTube Music.",
 			"local_files": "Les fichiers de votre ordinateur ne peuvent être ajoutés qu'à des playlists locales sur cet appareil."
+		},
+		"collab_invite": {
+			"desc": "Vous avez été invité à collaborer sur cette playlist. Rejoindre vous permet d'ajouter des morceaux et l'enregistre dans votre bibliothèque.",
+			"fallback_title": "Playlist collaborative",
+			"loading": "Chargement des détails de la playlist…",
+			"sign_in_required": "Connectez-vous à votre compte YouTube Music pour rejoindre cette playlist en tant que collaborateur.",
+			"view_only": "Afficher",
+			"join": "Rejoindre et collaborer",
+			"joining": "Connexion en cours…"
 		}
 	},
 	"integrations": {
@@ -846,7 +920,8 @@
 		"show_video": "Afficher la vidéo",
 		"zoom": "Échelle de l'interface",
 		"close_comments": "Fermer les commentaires",
-		"share_start_time": "Point de départ"
+		"share_start_time": "Point de départ",
+		"collaborate_playlist": "Collaborer sur la playlist"
 	},
 	"lyrics": {
 		"title": "Paroles",
@@ -889,20 +964,23 @@
 		"translation": "Traduction",
 		"translation_hint": "Afficher la traduction sous chaque ligne si la source la propose",
 		"about": {
-			"boidu": "Base de données Better Lyrics. Paroles mot à mot pour les titres déjà consultés par la communauté.",
 			"lyricsplus": "Paroles Apple Music, mot à mot, avec la romanisation officielle Apple.",
 			"lrclib": "Bibliothèque libre et ouverte de paroles synchronisées. Offre la plus large couverture.",
 			"youtube": "Paroles officielles intégrées à YouTube Music sous licence.",
 			"netease": "Vaste catalogue chinois. Propose des traductions chinoises sous de nombreux morceaux.",
 			"qq": "Catalogue chinois de référence pour la Mandopop et la Cantopop.",
 			"kugou": "Catalogue chinois idéal pour les morceaux rares.",
-			"unison": "Paroles de la communauté Better Lyrics, en majorité mot à mot, synchronisées sur la vidéo exacte."
+			"unison": "Paroles de la communauté Better Lyrics, en majorité mot à mot, synchronisées sur la vidéo exacte.",
+			"lrcred": "Paroles synchronisées par piste, mot à mot lorsqu'elles sont disponibles."
 		},
 		"text_size": "Taille de police",
 		"text_size_hint": "Agrandir ou réduire les paroles",
 		"text_size_larger": "Police plus grande",
 		"text_size_smaller": "Police plus petite",
-		"unison_rate": "Évaluez ces paroles sur Unison"
+		"unison_rate": "Évaluez ces paroles sur Unison",
+		"lrcred_view": "Paroles de Lrc.Red",
+		"rate": "Ces paroles sont-elles bonnes ?",
+		"rate_hint": "Privé, aucune connexion requise."
 	},
 	"queue": {
 		"title": "File d'attente"
@@ -993,7 +1071,14 @@
 		"comment_write_unconfirmed": "Impossible de vérifier si votre commentaire a été publié. Vérifiez avant de le renvoyer.",
 		"comment_posted": "Publié. Cela s'affiche la prochaine fois que vous chargez les commentaires.",
 		"comment_delete_failed": "Impossible de supprimer. Vérifiez votre connexion et réessayez.",
-		"comment_gone": "Ce commentaire n'existe plus."
+		"comment_gone": "Ce commentaire n'existe plus.",
+		"collab_disabled": "Collaboration désactivée",
+		"collab_refused": "YouTube Music n'a pas fourni de lien d'invitation pour cette playlist.",
+		"collab_left_unlisted": "La collaboration n'a pas pu être activée, et la playlist est désormais non répertoriée au lieu de privée.",
+		"collab_joined": "Playlist collaborative rejointe",
+		"collab_already_joined": "Vous êtes déjà collaborateur sur cette playlist.",
+		"collab_invite_invalid": "Ce lien d'invitation ne fonctionne plus. Le propriétaire a peut-être désactivé la collaboration.",
+		"playlist_not_editable": "Seul le propriétaire de {playlist} peut y ajouter des morceaux."
 	},
 	"history": {
 		"title": "Historique",
@@ -1132,7 +1217,7 @@
 		"pinned": "Épinglé",
 		"hearted": "Aimé par l'auteur",
 		"verified": "Vérifié",
-		"creator": "Auteur",
+		"creator": "Créateur",
 		"artist": "Artiste",
 		"show_more": "Afficher plus",
 		"show_less": "Afficher moins",
@@ -1142,7 +1227,7 @@
 		"dislike": "Je n'aime pas",
 		"remove_dislike": "Retirer \"je n'aime pas\"",
 		"reload_needed": "Ces commentaires ne sont plus à jour. Actualisez-les pour continuer.",
-		"reload": "Actualiser",
+		"reload": "Recharger",
 		"composer_label": "Écrire un commentaire",
 		"add_placeholder": "Ajouter un commentaire...",
 		"reply_placeholder": "Ajouter une réponse...",
@@ -1255,7 +1340,7 @@
 		"from_spotify": "Depuis Spotify",
 		"update": "Mettre à jour",
 		"updating": "Mise à jour en cours…",
-		"update_tooltip": "Ajoutez ce qu'il y a de nouveau dans la playlist et retirez ce qui a été retiré",
+		"update_tooltip": "Ajoutez les nouveautés de la playlist Spotify, retirez ce qui en est parti et suivez son ordre",
 		"update_done": "Mis à jour depuis Spotify : {added} ajoutés, {removed} retirés",
 		"update_none": "Déjà à jour avec Spotify",
 		"nudge_title": "Vous venez de Spotify ?",
@@ -1273,7 +1358,10 @@
 			"gone": "Cette importation n'est plus ouverte.",
 			"not_found": "Impossible de le trouver sur YouTube Music.",
 			"cooldown": "YouTube Music a demandé à Aura de ralentir, donc les importations seront mises en pause jusqu'à {time}. Tout le progrès a été sauvegardé."
-		}
+		},
+		"keep_updated": "Maintenir à jour avec Spotify",
+		"keep_updated_desc": "Aura vérifie la playlist Spotify au démarrage et toutes les quelques heures, puis ajoute, supprime et réorganise les morceaux pour correspondre.",
+		"auto_update_done": "{name} mis à jour depuis Spotify : {added} ajouté(s), {removed} retiré(s)"
 	},
 	"karaoke": {
 		"consent": {
@@ -1355,7 +1443,58 @@
 			"model_light_desc": "Le plus rapide, mais peut laisser un peu de voix. Suit la lecture en temps réel sur un processeur.",
 			"model_balanced": "Équilibré",
 			"model_balanced_desc": "Presque aussi net que Meilleur, et plus rapide. Suit la lecture en temps réel sur un processeur rapide.",
-			"model_best": "Meilleur"
-		}
+			"model_best": "Meilleur",
+			"model_best_desc": "Bonne qualité, mais lente. Sur un processeur, il ne peut pas tenir en lecture arrière, parce que c'est designé pour une carte graphique.",
+			"model_installed": "Installé ({size})",
+			"model_missing": "Non installé",
+			"cache_limit": "Limite de taille du cache",
+			"cache_limit_desc": "Les versions karaoké préparées sont mises en cache sur le disque. Les plus anciennes sont supprimées lorsque la limite est dépassée.",
+			"cache_custom": "Personnalisée ({n} Mo)",
+			"cache_used": "Cache utilisé",
+			"cache_used_desc": "Espace occupé par les versions karaoké préparées.",
+			"clear": "Vider le cache",
+			"clear_confirm": "Cliquez à nouveau pour confirmer",
+			"cleared": "Cache vidé",
+			"delete": "Supprimer le modèle",
+			"delete_confirm": "Cliquez à nouveau pour confirmer",
+			"deleted": "Modèle supprimé",
+			"delete_in_use": "Impossible de supprimer le modèle actif lorsque le karaoké est activé",
+			"delete_failed": "Échec de la suppression du modèle",
+			"status": "État",
+			"status_desc": "Où s'exécute le karaoké, ou pourquoi il est indisponible.",
+			"device": "Processeur",
+			"device_desc": "Matériel sur lequel s'exécute le modèle de karaoké. Auto utilise une carte graphique lorsqu'elle a assez de mémoire, et le processeur sinon.",
+			"device_desc_opt_in": "Matériel sur lequel s'exécute le modèle de karaoké. Une carte graphique est souvent plus rapide, et si elle ne peut pas être utilisée, le karaoké revient au processeur.",
+			"device_auto": "Auto",
+			"device_cpu": "Processeur",
+			"device_gpu": "Carte graphique",
+			"device_failed": "Impossible de modifier le réglage du processeur.",
+			"processor_gpu": "Exécution sur la carte graphique",
+			"processor_cpu": "Exécution sur le processeur",
+			"not_started": "Pas encore utilisé durant cette session",
+			"get_vc_redist": "Télécharger depuis Microsoft",
+			"credit": "Crédit du modèle"
+		},
+		"lyrics_hint": "Paroles. Le karaoké est activé, et son interrupteur se trouve en bas des paroles."
+	},
+	"recap": {
+		"close": "Fermer la Rétrospective",
+		"go_to": "Diapositive {n}",
+		"sound_on": "Lire la bande-son",
+		"sound_off": "Couper la bande-son",
+		"volume": "Volume de la bande-son",
+		"guess_kicker": "Petite question",
+		"guess_title": "Quel était votre morceau de l'année ?",
+		"guess_right": "En plein dans le mille. Vous vous connaissez bien.",
+		"guess_wrong": "Pas tout à fait ! C'était celui-ci.",
+		"guess_reveal": "Voir",
+		"song_grid": "Jour après jour",
+		"song_days": "Écouté pendant {days}",
+		"song_streak": "{days} d'affilée à son apogée",
+		"again": "Revoir"
+	},
+	"recovery": {
+		"crashed": "La fenêtre de Aura a cessé de répondre et a été rechargée. Votre musique a continué d'être lue.",
+		"unresponsive": "La fenêtre de Aura a cessé de répondre et a été rechargée. Votre musique a continué d'être lue."
 	}
 }

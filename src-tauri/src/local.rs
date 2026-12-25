@@ -5,7 +5,7 @@
 //! intercepted before anything YouTube-shaped runs: `AppState::resolve` for playback,
 //! `commands::get_album` for the album page. So queueing, gapless, shuffle, media keys, Shortcuts,
 //! and drag-and-drop work on local music without knowing it exists — and work offline, because
-//! nothing on this path touches the network.
+//! nothing on this path touches the network. What the web adds to it is in `local_web.rs`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -33,6 +33,8 @@ const SCAN_VERSION_SETTING: &str = "local_scan_version";
 
 /// Extensions we pick up. Playback itself is mpv, which decodes far more than this — the list is
 /// only about what a music folder plausibly holds, so a scan doesn't try to probe every stray file.
+/// The system offers Aura for the same ones: installer-hooks.nsh, tauri.linux.conf.json and
+/// tauri.macos.conf.json (`every_system_offers_the_formats_we_play` compares them).
 const AUDIO_EXT: [&str; 15] = [
     "mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape",
     "wv", "mka",
@@ -51,6 +53,14 @@ const MAX_DEPTH: usize = 10;
 
 pub fn is_local_song(video_id: &str) -> bool {
     video_id.starts_with(SONG_PREFIX)
+}
+
+/// Whether YouTube knows nothing of this id: a file on this computer, a radio station on air, or a
+/// podcast episode.
+pub fn off_youtube(video_id: &str) -> bool {
+    is_local_song(video_id)
+        || crate::discover::live_radio::is_station(video_id)
+        || crate::podcast::is_url_id(video_id)
 }
 
 /// The file behind a local videoId, or `None` when this isn't one.
@@ -119,10 +129,15 @@ pub fn scan(db: &Db, covers_dir: &Path) -> LocalLibrary {
     let mut found: HashSet<String> = HashSet::new();
     let mut fresh: Vec<LocalTrack> = Vec::new();
 
+    // A download in the folders of two playlists is one song.
+    let copies = db.download_copies();
     let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
     for folder in folders(db) {
         walk(Path::new(&folder), 0, &mut seen_dirs, &mut |file| {
             let path = file.to_string_lossy().to_string();
+            if copies.contains(&path) {
+                return;
+            }
             let mtime = mtime_of(file);
             found.insert(path.clone());
             if !reparse && known.get(&path) == Some(&mtime) {
@@ -151,13 +166,15 @@ pub fn scan(db: &Db, covers_dir: &Path) -> LocalLibrary {
     let mut removed: Vec<String> = gone.into_iter().map(|p| format!("{SONG_PREFIX}{p}")).collect();
     removed.extend(before.difference(&after).cloned());
 
-    LocalLibrary {
+    let mut lib = LocalLibrary {
         folders: folders(db),
         albums: albums_of(&tracks),
         artists: artists_of(&tracks),
         songs: songs_of(&tracks),
         removed,
-    }
+    };
+    crate::local_web::link_library(db, &mut lib);
+    lib
 }
 
 /// Recurse into `dir`, calling `on_file` for every audio file. Errors (permissions, a folder that
@@ -185,14 +202,14 @@ fn walk(dir: &Path, depth: usize, seen: &mut HashSet<PathBuf>, on_file: &mut imp
     }
 }
 
-fn is_audio(path: &Path) -> bool {
+pub(crate) fn is_audio(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| AUDIO_EXT.contains(&e.to_ascii_lowercase().as_str()))
         .unwrap_or(false)
 }
 
-fn mtime_of(path: &Path) -> i64 {
+pub(crate) fn mtime_of(path: &Path) -> i64 {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
@@ -205,11 +222,22 @@ fn mtime_of(path: &Path) -> i64 {
 /// lofty can't parse at all is still listed from its filename — mpv plays far more formats than
 /// any tag reader understands, and a track that silently never appears is worse than one with a
 /// thin label.
-fn read_track(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> LocalTrack {
+pub(crate) fn read_track(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> LocalTrack {
     let tagged = lofty::probe::Probe::open(file).ok().and_then(|p| p.read().ok());
-    let duration_secs =
-        tagged.as_ref().map(|t| t.properties().duration().as_secs() as i64).unwrap_or(0);
-    let tag = tagged.as_ref().and_then(|t| t.primary_tag().or_else(|| t.first_tag()));
+    track_of(tagged.as_ref(), file, path, mtime, covers_dir)
+}
+
+/// The library's row for a file from whatever could be read of it. `path` is what identifies it,
+/// which for a file in a cloud (cloud/index.rs) is not where `file` says it is.
+pub(crate) fn track_of(
+    tagged: Option<&lofty::file::TaggedFile>,
+    file: &Path,
+    path: &str,
+    mtime: i64,
+    covers_dir: &Path,
+) -> LocalTrack {
+    let duration_secs = tagged.map(|t| t.properties().duration().as_secs() as i64).unwrap_or(0);
+    let tag = tagged.and_then(|t| t.primary_tag().or_else(|| t.first_tag()));
     let str_tag = |get: fn(&lofty::tag::Tag) -> Option<std::borrow::Cow<'_, str>>| {
         tag.and_then(get).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
     };
@@ -295,12 +323,27 @@ fn split_filename(stem: &str) -> (Option<String>, String) {
     }
 }
 
+/// The cloud's music in the shape of the Local tab's (cloud/mod.rs). Nothing is scanned for it.
+pub fn cloud_library(db: &Db) -> LocalLibrary {
+    let tracks = db.cloud_tracks(None);
+    let mut lib = LocalLibrary {
+        albums: albums_of(&tracks),
+        artists: artists_of(&tracks),
+        songs: songs_of(&tracks),
+        ..Default::default()
+    };
+    crate::local_web::link_library(db, &mut lib);
+    lib
+}
+
 /// Forget a single file the moment it turns out to be gone (a play attempt found nothing there).
 /// Returns the ids the UI might still be showing: the song, plus its album when that was the last
 /// track left in it. Same shape as a scan's `removed`, so both feed one prune on the UI side.
 pub fn forget_missing(db: &Db, path: &str) -> Vec<String> {
-    let all = db.local_tracks(None);
+    let mut all = db.local_tracks(None);
+    all.extend(db.cloud_tracks(None));
     db.delete_local_tracks(&[path.to_owned()]);
+    db.delete_cloud_tracks(&[path.to_owned()]);
     let mut ids = vec![format!("{SONG_PREFIX}{path}")];
     let Some(gone) = all.iter().find(|t| t.path == path) else { return ids };
     let others: Vec<&LocalTrack> = all.iter().filter(|t| t.path != path).collect();
@@ -564,7 +607,8 @@ fn album_artist(tracks: &[&LocalTrack]) -> String {
 
 /// The album page for a local album, in the same shape the YouTube one uses so the route is shared.
 pub fn album_page(db: &Db, album_key: &str) -> AlbumPage {
-    let tracks = db.local_tracks(Some(album_key));
+    let mut tracks = db.local_tracks(Some(album_key));
+    tracks.extend(db.cloud_tracks(Some(album_key)));
     let title = tracks.first().map(|t| t.album.clone());
     let artist = (!tracks.is_empty()).then(|| album_artist(&tracks.iter().collect::<Vec<_>>()));
     page_of(title, artist, &tracks)
@@ -574,13 +618,21 @@ pub fn album_page(db: &Db, album_key: &str) -> AlbumPage {
 /// order). It renders through the *album* route, because a file on disk has no YouTube channel
 /// behind it — nothing the real artist page offers (subscribe, radio, related) applies.
 pub fn artist_page(db: &Db, name: &str) -> AlbumPage {
-    let tracks: Vec<LocalTrack> =
-        db.local_tracks(None).into_iter().filter(|t| primary_artist(&t.artist) == name).collect();
+    let tracks: Vec<LocalTrack> = db
+        .local_tracks(None)
+        .into_iter()
+        .chain(db.cloud_tracks(None))
+        .filter(|t| primary_artist(&t.artist) == name)
+        .collect();
     page_of(Some(name.to_owned()), None, &tracks)
 }
 
 /// The shared body of both: a title, a track list, and nothing YouTube-shaped.
-fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack]) -> AlbumPage {
+pub(crate) fn page_of(
+    title: Option<String>,
+    artist: Option<String>,
+    tracks: &[LocalTrack],
+) -> AlbumPage {
     let total: i64 = tracks.iter().map(|t| t.duration_secs).sum();
     AlbumPage {
         title,
@@ -588,13 +640,12 @@ fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack])
         artist_id: None,
         artist_runs: Vec::new(),
         artist_thumbnail: None,
-        subtitle: Some("On this device".into()),
-        second_subtitle: Some(format!(
-            "{} song{} • {}",
-            tracks.len(),
-            if tracks.len() == 1 { "" } else { "s" },
-            fmt_duration(total)
-        )),
+        subtitle: Some(if tracks.iter().all(|t| t.path.starts_with(crate::cloud::SCHEME)) {
+            "In your cloud".into()
+        } else {
+            "On this device".into()
+        }),
+        second_subtitle: Some(songs_line(tracks.len(), total)),
         description: None,
         thumbnail: tracks.iter().find_map(|t| t.cover.clone()),
         items: songs_of(&tracks),
@@ -605,7 +656,15 @@ fn page_of(title: Option<String>, artist: Option<String>, tracks: &[LocalTrack])
         playlist_id: None,
         in_library: false,
         sections: Vec::new(),
+        moved_to: None,
+        web_id: None,
+        own: tracks.iter().map(|t| format!("{SONG_PREFIX}{}", t.path)).collect(),
     }
+}
+
+/// "5 songs • 17:05", worded by the UI.
+pub(crate) fn songs_line(count: usize, secs: i64) -> String {
+    format!("{count} song{} • {}", if count == 1 { "" } else { "s" }, fmt_duration(secs))
 }
 
 /// Seconds → "3:47" / "1:08:20".
@@ -625,9 +684,19 @@ pub fn playback_data(video_id: &str, path: &str) -> Result<crate::orchestrator::
     if !Path::new(path).is_file() {
         return Err(());
     }
-    Ok(crate::orchestrator::PlaybackData {
+    Ok(playback_of(video_id, path.to_owned(), "local"))
+}
+
+/// The same for the user's own file wherever it is read from: `url` is a path here, an address of
+/// the audio proxy for a cloud song.
+pub(crate) fn playback_of(
+    video_id: &str,
+    url: String,
+    source: &str,
+) -> crate::orchestrator::PlaybackData {
+    crate::orchestrator::PlaybackData {
         video_id: video_id.to_owned(),
-        stream_url: path.to_owned(),
+        stream_url: url,
         itag: 0,
         headers: HashMap::new(),
         // Never expires, and never enters the URL cache (see `AppState::resolve`).
@@ -643,8 +712,8 @@ pub fn playback_data(video_id: &str, path: &str) -> Result<crate::orchestrator::
         is_episode: None,
         live: false,
         thumbnail: None,
-        stream_client: "local".to_owned(),
-    })
+        stream_client: source.to_owned(),
+    }
 }
 
 /// Let the webview fetch exactly the artwork we hand it, and nothing else.
@@ -686,8 +755,7 @@ pub fn allow_music_paths(app: &tauri::AppHandle, db: &Db) {
 /// The covers directory, alongside the SQLite file (not inside the audio cache — "Clear caches"
 /// must not wipe artwork that only a full re-tag would regenerate).
 pub fn covers_dir(app: &tauri::AppHandle) -> PathBuf {
-    use tauri::Manager;
-    app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir()).join("covers")
+    crate::guest::app_dir(app).unwrap_or_else(std::env::temp_dir).join("covers")
 }
 
 #[cfg(test)]
@@ -1015,6 +1083,25 @@ mod tests {
         tag.insert_text(ItemKey::DiscNumber, "A".into());
         assert_eq!(number(Some(&tag), &ItemKey::DiscNumber), 0, "junk reads as no disc");
         assert_eq!(number(None, &ItemKey::DiscNumber), 0);
+    }
+
+    #[test]
+    fn every_system_offers_the_formats_we_play() {
+        let nsh = include_str!("../installer-hooks.nsh");
+        let listed: Vec<&str> = nsh
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("!insertmacro ${action} \""))
+            .map(|l| l.trim_end_matches('"'))
+            .collect();
+        assert_eq!(listed, AUDIO_EXT, "installer-hooks.nsh");
+        for (name, conf) in [
+            ("linux", include_str!("../tauri.linux.conf.json")),
+            ("macos", include_str!("../tauri.macos.conf.json")),
+        ] {
+            let conf: serde_json::Value = serde_json::from_str(conf).unwrap();
+            let ext = &conf["bundle"]["fileAssociations"][0]["ext"];
+            assert_eq!(*ext, serde_json::json!(AUDIO_EXT), "{name}");
+        }
     }
 
     #[test]

@@ -56,9 +56,19 @@ on:
         required: false
         default: false
         type: boolean
+      beta_commit:
+        description: Create the tag as a beta's prerelease on this commit first (scripts/publish-beta.sh)
+        required: false
+        default: ""
+        type: string
+      notes:
+        description: What that prerelease says, in Markdown
+        required: false
+        default: ""
+        type: string
 
 permissions:
-  contents: write # upload assets onto the release
+  contents: write # create a beta's prerelease, upload assets onto the release
 
 # Per-workflow, NOT shared with windows-release.yml any more: the two now run in parallel, and the
 # only thing they contend for is latest.json, which the upload step merges with a read-back retry.
@@ -90,6 +100,39 @@ jobs:
           TAG="${{ inputs.tag }}"
           [ -n "$TAG" ] || { echo "::error::no tag to build for"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      # How Aura for Android publishes its betas too (gradle.yml, `beta_tag`). Betas only, never
+      # Latest, so nobody gets one without having asked for them: a release for everyone is still
+      # made by the owner. Only the owner's account may start this.
+      - name: Create the beta's prerelease
+        if: ${{ inputs.beta_commit != '' && !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+          COMMIT: ${{ inputs.beta_commit }}
+          NOTES: ${{ inputs.notes }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$*"; exit 1; }
+          [ "$ACTOR" = "$GITHUB_REPOSITORY_OWNER" ] || stop "only the owner publishes betas, not $ACTOR"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || stop "$TAG is not a beta"
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || stop "beta_commit is not a full commit SHA"
+          [ -n "$NOTES" ] || stop "a beta needs notes"
+          VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$COMMIT" \
+            -H "Accept: application/vnd.github.raw" | jq -r .version)"
+          [ "v$VERSION" = "$TAG" ] || stop "the app at $COMMIT is $VERSION, not $TAG"
+          # A failed run started again finds the one it made.
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
+            jq -n --arg t "$TAG" --arg c "$COMMIT" --arg b "$NOTES" \
+              '{tag_name: $t, target_commitish: $c, name: $t, body: $b, prerelease: true, make_latest: "false"}' \
+              | gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input - --jq '"created " + .html_url'
+          fi
+          for _ in 1 2 3 4 5 6; do
+            SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null)" && break
+            sleep 5
+          done
+          [ "${SHA:-}" = "$COMMIT" ] || stop "$TAG points at ${SHA:-nothing}, not $COMMIT"
 
       # Actions are pinned to commit SHAs, not tags: `@v4` and `@v2` are mutable, and
       # `dtolnay/rust-toolchain@stable` is a *branch*. This job holds TAURI_SIGNING_PRIVATE_KEY and
@@ -139,6 +182,31 @@ jobs:
           nohup docker pull archlinux:latest > /tmp/pull-arch.log  2>&1 &
           nohup docker pull ubuntu:24.04     > /tmp/pull-ubuntu.log 2>&1 &
           echo "pulling debian:sid, archlinux:latest and ubuntu:24.04 in the background"
+
+      # A beta is published with `scripts/publish-beta.sh`, which creates the release and leaves the
+      # manifest to the builds. Done here, long before the merge at the end, so that the merge never
+      # has to tell a manifest that is missing from one the other job is replacing. The two jobs can
+      # race: the loser's upload is refused because the name is taken, which is just as good.
+      - name: Make sure the release has an updater manifest
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          set -euo pipefail
+          has_manifest() {
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              --jq '[.assets[] | select(.name == "latest.json")] | length')" != 0 ]
+          }
+          if ! has_manifest; then
+            mkdir -p seed
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              | jq --arg v "$VERSION" '{version: $v, notes: (.body // ""), pub_date: .published_at, platforms: {}}' \
+              > seed/latest.json
+            gh release upload "$TAG" seed/latest.json --repo "$GITHUB_REPOSITORY" || { sleep 10; has_manifest; }
+            rm -rf seed
+          fi
 
       # Bake a snapshot of the community player-cipher registry into src-tauri/cipher_configs.json,
       # which is `include_str!`d into the binary. Nothing needing a deciphered stream URL plays
@@ -265,7 +333,9 @@ jobs:
           # because you run it from ui/.
           # A release candidate builds only what the updater installs. The beta channel is its whole
           # audience, and a deb install can't take an update from it anyway.
-          BUNDLES=appimage,deb; [ "$PRERELEASE" = false ] || BUNDLES=appimage
+          # A dry run always builds the deb too: it is how a private beta reaches Debian and Ubuntu.
+          BUNDLES=appimage,deb
+          if [ "$PRERELEASE" = true ] && [ "${{ inputs.dry_run }}" != "true" ]; then BUNDLES=appimage; fi
           tauri build --bundles "$BUNDLES" --config '{"build":{"beforeBuildCommand":""}}'
           # Strip the bundled TLS trust stack + gio modules out of the AppDir and repack: they are
           # coupled to the build host's config and leave the webview with no TLS backend anywhere
@@ -291,7 +361,10 @@ jobs:
           for f in "$APPDIR"/usr/lib/*.so* "$APPDIR"/usr/lib64/*.so* \
                    "$APPDIR"/usr/lib/gstreamer-1.0/*.so "$APPDIR"/usr/bin/*; do
             [ -e "$f" ] || continue
-            objdump -p "$f" 2>/dev/null | awk '/NEEDED/{print $2}'
+            # A file objdump can't read has no DT_NEEDED to check: name it and go on. Without the
+            # `||`, pipefail ended the step with exit 1 and no message at all (1.5.0).
+            objdump -p "$f" 2>/dev/null | awk '/NEEDED/{print $2}' \
+              || echo "::warning::objdump could not read $f" >&2
           done | sort -u > /tmp/needed.txt
           # `find`, not `ls dirA dirB`: ls exits nonzero if either path is missing, and an Ubuntu
           # AppDir has no usr/lib64 — under pipefail that fails the step for no reason.
@@ -385,7 +458,7 @@ jobs:
       # the release down with it, so a failure here costs the deb and nothing else.
       - name: Verify the .deb installs and resolves its libraries
         id: deb_check
-        if: ${{ env.PRERELEASE == 'false' }}
+        if: ${{ env.PRERELEASE == 'false' || inputs.dry_run }}
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -404,6 +477,11 @@ jobs:
             echo "every library the binary needs came from the declared Depends"
           '
 
+      # GPL-3.0 §6: whoever gets the binaries gets the source they were built from, in the same place.
+      - name: Pack the source to go with the download
+        shell: bash
+        run: scripts/source-archive.sh target/release/bundle/source
+
       - name: Dry run — built and verified, attaching nothing
         if: ${{ inputs.dry_run }}
         run: echo "dry_run - every build step and guard passed; release assets left untouched."
@@ -412,16 +490,19 @@ jobs:
       # it over as a workflow artifact, as the Windows workflow does with its installer: a branch
       # can then be run for a day as the build users would get (this runner's WebKitGTK, not the
       # developer's) before it is tagged. Artifacts are not release assets, so no user sees this
-      # and latest.json is untouched. One day, because it is an unreleased build and an artifact on
-      # a public repository can be downloaded by anyone.
-      - name: Dry run, keep the AppImage as an artifact
+      # and latest.json is untouched. Seven days, like the Windows and macOS dry runs, so one beta
+      # can be tried on all three systems in the same week.
+      - name: Dry run, keep the AppImage and the deb as an artifact
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aura-dry-run-${{ steps.rel.outputs.tag }}
-          path: target/release/bundle/appimage/*.AppImage
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/deb/*.deb
+            target/release/bundle/source/*.tar.gz
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           # Already squashfs: zipping it again buys nothing and costs a minute.
           compression-level: 0
 
@@ -518,6 +599,9 @@ jobs:
             echo "::error::no .sig next to the AppImage — signing key missing, or createUpdaterArtifacts got turned off"; exit 1
           fi
 
+          # The source first: a binary is never on the release without it. This leg does it for the
+          # Windows one too, since a release is not promoted until both are in.
+          retry 5 upload "target/release/bundle/source/aura_${VERSION}_source.tar.gz"
           retry 5 upload "$APPIMAGE" "$SIG"
 
           # The deb rides along unsigned and stays out of latest.json: Tauri's updater has no deb
@@ -565,7 +649,7 @@ jobs:
           #
           # The updater resolves through /releases/latest/download/latest.json, so whatever is
           # Latest is what every installed client reads. This block runs identically at the end of
-          # all three release workflows, and only the leg that finds all three keys present flips
+          # all three release workflows, and only the leg that finds every required key present flips
           # the flag. Which leg that is depends on who finishes last, and it does not matter.
           #
           # Linux used to own this flip and checked only for its own key, which promoted incomplete
@@ -595,10 +679,14 @@ jobs:
           # signature: after 1.2.0's Windows installer was swapped (#436), the stale copy failed every
           # beta install's signature check. The pointer never moves backwards here, so a re-dispatch
           # against an old tag cannot roll the beta channel back; that is done by hand (RELEASING.md §8).
-          REQUIRED_PLATFORMS='["darwin-aarch64","linux-x86_64","windows-x86_64"]'
+          #
+          # macOS is published too, but nobody waits for it: GitHub is often short of Mac runners, and
+          # Windows and Linux should not be held back by that. Its leg joins the manifest, and moves
+          # the beta pointer again, whenever it finishes.
+          REQUIRED_PLATFORMS='["linux-x86_64","windows-x86_64"]'
           retry 3 fetch_manifest final
           HAVE="$(jq -c '.platforms | keys' final/latest.json)"
-          if [ "$HAVE" != "$REQUIRED_PLATFORMS" ]; then
+          if ! jq -ne --argjson have "$HAVE" --argjson need "$REQUIRED_PLATFORMS" '$need - $have == []' > /dev/null; then
             echo "::notice::not promoting yet, latest.json carries $HAVE and needs $REQUIRED_PLATFORMS"
             exit 0
           fi
@@ -606,7 +694,7 @@ jobs:
             echo "$TAG is a release candidate: never Latest, beta channel only"
           else
             retry 3 gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
-            echo "All three platforms present, marked $TAG as Latest: $HAVE"
+            echo "Every platform present, marked $TAG as Latest: $HAVE"
           fi
 
           # semver_gt A B: A ranks above B. x.y.z numerically, then a release above its own

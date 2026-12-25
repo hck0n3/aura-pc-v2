@@ -13,6 +13,7 @@
 	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
 	import {
 		ArrowDownRight01Icon,
+		ArrowRight01Icon,
 		ArrowUpRight01Icon,
 		Chart02Icon,
 		Clock01Icon,
@@ -20,7 +21,7 @@
 		FireIcon,
 		MusicNote01Icon,
 		PlayCircleIcon,
-		UserIcon,
+		SparklesIcon,
 		UserMultipleIcon,
 		UserStar01Icon,
 		Vynil03Icon
@@ -30,6 +31,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
+	import CoverFallback from '$lib/components/CoverFallback.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
@@ -40,7 +42,7 @@
 	import type { ListeningStats, TopArtist } from '$lib/api';
 	import { artistPage, hrefFor } from '$lib/browse';
 	import { thumb } from '$lib/thumb';
-	import { openAddToPlaylist, openPlayer, playback, toast } from '$lib/player.svelte';
+	import { openAddToPlaylist, openPlayer, playback, toast, ui } from '$lib/player.svelte';
 	import {
 		RANGES,
 		bars as toBars,
@@ -52,10 +54,11 @@
 		tagOf,
 		type Bar
 	} from '$lib/stats';
+	import { monthNow, periodArg, yearNow } from '$lib/wrapped';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
-	// A touch heavier than HugeIcons' 1.5 on every icon on this page: the thin default read faint
-	// next to the big numbers and the charts.
+	// The app-wide icon weight (layout.css) since that rule came in. This page set it first, when the
+	// thin 1.5 default read faint next to the big numbers and the charts.
 	const STROKE = 2;
 
 	let range = $state<Range>(lastRange);
@@ -191,7 +194,7 @@
 {/snippet}
 
 {#snippet avatar(a: TopArtist)}
-	<!-- Their photo, else the cover of their most-heard song, else a silhouette. -->
+	<!-- Their photo, else the cover of their most-heard song, else Aura's picture. -->
 	{@const src = [a.id ? photos[a.id] : undefined, a.thumbnail].find((s) => s && !failed[s])}
 	{#if src}
 		<img
@@ -203,9 +206,7 @@
 			onerror={() => (failed = { ...failed, [src]: true })}
 		/>
 	{:else}
-		<div class="flex h-full w-full items-center justify-center text-muted-foreground/50">
-			<HugeiconsIcon strokeWidth={STROKE} icon={UserIcon} class="h-1/3 w-1/3" />
-		</div>
+		<CoverFallback />
 	{/if}
 {/snippet}
 
@@ -213,25 +214,28 @@
 <div class="relative isolate">
 	<header class="relative">
 		<div
-			class="art-wash pointer-events-none absolute inset-x-0 top-0 -z-10 h-[28rem] overflow-hidden"
+			class="art-wash page-wash pointer-events-none absolute right-0 top-0 -z-10 h-[28rem] overflow-hidden"
 			aria-hidden="true"
 		>
-			{#if cover && !artFailed}
-				<!-- 96px: blur-2xl throws away every detail bigger than a few pixels anyway. -->
-				<img
-					src={thumb(cover, 96)}
-					alt=""
-					class="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl"
-					onerror={() => (artFailed = true)}
-				/>
-			{:else}
-				<div
-					class="absolute inset-0 opacity-[0.2]"
-					style="background:radial-gradient(90% 75% at 10% 0%, var(--primary) 0%, transparent 70%)"
-				></div>
-			{/if}
+			<!-- Clipped short of the canvas edge, under the opaque end of the fade (see HomeHero). -->
+			<div class="absolute inset-x-0 top-0 bottom-16 overflow-hidden">
+				{#if cover && !artFailed}
+					<!-- 96px: blur-2xl throws away every detail bigger than a few pixels anyway. -->
+					<img
+						src={thumb(cover, 96)}
+						alt=""
+						class="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl"
+						onerror={() => (artFailed = true)}
+					/>
+				{:else}
+					<div
+						class="absolute inset-0 opacity-[0.2]"
+						style="background:radial-gradient(90% 75% at 10% 0%, var(--primary) 0%, transparent 70%)"
+					></div>
+				{/if}
+			</div>
 			<div
-				class="absolute inset-0 bg-gradient-to-b from-background/25 via-background/70 to-background"
+				class="absolute inset-0 bg-gradient-to-b from-background/25 via-background/70 to-background to-85%"
 			></div>
 			<div
 				class="absolute inset-0 bg-gradient-to-r from-background/60 via-background/15 to-transparent"
@@ -284,6 +288,20 @@
 						<span>{t(`stats.compared.${shown}`)}</span>
 					{/if}
 				</p>
+				<div class="mt-5 flex flex-wrap gap-2">
+					<Button size="sm" class="gap-2 rounded-full" href="/wrapped/{periodArg(yearNow())}">
+						<HugeiconsIcon strokeWidth={STROKE} icon={SparklesIcon} class="h-4 w-4" />
+						{t('wrapped.year_button', { year: yearNow().year })}
+					</Button>
+					<Button
+						size="sm"
+						variant="outline"
+						class="rounded-full"
+						href="/wrapped/{periodArg(monthNow())}"
+					>
+						{t('wrapped.month_button')}
+					</Button>
+				</div>
 			</div>
 			<div class="content-in grid grid-cols-2 gap-3 px-6 pt-8 lg:grid-cols-4">
 				{@render tile(PlayCircleIcon, t('stats.plays'), num.format(stats.plays))}

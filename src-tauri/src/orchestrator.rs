@@ -13,9 +13,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use innertube::{
-    find_format, find_video_format, pick_hls_variant, rustypipe_fallback, AudioQuality, Clients,
-    Format, InnerTube, Live, PlayerResponse, StreamingData, YouTubeClient, MAIN_CLIENT,
-    STREAM_FALLBACK_ORDER, UPLOAD_FALLBACK_ORDER,
+    find_format, find_mp4_formats, find_video_format, hls_audio_rendition, pick_hls_variant,
+    rustypipe_fallback, video_heights, AudioQuality, Clients, Format, InnerTube, Live,
+    PlayerResponse, StreamingData, YouTubeClient, MAIN_CLIENT, STREAM_FALLBACK_ORDER,
+    UPLOAD_FALLBACK_ORDER,
 };
 use tokio::sync::Mutex;
 
@@ -84,9 +85,16 @@ pub enum ResolveError {
     /// (issue #292).
     #[error("YouTube would not serve {0} without an account. Sign in from the account menu.")]
     SignInRequired(String),
+    /// The same, for a guest, who has nowhere to sign in.
+    #[error("YouTube would not serve this song without an account, and guest mode has none.")]
+    GuestSignIn,
     /// A local file that was in the library but is no longer on disk (context: local.rs).
     #[error("this file is no longer on your disk: {0}")]
     LocalMissing(String),
+    /// A song in the user's cloud that can't be opened: what the cloud answered, as one of the
+    /// sentences in [`cloud`](Self::cloud), which the UI translates.
+    #[error("{0}")]
+    Cloud(&'static str),
     /// Nothing answered at all: no client's `/player` call came back, and neither did the
     /// rustypipe net. That is the network, a dead proxy or a captive portal, and it says nothing
     /// about this particular track, so the queue must not skip past it or drop it.
@@ -99,7 +107,25 @@ impl ResolveError {
     /// forward, or to delete a row, has to know: skipping is right for a track YouTube refused and
     /// wrong for an outage, where it walks the whole queue and deletes what it passes.
     pub fn affects_every_track(&self) -> bool {
-        matches!(self, ResolveError::Unreachable(_) | ResolveError::SignInRequired(_))
+        matches!(
+            self,
+            ResolveError::Unreachable(_)
+                | ResolveError::SignInRequired(_)
+                | ResolveError::GuestSignIn
+                | ResolveError::Cloud(Self::CLOUD_RECONNECT | Self::CLOUD_OFFLINE)
+        )
+    }
+
+    const CLOUD_RECONNECT: &'static str = "Connect your cloud again in Library, Cloud.";
+    const CLOUD_OFFLINE: &'static str = "Your cloud can't be reached. Check your connection.";
+
+    /// From the codes of `cloud::playback_data`.
+    pub fn cloud(code: &str) -> Self {
+        ResolveError::Cloud(match code {
+            "reconnect" => Self::CLOUD_RECONNECT,
+            "offline" => Self::CLOUD_OFFLINE,
+            _ => "This song from your cloud could not be opened.",
+        })
     }
 }
 
@@ -117,6 +143,15 @@ struct Candidate {
     ping: Option<PlaybackPing>,
 }
 
+/// What [`Orchestrator::build`] hands mpv: a file in one of the reply's formats, a broadcast's
+/// playlist (#424), or a recording's HLS audio rendition (its itag) when the files are cut off
+/// (#802).
+enum Picked<'a> {
+    File(&'a Format),
+    Live,
+    Hls(i32),
+}
+
 pub struct Orchestrator {
     it: InnerTube,
     clients: Clients,
@@ -130,10 +165,13 @@ pub struct Orchestrator {
     web_remix_failed: Arc<Mutex<HashMap<String, Instant>>>,
     /// videoId → (usable until, the `streamingData` of a music video's WEB_REMIX reply). `resolve`
     /// already paid for that reply and it lists the picture next to the audio, so
-    /// [`resolve_video`](Self::resolve_video) takes it from here instead of asking again. Taken
-    /// once: the URL made from it is cached upstream (`AppState::video_urls`).
+    /// [`resolve_video`](Self::resolve_video) takes it from here instead of asking again, also when
+    /// the user picks another quality. Gone once a picture made from it fails.
     /// ponytail: cleared wholesale at 8 entries, like `video_urls`.
     video_replies: std::sync::Mutex<HashMap<String, (Instant, StreamingData)>>,
+    /// videoId → the qualities its picture comes in, from the last reply that listed them.
+    /// Cleared wholesale like the rest.
+    video_heights: std::sync::Mutex<HashMap<String, Vec<i32>>>,
     /// videoId → when its picture failed to load after it was handed out. Same TTL as
     /// `web_remix_failed`; see [`mark_video_failed`](Self::mark_video_failed).
     video_failed: std::sync::Mutex<HashMap<String, Instant>>,
@@ -174,6 +212,12 @@ fn blacklist_blocks(map: &HashMap<String, Instant>, video_id: &str, now: Instant
     map.get(video_id).is_some_and(|at| now.duration_since(*at) < WEB_REMIX_BLACKLIST_TTL)
 }
 
+/// The two streams of [`Orchestrator::resolve_video_file`].
+pub struct VideoFile {
+    pub video: String,
+    pub audio: String,
+}
+
 impl Orchestrator {
     pub fn new(
         it: InnerTube,
@@ -188,6 +232,7 @@ impl Orchestrator {
             potoken,
             web_remix_failed: Arc::new(Mutex::new(HashMap::new())),
             video_replies: Default::default(),
+            video_heights: Default::default(),
             video_failed: Default::default(),
         }
     }
@@ -334,6 +379,9 @@ impl Orchestrator {
         let mut reached = main_resp.is_some();
         // A login client's upload URL that failed HEAD. Used only if nothing validates.
         let mut upload_fallback: Option<Candidate> = None;
+        // The HLS master of the first direct client whose file was cut off (#802), `url` holding
+        // the master. Used only if nothing validates.
+        let mut hls: Option<Candidate> = None;
         let last_idx = order.len() as isize - 1;
 
         for idx in -1..=last_idx {
@@ -375,9 +423,10 @@ impl Orchestrator {
                     continue;
                 }
                 let client_sts = if client.use_signature_timestamp { sts } else { None };
-                let answered =
-                    self.it.player(client, video_id, playlist_id, client_sts, client_pot).await;
-                reached |= answered.is_ok();
+                let (key, answered, refused) =
+                    self.player(key, client, video_id, playlist_id, client_sts, client_pot).await;
+                reached |= answered.is_ok() || refused.is_some();
+                login_wanted |= refused.as_deref() == Some("LOGIN_REQUIRED");
                 match answered {
                     Ok(r) if r.playability_status.is_ok() => (key.to_owned(), r),
                     Ok(r) => {
@@ -445,7 +494,7 @@ impl Orchestrator {
                     let ping = main_ping.clone().or_else(|| playback_ping(&resp, &key));
                     return Ok(self.build(
                         video_id,
-                        None,
+                        Picked::Live,
                         url,
                         expires,
                         &key,
@@ -479,6 +528,25 @@ impl Orchestrator {
                     || NEEDS_N_TRANSFORM.contains(&key.as_str()));
             if needs_n {
                 url = self.sign(url, client, video_id, visitor.as_deref()).await;
+            }
+
+            // Some networks get file URLs that googlevideo cuts off after the first MiB, from
+            // every client, signed in or out, while the same audio streams whole as HLS segments
+            // (#802: reporter's home network failed, a hotspot or a VPN played). A direct client
+            // hands its master over with every recording, so keep the first one for after the
+            // chain, which only reaches it if no file validates. Not a web client's: its playlist
+            // would need the `n` and PoToken work too.
+            if !needs_n && hls.is_none() {
+                if let Some(master) = streaming.hls_manifest_url.clone() {
+                    let ping = main_ping.clone().or_else(|| playback_ping(&resp, &key));
+                    hls = Some(Candidate {
+                        format: format.clone(),
+                        url: master,
+                        expires,
+                        client: key.clone(),
+                        ping,
+                    });
+                }
             }
 
             // HIGH two-pass: remember the best non-HIGH and keep looking if a HIGH exists elsewhere.
@@ -518,7 +586,7 @@ impl Orchestrator {
                 let ping = main_ping.clone().or_else(|| playback_ping(&resp, &key));
                 return Ok(self.build(
                     video_id,
-                    Some(format),
+                    Picked::File(format),
                     url,
                     expires,
                     &key,
@@ -528,6 +596,8 @@ impl Orchestrator {
                     headers,
                 ));
             }
+
+            tracing::debug!(video_id, client = %key, itag = format.itag, "stream failed validation");
 
             // An upload's failed probe is a demotion, never a rejection. Metrolist stopped
             // validating privately-owned tracks outright (PR #3517) because a HEAD against one
@@ -555,20 +625,27 @@ impl Orchestrator {
             }
         }
 
-        // 6. HIGH wanted but only a non-HIGH found → use the remembered best.
+        // 6. HIGH wanted but only a non-HIGH found → use the remembered best, once it validates
+        // like every other file (an upload's is a demotion, see 6b). Unvalidated, a cut-off file
+        // (#802) went to mpv here and the HLS fallback below never ran.
         if let Some(c) = best {
             let headers = self.headers_for(&c.client, is_upload);
-            return Ok(self.build(
-                video_id,
-                Some(&c.format),
-                c.url,
-                c.expires,
-                &c.client,
-                audio_config_loudness,
-                &main_resp,
-                c.ping,
-                headers,
-            ));
+            if is_upload || self.validate_stream(&c.url, &headers, content_length(&c.format)).await
+            {
+                return Ok(self.build(
+                    video_id,
+                    Picked::File(&c.format),
+                    c.url,
+                    c.expires,
+                    &c.client,
+                    audio_config_loudness,
+                    &main_resp,
+                    c.ping,
+                    headers,
+                ));
+            }
+            let itag = c.format.itag;
+            tracing::debug!(video_id, client = %c.client, itag, "deferred stream failed validation");
         }
 
         // 6b. An upload nothing validated: hand back the first URL a login client produced
@@ -583,7 +660,7 @@ impl Orchestrator {
             let headers = self.headers_for(&c.client, is_upload);
             return Ok(self.build(
                 video_id,
-                Some(&c.format),
+                Picked::File(&c.format),
                 c.url,
                 c.expires,
                 &c.client,
@@ -601,7 +678,15 @@ impl Orchestrator {
             tracing::warn!(video_id, "no authenticated client could stream this upload");
             return Err(ResolveError::UploadUnavailable(video_id.to_owned()));
         }
-        // 6c. YouTube answered and nothing played: the id may be an alias. Some region-locked
+        // 6c. Files cut off, but a direct client offered the HLS rendition (#802).
+        if let Some(c) = hls {
+            if let Some(data) =
+                self.resolve_hls(video_id, c, quality, audio_config_loudness, &main_resp).await
+            {
+                return Ok(data);
+            }
+        }
+        // 6d. YouTube answered and nothing played: the id may be an alias. Some region-locked
         // tracks redirect to a twin that plays here, but only URL resolution follows it, so
         // `/player` (and rustypipe, which asks the same thing) keep refusing the dead id. The twin
         // streams under the row's id, so the queue, the lyrics and the cache stay keyed on it.
@@ -644,7 +729,7 @@ impl Orchestrator {
                 loudness_db: c.loudness_db.map(|f| f as f64),
                 playback_ping: None,
                 title: c.title,
-                artists: None,
+                artists: c.author,
                 duration: c.duration_secs.map(|s| s.to_string()),
                 thumbnail: None,
                 // rustypipe answers without a `musicVideoType`, so the queue row's flag stands.
@@ -706,6 +791,61 @@ impl Orchestrator {
         None
     }
 
+    /// The picture and the sound to save as an MP4, from whichever client gives out both.
+    pub async fn resolve_video_file(
+        &self,
+        video_id: &str,
+        max_height: i32,
+        disabled: &HashSet<String>,
+    ) -> Option<VideoFile> {
+        for key in [MAIN_CLIENT, "VISIONOS"] {
+            if disabled.contains(key) {
+                continue;
+            }
+            let Some(client) = self.clients.get(key) else { continue };
+            let web = key == MAIN_CLIENT;
+            let visitor = self.it.visitor_data().filter(|_| web);
+            let sts = if web { self.cipher.signature_timestamp().await } else { None };
+            let pot = match &visitor {
+                Some(vd) => self.potoken.get_session_po_token(vd).await,
+                None => None,
+            };
+            let resp = match self.it.player(client, video_id, None, sts, pot.as_deref()).await {
+                Ok(r) if r.playability_status.is_ok() => r,
+                Ok(_) => continue,
+                Err(e) => {
+                    tracing::debug!(video_id, client = key, error = %e, "video file: /player failed");
+                    continue;
+                }
+            };
+            let Some(sd) = resp.streaming_data else { continue };
+            let Some((video, audio)) = find_mp4_formats(&sd, max_height) else { continue };
+            let mut urls = Vec::with_capacity(2);
+            for format in [video, audio] {
+                let Some(url) = self.find_url(format, video_id).await else { break };
+                let url = if web {
+                    self.sign(url, Some(client), video_id, visitor.as_deref()).await
+                } else {
+                    url
+                };
+                if !self.validate_stream(&url, &HashMap::new(), content_length(format)).await {
+                    tracing::debug!(
+                        video_id,
+                        client = key,
+                        itag = format.itag,
+                        "video file: refused"
+                    );
+                    break;
+                }
+                urls.push(url);
+            }
+            if let Ok([video, audio]) = <[String; 2]>::try_from(urls) {
+                return Some(VideoFile { video, audio });
+            }
+        }
+        None
+    }
+
     /// A new tracking block for a play whose stream came from somewhere that was already pinged: a
     /// Repeat One loop, or a replay off the stream cache (#764). A tracking block is good for one
     /// play; music.youtube.com fetches a fresh `/player` for every loop, so each gets its own
@@ -731,8 +871,9 @@ impl Orchestrator {
             Some(vd) if client.use_web_po_tokens => self.potoken.get_session_po_token(&vd).await,
             _ => None,
         };
-        let resp = self.it.player(client, video_id, None, sts, pot.as_deref()).await.ok()?;
-        playback_ping(&resp, key)
+        let (key, answered, _) =
+            self.player(key, client, video_id, None, sts, pot.as_deref()).await;
+        playback_ping(&answered.ok()?, key)
     }
 
     /// Keep a music video's WEB_REMIX reply for [`resolve_video`](Self::resolve_video).
@@ -741,12 +882,31 @@ impl Orchestrator {
         let Some(sd) = resp.streaming_data.as_ref().filter(|_| is_video == Some(true)) else {
             return;
         };
+        self.keep_video_streams(video_id, sd);
+    }
+
+    fn keep_video_streams(&self, video_id: &str, sd: &StreamingData) {
         let Some(secs) = sd.expires_in_seconds.and_then(|s| u64::try_from(s).ok()) else { return };
         let Ok(mut kept) = self.video_replies.lock() else { return };
         if kept.len() >= 8 {
             kept.clear();
         }
         kept.insert(video_id.to_owned(), (Instant::now() + Duration::from_secs(secs), sd.clone()));
+    }
+
+    fn note_heights(&self, video_id: &str, sd: &StreamingData) {
+        let Ok(mut known) = self.video_heights.lock() else { return };
+        if known.len() >= 64 {
+            known.clear();
+        }
+        known.insert(video_id.to_owned(), video_heights(sd));
+    }
+
+    /// The qualities `video_id`'s picture comes in, tallest first. Known once it was resolved, so
+    /// for any video being watched; empty before that.
+    pub fn heights_of(&self, video_id: &str) -> Vec<i32> {
+        let known = self.video_heights.lock().ok();
+        known.and_then(|m| m.get(video_id).cloned()).unwrap_or_default()
     }
 
     /// The picture from WEB_REMIX: the reply `resolve` kept when there is one, else a `/player` of
@@ -757,7 +917,7 @@ impl Orchestrator {
     async fn web_remix_video(&self, video_id: &str, max_height: i32) -> Option<String> {
         let client = self.clients.get(MAIN_CLIENT)?;
         let visitor = self.it.visitor_data();
-        let kept = self.video_replies.lock().ok().and_then(|mut m| m.remove(video_id));
+        let kept = self.video_replies.lock().ok().and_then(|m| m.get(video_id).cloned());
         let sd = match kept.filter(|(until, _)| *until > Instant::now()) {
             Some((_, sd)) => sd,
             None => {
@@ -773,9 +933,12 @@ impl Orchestrator {
                     tracing::debug!(video_id, status = %resp.playability_status.status, "video: WEB_REMIX not OK");
                     return None;
                 }
-                resp.streaming_data?
+                let sd = resp.streaming_data?;
+                self.keep_video_streams(video_id, &sd);
+                sd
             }
         };
+        self.note_heights(video_id, &sd);
         let format = find_video_format(&sd, max_height)?;
         let url = self.find_url(format, video_id).await?;
         let url = self.sign(url, Some(client), video_id, visitor.as_deref()).await;
@@ -786,13 +949,15 @@ impl Orchestrator {
         Some(url)
     }
 
-    /// The picture from a direct-URL client (VISIONOS): nothing to decipher or sign.
+    /// The picture from a direct-URL client (VISIONOS, or 1.02 standing in for it): nothing to
+    /// decipher or sign.
     ///
     /// Not ANDROID_VR: its video URLs are capped at the first mebibyte like its audio ones (issue
     /// #292), so it could only ever hand the view a stream that dies mid-clip.
     async fn direct_video(&self, key: &str, video_id: &str, max_height: i32) -> Option<String> {
         let client = self.clients.get(key)?;
-        let resp = match self.it.player(client, video_id, None, None, None).await {
+        let (key, answered, _) = self.player(key, client, video_id, None, None, None).await;
+        let resp = match answered {
             Ok(r) => r,
             Err(e) => {
                 tracing::debug!(video_id, client = key, error = %e, "video: /player failed");
@@ -810,7 +975,36 @@ impl Orchestrator {
             return None;
         }
         let sd = resp.streaming_data.as_ref()?;
+        self.note_heights(video_id, sd);
         find_video_format(sd, max_height).and_then(|f| f.direct_url()).map(str::to_owned)
+    }
+
+    /// `/player` as `key`, then as its stand-in when `key` refused (`innertube::stand_in`): VISIONOS
+    /// 1.02 for a 0.1 that answered a 4xx or not OK (#960). Hands back the key that answered, so the
+    /// stream's headers, the logs and the stream source name the version that served the URL. The
+    /// third value is the refused answer's status when the stand-in was asked: YouTube did answer,
+    /// and its LOGIN_REQUIRED still counts toward "sign in" (#292).
+    async fn player<'k>(
+        &self,
+        key: &'k str,
+        client: &YouTubeClient,
+        video_id: &str,
+        playlist_id: Option<&str>,
+        sts: Option<i32>,
+        pot: Option<&str>,
+    ) -> (&'k str, Result<PlayerResponse, innertube::Error>, Option<String>) {
+        let answered = self.it.player(client, video_id, playlist_id, sts, pot).await;
+        let stand_in = innertube::stand_in(key)
+            .filter(|_| innertube::player_refused(&answered))
+            .and_then(|k| Some((k, self.clients.get(k)?)));
+        let Some((to, stand_in)) = stand_in else { return (key, answered, None) };
+        let refused = answered.as_ref().ok().map(|r| {
+            crate::import::note_playability(r.playability_status.reason.as_deref());
+            r.playability_status.status.clone()
+        });
+        let why = answered.as_ref().err().map(ToString::to_string).or_else(|| refused.clone());
+        tracing::info!(video_id, client = key, why, to, "refused, asking its stand-in");
+        (to, self.it.player(stand_in, video_id, playlist_id, sts, pot).await, refused)
     }
 
     /// `n`-transform, then `&pot=` for a PoToken client (context/05, 06). A step that fails leaves
@@ -879,7 +1073,70 @@ impl Orchestrator {
         for (k, v) in headers {
             req = req.header(k, v);
         }
-        matches!(req.send().await, Ok(r) if r.status().is_success())
+        // Dev builds only: refuse every file's tail, the way the networks in #802 do, so the HLS
+        // fallback can be walked through on a network that doesn't cut anything off.
+        #[cfg(debug_assertions)]
+        if content_length.is_some() && std::env::var_os("AURA_CUT_FILE_STREAMS").is_some() {
+            return false;
+        }
+        match req.send().await {
+            Ok(r) if r.status().is_success() => true,
+            Ok(r) => {
+                tracing::debug!(status = %r.status(), "stream probe refused");
+                false
+            }
+            Err(e) => {
+                tracing::debug!(error = %e, "stream probe failed");
+                false
+            }
+        }
+    }
+
+    /// The recording as HLS (#802): the audio rendition of `c`'s master, once its last segment
+    /// answers, so a playlist that is cut off too falls through here rather than dying in mpv.
+    /// `None` on any miss, logged, and the chain carries on to rustypipe.
+    async fn resolve_hls(
+        &self,
+        video_id: &str,
+        c: Candidate,
+        quality: AudioQuality,
+        loudness: Option<f64>,
+        main_resp: &Option<PlayerResponse>,
+    ) -> Option<PlaybackData> {
+        let headers = self.headers_for(&c.client, false);
+        let Some(master) = self.fetch_manifest(&c.url, &headers).await else {
+            tracing::warn!(video_id, client = %c.client, "HLS master refused");
+            return None;
+        };
+        let Some((itag, url)) = hls_audio_rendition(&master, quality) else {
+            tracing::warn!(video_id, client = %c.client, "HLS master has no audio rendition");
+            return None;
+        };
+        let last = self.fetch_manifest(url, &headers).await.and_then(|media| {
+            let last =
+                media.lines().rev().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#'));
+            last.map(str::to_owned)
+        });
+        let ok = match last {
+            Some(segment) => self.validate_stream(&segment, &headers, None).await,
+            None => false,
+        };
+        if !ok {
+            tracing::warn!(video_id, client = %c.client, itag, "HLS audio refused too");
+            return None;
+        }
+        tracing::info!(video_id, client = %c.client, itag, "files cut off, playing the HLS audio");
+        Some(self.build(
+            video_id,
+            Picked::Hls(itag),
+            url.to_owned(),
+            c.expires,
+            &c.client,
+            c.format.loudness_db.or(loudness),
+            main_resp,
+            c.ping,
+            headers,
+        ))
     }
 
     /// A live playlist is text with no length, so the ranged probe above has nothing to ask for:
@@ -930,7 +1187,7 @@ impl Orchestrator {
     fn build(
         &self,
         video_id: &str,
-        format: Option<&Format>,
+        picked: Picked<'_>,
         url: String,
         expires: i64,
         client: &str,
@@ -941,8 +1198,11 @@ impl Orchestrator {
     ) -> PlaybackData {
         let vd = main_resp.as_ref().and_then(|r| r.video_details.as_ref());
         let video_type = vd.and_then(|v| v.music_video_type.as_deref());
-        let live = format.is_none();
-        let itag = format.map_or(0, |f| f.itag as i64);
+        let (format, live, itag) = match picked {
+            Picked::File(f) => (Some(f), false, f.itag as i64),
+            Picked::Live => (None, true, 0),
+            Picked::Hls(itag) => (None, false, itag as i64),
+        };
         tracing::info!(video_id, client, itag, live, video_type, "resolved stream");
         PlaybackData {
             video_id: video_id.to_owned(),
@@ -1040,7 +1300,9 @@ fn nothing_played(
     if !reached {
         return ResolveError::Unreachable(video_id.to_owned());
     }
-    if login_wanted && !logged_in {
+    if login_wanted && crate::guest::active() {
+        ResolveError::GuestSignIn
+    } else if login_wanted && !logged_in {
         ResolveError::SignInRequired(video_id.to_owned())
     } else {
         ResolveError::AllClientsFailed(video_id.to_owned())

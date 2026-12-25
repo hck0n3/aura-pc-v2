@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cut a signed release: publish the tag with an empty updater manifest, start the three CI builds,
+# Cut a signed release: publish the tag with an empty updater manifest, start the CI builds,
 # build the .rpm locally while they run, then wait and verify the whole thing landed.
 #
 # ORDER MATTERS. The release is created and every workflow is dispatched BEFORE the local rpm
@@ -29,6 +29,8 @@ cd "$(dirname "$0")/.."
 
 REPO="hck0n3/aura-pc-v2"
 KEY="${TAURI_SIGNING_PRIVATE_KEY_FILE:-$HOME/.tauri/aura.key}"
+# macOS ships without an Apple certificate: the release page says how to open it. 0 leaves it out.
+MACOS=1
 NOTES="${1:-See the commit history for changes.}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -181,7 +183,7 @@ wait_for_run() { # $1 = workflow name, $2 = run id seen before the dispatch
 
 BEFORE_LINUX="$(latest_run "Linux release binaries")"
 BEFORE_WIN="$(latest_run "Windows release binaries")"
-BEFORE_MAC="$(latest_run "macOS release binaries")"
+[ "$MACOS" = 0 ] || BEFORE_MAC="$(latest_run "macOS release binaries")"
 
 # Dispatched from main rather than fired by the `release: published` event, and that ref matters:
 # Actions caches are readable only from the ref that wrote them plus the default branch. A
@@ -193,12 +195,16 @@ BEFORE_MAC="$(latest_run "macOS release binaries")"
 echo "==> Dispatching the build workflows…"
 gh workflow run "Linux release binaries"   --repo "$REPO" --ref main -f tag="$TAG"
 gh workflow run "Windows release binaries" --repo "$REPO" --ref main -f tag="$TAG"
-gh workflow run "macOS release binaries"   --repo "$REPO" --ref main -f tag="$TAG"
+[ "$MACOS" = 0 ] || gh workflow run "macOS release binaries" --repo "$REPO" --ref main -f tag="$TAG"
 
 RUN_LINUX="$(wait_for_run "Linux release binaries" "$BEFORE_LINUX" || true)"
 RUN_WIN="$(wait_for_run "Windows release binaries" "$BEFORE_WIN" || true)"
-RUN_MAC="$(wait_for_run "macOS release binaries" "$BEFORE_MAC" || true)"
-echo "    linux run ${RUN_LINUX:-?}, windows run ${RUN_WIN:-?}, macos run ${RUN_MAC:-?}"
+RUNS=("$RUN_LINUX" "$RUN_WIN")
+if [ "$MACOS" = 1 ]; then
+  RUN_MAC="$(wait_for_run "macOS release binaries" "$BEFORE_MAC" || true)"
+  RUNS+=("$RUN_MAC")
+fi
+echo "    linux run ${RUN_LINUX:-?}, windows run ${RUN_WIN:-?}, macos run ${RUN_MAC:-not launched}"
 
 # No rpm for a release candidate: an rpm install can't take an update, so it can't be on the beta
 # channel, and the RC's only audience is the beta channel.
@@ -240,7 +246,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "==> Waiting for CI (Ctrl-C is safe, the builds keep running without this terminal)…"
 CI_OK=1
-for run in "$RUN_LINUX" "$RUN_WIN" "$RUN_MAC"; do
+for run in "${RUNS[@]}"; do
   if [ -z "$run" ] || [ "$run" = "0" ]; then
     echo "    could not resolve a run id, watch it at Actions instead"
     CI_OK=0
@@ -260,6 +266,9 @@ LATEST_TAG="$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null ||
 has_platform() { printf '%s' "$MANIFEST" | jq -e --arg k "$1" '.platforms[$k].url // empty' >/dev/null 2>&1; }
 
 OK=1
+# GPL-3.0 §6: the source goes with the download.
+gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx "aura_${VERSION}_source.tar.gz" \
+  || { echo "    MISSING: the source archive (scripts/source-archive.sh, then gh release upload)"; OK=0; }
 if [ "$RC" = 0 ]; then
   [ "$LATEST_TAG" = "$TAG" ] || { echo "    NOT LATEST: /releases/latest still resolves to ${LATEST_TAG:-nothing}"; OK=0; }
 fi
@@ -267,21 +276,21 @@ fi
   || { echo "    WRONG MANIFEST: the live latest.json is not for $VERSION"; OK=0; }
 has_platform linux-x86_64   || { echo "    MISSING: latest.json has no linux-x86_64 entry (AppImage users get no update)"; OK=0; }
 has_platform windows-x86_64 || { echo "    MISSING: latest.json has no windows-x86_64 entry (Windows users get no update)"; OK=0; }
-has_platform darwin-aarch64 || { echo "    MISSING: latest.json has no darwin-aarch64 entry (Mac users get no update)"; OK=0; }
+[ "$MACOS" = 0 ] || has_platform darwin-aarch64 || { echo "    MISSING: latest.json has no darwin-aarch64 entry (Mac users get no update)"; OK=0; }
 
 if [ "$OK" = 1 ] && [ "$CI_OK" = 1 ] && [ "$RC" = 1 ]; then
-  echo "==> $TAG is live on the beta channel: AppImage + Windows installer + macOS app, all three"
-  echo "    platforms in the beta manifest. Stable installs are not offered it."
+  echo "==> $TAG is live on the beta channel: AppImage + Windows installer + source, every platform in"
+  echo "    the beta manifest. Stable installs are not offered it."
 elif [ "$OK" = 1 ] && [ "$CI_OK" = 1 ]; then
-  echo "==> $TAG is live and complete: rpm + deb + AppImage + Windows installers + macOS dmg, all"
-  echo "    three platforms in latest.json, marked Latest. Installed users will be prompted."
+  echo "==> $TAG is live and complete: rpm + deb + AppImage + Windows installers + source,"
+  echo "    every platform in latest.json, marked Latest. Installed users will be prompted."
 else
   echo >&2
   echo "==> $TAG IS PUBLISHED BUT INCOMPLETE. Check what failed, then re-dispatch that workflow:" >&2
   echo "      gh run list --repo $REPO --limit 5" >&2
   echo "      gh workflow run \"Linux release binaries\"   --repo $REPO --ref main -f tag=$TAG" >&2
   echo "      gh workflow run \"Windows release binaries\" --repo $REPO --ref main -f tag=$TAG" >&2
-  echo "      gh workflow run \"macOS release binaries\"   --repo $REPO --ref main -f tag=$TAG" >&2
+  [ "$MACOS" = 0 ] || echo "      gh workflow run \"macOS release binaries\"   --repo $REPO --ref main -f tag=$TAG" >&2
   echo "    Only fixes to .github/workflows/ take effect on a re-dispatch; anything in scripts/," >&2
   echo "    src/ or ui/ needs a new version, since the run checks out the tag." >&2
   exit 1

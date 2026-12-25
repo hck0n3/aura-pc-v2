@@ -5,12 +5,13 @@
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon, PlayListAddIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import * as api from '$lib/api';
 	import type { BrowseItem, PlaylistPage } from '$lib/api';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { getCached, putCached } from '$lib/pagecache';
 	import { openAddManyToPlaylist, playFrom, toast, touchPick } from '$lib/player.svelte';
 	import ItemMenu from './ItemMenu.svelte';
@@ -88,8 +89,6 @@
 	const covers = $derived([
 		...new Set((pl?.items ?? []).map((s) => s.thumbnail).filter((t): t is string => !!t))
 	]);
-	const mosaic = $derived(avatar && covers.length >= 4 ? covers.slice(0, 4) : []);
-	const cover = $derived(avatar ? covers[0] ?? item.thumbnail : item.thumbnail);
 	// The playlist header's own subtitle is "31K views • 46 tracks • 3 hours, 11 minutes"; the card's
 	// subtitle already says "Creator • 31K views", so drop the duplicated views run.
 	const stats = $derived(pl?.subtitle?.replace(/^[^•]*views\s*•\s*/i, '') ?? '');
@@ -143,24 +142,7 @@
 		<div
 			class="relative mx-auto aspect-square w-full max-w-44 overflow-hidden rounded-xl bg-muted"
 		>
-			{#if mosaic.length === 4}
-				<div class="grid h-full w-full grid-cols-2 grid-rows-2">
-					{#each mosaic as m (m)}
-						<img src={thumb(m, 200)} alt="" class="h-full w-full object-cover" loading="lazy" />
-					{/each}
-				</div>
-			{:else if cover}
-				<img
-					src={thumb(cover, 400)}
-					alt=""
-					class="h-full w-full object-cover"
-					loading="lazy"
-				/>
-			{:else}
-				<div class="flex h-full w-full items-center justify-center text-muted-foreground/20">
-					<LogoMark class="size-3/4" />
-				</div>
-			{/if}
+			<PlaylistCover item={avatar && covers.length ? { ...item, thumbnail: covers[0] } : item} />
 		</div>
 		<div class="mt-2 truncate text-center text-sm font-medium">{item.title}</div>
 		{#if item.subtitle}
@@ -183,6 +165,7 @@
 						<img
 							src={thumb(t.thumbnail, 100)}
 							alt=""
+							onerror={coverMissed}
 							class="h-8 w-8 shrink-0 rounded-md bg-muted object-cover"
 							loading="lazy"
 						/>

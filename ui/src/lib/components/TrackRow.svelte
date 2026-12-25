@@ -2,19 +2,25 @@
 	import type { Snippet } from 'svelte';
 	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
 	import {
+		CheckmarkCircle02Icon,
+		Download04Icon,
 		FavouriteIcon,
+		PauseIcon,
 		PlayIcon,
 		ThumbsDownIcon,
 		ThumbsUpIcon,
 		VolumeHighIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { goto } from '$app/navigation';
-	import { anySaved, isLiked, openAddManyToPlaylist, ratingOf, savedPlaylists, toast, toggleRating } from '$lib/player.svelte';
-	import { addedLabel, addedTitle, CELL, END, TITLE, type TrackColumn } from '$lib/trackcolumns';
+	import { anySaved, isLiked, openAddManyToPlaylist, playback, ratingOf, savedPlaylists, toast, toggleRating } from '$lib/player.svelte';
+	import { addedLabel, addedTitle, CELL, END, END_FAV, TITLE, type TrackColumn } from '$lib/trackcolumns';
+	import { genreLabel, genreOf, want, yearOf } from '$lib/songfacts.svelte';
+	import { downloads, openDownload } from '$lib/downloads.svelte';
 	import { tagOf } from '$lib/stats';
 	import { myPlays } from './TrackColumns.svelte';
 	import SavedInPlaylists from './SavedInPlaylists.svelte';
@@ -34,6 +40,8 @@
 		compact = false,
 		showPlayCount = false,
 		columns,
+		genre,
+		note,
 		hideRating = false,
 		onplay,
 		onAdd,
@@ -71,6 +79,10 @@
 		 * the artist, as the header has no column for it.
 		 */
 		columns?: TrackColumn[];
+		/** The genre of the album the row is on, over the artist's. As iTunes has it. */
+		genre?: string | null;
+		/** Said after the artists: "New to you", or why Aura put the song in the queue. */
+		note?: string;
 		/**
 		 * The narrow queue-panel variant: drops the inline thumbs and the explicit mark. Two buttons
 		 * plus the duration leave nothing for the title and artists at that width, and the queue is
@@ -105,10 +117,17 @@
 	} = $props();
 	const selectionDescriptionId = $props.id();
 
+	// A row for the track that is already playing is a pause button: playing it again would restart
+	// it, and with crossfade on that is the song fading into itself (#920).
+	const togglesPause = $derived(active);
 	// Only in select mode: at rest the row is a plain click-to-play row, with no checkbox and no
 	// Space/click rebinding.
 	const selectable = $derived(!!selection?.active && selectionKey !== undefined);
 	const selected = $derived(selection?.has(selectionKey) ?? false);
+
+	function togglePause() {
+		api.togglePause().catch((e) => toast.error(String(e)));
+	}
 
 	// In select mode the row's menu acts on the whole selection when this row is in it; otherwise it
 	// keeps adding just this row. While pages are still being fetched the floating bar disables its
@@ -139,6 +158,7 @@
 			select(e.shiftKey);
 			return;
 		}
+		if (togglesPause) return togglePause();
 		onplay();
 	}
 
@@ -146,6 +166,12 @@
 	// colon in it ("Cast of EPIC: The Musical") as a length still holds those strings, and printing
 	// one here squeezes the title and artists down to nothing.
 	const duration = $derived(/^[\d:]+$/.test(song.duration ?? '') ? song.duration : undefined);
+
+	// Asked for whether or not the columns are up: the list can only offer them once some row knows.
+	$effect(() => {
+		if (columns) want(song);
+	});
+	const got = $derived(columns?.includes('downloaded') ? downloads.any(song.video_id) : undefined);
 
 	const rated = $derived(ratingOf(song));
 	// A local file has no YouTube identity, so there is nothing to rate (the same guard the ⋯ menu
@@ -184,7 +210,8 @@
 		}
 		if (e.key === 'Enter' || e.key === ' ') {
 			e.preventDefault();
-			onplay();
+			if (togglesPause) togglePause();
+			else onplay();
 		}
 	}
 </script>
@@ -239,7 +266,7 @@
 	data-selection-key={selectionKey}
 	data-selected={selectable ? selected : undefined}
 	aria-describedby={selectable ? selectionDescriptionId : undefined}
-	aria-label={selectable ? t('selection.track', { title: song.title }) : `Play ${song.title}`}
+	aria-label={selectable ? t('selection.track', { title: song.title }) : togglesPause ? `${playback.paused ? 'Play' : 'Pause'} ${song.title}` : `Play ${song.title}`}
 	class="group flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 hover:bg-accent/10 {selected
 		? 'bg-primary/15'
 		: active
@@ -292,44 +319,64 @@
 							class="absolute inset-0 m-auto h-3.5 w-3.5 {selectable ? '' : 'group-hover:invisible'}"
 						/>
 					{/if}
-					<HugeiconsIcon
-						icon={PlayIcon}
-						class="invisible absolute inset-0 m-auto h-3.5 w-3.5 {selectable ? '' : 'group-hover:visible'}"
-					/>
+					{#if togglesPause}
+						<!-- Same slot, but a pause mark: this row pauses the track instead of restarting it. -->
+						<HugeiconsIcon
+							icon={PauseIcon}
+							altIcon={PlayIcon}
+							showAlt={playback.paused}
+							class="invisible absolute inset-0 m-auto h-3.5 w-3.5 {selectable ? '' : 'group-hover:visible'}"
+						/>
+					{:else}
+						<HugeiconsIcon
+							icon={PlayIcon}
+							class="invisible absolute inset-0 m-auto h-3.5 w-3.5 {selectable ? '' : 'group-hover:visible'}"
+						/>
+					{/if}
 				</span>
 			{/if}
 			{#if !hideThumb}
 				{#if song.thumbnail}
-					<img src={thumb(song.thumbnail, 96)} alt="" class="h-10 w-10 shrink-0 rounded-md object-cover" loading="lazy" />
+					<img src={thumb(song.thumbnail, 96)} alt="" onerror={coverMissed} class="h-10 w-10 shrink-0 rounded-md object-cover" loading="lazy" />
 				{:else}
 					<!-- An untagged file has no artwork of its own. The logo keeps the row aligned with
 					     its neighbours. -->
 					<div
-						class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground/20"
+						class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-muted"
 					>
-						<LogoMark class="size-3/4" />
+						<CoverFallback />
 					</div>
 				{/if}
 			{/if}
 		</div>
 		<div class="min-w-0 flex-1">
 			<div class="flex min-w-0 items-center gap-2">
+				{#if columns?.includes('artists') && song.explicit}
+					<ExplicitIcon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+				{/if}
 				<span class="min-w-0 truncate text-sm font-medium {active ? 'text-primary' : ''}">
 					{song.title}
 				</span>
 			</div>
-			<div class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-				{#if columns && song.explicit}
-					<ExplicitIcon class="mr-0.5 h-3.5 w-3.5 shrink-0" />
-				{/if}
-				<ArtistLine runs={song.artist_runs} text={song.artists} />
-				{#if compact && duration}
-					<!-- No leading dot with nothing before it: a search row can come back artist-less
-					     (YouTube drops the name when the query is the artist), leaving the length alone
-					     on the line. -->
-					<span class="shrink-0">{song.artists.trim() ? '· ' : ''}{duration}</span>
-				{/if}
-			</div>
+			{#if !columns?.includes('artists') || note}
+				<div class="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+					{#if columns?.includes('artists')}
+						<span class="min-w-0 flex-1 truncate" title={note}>{note}</span>
+					{:else}
+						{#if columns && song.explicit}
+							<ExplicitIcon class="mr-0.5 h-3.5 w-3.5 shrink-0" />
+						{/if}
+						<ArtistLine runs={song.artist_runs} text={song.artists} />
+						{#if note}<span class="min-w-0 flex-1 truncate" title={note}>· {note}</span>{/if}
+					{/if}
+					{#if compact && duration}
+						<!-- No leading dot with nothing before it: a search row can come back artist-less
+						     (YouTube drops the name when the query is the artist), leaving the length alone
+						     on the line. -->
+						<span class="shrink-0">{song.artists.trim() ? '· ' : ''}{duration}</span>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	</div>
 
@@ -361,7 +408,57 @@
 		<!-- One cell per column, drawn on every row whether it has a value or not, so none can pull
 		     its neighbours out from under their labels. Widths and breakpoints: `CELL`. -->
 		{#each columns as c (c)}
-			{#if c === 'album'}
+			{#if c === 'artists'}
+				<span class="flex text-xs text-muted-foreground {CELL.artists}" title={song.artists}>
+					<ArtistLine runs={song.artist_runs} text={song.artists} />
+				</span>
+			{:else if c === 'genre'}
+				{@const said = genreLabel(genre) || genreOf(song)}
+				<span class="truncate text-xs text-muted-foreground {CELL.genre}" title={said}>{said}</span>
+			{:else if c === 'year'}
+				<span class="truncate text-xs tabular-nums text-muted-foreground {CELL.year}">{yearOf(song)}</span>
+			{:else if c === 'fav'}
+				<span class={CELL.fav}>
+					{#if showRating}
+						<button
+							class="cursor-pointer rounded-md p-1.5 hover:text-primary {rated === 'like'
+								? 'text-primary'
+								: 'text-muted-foreground/45'}"
+							aria-label={rated === 'like' ? t('player.remove_from_liked') : t('player.save_to_liked')}
+							title={rated === 'like' ? t('player.remove_from_liked') : t('player.save_to_liked')}
+							aria-pressed={rated === 'like'}
+							onclick={(e) => {
+								e.stopPropagation();
+								toggleRating(song, 'like');
+							}}
+						>
+							<HugeiconsIcon icon={FavouriteIcon} class="h-4 w-4 {rated === 'like' ? 'fill-current' : ''}" />
+						</button>
+					{/if}
+				</span>
+			{:else if c === 'downloaded'}
+				<span class={CELL.downloaded}>
+					{#if got?.status === 'done'}
+						<span class="p-1.5 text-primary" title={t('columns.downloaded')} role="img" aria-label={t('columns.downloaded')}>
+							<HugeiconsIcon icon={CheckmarkCircle02Icon} class="h-4 w-4" />
+						</span>
+					{:else if got && got.status !== 'failed'}
+						<span class="self-center text-[10px] tabular-nums text-primary">{Math.round(downloads.percent(got))}%</span>
+					{:else if song.video_id && !api.isLocalId(song.video_id)}
+						<button
+							class="cursor-pointer rounded-md p-1.5 text-muted-foreground/45 hover:text-primary"
+							aria-label={t('downloads.action')}
+							title={t('downloads.action')}
+							onclick={(e) => {
+								e.stopPropagation();
+								openDownload([song], song.title);
+							}}
+						>
+							<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" />
+						</button>
+					{/if}
+				</span>
+			{:else if c === 'album'}
 				<span class="truncate text-xs text-muted-foreground {CELL.album}">
 					{#if song.album_id}
 						<button
@@ -402,7 +499,7 @@
 		{/each}
 	{/if}
 
-	<div class="flex shrink-0 items-center {compact ? 'gap-0.5' : 'gap-2'} {columns ? END : ''}">
+	<div class="flex shrink-0 items-center {compact ? 'gap-0.5' : 'gap-2'} {columns ? (columns.includes('fav') ? END_FAV : END) : ''}">
 		<!-- Collaborative playlists only: who put this track in the list. Every row on such a page
 		     carries one, so it can't leave a hole on its neighbours. A Taste Match row that several
 		     members share overlaps their avatars, growing leftward so the marks stay in column.
@@ -440,22 +537,24 @@
 			     `focus-within`: a hidden element can't take focus, so the row (which is focusable) is
 			     what has to reveal it before Tab can reach it. -->
 			<div
-				class="flex items-center gap-0.5 {rated === 'indifferent'
+				class="flex items-center gap-0.5 {rated === 'indifferent' || (rated === 'like' && columns?.includes('fav'))
 					? 'invisible group-focus-within:visible group-hover:visible'
 					: ''}"
 			>
-				{@render rateButton(ThumbsUpIcon, 'like', t('common.like'))}
+				{#if !columns?.includes('fav')}{@render rateButton(ThumbsUpIcon, 'like', t('common.like'))}{/if}
 				{@render rateButton(ThumbsDownIcon, 'dislike', t('common.dislike'))}
 			</div>
 		{/if}
 		<!-- Under a column header the checkmark sits by the duration, the thumbs that only show on
 		     hover to its left: at rest the row ends "✓ 3:06" instead of a mark, a gap, then the length. -->
 		{#if columns}{@render saved()}{/if}
-		{#if !compact && (columns ? columns.includes('duration') : duration)}
+		{#if !compact && (columns ? columns.includes('duration') : true)}
 			<!-- A fixed slot, or every mark to its left moves with the digits (#463). `tabular-nums`
 			     alone isn't enough: DM Sans has no tabular figures, and 10:00 is wider in any font.
-			     5ch holds up to 59:59; an hour-long track still widens its own row. -->
-			<span class="min-w-[5ch] shrink-0 text-right text-xs tabular-nums text-muted-foreground">{duration}</span>
+			     5ch holds up to 59:59; an hour-long track still widens its own row. The slot stays
+			     empty for a row whose stored length didn't survive (a listen recorded without one,
+			     #911), or the row ends a few pixels over from its neighbours. -->
+			<span class="min-w-[5ch] shrink-0 text-right text-xs tabular-nums text-muted-foreground">{duration ?? ''}</span>
 		{/if}
 		{#if compact}
 			<!-- Persistent, not hover-only: a filled heart is state the row has to keep showing. -->

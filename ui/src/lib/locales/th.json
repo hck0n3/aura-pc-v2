@@ -696,7 +696,7 @@
 			"zoom_in": "ซูมเข้า",
 			"zoom_out": "ซูมออก",
 			"reset_zoom": "รีเซ็ตการซูม",
-			"quit_app": "ออกจาก Aura",
+			"quit_app": "ออกจาก Aura Hi-Res",
 			"show_this_list": "แสดงรายการนี้"
 		},
 		"tempo_pitch": {
@@ -706,9 +706,6 @@
 			"pitch": "ระดับเสียง (คีย์)"
 		},
 		"link": {
-			"title": "เปิดลิงก์",
-			"desc": "วางลิงก์ YouTube Music หรือ Spotify ของเพลง เพลย์ลิสต์ อัลบั้ม หรือศิลปิน",
-			"open": "เปิด",
 			"invalid_link": "นั่นไม่ใช่ลิงก์ YouTube Music หรือ Spotify"
 		},
 		"new_playlist": {
@@ -818,7 +815,6 @@
 		"translation": "คำแปล",
 		"translation_hint": "แสดงคำแปลที่บางแหล่งเพิ่มไว้ใต้แต่ละบรรทัด",
 		"about": {
-			"boidu": "ฐานข้อมูล Better Lyrics ทีละคำ สำหรับเพลงที่มีคนเคยค้นหาไว้แล้ว",
 			"lyricsplus": "เนื้อเพลง Apple Music ทีละคำ พร้อมการถอดเสียงอักษรโรมันของ Apple เอง",
 			"lrclib": "คลังเปิดของเนื้อเพลงที่ซิงก์ ครอบคลุมกว้างที่สุด",
 			"youtube": "เนื้อเพลงของ YouTube Music เอง สำหรับเพลงที่มีลิขสิทธิ์",

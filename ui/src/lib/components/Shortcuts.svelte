@@ -22,17 +22,17 @@
 		Cancel01Icon,
 		Add01Icon,
 		DashboardSquare02Icon,
-		PlayIcon,
-		ListRestartIcon
+		PlayIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import SectionHeading from './SectionHeading.svelte';
 	import ShortcutPicker from './ShortcutPicker.svelte';
 	import { ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
-	import { openItem, playItem } from '$lib/browse';
+	import { openItem, opens, playItem } from '$lib/browse';
 	import { library, personal, placePick, removePick } from '$lib/player.svelte';
 	import { freshen, MAX_PICKS } from '$lib/personal';
 	import { getDragItem, isDragItem, setDragItem } from '$lib/dnd';
@@ -41,7 +41,14 @@
 
 	// Tiles are stored as a snapshot of the card, so a playlist that has gained tracks since it was
 	// pinned would keep showing the old count; `freshen` overlays the live library row (#67).
-	const picks = $derived(personal.picks.map((p) => freshen(p, library.items)));
+	const picks = $derived(
+		personal.picks.map((p) =>
+			// Ours, not YouTube's: its words follow the app's language, whatever it was saved with.
+			p.id === ON_REPEAT_ID
+				? { ...p, title: t('library.on_repeat'), subtitle: t('library.on_repeat_tile') }
+				: freshen(p, library.items)
+		)
+	);
 	let picking = $state(false);
 	// Where a drop would land: the id of the tile it goes in front of, `null` for the end of the grid,
 	// `undefined` when no drag of ours is over the section at all.
@@ -154,7 +161,6 @@
 			<div data-grid class="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">
 				{#each picks as item (item.id)}
 					{@const round = item.kind === 'artist'}
-					{@const onRepeat = item.id === ON_REPEAT_ID}
 					<!-- group/pick, not `group`: nested unnamed groups would fire each other's hovers. -->
 					<div class="group/pick relative" data-ctx data-pick={item.id} animate:flip={{ duration: 200 }}>
 						<!-- Where the drop lands: a bar down the leading edge of the tile it goes in front of. -->
@@ -168,6 +174,7 @@
 							tabindex="0"
 							draggable="true"
 							ondragstart={(e) => setDragItem(e, item)}
+							data-open={opens(item)}
 							onclick={() => openItem(item)}
 							onkeydown={(e) => {
 								if (e.target !== e.currentTarget) return;
@@ -186,7 +193,9 @@
 									? 'my-2 ml-2 h-12 w-12 rounded-full'
 									: 'h-16 w-16'}"
 							>
-								{#if item.thumbnail && !failed[item.thumbnail] && !onRepeat}
+								{#if item.kind === 'playlist'}
+									<PlaylistCover {item} px={64} />
+								{:else if item.thumbnail && !failed[item.thumbnail]}
 									<img
 										src={thumb(item.thumbnail, 400)}
 										alt=""
@@ -196,17 +205,7 @@
 										onerror={() => (failed = { ...failed, [item.thumbnail!]: true })}
 									/>
 								{:else}
-									<div
-										class="flex h-full w-full items-center justify-center {onRepeat
-											? 'bg-primary/10 text-primary'
-											: 'text-muted-foreground/20'}"
-									>
-										{#if onRepeat}
-											<HugeiconsIcon icon={ListRestartIcon} class="h-7 w-7" />
-										{:else}
-											<LogoMark class="size-3/4" />
-										{/if}
-									</div>
+									<CoverFallback />
 								{/if}
 								{#if !round}
 									<button

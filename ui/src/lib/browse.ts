@@ -2,11 +2,14 @@
 // browse result — cards, the home recents rail, anything after them — so "open" and "play whole
 // thing" can never drift apart between two components.
 import { goto } from '$app/navigation';
+import { openDownloadList } from './downloads.svelte';
+import { noteOpened, take } from './ahead';
 import * as api from './api';
-import type { ArtistPage, BrowseItem, SongItem } from './api';
+import type { ArtistPage, BrowseItem, PlaylistPage, SongItem } from './api';
 import { getCached, putCached } from './pagecache';
 import { t } from './i18n.svelte';
-import { enqueue, openAddManyToPlaylist, playFrom, playSong, toast, touchPick } from './player.svelte';
+import { enqueue, openAddManyToPlaylist, playFrom, playSong, playback, toast, touchPick } from './player.svelte';
+import { artistHref } from './podcasts';
 
 /**
  * A song card carries everything a queue entry needs; the ⋯ menus take this shape. The one mapping
@@ -30,7 +33,8 @@ export const asSong = (i: BrowseItem): SongItem => ({
 	explicit: i.explicit,
 	// Without this a card played from a shelf reaches the orchestrator as an ordinary track and
 	// gets the anonymous fallback chain, which can never stream an upload.
-	is_upload: i.isUpload
+	is_upload: i.isUpload,
+	is_video: i.isVideo
 });
 
 /** Where a non-song item lives. Songs have no page — they play. */
@@ -40,7 +44,7 @@ export const hrefFor = (i: BrowseItem): string =>
 	i.id.startsWith(api.LOCAL_ARTIST_PREFIX)
 		? `/album/${encodeURIComponent(i.id)}`
 		: i.kind === 'artist'
-			? `/artist/${encodeURIComponent(i.id)}`
+			? artistHref(i.id)
 			: i.kind === 'album'
 				? `/album/${encodeURIComponent(i.id)}`
 				: `/playlist/${encodeURIComponent(i.id)}`;
@@ -60,13 +64,47 @@ export async function artistPage(id: string): Promise<ArtistPage | null> {
 	}
 }
 
+/** What a card carries for `ahead.ts`: the page it opens, if it opens one. */
+export const opens = (i: BrowseItem): string | undefined =>
+	i.kind === 'song' ? undefined : hrefFor(i);
+/** What is opened from a search teaches it whose music this listener looks for. */
+export function learnFromSearch(item: BrowseItem): void {
+	if (item.id !== playback.now?.videoId) api.searchOpened(item).catch(() => {});
+}
+export const songCard = (s: SongItem): BrowseItem => ({
+	kind: 'song',
+	id: s.video_id,
+	title: s.title,
+	subtitle: s.artists,
+	artistRuns: s.artist_runs
+});
+const onSearchPage = () => location.pathname.startsWith('/search');
+
 /** Primary click: a song plays, everything else opens its page. */
 export function openItem(item: BrowseItem): void {
 	// A click counts as "used" for Shortcuts eviction wherever the item was rendered. No-op unless
 	// this item is actually on the grid.
 	touchPick(item.id);
+	if (onSearchPage()) learnFromSearch(item);
 	if (item.kind === 'song') playSong(asSong(item));
-	else goto(hrefFor(item));
+	else {
+		noteOpened(item);
+		goto(hrefFor(item));
+	}
+}
+
+/**
+ * A store's list hands its songs over as they are found, a few at a time: read on until `rows` are
+ * here, or all of them. Any other playlist comes back as it is.
+ */
+async function atLeast(id: string, page: PlaylistPage, rows: number): Promise<PlaylistPage> {
+	let all = page;
+	while (api.isStoreList(id) && all.continuation && all.items.length < rows) {
+		const more = await api.getPlaylistMore(all.continuation).catch(() => null);
+		if (!more?.items.length) break;
+		all = { ...all, items: [...all.items, ...more.items], continuation: more.continuation };
+	}
+	return all;
 }
 
 /**
@@ -77,16 +115,19 @@ export function openItem(item: BrowseItem): void {
  */
 export async function playItem(item: BrowseItem, shuffle = false): Promise<void> {
 	touchPick(item.id);
+	if (onSearchPage()) learnFromSearch(item);
 	if (item.kind === 'song') {
 		playSong(asSong(item));
 		return;
 	}
 	try {
 		if (item.kind === 'album') {
-			const album = await api.getAlbum(item.id);
+			const album = await take(`album:${item.id}`, () => api.getAlbum(item.id));
 			await playFrom(item, album.items, null, album.playlistId ?? undefined, shuffle);
 		} else {
-			const pl = await api.getPlaylist(item.id);
+			const first = await take(`playlist:${item.id}`, () => api.getPlaylist(item.id));
+			// Shuffled, a store's list has to open on more than the song found first.
+			const pl = shuffle ? await atLeast(item.id, first, 20) : first;
 			// `sourceId` seeds autoplay off that playlist's radio. On Repeat is local, so there is
 			// no radio for it. Pass none and let autoplay seed off the last video instead. The
 			// continuation hands the rest of the playlist (past this first page) to the backend.
@@ -94,7 +135,7 @@ export async function playItem(item: BrowseItem, shuffle = false): Promise<void>
 				item,
 				pl.items,
 				null,
-				item.id === api.ON_REPEAT_ID ? undefined : item.id,
+				item.id === api.ON_REPEAT_ID || api.isStoreList(item.id) ? undefined : item.id,
 				shuffle,
 				pl.continuation
 			);
@@ -147,12 +188,26 @@ export async function addItemToPlaylist(item: BrowseItem): Promise<void> {
 	}
 	try {
 		const src =
-			item.kind === 'album' ? await api.getAlbum(item.id) : await api.getPlaylist(item.id);
+			item.kind === 'album'
+				? await api.getAlbum(item.id)
+				: await atLeast(item.id, await api.getPlaylist(item.id), Infinity);
 		if (src.continuation) toast.error(t('toasts.partial_playlist_added'));
 		openAddManyToPlaylist(src.items);
 	} catch {
 		toast.error(t('toasts.could_not_add'));
 	}
+}
+
+/** The download window for a whole album or playlist, from a card or a sidebar row. */
+export function downloadItem(item: BrowseItem): Promise<void> {
+	const album = item.kind === 'album';
+	return openDownloadList(
+		item.title,
+		item.id,
+		album ? undefined : item.id,
+		item.thumbnail,
+		() => (album ? api.getAlbum(item.id) : api.getPlaylist(item.id))
+	);
 }
 
 /**

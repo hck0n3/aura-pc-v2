@@ -327,7 +327,8 @@
 		"add_to_playlist": "Adicionar à lista de reprodução",
 		"pin_to_top": "Fixar no topo",
 		"unpin": "Desafixar",
-		"scroll_to_end": "Deslocar para o fundo"
+		"scroll_to_end": "Deslocar para o fundo",
+		"shuffle_hint": "Estas músicas por ordem aleatória"
 	},
 	"home": {
 		"good_morning": "Bom dia",
@@ -699,7 +700,9 @@
 			"preview": "Pré-visualização",
 			"preview_hint": "Os controlos deslizantes e o seletor de cor aparecem aqui enquanto arrastas, e a aplicação acompanha quando largas.",
 			"cover_lyric": "Linha da letra por baixo da capa",
-			"cover_lyric_hint": "Mostra a linha que está a ser cantada entre a capa e o título da música, nas músicas com letra sincronizada. Clicar nela abre a letra. Apenas na nova disposição."
+			"cover_lyric_hint": "Mostra a linha que está a ser cantada entre a capa e o título da música, nas músicas com letra sincronizada. Clicar nela abre a letra. Apenas na nova disposição.",
+			"player_album": "Álbum e ano por baixo do título",
+			"player_album_hint": "Mostra o álbum e o ano de lançamento da música depois dos artistas. Clicar no álbum abre-o. Apenas na nova disposição."
 		},
 		"playback": {
 			"audio_quality": "Qualidade do áudio",
@@ -755,7 +758,9 @@
 			"lyrics_prefer_words": "Preferir letras palavra a palavra",
 			"lyrics_prefer_words_hint": "As letras palavra a palavra de qualquer fonte prevalecem sobre as letras linha a linha de uma fonte acima. Da primeira vez que uma música é reproduzida, a letra pode demorar mais alguns segundos a aparecer.",
 			"auto_pause_other_audio": "Pausar quando outras aplicações reproduzem multimédia",
-			"auto_pause_other_audio_hint": "Pausa enquanto outra aplicação, como um separador do navegador ou um leitor de vídeo, reproduz multimédia, e retoma quando para. Sons de notificação e jogos não contam."
+			"auto_pause_other_audio_hint": "Pausa enquanto outra aplicação, como um separador do navegador ou um leitor de vídeo, reproduz multimédia, e retoma quando para. Sons de notificação e jogos não contam.",
+			"lyrics_whole_line": "Destacar linhas inteiras",
+			"lyrics_whole_line_hint": "A linha inteira acende-se à medida que é cantada, em vez de cada palavra por sua vez."
 		},
 		"hotkeys": {
 			"title": "Atalhos globais",
@@ -765,7 +770,7 @@
 			"off": "Desativados",
 			"rebind": "Alterar",
 			"recording": "Mantém um modificador premido e prime uma tecla…",
-			"wayland_hint": "Pode não funcionar no GNOME (Wayland).",
+			"wayland_hint": "No Wayland, estes atalhos só funcionam enquanto o Aura tiver o foco. Para usares um em qualquer lado, copia o comando e associa-lhe uma tecla nas definições do teu ambiente de trabalho.",
 			"clear": "Limpar atalho",
 			"reset": "Repor predefinições",
 			"conflict": "Este atalho já está atribuído a «{action}»",
@@ -794,7 +799,18 @@
 			"action_toggle_repeat": "Alternar repetição",
 			"action_toggle_repeat_hint": "Percorre os modos de repetição: desligada, tudo, uma.",
 			"action_show_app": "Mostrar aplicação",
-			"action_show_app_hint": "Traz a janela do Aura para a frente."
+			"action_show_app_hint": "Traz a janela do Aura para a frente.",
+			"hyprland_hint": "No Hyprland, estes atalhos só funcionam enquanto o Aura está em foco. Para usares um em qualquer lado, copia a respetiva linha para hyprland.lua.",
+			"copy_command": "Copiar comando",
+			"copied": "Copiado",
+			"section_library": "Biblioteca",
+			"action_toggle_playlist": "Adicionar / remover da lista de reprodução",
+			"action_toggle_playlist_hint": "Adiciona a música em reprodução à lista de reprodução de destino ou prime outra vez para a remover.",
+			"target_playlist": "Lista de reprodução de destino",
+			"target_playlist_hint": "Lista de reprodução usada pelo atalho de adicionar / remover.",
+			"target_playlist_none": "Nenhuma",
+			"playlist_notify": "Mostrar notificação",
+			"playlist_notify_hint": "Mostra uma notificação do ambiente de trabalho quando uma música é adicionada ou removida."
 		},
 		"data": {
 			"clear_cache_button": "Limpar cache",
@@ -951,7 +967,14 @@
 			"artwork_note": "A capa aplica-se aqui de imediato e é enviada para o YouTube Music em segundo plano. Um JPEG ou PNG quadrado funciona melhor.",
 			"pick_artwork": "Escolher a capa da lista de reprodução",
 			"image_filter": "Imagens",
-			"local_artwork_note": "A capa fica neste computador. Um JPEG ou PNG quadrado funciona melhor."
+			"local_artwork_note": "A capa fica neste computador. Um JPEG ou PNG quadrado funciona melhor.",
+			"public_unlisted": "Só quem tiver a ligação pode ver esta lista de reprodução.",
+			"collaborate": "Colaborar",
+			"collaborate_on": "Quem tiver a ligação de convite pode adicionar músicas a esta lista de reprodução.",
+			"collaborate_off": "Permite que outras pessoas adicionem músicas através de uma ligação de convite.",
+			"collaborate_private_note": "Outras pessoas podem adicionar músicas com uma ligação de convite. Ativar isto torna a lista não listada.",
+			"get_invite_link": "Obter ligação de convite",
+			"invite_link": "Ligação de convite"
 		},
 		"share": {
 			"title": "Partilhar",
@@ -983,7 +1006,7 @@
 			"zoom_in": "Aumentar o zoom",
 			"zoom_out": "Diminuir o zoom",
 			"reset_zoom": "Repor o zoom",
-			"quit_app": "Sair do Aura",
+			"quit_app": "Sair do Aura Hi-Res",
 			"show_this_list": "Mostrar esta lista"
 		},
 		"tempo_pitch": {
@@ -1053,9 +1076,6 @@
 			"reset_all": "Repor tudo"
 		},
 		"link": {
-			"title": "Abrir ligação",
-			"desc": "Cola uma ligação do YouTube Music ou do Spotify para uma música, lista de reprodução, álbum ou artista.",
-			"open": "Abrir",
 			"invalid_link": "Isso não é uma ligação do YouTube Music nem do Spotify"
 		},
 		"new_playlist": {
@@ -1066,6 +1086,15 @@
 			"device_desc": "Não é precisa uma conta, fica neste computador",
 			"device_only": "Fica neste computador, não é precisa uma conta. Inicia sessão para criares listas de reprodução no YouTube Music.",
 			"local_files": "As músicas do teu computador só podem ir para uma lista de reprodução neste dispositivo."
+		},
+		"collab_invite": {
+			"desc": "Foste convidado a colaborar nesta lista de reprodução. Ao entrares, podes adicionar músicas e a lista fica guardada na tua biblioteca.",
+			"fallback_title": "Lista de reprodução colaborativa",
+			"loading": "A carregar os detalhes da lista de reprodução…",
+			"sign_in_required": "Inicia sessão na tua conta do YouTube Music para entrares nesta lista como colaborador.",
+			"view_only": "Só ver",
+			"join": "Entrar e colaborar",
+			"joining": "A entrar…"
 		}
 	},
 	"integrations": {
@@ -1123,7 +1152,8 @@
 		"expand_sidebar": "Expandir barra lateral",
 		"collapse_sidebar": "Recolher barra lateral",
 		"show_artwork": "Mostrar capa",
-		"show_video": "Mostrar vídeo"
+		"show_video": "Mostrar vídeo",
+		"collaborate_playlist": "Colaborar na lista de reprodução"
 	},
 	"lyrics": {
 		"title": "Letra",
@@ -1173,15 +1203,16 @@
 		"translation": "Tradução",
 		"translation_hint": "Mostra a tradução que algumas fontes acrescentam por baixo de cada linha",
 		"about": {
-			"boidu": "A base de dados do Better Lyrics. Palavra a palavra, para músicas que alguém já procurou antes.",
 			"unison": "As letras da comunidade do Better Lyrics, quase sempre palavra a palavra e sincronizadas com o vídeo exato.",
 			"lyricsplus": "Letras do Apple Music, palavra a palavra, com a romanização do próprio Apple.",
 			"lrclib": "Biblioteca aberta de letras sincronizadas. A maior cobertura.",
 			"youtube": "As letras do próprio YouTube Music, onde estão licenciadas.",
 			"netease": "Grande catálogo chinês. Acrescenta traduções em chinês a muitas músicas.",
 			"qq": "Catálogo chinês, forte em mandopop e cantopop.",
-			"kugou": "Catálogo chinês, para as faixas mais raras."
-		}
+			"kugou": "Catálogo chinês, para as faixas mais raras.",
+			"lrcred": "Letras sincronizadas por faixa, palavra a palavra quando existirem."
+		},
+		"lrcred_view": "Letras do Lrc.Red"
 	},
 	"queue": {
 		"title": "Fila"
@@ -1331,7 +1362,13 @@
 		"subscribed": "Subscreveste {name}",
 		"unsubscribed": "Subscrição cancelada",
 		"signed_in_as": "Sessão iniciada como {name}",
-		"switched_to": "Mudaste para {name}"
+		"switched_to": "Mudaste para {name}",
+		"collab_disabled": "Colaboração desativada",
+		"collab_refused": "O YouTube Music não forneceu uma ligação de convite para esta lista de reprodução.",
+		"collab_left_unlisted": "A colaboração não foi ativada e a lista deixou de ser privada para ficar não listada.",
+		"collab_joined": "Entraste na lista colaborativa",
+		"collab_already_joined": "Já és colaborador desta lista de reprodução.",
+		"collab_invite_invalid": "Esta ligação de convite já não funciona. O proprietário pode ter desativado a colaboração."
 	},
 	"import": {
 		"button": "Importar",
@@ -1439,5 +1476,25 @@
 		"keep_updated": "Manter atualizada com o Spotify",
 		"keep_updated_desc": "O Aura verifica a lista de reprodução do Spotify ao arrancar e a cada poucas horas, e adiciona, remove e reordena as músicas para corresponder.",
 		"auto_update_done": "{name} atualizada a partir do Spotify: {added} adicionadas, {removed} removidas"
+	},
+	"recovery": {
+		"crashed": "A janela do Aura deixou de responder e foi recarregada. A tua música continuou a tocar.",
+		"unresponsive": "A janela do Aura deixou de responder e foi recarregada. A tua música continuou a tocar."
+	},
+	"recap": {
+		"close": "Fechar a Retrospectiva",
+		"go_to": "Diapositivo {n}",
+		"sound_on": "Reproduzir a banda sonora",
+		"sound_off": "Silenciar a banda sonora",
+		"volume": "Volume da banda sonora",
+		"guess_kicker": "Pergunta rápida",
+		"guess_title": "Qual foi a tua música do ano?",
+		"guess_right": "Acertaste em cheio. Sabes bem quem és.",
+		"guess_wrong": "Quase! Era esta.",
+		"guess_reveal": "Ver",
+		"song_grid": "Dia a dia",
+		"song_days": "Reproduzida em {days}",
+		"song_streak": "{days} seguidos no topo",
+		"again": "Ver outra vez"
 	}
 }

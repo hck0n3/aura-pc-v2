@@ -790,9 +790,6 @@
 			"pitch": ""
 		},
 		"link": {
-			"title": "",
-			"desc": "",
-			"open": "",
 			"invalid_link": ""
 		},
 		"new_playlist": {
@@ -906,7 +903,6 @@
 		"translation": "",
 		"translation_hint": "",
 		"about": {
-			"boidu": "",
 			"lyricsplus": "",
 			"lrclib": "",
 			"youtube": "",

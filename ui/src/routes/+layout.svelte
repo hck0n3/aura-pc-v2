@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { pageTop, topMark } from '$lib/topglass.svelte';
 	import './layout.css';
 	import favicon from '$lib/assets/favicon.png';
 	import { ModeWatcher, mode } from 'mode-watcher';
@@ -11,6 +12,7 @@
 	} from '@hugeicons/core-free-icons';
 	import { browser } from '$app/environment';
 	import { afterNavigate } from '$app/navigation';
+	import { page } from '$app/state';
 	import { cancelRestore, restoreTo } from '$lib/scrollrestore';
 	import { onMount, untrack } from 'svelte';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -26,7 +28,8 @@
 	import { loadAppIcon } from '$lib/appicon.svelte';
 	import { thumb } from '$lib/thumb';
 	import { t } from '$lib/i18n.svelte';
-	import { blockForeignDrag, dragScroll } from '$lib/dnd';
+	import { aheadOf } from '$lib/ahead';
+	import { blockForeignDrag, blockStrayDrag, dragScroll } from '$lib/dnd';
 	import { notePress, skipSelectClick, suppressNative } from '$lib/menu';
 	import Sidebar from '$lib/components/Sidebar.svelte';
 	import Titlebar from '$lib/components/Titlebar.svelte';
@@ -39,21 +42,34 @@
 	import NewPlaylistDialog from '$lib/components/NewPlaylistDialog.svelte';
 	import SettingsDialog from '$lib/components/SettingsDialog.svelte';
 	import TempoPitchDialog from '$lib/components/TempoPitchDialog.svelte';
+	import DislikeDialog from '$lib/components/DislikeDialog.svelte';
 	import ShareDialog from '$lib/components/ShareDialog.svelte';
+	import DownloadDialog from '$lib/components/DownloadDialog.svelte';
 	import ChannelPicker from '$lib/components/ChannelPicker.svelte';
+	import ShuffleMemoryDialog from '$lib/components/discover/ShuffleMemoryDialog.svelte';
 	import LinkDialog from '$lib/components/LinkDialog.svelte';
 	import ImportDialog from '$lib/components/ImportDialog.svelte';
 	import KaraokeSetupDialog from '$lib/components/KaraokeSetupDialog.svelte';
 	import { handleImportDrop, initImport } from '$lib/import.svelte';
+	import { initCloud } from '$lib/cloud.svelte';
+	import { initBackup } from '$lib/backup.svelte';
+	import RemoteBar from '$lib/components/RemoteBar.svelte';
+	import { devices, initDevices } from '$lib/devices.svelte';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import NowPlaying from '$lib/components/NowPlaying.svelte';
 	import TheaterMode from '$lib/components/TheaterMode.svelte';
+	import WrappedStory from '$lib/components/WrappedStory.svelte';
+	import LicenseScreen from '$lib/components/LicenseScreen.svelte';
+	import AuraLoader from '$lib/components/AuraLoader.svelte';
+	import { initLicense, license } from '$lib/license.svelte';
 	import VideoSurface from '$lib/components/VideoSurface.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
 	import KeyboardShortcuts from '$lib/components/KeyboardShortcuts.svelte';
 	import { Button } from '$lib/components/ui/button';
-	import { auth, initApp, np, pageCover, playback, prefs, ui } from '$lib/player.svelte';
-	import { isLocalId } from '$lib/api';
+	import { auth, initApp, np, pageCover, playback, prefs, toast, ui } from '$lib/player.svelte';
+	import { diagnostics, isLocalId, noteSoftLike } from '$lib/api';
+	import { copyText } from '$lib/clipboard';
+	import { rescueCovers } from '$lib/coverrescue';
 	import { video } from '$lib/video.svelte';
 	import { initWin, windowCorners } from '$lib/win.svelte';
 	import { initZoom } from '$lib/zoom.svelte';
@@ -64,8 +80,9 @@
 		availableMessage,
 		installUpdate,
 		openDownloadPage,
-		checkForUpdatesQuiet,
-		QUIET_INTERVAL_MS
+		dismissUpdate,
+		installLabel,
+		startUpdateChecks
 	} from '$lib/updater.svelte';
 
 	// SvelteKit's `snapshot` keys a saved scroll to the *history entry*: two visits to the same URL
@@ -92,7 +109,7 @@
 	// display:none forgets every scroll offset inside, so the scrolled elements are parked and put
 	// back. Both views close on navigation; `snapshot.capture` reads the parked offset all the same.
 	$effect(() => {
-		const covered = pageCover.player || pageCover.theater;
+		const covered = pageCover.player || pageCover.theater || pageCover.recap;
 		untrack(() => {
 			const main = scroller;
 			if (!main || covered === (parked !== null)) return;
@@ -144,6 +161,14 @@
 	const showQueue = $derived(queueOpen && !tabbed);
 	const showLyrics = $derived(lyricsOpen && !tabbed);
 	const showComments = $derived(commentsOpen && !tabbed);
+	// Opening the lyrics of a song says something about it. The moment they open, not lyrics left
+	// open while the songs change.
+	const readingLyrics = $derived(showLyrics || (tabbed && np.open && np.tab === 'lyrics'));
+	$effect(() => {
+		if (!readingLyrics) return;
+		const id = untrack(() => playback.now?.videoId);
+		if (id) void noteSoftLike(id, 'lyrics');
+	});
 	// A local file has no YouTube comments, and the bar and the view hide their comments buttons for
 	// it, so nothing could close them: comments count as closed. Docked, the panel goes; tabbed, the
 	// view goes back to the tab that was open before comments. Opened again on a YouTube track as usual.
@@ -177,16 +202,44 @@
 		prewarmArtworkAccent(thumb(q.items[q.currentIndex + 1]?.thumbnail, 120));
 	});
 
+	// The recovery notice's copy button (#807): the same report as Settings > About. The reload
+	// kept the Rust process, so the log in it still holds the crash or the hang.
+	let recoveryCopy = $state<'idle' | 'busy' | 'copied'>('idle');
+	async function copyRecoveryDiagnostics() {
+		recoveryCopy = 'busy';
+		try {
+			await copyText(await diagnostics());
+			recoveryCopy = 'copied';
+			setTimeout(() => (recoveryCopy = 'idle'), 2500);
+		} catch (e) {
+			recoveryCopy = 'idle';
+			toast.error(String(e));
+		}
+	}
+
 	// The mini player runs this same SPA in a second window (Rust `mini.rs`), so the window label is
 	// what tells the two apart: `mini` gets the widget instead of the app chrome, and none of the
 	// routes below it are ever rendered. Constant for the window's lifetime.
 	const isMini = browser && getCurrentWindow().label === 'mini';
+
+	// Without a license the app is the license screen: no page, player or dialog behind it. Rust
+	// refuses to play on its own (license.rs), so this is only about what is on screen.
+	const locked = $derived(!license.status?.entitled);
+	$effect(() => {
+		if (locked) ui.theaterOpen = false;
+	});
+
+	// The player view is about this computer's song, and the bar below is what closes it.
+	$effect(() => {
+		if (devices.status?.remote) np.open = false;
+	});
 
 	// Apply the saved accent color before the first paint (ssr=false → nothing renders until now).
 	if (browser) initTheme();
 	// The custom app icon (#173) is a file on disk, so the titlebar has to ask Rust for it.
 	if (browser) loadAppIcon();
 
+	onMount(rescueCovers);
 	// Wire the Tauri event bridge once for the whole app; teardown on destroy. Check for an update
 	// on every app open (silent unless one exists).
 	onMount(() => {
@@ -203,16 +256,21 @@
 		}
 		// First: it reveals the window (see initWin).
 		const teardownWin = initWin();
-		checkForUpdatesQuiet();
-		// Repeat while the app stays open: ✕ hides to tray by default, so this component can stay
-		// mounted for days and a mount-only check would never see a release published in between.
-		const updateTimer = setInterval(checkForUpdatesQuiet, QUIET_INTERVAL_MS);
+		const teardownUpdates = startUpdateChecks();
+		const teardownLicense = initLicense();
+		const teardownDevices = initDevices();
 		const teardownApp = initApp();
 		const teardownZoom = initZoom();
 		const teardownShortcuts = initShortcuts();
 		initImport();
+		const teardownCloud = initCloud();
+		const teardownBackup = initBackup();
 		return () => {
-			clearInterval(updateTimer);
+			teardownUpdates();
+			teardownCloud();
+			teardownBackup();
+			teardownLicense();
+			teardownDevices();
 			teardownApp();
 			teardownWin();
 			teardownZoom();
@@ -228,6 +286,7 @@
 <!-- A Spotify export, CSV or link dropped anywhere opens the import (#375); anything else foreign is
      refused as before. -->
 <svelte:window
+	ondragstartcapture={blockStrayDrag}
 	ondragover={blockForeignDrag}
 	ondrop={(e) => handleImportDrop(e) || blockForeignDrag(e)}
 	oncontextmenu={suppressNative}
@@ -236,7 +295,8 @@
 />
 
 <svelte:head><link rel="icon" href={favicon} /></svelte:head>
-<ModeWatcher />
+<!-- The key is the package's default, named because webprefs.ts carries it. -->
+<ModeWatcher modeStorageKey="mode-watcher-mode" />
 
 <!-- The mini player is the whole window when it is the window: no titlebar, no sidebar, no routes,
      and no toasts (a banner would cover most of a 560x180 widget). -->
@@ -253,7 +313,12 @@
 	<div
 		data-app-shell
 		data-video-hole={video.hole ? '' : undefined}
-		class="relative flex h-screen flex-col overflow-hidden text-foreground {video.hole
+		data-scrolled={pageTop.scrolled ? '' : undefined}
+		data-has-bar={playback.now ? '' : undefined}
+		data-rail-wide={ui.sidebarCollapsed ? undefined : ''}
+		class="relative flex h-screen flex-col overflow-hidden text-foreground [--rail:4rem] {ui.sidebarCollapsed
+			? ''
+			: 'lg:[--rail:15rem]'} {video.hole
 			? ''
 			: 'bg-background'} {windowCorners()} {ui.theaterOpen && video.hole ? 'invisible' : ''}"
 	>
@@ -270,9 +335,16 @@
 			></div>
 		{/if}
 		<ResizeBorders />
-		<Titlebar />
+		<Titlebar bare={locked} />
+		{#if locked}
+			{#if license.status}
+				<LicenseScreen />
+			{:else}
+				<div class="flex flex-1 items-center justify-center"><AuraLoader /></div>
+			{/if}
+		{:else}
 		<!-- relative: the queue and lyrics panels are absolute overlays inside it (see QueuePanel). -->
-		<div class="relative flex min-h-0 flex-1">
+		<div data-app-body class="relative flex min-h-0 flex-1" {@attach aheadOf}>
 			<Sidebar />
 			<!-- dragScroll: dragging a card up to home's Shortcuts grid has to be possible from anywhere in
 			     the feed, so aiming at the top edge scrolls this container while the drag is in flight. -->
@@ -282,6 +354,7 @@
 				bind:this={scroller}
 				{@attach dragScroll}
 			>
+				<div class="top-mark" {@attach topMark}></div>
 				<!-- Remount the current page on sign-in/out so it refetches with the new account, and on
 				     a refresh (titlebar button / F5), which drops the browse cache first. -->
 				{#key `${auth.epoch}:${ui.epoch}`}
@@ -305,13 +378,20 @@
 					queueOpen={showQueue}
 				/>{/if}
 			{#if showQueue}<QueuePanel onClose={() => (queueOpen = false)} />{/if}
+			{#if license.open}
+				<div class="absolute inset-0 z-40 flex flex-col">
+					<LicenseScreen onClose={() => (license.open = false)} />
+				</div>
+			{/if}
 		</div>
-		{#if playback.now}
+		{#if devices.status?.remote}
+			<div class="relative z-20"><RemoteBar remote={devices.status.remote} /></div>
+		{:else if playback.now}
 			<!-- Slides up from its own height on first play; leaves instantly (bar removal is rare).
 			     z-20 on the wrapper, not the bar: the intro's transform makes this a stacking context,
 			     so a z on the footer inside would be trapped under it. The now-playing view is z-20 and
 			     earlier in the DOM, which is what puts it behind the bar as it slides in and out. -->
-			<div class="relative z-20" in:fly={{ y: 64, duration: 250, easing: cubicOut }}>
+			<div data-player-dock class="relative z-20" in:fly={{ y: 64, duration: 250, easing: cubicOut }}>
 				<PlayerBar
 					onToggleQueue={() => (tabbed ? (np.tab = 'queue') : (queueOpen = !queueOpen))}
 					queueOpen={tabbed ? np.tab === 'queue' : queueOpen}
@@ -334,44 +414,94 @@
 				/>
 			</div>
 		{/if}
+		{/if}
 	</div>
 
 	<!-- Theater mode covers everything, titlebar included, and puts the window in fullscreen for as
 	     long as it is mounted. Nothing playing means nothing to show, and that guard is also what
 	     closes it (and leaves fullscreen) when the queue runs out. -->
+	{#if !locked}
 	{#if ui.theaterOpen && playback.now}<TheaterMode />{/if}
+	{#if ui.wrappedStory}<WrappedStory story={ui.wrappedStory} />{/if}
 
 	<CommandPalette />
 	<KeyboardShortcuts />
 	<AddToPlaylist />
 	<NewPlaylistDialog />
 	<ShareDialog />
+	<DownloadDialog />
+	<DislikeDialog />
 	<SettingsDialog />
 	<TempoPitchDialog bind:open={ui.tempoPitchOpen} />
 	<ChannelPicker />
 	<LinkDialog />
+	<ShuffleMemoryDialog />
 	<ImportDialog />
 	<KaraokeSetupDialog />
+	{/if}
 
-	<!-- The two notification banners below run at z-[100]. Dialogs and menus sit at z-50 and portal to
-	     <body>, so a z-50 banner loses the tie on DOM order and hides behind an open modal. The update
-	     banner also needs pointer-events-auto: an open dialog sets `pointer-events: none` on <body>,
-	     so without it the banner shows above the modal but its buttons can't be clicked.
-	     Both are centred by a full-width flex row, never left-1/2 + -translate-x-1/2: an odd width
+	<!-- The notification banners below run at z-[100]. Dialogs and menus sit at z-50 and portal to
+	     <body>, so a z-50 banner loses the tie on DOM order and hides behind an open modal. A banner
+	     with buttons also needs pointer-events-auto: an open dialog sets `pointer-events: none` on
+	     <body>, so without it the banner shows above the modal but its buttons can't be clicked.
+	     All are centred by a full-width flex row, never left-1/2 + -translate-x-1/2: an odd width
 	     makes that a half-pixel offset and WebKitGTK resamples the layer, so the text goes soft
-	     (the dialog fix in #75). -->
-	{#if updateState.available}
+	     (the dialog fix in #75). Each has its own height so they can show together: update at
+	     bottom-24, toast at bottom-40, recovery at bottom-56. -->
+	<!-- The page was reloaded after its web process crashed or hung (#807). Never silent: it stays
+	     until closed. Above theater mode (z-40) too, since that covers the whole window. -->
+	{#if ui.webRecovery}
 		<div
 			transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
-			class="pointer-events-none fixed inset-x-0 bottom-24 z-[100] flex justify-center px-4"
+			class="pointer-events-none fixed inset-x-0 bottom-56 z-[100] flex justify-center px-4"
 		>
 			<div
+				role="alert"
 				class="pointer-events-auto flex items-center gap-3 rounded-lg border bg-card px-4 py-2 text-sm shadow-lg"
 			>
-				<span>{availableMessage(updateState.available)}</span>
+				<HugeiconsIcon icon={AlertCircleIcon} class="h-4 w-4 shrink-0 text-muted-foreground" />
+				<span class="min-w-0">
+					{ui.webRecovery.reason === 'unresponsive'
+						? t('recovery.unresponsive')
+						: t('recovery.crashed')}
+				</span>
+				<Button
+					size="sm"
+					variant="outline"
+					class="shrink-0"
+					disabled={recoveryCopy === 'busy'}
+					onclick={copyRecoveryDiagnostics}
+				>
+					{recoveryCopy === 'copied'
+						? t('settings.about.diagnostics_copied')
+						: t('settings.about.diagnostics')}
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="-mr-2 shrink-0 text-muted-foreground hover:text-foreground"
+					aria-label={t('common.close')}
+					onclick={() => (ui.webRecovery = null)}
+				>
+					<HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
+				</Button>
+			</div>
+		</div>
+	{/if}
+
+	<!-- Settings > About has the same button, and the banner would sit on top of the dialog. -->
+	{#if updateState.available && !ui.settingsOpen}
+		<div
+			transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
+			class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-[100] flex justify-center px-4"
+		>
+			<div
+				class="pointer-events-auto flex max-w-xl items-center gap-3 rounded-lg border bg-card px-4 py-2 text-sm shadow-lg"
+			>
+				<span class="min-w-0">{availableMessage(updateState.available)}</span>
 				{#if updateState.canInstall}
-					<Button size="sm" onclick={installUpdate} disabled={updateState.installing}>
-						{updateState.installing ? t('common.loading') : t('settings.about.install_update')}
+					<Button size="sm" class="shrink-0" onclick={installUpdate} disabled={updateState.installing}>
+						{installLabel()}
 					</Button>
 				{:else}
 					<!-- Packaged build (.rpm, AUR): the updater can only rewrite an AppImage, so send them
@@ -384,7 +514,7 @@
 						size="icon-sm"
 						class="-mr-2 text-muted-foreground hover:text-foreground"
 						aria-label={t('common.close')}
-						onclick={() => (updateState.available = null)}
+						onclick={dismissUpdate}
 					>
 						<HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} />
 					</Button>

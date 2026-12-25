@@ -822,7 +822,7 @@
 			"zoom_in": "הגדל תצוגה",
 			"zoom_out": "הקטן תצוגה",
 			"reset_zoom": "איפוס קנה מידה",
-			"quit_app": "יציאה מ-Aura",
+			"quit_app": "יציאה מ-Aura Hi-Res",
 			"show_this_list": "הצג רשימה זו"
 		},
 		"tempo_pitch": {
@@ -892,9 +892,6 @@
 			"reset_all": "אפס הכל"
 		},
 		"link": {
-			"title": "פתיחת קישור",
-			"desc": "הדבק קישור מ-YouTube Music או מ-Spotify לשיר, פלייליסט, אלבום או אמן.",
-			"open": "פתח",
 			"invalid_link": "זה אינו קישור תקין של YouTube Music או Spotify"
 		},
 		"new_playlist": {
@@ -1010,7 +1007,6 @@
 		"translation": "תרגום",
 		"translation_hint": "הצג את התרגום שחלק מהמקורות מוסיפים מתחת לכל שורה",
 		"about": {
-			"boidu": "מאגר Better Lyrics. מילה במילה, עבור שירים שמישהו חיפש בעבר.",
 			"unison": "מילות שירים מהקהילה של Better Lyrics, לרוב מילה במילה, מתוזמנות במדויק לווידאו.",
 			"lyricsplus": "מילות שירים מ-Apple Music, מילה במילה, עם התעתיק הלטיני של Apple.",
 			"lrclib": "ספרייה פתוחה של מילים מסונכרנות. הכיסוי הרחב ביותר.",
