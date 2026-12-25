@@ -15,13 +15,23 @@ pub struct WavReader<R> {
     sample: Sample,
     pub channels: u16,
     pub sample_rate: u32,
-    /// Bytes of PCM not read yet.
+    /// Bytes of PCM not read yet, at most.
     left: u64,
+    /// 0 for one still being written.
     pub total_frames: u64,
 }
 
 impl<R: Read + Seek> WavReader<R> {
-    pub fn new(mut src: R) -> Result<Self> {
+    pub fn new(src: R) -> Result<Self> {
+        Self::open(src, false)
+    }
+
+    /// A WAV still being written: its length isn't known, and it ends where `src` does.
+    pub fn growing(src: R) -> Result<Self> {
+        Self::open(src, true)
+    }
+
+    fn open(mut src: R, growing: bool) -> Result<Self> {
         let mut riff = [0u8; 12];
         src.read_exact(&mut riff).context("not a WAV file")?;
         ensure!(&riff[..4] == b"RIFF" && &riff[8..] == b"WAVE", "not a WAV file");
@@ -54,19 +64,27 @@ impl<R: Read + Seek> WavReader<R> {
                     ensure!((1..=2).contains(&channels), "unsupported channel count {channels}");
                     // The writer fixes the length up at the end. What is really in the file wins
                     // over a header that was never patched.
-                    let at = src.stream_position()?;
-                    let end = src.seek(SeekFrom::End(0))?;
-                    src.seek(SeekFrom::Start(at))?;
-                    let present = end - at;
-                    let left = if len == 0 || len > present { present } else { len };
                     let frame = channels as u64 * if sample == Sample::I16 { 2 } else { 4 };
+                    let left = if growing {
+                        u64::MAX
+                    } else {
+                        let at = src.stream_position()?;
+                        let end = src.seek(SeekFrom::End(0))?;
+                        src.seek(SeekFrom::Start(at))?;
+                        let present = end - at;
+                        if len == 0 || len > present {
+                            present
+                        } else {
+                            len
+                        }
+                    };
                     return Ok(Self {
                         src,
                         sample,
                         channels,
                         sample_rate,
                         left: left - left % frame,
-                        total_frames: left / frame,
+                        total_frames: if growing { 0 } else { left / frame },
                     });
                 }
                 _ => {
@@ -85,12 +103,20 @@ impl<R: Read + Seek> WavReader<R> {
             return Ok(false);
         }
         let mut buf = vec![0u8; want];
-        match self.src.read_exact(&mut buf) {
-            Ok(()) => {}
-            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Ok(false),
-            Err(e) => return Err(e.into()),
+        let mut got = 0;
+        while got < want {
+            match self.src.read(&mut buf[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e.into()),
+            }
         }
-        self.left -= want as u64;
+        buf.truncate(got - got % (width * self.channels as usize));
+        if buf.is_empty() {
+            return Ok(false);
+        }
+        self.left -= buf.len() as u64;
         match self.sample {
             Sample::I16 => out.extend(
                 buf.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0),

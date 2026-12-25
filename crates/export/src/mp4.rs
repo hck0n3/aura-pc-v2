@@ -6,19 +6,12 @@ use std::io::{Read, Seek, SeekFrom, Write};
 
 use anyhow::{bail, ensure, Context, Result};
 
+use crate::id3::Tags;
+
 /// Movie timescale: milliseconds.
 const MOVIE_SCALE: u64 = 1000;
 /// A `moov` or `moof` larger than this is not one.
 const MAX_INDEX: u64 = 64 * 1024 * 1024;
-
-#[derive(Debug, Clone, Default)]
-pub struct Meta {
-    pub title: String,
-    pub artist: Option<String>,
-    pub album: Option<String>,
-    /// A JPEG.
-    pub cover: Option<Vec<u8>>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Sample {
@@ -64,7 +57,7 @@ pub fn mux<V: Read + Seek, A: Read + Seek, W: Write>(
     video: &mut V,
     audio: &mut A,
     out: &mut W,
-    meta: &Meta,
+    meta: &Tags,
     mut progress: impl FnMut(f64) -> bool,
 ) -> Result<()> {
     let tracks =
@@ -403,7 +396,7 @@ fn moov(
     chunks: &[Chunk],
     base: u64,
     wide: bool,
-    meta: &Meta,
+    meta: &Tags,
 ) -> Result<Vec<u8>> {
     let longest = tracks.iter().map(Track::movie_duration).max().unwrap_or(0);
     let longest = u32::try_from(longest).context("too long for an MP4")?;
@@ -538,7 +531,7 @@ fn runs(out: &mut Vec<u8>, name: &[u8; 4], version: u32, values: impl Iterator<I
 }
 
 /// iTunes-style tags, which Windows, phones and every player read.
-fn udta(out: &mut Vec<u8>, meta: &Meta) {
+fn udta(out: &mut Vec<u8>, meta: &Tags) {
     let item = |out: &mut Vec<u8>, name: &[u8; 4], kind: u32, value: &[u8]| {
         put(out, name, |b| {
             put(b, b"data", |b| {
@@ -557,11 +550,52 @@ fn udta(out: &mut Vec<u8>, meta: &Meta) {
         });
         put(b, b"ilst", |b| {
             item(b, b"\xA9nam", 1, meta.title.as_bytes());
-            if let Some(artist) = &meta.artist {
-                item(b, b"\xA9ART", 1, artist.as_bytes());
+            let year = meta.year.map(|y| y.to_string());
+            let day =
+                meta.released.as_ref().filter(|d| year.as_ref().is_none_or(|y| d.starts_with(y)));
+            for (name, value) in [
+                (b"\xA9ART", &meta.artist),
+                (b"aART", &meta.album_artist),
+                (b"\xA9alb", &meta.album),
+                (b"\xA9day", &day.cloned().or(year)),
+                (b"\xA9gen", &meta.genre),
+                (b"\xA9wrt", &meta.composer),
+                (b"\xA9lyr", &meta.lyrics),
+                (b"cprt", &meta.copyright),
+            ] {
+                if let Some(v) = value {
+                    item(b, name, 1, v.as_bytes());
+                }
             }
-            if let Some(album) = &meta.album {
-                item(b, b"\xA9alb", 1, album.as_bytes());
+            for (name, place) in [(b"trkn", meta.track), (b"disk", meta.disc)] {
+                if let Some((n, of)) = place {
+                    let (n, of) = (n as u16, of.unwrap_or(0) as u16);
+                    let mut v = vec![0, 0];
+                    v.extend(n.to_be_bytes());
+                    v.extend(of.to_be_bytes());
+                    if name == b"trkn" {
+                        v.extend([0, 0]);
+                    }
+                    item(b, name, 0, &v);
+                }
+            }
+            if meta.explicit {
+                item(b, b"rtng", 21, &[1]);
+            }
+            for (name, value) in [("ISRC", &meta.isrc), ("LABEL", &meta.label)] {
+                let Some(v) = value else { continue };
+                put(b, b"----", |b| {
+                    put(b, b"mean", |b| b.extend(b"\0\0\0\0com.apple.iTunes"));
+                    put(b, b"name", |b| {
+                        w32(b, 0);
+                        b.extend(name.as_bytes());
+                    });
+                    put(b, b"data", |b| {
+                        w32(b, 1);
+                        w32(b, 0);
+                        b.extend(v.as_bytes());
+                    });
+                });
             }
             item(b, b"\xA9too", 1, b"Aura");
             if let Some(cover) = &meta.cover {
@@ -661,7 +695,7 @@ mod tests {
             &mut Cursor::new(fragmented(0x10, 60, Some(-3))),
             &mut Cursor::new(fragmented(0x80, 45, None)),
             &mut out,
-            &Meta { title: "t".into(), ..Default::default() },
+            &Tags { title: "t".into(), ..Default::default() },
             |_| true,
         )
         .unwrap();
@@ -728,7 +762,7 @@ mod tests {
         let mut video = fragmented(0x10, 60, None);
         video.truncate(video.len() - 5);
         let mut audio = Cursor::new(fragmented(0x80, 45, None));
-        let meta = Meta::default();
+        let meta = Tags::default();
         assert!(mux(&mut Cursor::new(video), &mut audio, &mut Vec::new(), &meta, |_| true).is_err());
         assert!(
             mux(&mut Cursor::new(vec![]), &mut audio, &mut Vec::new(), &meta, |_| true).is_err()

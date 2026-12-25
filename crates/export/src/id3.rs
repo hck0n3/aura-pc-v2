@@ -10,7 +10,21 @@ pub struct Tags {
     pub year: Option<u16>,
     /// Position in the album, and how many it has when that is known.
     pub track: Option<(u32, Option<u32>)>,
+    /// The disc it is on, and how many there are.
+    pub disc: Option<(u32, Option<u32>)>,
+    /// The day it came out, `YYYY-MM-DD`.
+    pub released: Option<String>,
     pub genre: Option<String>,
+    pub composer: Option<String>,
+    pub lyricist: Option<String>,
+    /// Everyone else on the record: what they did, and who.
+    pub credits: Vec<(String, String)>,
+    /// `1988 Someone`, without the ℗.
+    pub copyright: Option<String>,
+    pub label: Option<String>,
+    pub isrc: Option<String>,
+    /// The record's barcode.
+    pub upc: Option<String>,
     pub duration_ms: Option<u64>,
     pub explicit: bool,
     pub lyrics: Option<String>,
@@ -24,6 +38,17 @@ pub struct Tags {
     pub downloaded: Option<String>,
 }
 
+impl Tags {
+    /// `DDMM`, when the day is of the year the tag says. The first of January is what a store
+    /// writes when it only knows the year.
+    fn day_and_month(&self) -> Option<String> {
+        let mut parts = self.released.as_deref()?.split('-');
+        let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+        let real = y.parse().ok() == self.year && m.len() == 2 && d.len() == 2;
+        (real && (m, d) != ("01", "01")).then(|| format!("{d}{m}"))
+    }
+}
+
 /// The whole tag, ready to go in front of the MP3 frames.
 pub fn build(t: &Tags) -> Vec<u8> {
     let mut f = Vec::new();
@@ -32,16 +57,33 @@ pub fn build(t: &Tags) -> Vec<u8> {
     opt_text(&mut f, b"TPE2", t.album_artist.as_deref());
     opt_text(&mut f, b"TALB", t.album.as_deref());
     opt_text(&mut f, b"TYER", t.year.map(|y| format!("{y:04}")).as_deref());
-    let track = t.track.map(|(n, of)| match of {
-        Some(of) => format!("{n}/{of}"),
-        None => n.to_string(),
-    });
-    opt_text(&mut f, b"TRCK", track.as_deref());
+    opt_text(&mut f, b"TDAT", t.day_and_month().as_deref());
+    let place = |p: Option<(u32, Option<u32>)>| {
+        p.map(|(n, of)| of.map_or(n.to_string(), |of| format!("{n}/{of}")))
+    };
+    opt_text(&mut f, b"TRCK", place(t.track).as_deref());
+    opt_text(&mut f, b"TPOS", place(t.disc).as_deref());
     opt_text(&mut f, b"TCON", t.genre.as_deref());
+    opt_text(&mut f, b"TCOM", t.composer.as_deref());
+    opt_text(&mut f, b"TEXT", t.lyricist.as_deref());
+    opt_text(&mut f, b"TCOP", t.copyright.as_deref());
+    opt_text(&mut f, b"TPUB", t.label.as_deref());
+    opt_text(&mut f, b"TSRC", t.isrc.as_deref());
+    if !t.credits.is_empty() {
+        let mut b = vec![1];
+        for (role, name) in &t.credits {
+            b.extend(utf16z(role));
+            b.extend(utf16z(name));
+        }
+        frame(&mut f, b"IPLS", &b);
+    }
     opt_text(&mut f, b"TLEN", t.duration_ms.map(|d| d.to_string()).as_deref());
     text(&mut f, b"TSSE", "Aura (LAME 3.100, CBR 320)");
     if t.explicit {
         user_text(&mut f, "ITUNESADVISORY", "1");
+    }
+    if let Some(upc) = &t.upc {
+        user_text(&mut f, "BARCODE", upc);
     }
     if let Some(id) = &t.source_id {
         user_text(&mut f, "YOUTUBE_ID", id);
@@ -144,6 +186,30 @@ mod tests {
             assert!(!tag.windows(4).any(|w| w == id), "{}", String::from_utf8_lossy(id));
         }
         assert!(tag.windows(4).any(|w| w == b"TIT2"));
+    }
+
+    #[test]
+    fn what_is_known_of_the_record_is_all_there() {
+        let day = |released: &str| {
+            let t =
+                Tags { year: Some(1988), released: Some(released.into()), ..Default::default() };
+            t.day_and_month()
+        };
+        assert_eq!(day("1988-11-26").as_deref(), Some("2611"));
+        assert_eq!(day("1988-01-01"), None);
+        assert_eq!(day("2023-11-26"), None, "a reissue's day under the first one's year");
+        let tag = build(&Tags {
+            composer: Some("C".into()),
+            isrc: Some("GB5KW2204759".into()),
+            disc: Some((1, Some(2))),
+            credits: vec![("Producer".into(), "Pete Waterman".into())],
+            ..Default::default()
+        });
+        let has = |s: &[u8]| tag.windows(s.len()).any(|w| w == s);
+        for id in [b"TCOM", b"TSRC", b"TPOS", b"IPLS"] {
+            assert!(has(id), "{}", String::from_utf8_lossy(id));
+        }
+        assert!(has(&[utf16z("Producer"), utf16z("Pete Waterman")].concat()));
     }
 
     #[test]
