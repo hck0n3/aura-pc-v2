@@ -90,6 +90,23 @@
 		"no_channels": "YouTube no devolvió ningún canal seleccionable.",
 		"stats": "Estadísticas"
 	},
+	"share_aura": {
+		"button": "Compartir Aura",
+		"title": "Comparte\nAura",
+		"body": "Un solo enlace para todos. Tu amigo lo abre, elige su equipo y empieza a escuchar.",
+		"everyone": "Aura para todos",
+		"for_system": "Aura para {system}",
+		"scan": "Escanéalo con la cámara",
+		"copy": "Copiar enlace",
+		"email": "Correo",
+		"only_one": "O comparte solo una",
+		"message": "Escucha tu música con Aura Hi-Res. Descárgala para Android, Windows, Mac o Linux:",
+		"message_one": "Escucha tu música con Aura Hi-Res. Descárgala para {system}:",
+		"android": "Teléfono, tablet y TV",
+		"windows": "Windows 10 y 11",
+		"mac": "Chip Apple, macOS 15 o más nuevo",
+		"linux": "AppImage, 64 bits"
+	},
 	"player": {
 		"play": "Reproducir",
 		"pause": "Pausar",

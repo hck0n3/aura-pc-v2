@@ -43,6 +43,7 @@
 	import TempoPitchDialog from '$lib/components/TempoPitchDialog.svelte';
 	import DislikeDialog from '$lib/components/DislikeDialog.svelte';
 	import ShareDialog from '$lib/components/ShareDialog.svelte';
+	import ShareAura from '$lib/components/ShareAura.svelte';
 	import DownloadDialog from '$lib/components/DownloadDialog.svelte';
 	import ChannelPicker from '$lib/components/ChannelPicker.svelte';
 	import ShuffleMemoryDialog from '$lib/components/discover/ShuffleMemoryDialog.svelte';
@@ -396,6 +397,7 @@
 	<AddToPlaylist />
 	<NewPlaylistDialog />
 	<ShareDialog />
+	{#if ui.shareAura}<ShareAura />{/if}
 	<DownloadDialog />
 	<DislikeDialog />
 	<SettingsDialog />

@@ -270,6 +270,23 @@
 		"stats": "Stats",
 		"no_channels": "YouTube did not return any selectable channels."
 	},
+	"share_aura": {
+		"button": "Share Aura",
+		"title": "Share\nAura",
+		"body": "One link for everyone. Your friend opens it, picks their device and starts listening.",
+		"everyone": "Aura for everyone",
+		"for_system": "Aura for {system}",
+		"scan": "Scan it with the camera",
+		"copy": "Copy link",
+		"email": "Email",
+		"only_one": "Or share just one",
+		"message": "Listen to your music with Aura Hi-Res. Get it for Android, Windows, Mac or Linux:",
+		"message_one": "Listen to your music with Aura Hi-Res. Get it for {system}:",
+		"android": "Phone, tablet and TV",
+		"windows": "Windows 10 and 11",
+		"mac": "Apple chip, macOS 15 or newer",
+		"linux": "AppImage, 64-bit"
+	},
 	"player": {
 		"link_playing_on": "Playing on {name}",
 		"link_paused_on": "Paused on {name}",
