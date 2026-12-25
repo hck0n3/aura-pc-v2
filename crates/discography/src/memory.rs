@@ -67,6 +67,8 @@ const ITUNES_SPACING: Duration = Duration::from_secs(3);
 pub struct Memory {
     /// Artist pages as YouTube Music gave them, by the id they were opened with.
     pub pages: Memo<innertube::ArtistPage>,
+    /// The artist's own list of popular songs, of which the page shows the first five.
+    pub popular: Memo<Vec<innertube::SongItem>>,
     pub facts: Memo<Facts>,
     pub quality: Memo<Quality>,
     /// Albums read whole, by id: the card and the verdict.
@@ -100,6 +102,7 @@ impl Default for Memory {
     fn default() -> Self {
         Self {
             pages: Memo::new(50),
+            popular: Memo::new(50),
             facts: Memo::new(300),
             quality: Memo::new(2_000),
             albums: Memo::new(500),

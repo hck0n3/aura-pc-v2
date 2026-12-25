@@ -29,6 +29,10 @@ const BIO_WAIT: Duration = Duration::from_secs(40);
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Side {
+    /// How many people listen to them on Spotify in a month.
+    pub spotify_listeners: Option<u64>,
+    /// [`Page::artist`].
+    pub apple_artist: Option<String>,
     pub dates: Dates,
     pub apple_latest: Option<Latest>,
     pub spotify_latest: Option<Latest>,
@@ -50,6 +54,8 @@ impl Side {
         }
         let bio_settled = self.bio_settled || (self.bio.is_none() && earlier.bio_settled);
         Self {
+            spotify_listeners: self.spotify_listeners.or(earlier.spotify_listeners),
+            apple_artist: self.apple_artist.or(earlier.apple_artist),
             dates: if self.dates == Dates::default() { earlier.dates } else { self.dates },
             apple_latest: self.apple_latest.or(earlier.apple_latest),
             spotify_latest: self.spotify_latest.or(earlier.spotify_latest),
@@ -101,7 +107,11 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         spotify: &Info,
         note: &(dyn Fn(&dyn Fn(&mut Side)) + Sync),
     ) {
-        note(&|s| s.essentials.clone_from(&apple.essentials));
+        note(&|s| {
+            s.essentials.clone_from(&apple.essentials);
+            s.apple_artist.clone_from(&apple.artist);
+            s.spotify_listeners = spotify.monthly_listeners;
+        });
         let latest = async {
             let from_apple = async {
                 let r = self.dated(run, apple.latest.as_ref()?).await;
@@ -425,6 +435,7 @@ mod tests {
             ("Similar", vec!["UC1", "UCMandisa"]),
         ];
         assert_eq!(seen, want.map(|(t, ids)| (t.to_owned(), ids)));
-        assert_eq!(out.tail, 4);
+        // The user's own songs go after the records and videos, before the playlists.
+        assert_eq!((out.library, out.tail), (2, 4));
     }
 }

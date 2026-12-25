@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import VideoCard from '$lib/components/VideoCard.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
@@ -8,6 +9,8 @@
 	import { getCached, putCached } from '$lib/pagecache';
 	import { keptUntil } from '$lib/pagekeep';
 	import { reveal } from '$lib/reveal.svelte';
+	import { asSong } from '$lib/browse';
+	import { playVideos } from '$lib/playvideos';
 	import { t } from '$lib/i18n.svelte';
 
 	let items = $state<BrowseItem[]>([]);
@@ -70,6 +73,8 @@
 		}
 	}
 
+	const videos = $derived(items.length > 0 && items.every((i) => i.kind === 'song' && i.isVideo));
+
 	// The page can be gone by the time its first request answers.
 	let left = false;
 	let run: Completion | undefined;
@@ -93,9 +98,17 @@
 	{:else if error}
 		<ErrorState message={error} onRetry={() => load(id, params)} />
 	{:else if items.length}
-		<div class="card-grid content-in">
-			{#each items.slice(0, rv.count(items.length)) as item (item.id + item.title)}
-				<MediaCard {item} />
+		<div
+			class={videos
+				? 'content-in grid grid-cols-[repeat(auto-fill,minmax(min(17rem,100%),1fr))] gap-2'
+				: 'card-grid content-in'}
+		>
+			{#each items.slice(0, rv.count(items.length)) as item, i (item.id + item.title)}
+				{#if videos}
+					<VideoCard {item} onplay={() => playVideos(items.map(asSong), i, title)} />
+				{:else}
+					<MediaCard {item} />
+				{/if}
 			{/each}
 		</div>
 		<!-- Outside the grid, or it would be laid out as a cell. -->

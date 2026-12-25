@@ -20,7 +20,7 @@ use crate::db::now_secs;
 use crate::http;
 use crate::state::AppState;
 
-const AMP: &str = "https://amp-api.music.apple.com/v1/catalog/us";
+const AMP: &str = "https://amp-api.music.apple.com/v1/catalog";
 const APPLE: &str = "https://music.apple.com";
 /// What every Aura already found, by the same key. Read only from here.
 const EDGE: &str = "https://aura-edge.toberto4000.workers.dev/v1/canvas";
@@ -174,6 +174,16 @@ fn trusted(url: &str) -> bool {
     let Ok(url) = tauri::Url::parse(url) else { return false };
     let host = url.host_str().unwrap_or_default();
     url.scheme() == "https" && (host.ends_with(".apple.com") || host.ends_with(".mzstatic.com"))
+}
+
+/// The moving picture of an artist: any of the shapes Apple made it in, the widest first.
+fn artist_motion(attributes: &Value) -> Option<String> {
+    let video = attributes.get("editorialVideo")?.as_object()?;
+    let url = |v: &Value| v.get("video")?.as_str().filter(|u| trusted(u)).map(str::to_owned);
+    ["motionArtistWide16x9", "motionArtistFullscreen16x9", "motionDetailRaw", "motionDetailSquare"]
+        .iter()
+        .find_map(|k| url(video.get(*k)?))
+        .or_else(|| video.values().find_map(url))
 }
 
 fn motion_url(attributes: &Value) -> Option<String> {
@@ -333,7 +343,7 @@ async fn search(
         query = format!("{query} {album}");
     }
     let found = catalog(&format!(
-        "search?term={}&types={kind}&limit=10&extend=editorialVideo&include=albums",
+        "us/search?term={}&types={kind}&limit=10&extend=editorialVideo&include=albums",
         urlencoding::encode(&query)
     ))
     .await?;
@@ -351,7 +361,7 @@ async fn search(
             continue;
         }
         asked.push(id);
-        let album = catalog(&format!("albums/{id}?extend=editorialVideo")).await?;
+        let album = catalog(&format!("us/albums/{id}?extend=editorialVideo")).await?;
         if let Some(url) = album.pointer("/data/0/attributes").and_then(motion_url) {
             return Ok(Some(url));
         }
@@ -552,15 +562,50 @@ pub async fn animated_cover(
     let Some(key) = album_key(artist, album, &title) else { return nothing() };
     // "2": the answers kept before `same_album` could be another album's cover.
     let kept = format!("2|{key}");
-    let url = match state.db.get_canvas(&kept, now_secs()) {
+    video_of(&state, &kept, find(&key, &title, artist, album)).await
+}
+
+/// The moving picture of the artist at `artist` in Apple's catalogue (`us/471744`), as
+/// [`animated_cover`] answers.
+#[tauri::command]
+pub async fn animated_artist(
+    state: State<'_, Arc<AppState>>,
+    artist: String,
+) -> Result<tauri::ipc::Response, String> {
+    let known = artist.split_once('/').filter(|(store, id)| {
+        store.len() == 2
+            && store.bytes().all(|b| b.is_ascii_lowercase())
+            && !id.is_empty()
+            && id.bytes().all(|b| b.is_ascii_digit())
+    });
+    let on = state.db.get_setting("animated_covers").as_deref() != Some("false");
+    let Some((store, id)) = known.filter(|_| on) else {
+        return Ok(tauri::ipc::Response::new(Vec::new()));
+    };
+    let find = async {
+        let path = format!("{store}/artists/{id}?extend=editorialVideo");
+        let found = catalog(&path).await?;
+        Ok(found.pointer("/data/0/attributes").and_then(artist_motion))
+    };
+    video_of(&state, &format!("artist|{artist}"), find).await
+}
+
+/// The video whose address is kept under `kept`, or that `find` finds, downloaded once.
+async fn video_of(
+    state: &AppState,
+    kept: &str,
+    find: impl std::future::Future<Output = Result<Option<String>, Unavailable>>,
+) -> Result<tauri::ipc::Response, String> {
+    let nothing = || Ok(tauri::ipc::Response::new(Vec::new()));
+    let url = match state.db.get_canvas(kept, now_secs()) {
         Some(known) => known,
         None => {
-            let (url, ttl) = match find(&key, &title, artist, album).await {
+            let (url, ttl) = match find.await {
                 Ok(Some(url)) => (Some(url), HIT_TTL),
                 Ok(None) => (None, NONE_TTL),
                 Err(Unavailable) => (None, FAILED_TTL),
             };
-            state.db.put_canvas(&kept, url.as_deref(), now_secs() + ttl);
+            state.db.put_canvas(kept, url.as_deref(), now_secs() + ttl);
             url
         }
     };
@@ -693,6 +738,21 @@ mod tests {
         #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=1,CODECS=\"avc1\",RESOLUTION=768x768,URI=\"i.m3u8\"\n";
 
     #[test]
+    fn an_artist_moves_in_the_widest_shape_there_is() {
+        let video = |name: &str| serde_json::json!({ "video": format!("https://mvod.itunes.apple.com/{name}.m3u8") });
+        let square =
+            serde_json::json!({ "editorialVideo": { "motionArtistSquare1x1": video("square") } });
+        assert!(artist_motion(&square).unwrap().ends_with("square.m3u8"));
+        let both = serde_json::json!({ "editorialVideo": {
+            "motionArtistSquare1x1": video("square"), "motionArtistWide16x9": video("wide") } });
+        assert!(artist_motion(&both).unwrap().ends_with("wide.m3u8"));
+        let foreign = serde_json::json!({ "editorialVideo": {
+            "motionArtistWide16x9": { "video": "https://example.com/a.m3u8" } } });
+        assert_eq!(artist_motion(&foreign), None);
+        assert_eq!(artist_motion(&serde_json::json!({})), None);
+    }
+
+    #[test]
     fn picks_the_lightest_h264_that_covers_the_picture() {
         assert_eq!(renditions(MASTER).len(), 4);
         assert_eq!(pick(renditions(MASTER), 700).unwrap().uri, "m.m3u8");
@@ -754,5 +814,14 @@ mod tests {
         let (title, artist, album) = ("Super Trouper", "ABBA", Some("Super Trouper"));
         let key = album_key(artist, album, title).unwrap();
         assert_eq!(find(&key, title, artist, album).await.unwrap(), None);
+        // Dua Lipa, Bad Bunny and ABBA.
+        for id in ["1031397873", "1126808565", "372976"] {
+            let v = catalog(&format!("us/artists/{id}?extend=editorialVideo")).await.unwrap();
+            println!("{:?}", v.pointer("/data/0/attributes/editorialVideo"));
+            let Some(url) = v.pointer("/data/0/attributes").and_then(artist_motion) else {
+                continue;
+            };
+            println!("{id}: {url} {} KB", download(&url).await.map_or(0, |b| b.len() / 1024));
+        }
     }
 }

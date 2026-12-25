@@ -626,6 +626,9 @@
 		"show_original": "Show original",
 		"show_translation": "Show translation",
 		"about": "{name} is a music artist.",
+		"spotify_listeners": "{count} monthly listeners on Spotify",
+		"your_library": "Your library",
+		"about_title": "About",
 		"about_songs": "{name} is a music artist. Popular songs: {songs}."
 	},
 	"library": {

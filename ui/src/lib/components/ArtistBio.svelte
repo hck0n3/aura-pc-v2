@@ -4,6 +4,7 @@
 	// original a click away.
 	import * as api from '$lib/api';
 	import type { ArtistBio, SongItem } from '$lib/api';
+	import SectionHeading from './SectionHeading.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
 	let {
@@ -69,27 +70,30 @@
 </script>
 
 {#if shown}
-	<p
-		class="mt-3 max-w-2xl text-sm text-foreground/80 {expanded
-			? 'whitespace-pre-line'
-			: 'line-clamp-2'}"
-	>
-		{shown}
-	</p>
-	{#if text}
-		<div class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
-			<button class="{small} uppercase" onclick={() => (expanded = !expanded)}>
-				{expanded ? t('common.less') : t('common.more')}
-			</button>
-			{#if !own && bio}
-				<span>{t('artist.bio_source', { source: SOURCES[bio.source] })}</span>
-			{/if}
-			{#if translated}
-				{#if !original && from}<span>{t('artist.translated_from', { language: from })}</span>{/if}
-				<button class={small} onclick={() => (original = !original)}>
-					{original ? t('artist.show_translation') : t('artist.show_original')}
+	<section>
+		<SectionHeading title={t('artist.about_title')} />
+		<p
+			class="max-w-4xl text-base leading-relaxed text-foreground/80 {expanded
+				? 'whitespace-pre-line'
+				: 'line-clamp-4'}"
+		>
+			{shown}
+		</p>
+		{#if text}
+			<div class="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
+				<button class="{small} uppercase" onclick={() => (expanded = !expanded)}>
+					{expanded ? t('common.less') : t('common.more')}
 				</button>
-			{/if}
-		</div>
-	{/if}
+				{#if !own && bio}
+					<span>{t('artist.bio_source', { source: SOURCES[bio.source] })}</span>
+				{/if}
+				{#if translated}
+					{#if !original && from}<span>{t('artist.translated_from', { language: from })}</span>{/if}
+					<button class={small} onclick={() => (original = !original)}>
+						{original ? t('artist.show_translation') : t('artist.show_original')}
+					</button>
+				{/if}
+			</div>
+		{/if}
+	</section>
 {/if}

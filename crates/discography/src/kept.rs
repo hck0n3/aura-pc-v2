@@ -157,12 +157,19 @@ pub struct View {
     pub latest: Option<innertube::BrowseItem>,
     pub essentials: Vec<Essential>,
     pub sections: Vec<ArtistCarousel>,
+    /// Where among `sections` the user's own songs of the artist go.
+    pub library: usize,
     /// Where among `sections` the "Appears on" shelf goes.
     pub tail: usize,
     /// Who the artist is, when YouTube Music doesn't say.
     pub bio: Option<Bio>,
     /// Everyone was asked for it.
     pub bio_settled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spotify_listeners: Option<u64>,
+    /// Where Apple's moving picture of the artist is asked for (`us/471744`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apple_artist: Option<String>,
     pub appears_on: Vec<innertube::BrowseItem>,
     /// There are guest records left to look for.
     pub more_guests: bool,
@@ -201,9 +208,12 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 .map(|(item, note)| Essential { item: item.to_browse(), note })
                 .collect(),
             sections: layout.sections,
+            library: layout.library,
             tail: layout.tail,
             bio: side.bio.clone(),
             bio_settled: side.bio_settled,
+            spotify_listeners: side.spotify_listeners,
+            apple_artist: side.apple_artist.clone(),
             appears_on: extras.appears_on.iter().map(Item::to_browse).collect(),
             more_guests: !extras.guests_left.is_empty(),
         }

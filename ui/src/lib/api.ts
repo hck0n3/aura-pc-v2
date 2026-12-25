@@ -169,6 +169,8 @@ export interface BrowseItem {
 	/** Song cards only: one of the user's own uploads. Carried into the SongItem `asSong` builds,
 	 *  because that flag is what picks the login-only client chain when it plays. */
 	isUpload?: boolean;
+	/** Song cards only: a music video. */
+	isVideo?: boolean;
 	/** A broadcast on air (home's Live section): the card wears a Live badge. UI-only. */
 	live?: boolean;
 }
@@ -474,6 +476,9 @@ export const onSleepTimer = (cb: (s: SleepTimer) => void): Promise<UnlistenFn> =
 /** The song's animated album cover as an mp4, empty when it has none. */
 export const animatedCover = (args: { title: string; artists: string; album?: string }) =>
 	invoke<ArrayBuffer>('animated_cover', args);
+/** The artist's moving picture as an mp4, empty when they have none (Rust `canvas.rs`). */
+export const animatedArtist = (artist: string) =>
+	invoke<ArrayBuffer>('animated_artist', { artist });
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume });
 export const setKaraoke = (enabled: boolean) => invoke<void>('set_karaoke', { enabled });
 /** Microsoft's permalink for the latest x64 VC++ runtime (karaoke's ONNX Runtime needs >= 14.44). */
@@ -1143,8 +1148,12 @@ export const albumFacts = (artist: string, title: string, year?: string) =>
 	invoke<{ genre: string | null; released: string | null }>('album_facts', { artist, title, year });
 export const getArtist = (id: string) => invoke<ArtistPage>('get_artist', { id });
 /** Other artists' releases this one is featured on (#456). `songsId` is the page's `topSongsId`. */
+/** What the artist's own list of songs adds to their page: all the popular ones, and "Appears on". */
 export const getArtistAppearsOn = (id: string, songsId: string) =>
-	invoke<BrowseItem[]>('get_artist_appears_on', { id, songsId });
+	invoke<{ appearsOn: BrowseItem[]; songs: SongItem[] }>('get_artist_appears_on', { id, songsId });
+/** The user's liked songs of an artist, the most played first. */
+export const artistLikedSongs = (id: string, name: string) =>
+	invoke<SongItem[]>('artist_liked_songs', { id, name });
 /** An artist page completed with what the other stores list (Rust `discography.rs`). */
 export interface Discography {
 	/** The popular songs in the order they are really played, in place of the page's. */
@@ -1155,12 +1164,17 @@ export interface Discography {
 	essentials: { item: BrowseItem; note: string | null }[];
 	/** The page's shelves, in place of its own. */
 	sections: ArtistPage['sections'];
+	/** Where among `sections` the user's own songs of the artist go. */
+	library: number;
 	/** Where among `sections` the "Appears on" shelf goes. */
 	tail: number;
 	/** Who the artist is, when YouTube Music doesn't say. */
 	bio: ArtistBio | null;
 	/** Every source was asked for it. */
 	bioSettled: boolean;
+	spotifyListeners?: number;
+	/** What `animatedArtist` takes. */
+	appleArtist?: string;
 	/** Guest records to add after the ones "Appears on" already shows. */
 	appearsOn: BrowseItem[];
 	/** There are guest records left, for `completeGuests`. */

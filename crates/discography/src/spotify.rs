@@ -53,6 +53,7 @@ pub struct Info {
     pub biography: Option<String>,
     /// The names of the artists it calls similar.
     pub similar: Vec<String>,
+    pub monthly_listeners: Option<u64>,
     pub complete: bool,
 }
 
@@ -164,6 +165,7 @@ pub async fn info(web: &impl Web, token: &Token, artist: &str) -> Option<Info> {
             .iter()
             .filter_map(|a| text(a, "/profile/name"))
             .collect(),
+        monthly_listeners: number(union, "/stats/monthlyListeners").filter(|n| *n > 0),
         complete: whole && whole_guests,
     })
 }
