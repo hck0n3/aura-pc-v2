@@ -492,7 +492,8 @@
 		</div>
 	{/if}
 
-	{#if updateState.available}
+	<!-- Settings > About has the same button, and the banner would sit on top of the dialog. -->
+	{#if updateState.available && !ui.settingsOpen}
 		<div
 			transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
 			class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-[100] flex justify-center px-4"
