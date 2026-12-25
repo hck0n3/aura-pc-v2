@@ -206,24 +206,25 @@ impl InnerTube {
         self.post("browse", client, &body, true).await.map(Some)
     }
 
-    /// A song search, one page at a time. Not written to the account's search history.
+    /// A song search, one page at a time. Only the client of [`InnerTube::as_account_in`] sends the
+    /// account, which writes it to the account's search history.
     pub async fn search_songs_page(
         &self,
         client: &YouTubeClient,
         query: &str,
         token: Option<&str>,
     ) -> Result<SongPage, Error> {
-        let context = self.context_anonymous(client);
+        let (context, login) = self.search_context(client);
         let value = match token {
             Some(token) => {
                 let enc = urlencoding::encode(token);
                 let path = format!("search?ctoken={enc}&continuation={enc}&type=next");
-                self.post(&path, client, &Body::new(context), false).await?
+                self.post(&path, client, &Body::new(context), login).await?
             }
             None => {
                 let body =
                     Body { query: Some(query), params: Some(FILTER_SONG), ..Body::new(context) };
-                self.post("search", client, &body, false).await?
+                self.post("search", client, &body, login).await?
             }
         };
         let mut items = metadata::parse_search(&value).items;
@@ -241,9 +242,9 @@ impl InnerTube {
         query: &str,
     ) -> Result<Vec<BrowseItem>, Error> {
         let ask = |params: &'static str| async move {
-            let context = self.context_anonymous(client);
+            let (context, login) = self.search_context(client);
             let body = Body { query: Some(query), params: Some(params), ..Body::new(context) };
-            let value = self.post("search", client, &body, false).await?;
+            let value = self.post("search", client, &body, login).await?;
             Ok::<_, Error>(browse::parse_search_cards(&value))
         };
         let (featured, community) = futures_util::future::join(
@@ -271,6 +272,14 @@ impl InnerTube {
         let body = Body { video_id: Some(video_id), ..Body::new(self.context_anonymous(web)) };
         let text = self.ask_youtube("next", web, &body, HOW_THIS_WAS_MADE_FIELDS).await?;
         Ok(read_made_with_ai(&text))
+    }
+
+    /// The context of a search, and whether it carries the account.
+    fn search_context(&self, client: &YouTubeClient) -> (Context, bool) {
+        match self.searches_as_account() {
+            true => (self.context_for(client), true),
+            false => (self.context_anonymous(client), false),
+        }
     }
 
     fn keep_wanted(&self, items: &mut Vec<SongItem>) {

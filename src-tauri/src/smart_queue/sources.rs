@@ -2,6 +2,7 @@
 //! and the artists' own pages.
 
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,10 +13,12 @@ use aura_reco::{no_repeat_key, song_chain};
 use futures_util::StreamExt;
 use innertube::models::browse::ArtistPage;
 use innertube::models::metadata::SongItem;
+use innertube::InnerTube;
 use rand::seq::SliceRandom;
 use rand::Rng;
 
 use super::{lock, FillCursor, QueueMemory, RadioCursor, SmartQueue};
+use crate::lookup;
 use crate::taste::song_of;
 
 const FILL_LISTS: usize = 10;
@@ -40,8 +43,9 @@ pub(super) fn is_youtube(id: &str) -> bool {
     !id.is_empty() && !crate::local::off_youtube(id)
 }
 
+/// What may join a queue by itself: only what YouTube Music calls a song or a music video.
 fn auto_queue(mut items: Vec<SongItem>) -> Vec<SongItem> {
-    items.retain(|i| !i.is_episode && is_youtube(&i.video_id));
+    items.retain(|i| !i.is_episode && !i.not_music && is_youtube(&i.video_id));
     items
 }
 
@@ -130,12 +134,25 @@ impl SmartQueue {
         Ok(self.without(songs, seed))
     }
 
+    /// A search in the listener's language, as the account when YouTube does not answer without it.
+    async fn look_up<T, F>(&self, search: impl Fn(InnerTube) -> F) -> Result<T, innertube::Error>
+    where
+        F: Future<Output = Result<T, innertube::Error>>,
+    {
+        let locale = lookup::locale(&self.db);
+        let account = self.it.as_account_in(locale.clone());
+        lookup::ask(&self.it.anonymous_in(locale), account.as_ref(), search).await
+    }
+
     pub(super) async fn search(
         &self,
         query: &str,
         token: Option<&str>,
     ) -> Option<innertube::SongPage> {
-        let page = self.it.search_songs_page(self.client(), query, token).await.ok()?;
+        let page = self
+            .look_up(|it| async move { it.search_songs_page(self.client(), query, token).await })
+            .await
+            .ok()?;
         Some(innertube::SongPage { items: auto_queue(page.items), ..page })
     }
 
@@ -175,7 +192,8 @@ impl SmartQueue {
         let mut asked = true;
         let new_words = which(&mut mem.state()).lists_for.as_deref() != Some(query);
         if new_words {
-            let found = self.it.search_lists(self.client(), query).await;
+            let found =
+                self.look_up(|it| async move { it.search_lists(self.client(), query).await }).await;
             asked = found.is_ok();
             let found = found.unwrap_or_default();
             let mut lists: Vec<_> =

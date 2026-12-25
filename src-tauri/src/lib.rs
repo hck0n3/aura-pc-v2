@@ -37,6 +37,7 @@ mod liked_genres;
 mod listenbrainz;
 mod listenbrainz_taste;
 mod local;
+mod lookup;
 mod lyrics;
 mod matugen;
 mod media;

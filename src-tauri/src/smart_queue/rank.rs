@@ -322,17 +322,20 @@ impl SmartQueue {
                         0.0
                     }
                 };
+                // The singer's own songs stay as they came, whatever the taste says.
+                let in_place = st.in_place.contains(id);
                 let near = |p: &Past| p.co_related.get(id).copied().unwrap_or(0);
-                let mut shift = soft(&now.disliked)
-                    - soft(&before.disliked)
-                    - pull_delta(
-                        Some(before.taste.score(&song)),
-                        Some(now.taste.score(&song)),
-                        near(&before.past),
-                        near(&now.past),
-                    )
-                    + now.focus.term(is_known(&names, &now.taste))
-                    - before.focus.term(is_known(&names, &before.taste));
+                let mut shift = soft(&now.disliked) - soft(&before.disliked);
+                if !in_place {
+                    shift += now.focus.term(is_known(&names, &now.taste))
+                        - before.focus.term(is_known(&names, &before.taste))
+                        - pull_delta(
+                            Some(before.taste.score(&song)),
+                            Some(now.taste.score(&song)),
+                            near(&before.past),
+                            near(&now.past),
+                        );
+                }
                 if st.skips.penalty(&names) > 0.0
                     && index != next
                     && !view.shuffled
@@ -340,7 +343,7 @@ impl SmartQueue {
                 {
                     shift += DEMOTION;
                 }
-                Slot { index, smart, fixed: index == next || st.in_place.contains(id), drop, shift }
+                Slot { index, smart, fixed: index == next, drop, shift }
             })
             .collect();
         tail_rerank::plan(view.items.len(), &slots, !view.shuffled)
