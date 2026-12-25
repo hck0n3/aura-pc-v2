@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.6.0-rc.12"
+version = "1.6.0-rc.13"
 edition = "2021"
 license = "GPL-3.0-or-later"
 authors = ["hck0n3"]
