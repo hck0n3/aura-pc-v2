@@ -251,6 +251,7 @@ impl Job {
                     advance: true,
                     rewind: self.plan.incoming_start,
                     dj: mix,
+                    seam: false,
                 };
                 start_crossfade(decks, self.deck, transition);
                 return;
@@ -317,7 +318,7 @@ pub(crate) fn manual(
 }
 
 /// What the player hears of a deck right now, in seconds of its song.
-fn position(mpv: &Mpv) -> Option<f64> {
+pub(crate) fn position(mpv: &Mpv) -> Option<f64> {
     let pos = mpv.get_property::<f64>("audio-pts").or_else(|_| mpv.get_property("time-pos"));
     pos.ok().filter(|p| p.is_finite())
 }

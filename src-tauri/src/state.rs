@@ -96,6 +96,8 @@ pub struct AppState {
     /// turn, so the last one to write is also the last one to read.
     crossfade_apply: Mutex<()>,
     dj_songs: dj::Songs,
+    /// The load of this generation is the playing song in its other version.
+    version_swap: std::sync::Mutex<Option<VersionSwap>>,
     /// mpv's on-disk audio cache dir (context/14) — wiped by the settings "Clear caches" action.
     pub(crate) cache_dir: std::path::PathBuf,
     /// OS media integration (MPRIS/SMTC/NowPlaying). `None` if it failed to init. context/16.
@@ -701,6 +703,7 @@ impl AppState {
             playback_effects: Mutex::new(()),
             crossfade_apply: Mutex::new(()),
             dj_songs: dj::Songs::default(),
+            version_swap: std::sync::Mutex::default(),
             auth: tokio::sync::Mutex::default(),
             reload_mutex: tokio::sync::Mutex::default(),
             resolving: Default::default(),
@@ -2407,9 +2410,11 @@ impl AppState {
 
     /// The Song/Video switch (#442): play the current track's other version, from where it is. The
     /// row trades its id for its `counterpart` and keeps the old one there, so the switch goes back
-    /// the same way. The reload is the failed-track retry's (`on_track_failed`).
+    /// the same way. What is playing goes on until the other one is right where it is
+    /// (`Player::swap_version`): it is the same song, so nothing fades, mixes or stops, as on
+    /// Android.
     pub async fn switch_version(self: &std::sync::Arc<Self>) {
-        {
+        let (from, segments) = {
             let mut q = self.queue.lock().await;
             let cur = q.current;
             let pos = self.current_position();
@@ -2417,7 +2422,8 @@ impl AppState {
             let resume = q.duration > 0.0 && pos > 1.0 && pos < q.duration;
             let Some(item) = q.items.get_mut(cur) else { return };
             let old = item.video_id.clone();
-            let pos = twin_position(pos, &item.counterpart_segments);
+            let segments = item.counterpart_segments.clone();
+            let pos = twin_position(pos, &segments);
             if !swap_version(item) {
                 return;
             }
@@ -2435,8 +2441,10 @@ impl AppState {
                 }
             }
             q.lookahead_loaded = None;
-        }
+            (old, segments)
+        };
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        *self.version_swap.lock().unwrap() = Some(VersionSwap { gen, from, segments });
         if self.start_current(gen).await {
             self.prime_lookahead(gen).await;
         }
@@ -3013,14 +3021,35 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|(id, _)| *id == item.video_id)
                 || self.device_retry.lock().unwrap().as_ref().is_some_and(|r| r.gen == gen));
+        let swap = self.version_swap.lock().unwrap().take().filter(|s| s.gen == gen);
         // The reload is the same play: a pause pressed while its link resolved stays a pause.
-        let resume = !(in_place && self.player.is_paused());
+        let resume = !((in_place || swap.is_some()) && self.player.is_paused());
         // Nor into or out of a podcast: both decks share one speed, and a show has its own.
         // Nor when the sleep timer just stopped the music: this one waits, paused, at its start.
         let podcast = crate::podcast::is_url_id(&item.video_id)
             || self.podcast_playing.lock().unwrap().is_some();
         self.flush_podcast(true);
-        let faded = match if in_place || podcast || sleep_now {
+        // The other version of what is playing takes over in step with it. Two quick switches come
+        // back to the version still playing, and then a moment of one is the same of the other.
+        let playing = self.player.current_path().and_then(|p| self.dj_songs.id_of(&p));
+        let swapped = match swap.as_ref().filter(|_| !(podcast || sleep_now || data.live)) {
+            Some(s) if playing.as_ref() == Some(&s.from) => {
+                let segments = s.segments.clone();
+                let map = move |pos| twin_position(pos, &segments);
+                self.player.swap_version(&play_u, &data.headers, gain, item.is_video, map)
+            }
+            Some(_) if playing.as_ref() == Some(&item.video_id) => {
+                self.player.swap_version(&play_u, &data.headers, gain, item.is_video, |pos| pos)
+            }
+            _ => Ok(false),
+        }
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the other version did not open beside this one");
+            false
+        });
+        let faded = match if swapped {
+            Ok(true)
+        } else if in_place || podcast || sleep_now || swap.is_some() {
             self.player.load(&play_u, &data.headers, gain, seek, data.live).map(|()| false)
         } else {
             self.player.load_fading(&play_u, &data.headers, gain, seek, data.live)
@@ -5967,6 +5996,15 @@ const DEVICE_RETRY_DELAYS: [std::time::Duration; 5] = [
     std::time::Duration::from_secs(4),
     std::time::Duration::from_secs(8),
 ];
+
+/// See [`AppState::switch_version`].
+struct VersionSwap {
+    gen: u64,
+    /// The version that was playing.
+    from: String,
+    /// Where its moments fall in the other one.
+    segments: Vec<innertube::Segment>,
+}
 
 /// See [`AppState::on_audio_device_lost`].
 struct DeviceRetry {
