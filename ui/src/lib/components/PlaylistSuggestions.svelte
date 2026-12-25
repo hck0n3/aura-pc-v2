@@ -20,7 +20,7 @@
 	import TrackRowSkeleton from './TrackRowSkeleton.svelte';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
-	import { openAddToPlaylist, playback, toast } from '$lib/player.svelte';
+	import { expectVideo, openAddToPlaylist, playback, toast } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
 
@@ -211,6 +211,7 @@
 
 	// A batch plays as a queue of its own, so you can listen down the shelf and pick as you go.
 	function play(i: number) {
+		expectVideo();
 		api.playPlaylist(items, i, undefined, t('library.suggestions')).catch((e) => toast.error(String(e)));
 	}
 </script>

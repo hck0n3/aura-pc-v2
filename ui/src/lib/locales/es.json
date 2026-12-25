@@ -521,7 +521,7 @@
 			"roundness_hint": "Radio de esquinas de tarjetas, botones y portadas.",
 			"load_font_file_hint": "Carga un .ttf, .otf o .woff desde cualquier lugar de este equipo. Se agrega a ambos menús desplegables.",
 			"open_player": "Abrir el reproductor al presionar reproducir",
-			"open_player_hint": "Al activar, reproducir una canción, álbum o lista muestra la vista completa del reproductor. Al desactivar, comienza a reproducir y permanece en la página que estabas navegando.",
+			"open_player_hint": "Al activar, reproducir una canción, álbum o lista muestra la vista completa del reproductor. Al desactivar, comienza a reproducir y permanece en la página que estabas navegando, y solo se abre si lo que pusiste es un video.",
 			"tabbed_player": "Cola y letra en la vista del reproductor",
 			"tabbed_player_hint": "Al activar, la vista del reproductor los muestra como pestañas y los dos botones de la barra alternan entre ellos. Al desactivar, esos botones solo abren los paneles laterales, que permanecen abiertos sobre la vista del reproductor para que puedas ver ambos a la vez.",
 			"artwork_background": "Fondo de la portada",
