@@ -75,9 +75,8 @@ open from 87 ms per 2 s to 24. Closing the view pays the rebuild instead, its fi
 ms against 140-159 with the page shown.
 
 **Hover controls on a repeated card or row switch with `visibility`, with no fade.** Write
-`invisible group-hover:visible group-has-focus-visible:visible`: the play button, the menu button,
-the hover shadow, a shelf's arrows. The second half shows them when the card, or one of them, has
-the keyboard's focus; without it Tab would skip them, because an invisible button takes no focus. A
+`on-hover group-hover:visible`: the play button, the menu button, the hover shadow, a shelf's arrows.
+`on-hover` (`layout.css`) is `invisible` that the keyboard can still reach. A
 card used to fade three of them, and on Chromium an opacity transition is a composited animation:
 each one starting or ending re-layerizes the whole page (`PaintArtifactCompositor::Update`), also
 while scrolling under a resting pointer. Home with 5 900 elements, WebView2's engine at 4x CPU,

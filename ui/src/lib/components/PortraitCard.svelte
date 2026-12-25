@@ -73,6 +73,6 @@
 	<PlaylistMenu
 		{item}
 		showPin={false}
-		triggerClass="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white invisible hover:bg-black/70 group-hover:visible group-has-focus-visible:visible cursor-pointer"
+		triggerClass="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white on-hover hover:bg-black/70 group-hover:visible cursor-pointer"
 	/>
 </div>

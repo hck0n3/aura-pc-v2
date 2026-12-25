@@ -209,7 +209,7 @@
 								{/if}
 								{#if !round}
 									<button
-										class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/50 text-white invisible hover:bg-black/60 group-hover/pick:visible group-has-focus-visible/pick:visible {busy === item.id ? 'visible!' : ''}"
+										class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/50 text-white on-hover hover:bg-black/60 group-hover/pick:visible {busy === item.id ? 'visible! shown!' : ''}"
 										disabled={busy === item.id}
 										aria-label={t('a11y.play_item', { title: item.title })}
 										onclick={(e) => {
@@ -235,13 +235,13 @@
 						</div>
 						<ItemMenu
 							{item}
-							triggerClass="absolute right-7 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground invisible hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:visible group-has-focus-visible/pick:visible"
+							triggerClass="absolute right-7 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground on-hover hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:visible"
 						/>
 						<button
 							onclick={() => removePick(item.id)}
 							title={t('home.remove_shortcut')}
 							aria-label={t('home.remove_shortcut')}
-							class="absolute right-1 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground invisible hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:visible group-has-focus-visible/pick:visible"
+							class="absolute right-1 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground on-hover hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:visible"
 						>
 							<HugeiconsIcon icon={Cancel01Icon} class="h-3 w-3" />
 						</button>

@@ -28,9 +28,9 @@
 	</a>
 	{#if podcasts.loaded}
 		<button
-			class="absolute right-3 top-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-background/90 shadow-md hover:bg-background group-hover:visible group-has-focus-visible:visible {saved
+			class="absolute right-3 top-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-background/90 shadow-md hover:bg-background group-hover:visible {saved
 				? 'text-primary'
-				: 'text-foreground invisible'}"
+				: 'text-foreground on-hover'}"
 			aria-pressed={saved}
 			aria-label={t('podcasts.save')}
 			title={t(saved ? 'podcasts.saved' : 'podcasts.save')}

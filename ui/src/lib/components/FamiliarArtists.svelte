@@ -210,7 +210,7 @@
 						<!-- On hover or focus only: six posters each carrying two buttons at rest is a
 						     dozen dark discs over the faces. -->
 						<div
-							class="absolute right-2 top-2 flex items-center gap-1 invisible group-hover:visible group-has-focus-visible:visible"
+							class="absolute right-2 top-2 flex items-center gap-1 on-hover group-hover:visible"
 						>
 							{@render subButton(a)}
 							<PlaylistMenu

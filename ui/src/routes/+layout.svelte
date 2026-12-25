@@ -137,6 +137,23 @@
 			}
 		});
 	});
+	// Tab is moving the focus, until the pointer moves: what `on-hover` (layout.css) goes by.
+	$effect(() => {
+		const root = document.documentElement;
+		const keys = (e: KeyboardEvent) => {
+			if (e.key === 'Tab') root.toggleAttribute('data-keys', true);
+		};
+		// Scrolling under a resting pointer sends moves too, of nothing.
+		const pointer = (e: PointerEvent) => {
+			if (e.movementX || e.movementY) root.removeAttribute('data-keys');
+		};
+		addEventListener('keydown', keys, { capture: true });
+		addEventListener('pointermove', pointer, { capture: true, passive: true });
+		return () => {
+			removeEventListener('keydown', keys, { capture: true });
+			removeEventListener('pointermove', pointer, { capture: true });
+		};
+	});
 	afterNavigate((nav) => {
 		if (!scroller || !nav.to) return;
 		// Kit invokes snapshot.restore after afterNavigate on its own, so back/forward needs

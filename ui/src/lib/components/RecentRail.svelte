@@ -107,11 +107,11 @@
 				</div>
 				<ItemMenu
 					{item}
-					triggerClass="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground invisible hover:bg-muted hover:text-foreground group-hover/row:visible group-has-focus-visible/row:visible"
+					triggerClass="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground on-hover hover:bg-muted hover:text-foreground group-hover/row:visible"
 				/>
 				{#if !round}
 					<button
-						class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground invisible shadow-md hover:brightness-110 group-hover/row:visible group-has-focus-visible/row:visible {busy === item.id ? 'visible!' : ''}"
+						class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground on-hover shadow-md hover:brightness-110 group-hover/row:visible {busy === item.id ? 'visible! shown!' : ''}"
 						disabled={busy === item.id}
 						aria-label={t('a11y.play_item', { title: item.title })}
 						onclick={(e) => {

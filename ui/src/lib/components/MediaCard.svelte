@@ -83,7 +83,7 @@
 		     because the shadow has to paint outside a box that the cover below clips. -->
 		<div class="relative">
 			<div
-				class="pointer-events-none absolute inset-0 invisible shadow-xl group-hover:visible group-has-focus-visible:visible {round
+				class="pointer-events-none absolute inset-0 on-hover shadow-xl group-hover:visible {round
 					? 'rounded-full'
 					: 'rounded-lg'}"
 			></div>
@@ -127,7 +127,7 @@
 				{#if item.kind !== 'artist'}
 					<button
 						data-card-play
-						class="absolute flex cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground invisible shadow-lg group-hover:visible group-has-focus-visible:visible {compact
+						class="absolute flex cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground on-hover shadow-lg group-hover:visible {compact
 							? 'bottom-1.5 right-1.5 h-7 w-7'
 							: 'bottom-2 right-2 h-9 w-9'} {playing ? 'shown!' : ''}"
 						disabled={playing}
@@ -167,6 +167,6 @@
 	     hovered. At 90% over artwork there is nothing left to blur that you can see. -->
 	<ItemMenu
 		{item}
-		triggerClass="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground invisible shadow-md hover:bg-background group-hover:visible group-has-focus-visible:visible cursor-pointer"
+		triggerClass="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground on-hover shadow-md hover:bg-background group-hover:visible cursor-pointer"
 	/>
 </div>

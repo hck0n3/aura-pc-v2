@@ -1880,6 +1880,26 @@ html.art-tint.theme-aura {
 	opacity: 0.999;
 }
 
+/* A control of a repeated card, shown by `group-hover:visible`: no fade (docs/UI-PERFORMANCE.md).
+   An invisible button takes no focus, and one that a focused card reveals is hidden again in the
+   moment between the two, so Tab fell out of the page. While Tab is what moves (`data-keys`, the
+   root layout) they are all there, unseen, and the one with the focus shows. */
+@utility on-hover {
+	visibility: hidden;
+	&:focus-visible,
+	&:focus-within {
+		visibility: visible;
+	}
+	html[data-keys] & {
+		visibility: visible;
+		opacity: 0;
+		&:focus-visible,
+		&:focus-within {
+			opacity: 0.999;
+		}
+	}
+}
+
 /* The note under the now-playing cover while the song is between sung lines (CoverLyric). Transform
    and opacity only, so it stays off the main thread. A utility, not a class, so `motion-safe:`
    applies to it. */

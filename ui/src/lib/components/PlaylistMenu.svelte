@@ -54,7 +54,7 @@
 		iconClass = 'h-4 w-4',
 		// Visibility lives here too: most triggers only appear on hover, but a row that has nothing
 		// else to reveal on hover shows its ⋯ all the time.
-		triggerClass = 'absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground invisible hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/row:visible group-has-focus-visible/row:visible'
+		triggerClass = 'absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground on-hover hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/row:visible'
 	}: {
 		item: BrowseItem;
 		showPin?: boolean;
