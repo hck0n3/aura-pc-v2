@@ -1826,6 +1826,7 @@ pub fn run() {
             home_taste::artist_radio,
             home_taste::discovery_station,
             search_memory::search_made,
+            search_memory::search_predictions,
             search_memory::search_opened,
             search_memory::search_forgotten,
             search_memory::search_seed,

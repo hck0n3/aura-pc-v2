@@ -17,7 +17,7 @@ use crate::models::browse::{
 };
 use crate::models::comment_write::WriteCommand;
 use crate::models::comments::{self, CommentReplies, CommentsPage};
-use crate::models::context::Context;
+use crate::models::context::{Context, Locale};
 use crate::models::lyrics::{self, PlainLyrics, TimedLyricLine};
 use crate::models::metadata::{
     self, AccountIdentity, AccountInfo, NextResult, Rating, SearchResult, SongItem,
@@ -280,6 +280,33 @@ impl InnerTube {
         let mut r = browse::parse_search_suggestions(&value);
         self.drop_video_cards(&mut r.items);
         Ok(r)
+    }
+
+    /// [`Self::search_suggestions`] for a field that is being typed in: as the account, and without
+    /// it (in `locale`) when that is refused, late or empty. Never waits for a session to heal, which
+    /// takes far longer than a keystroke and would leave the field empty until then.
+    pub async fn suggestions_while_typing(
+        &self,
+        client: &YouTubeClient,
+        input: &str,
+        locale: Locale,
+    ) -> Result<SearchSuggestions, Error> {
+        const WAIT: Duration = Duration::from_millis(2500);
+        let ask = |it: InnerTube| async move {
+            let answer = crate::without_healing(it.search_suggestions(client, input));
+            let answer = tokio::time::timeout(WAIT, answer).await;
+            answer.unwrap_or_else(|_| Err(Error::Other("no answer".into())))
+        };
+        let answer = ask(self.clone()).await;
+        if !self.is_logged_in() {
+            return answer;
+        }
+        match &answer {
+            Ok(found) if !(found.queries.is_empty() && found.items.is_empty()) => return answer,
+            Ok(_) => tracing::debug!("no suggestions as the account, asking without it"),
+            Err(e) => tracing::warn!(error = %e, "no suggestions as the account"),
+        }
+        ask(self.anonymous_in(locale)).await.or(answer)
     }
 
     /// Filtered card search for a "Show more" page. `category` ∈ albums / artists / playlists /

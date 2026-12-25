@@ -469,6 +469,19 @@ export function noteSearch(p: Personal, query: string, now = Date.now()): boolea
 /** One search however it was typed: the same words with other case or spacing are one. */
 export const searchKey = (q: string) => q.trim().replace(/\s+/g, ' ').toLowerCase();
 
+const bare = (q: string) =>
+	searchKey(q)
+		.normalize('NFD')
+		.replace(/\p{Diacritic}/gu, '');
+
+/** Searches made before that `typed` could be the start of: any word of them, accents or not. */
+export function searchesLike(p: Personal, typed: string, most = 3): string[] {
+	const key = bare(typed);
+	if (!key) return [];
+	const like = p.searches.map((s) => s.q).filter((q) => bare(q) !== key);
+	return like.filter((q) => ` ${bare(q)}`.includes(` ${key}`)).slice(0, most);
+}
+
 /**
  * The time for a change made here: now, or just after anything already seen if a linked device's
  * clock runs ahead of ours (a dual-boot clock off by an hour), or a newer search would lose the

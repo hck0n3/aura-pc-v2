@@ -1373,6 +1373,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_field_being_typed_in_does_without_the_account_when_it_brings_nothing() {
+        const FOUND: &str = include_str!("../tests/fixtures/search_suggestions.json");
+        let clients = crate::clients::Clients::bundled();
+        let web = clients.get(crate::clients::METADATA_CLIENT).unwrap();
+        // What the account is answered, and how many times YouTube is asked for it.
+        for (status, body, asked) in [(401, "{}", 2), (200, "{}", 2), (200, FOUND, 1)] {
+            let server = crate::test_server::MockServer::start(move |seen| {
+                match seen.headers.iter().any(|(k, _)| k == "cookie") {
+                    true => (status, body.into()),
+                    false => (200, FOUND.into()),
+                }
+            });
+            let it = signed_in_against(&server);
+            let answer = it.suggestions_while_typing(web, "la vien rose", Locale::default());
+            let found = tokio::time::timeout(Duration::from_secs(5), answer).await.unwrap();
+            assert_eq!(found.unwrap().queries.len(), 6, "answered {status}");
+            assert_eq!(server.requests().len(), asked);
+        }
+    }
+
+    #[tokio::test]
     async fn a_search_carries_the_account_only_when_asked_to() {
         let server = crate::test_server::MockServer::start(|_| (200, "{}".into()));
         let it = signed_in_against(&server);

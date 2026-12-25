@@ -405,6 +405,9 @@ export const searchAll = (query: string, recordHistory = false) =>
  *  search box sends on every keystroke. */
 export const searchSuggestions = (query: string) =>
 	invoke<SearchSuggestions>('search_suggestions', { query });
+/** The same out of what was searched on this computer, with nothing to wait for. */
+export const searchPredictions = (query: string) =>
+	invoke<SearchSuggestions>('search_predictions', { query });
 /** Filtered "Show more" card search for one category (albums / artists / playlists). */
 export const searchCards = (query: string, category: 'albums' | 'artists' | 'playlists') =>
 	invoke<BrowseItem[]>('search_cards', { query, category });
