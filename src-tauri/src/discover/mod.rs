@@ -9,6 +9,7 @@ mod local_edit;
 mod my_taste;
 pub mod radar;
 pub mod recognize;
+mod taste_summary;
 
 use std::sync::Arc;
 

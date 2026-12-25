@@ -59,7 +59,10 @@ fn artists_of(item: &SongItem) -> Vec<Artist> {
     if name.is_empty() {
         return Vec::new();
     }
-    vec![Artist { id: item.artist_id.clone(), name: name.to_owned() }]
+    if item.artist_id.is_some() {
+        return vec![Artist { id: item.artist_id.clone(), name: name.to_owned() }];
+    }
+    item.artist_names().into_iter().map(|n| Artist { id: None, name: n.to_owned() }).collect()
 }
 
 /// "3:47" or "1:02:03".

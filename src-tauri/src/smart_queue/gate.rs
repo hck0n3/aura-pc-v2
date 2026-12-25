@@ -320,7 +320,7 @@ impl SmartQueue {
     }
 
     /// Read, once per queue, the page of the singer the queue started from.
-    pub(super) fn start_study(self: &Arc<Self>, mem: &Arc<QueueMemory>) {
+    pub fn start_study(self: &Arc<Self>, mem: &Arc<QueueMemory>) {
         let cx = mem.context();
         let Some((name, id)) = cx.seed_artists().into_iter().find(|(_, id)| id.starts_with("UC"))
         else {

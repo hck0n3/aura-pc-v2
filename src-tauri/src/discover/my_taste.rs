@@ -10,6 +10,7 @@ use aura_reco::types::Artist;
 use aura_reco::{genre_lane, music_style, style_continuity};
 use serde::{Deserialize, Serialize};
 
+use super::taste_summary::{self, Summary};
 use crate::db::Db;
 use crate::{music_facts, taste};
 
@@ -46,6 +47,8 @@ pub struct MyTaste {
     /// Morning, afternoon, night and late night; none while there are too few plays.
     pub day: Vec<Share>,
     pub max_pins: usize,
+    /// The same in a few sentences; none while there are too few plays.
+    pub summary: Option<Summary>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -115,12 +118,10 @@ pub fn read(db: &Db) -> MyTaste {
     let since = clock.now_ms - HOUR_DAYS * 86_400_000;
     let hours: Vec<i64> =
         plays.iter().filter(|p| p.at_ms >= since).map(|p| clock.hour_of(p.at_ms)).collect();
-    MyTaste {
-        artists: rows(weighed, &edits, &disliked),
-        styles,
-        day: day(&hours),
-        max_pins: MAX_PINS,
-    }
+    let artists = rows(weighed, &edits, &disliked);
+    let day = day(&hours);
+    let summary = taste_summary::read(db, &artists, &styles, &day, clock.now_ms / 1000);
+    MyTaste { artists, styles, day, max_pins: MAX_PINS, summary }
 }
 
 /// The artists played most, then the ones liked, then the pinned: each once.

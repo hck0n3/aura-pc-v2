@@ -2242,6 +2242,24 @@
 			"privacy": "La grabación nunca sale de tu computadora: solo se envía una huella del sonido."
 		},
 		"taste": {
+			"summary": {
+				"title": "Tu gusto",
+				"one": "Lo tuyo es casi siempre {styles}.",
+				"two": "Te mueves entre {styles}.",
+				"many": "Escuchas un poco de todo, sobre todo {styles}.",
+				"artists": "Tus artistas de cabecera son {artists}.",
+				"artist": "Tu artista de cabecera es {artists}.",
+				"most": "A {artist} le has dado play {count} veces.",
+				"morning": "Sueles escuchar por la mañana",
+				"afternoon": "Sueles escuchar por la tarde",
+				"night": "Sueles escuchar por la noche",
+				"late": "Sueles escuchar de madrugada",
+				"decade": "y vuelves mucho a los años {decade}",
+				"decade_only": "Vuelves mucho a los años {decade}",
+				"new": "Últimamente también te acompaña {artist}.",
+				"decade_chip": "Años {decade}",
+				"note": "Hecho en esta computadora con lo que has escuchado. No se envía nada."
+			},
 			"subtitle": "Lo que Aura aprendió de ti, y cómo ajustarlo",
 			"intro": "Aprendido en esta computadora de lo que escuchas. Fija un artista para que siempre esté entre tus favoritos, ponlo menos o haz que Aura olvide lo que aprendió de él. Tu historial no se borra.",
 			"empty": "Aura aún no conoce tu gusto. Escucha música y vuelve.",

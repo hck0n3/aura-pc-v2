@@ -10,6 +10,7 @@
 		UserLove01Icon
 	} from '@hugeicons/core-free-icons';
 	import LikedGenres from './LikedGenres.svelte';
+	import TasteSummary from './TasteSummary.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
@@ -84,6 +85,7 @@
 	<p class="mb-8 text-sm text-muted-foreground">{t('discover.taste.empty')}</p>
 	<LikedGenres onchange={load} />
 {:else}
+	{#if taste.summary}<TasteSummary summary={taste.summary} />{/if}
 	<p class="mb-6 max-w-2xl text-sm text-muted-foreground">{t('discover.taste.intro')}</p>
 	<div class="content-in grid gap-8 lg:grid-cols-[3fr_2fr]">
 		{#if taste.artists.length}

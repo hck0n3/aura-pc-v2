@@ -1020,3 +1020,158 @@ fn a_track_comes_back_once_its_audio_device_opens() {
     });
     p.stop().unwrap();
 }
+
+/// A song and its video, which is the same with two seconds of something else ahead.
+const INTRO: f64 = 2.0;
+
+fn versions(dir: &Path) -> (Player, [String; 2]) {
+    let paths = ["song.wav", "video.wav"].map(|n| dir.join(n));
+    let sound = |t: f64| 0.5 * tone(300.0 + 20.0 * t.floor(), t);
+    wav(&paths[0], 40.0, sound);
+    wav(&paths[1], 42.0, |t| if t < INTRO { 0.0 } else { sound(t - INTRO) });
+    let p = Player::new(dir.to_str().unwrap()).unwrap();
+    two_null_decks(&p);
+    (p, paths.map(|p| p.to_str().unwrap().to_owned()))
+}
+
+fn at(m: &Mpv) -> f64 {
+    m.get_property("audio-pts").unwrap()
+}
+
+/// The song goes on as its video and back: always heard, never twice, and never mixed as if it
+/// were another one, whatever the crossfade says.
+#[test]
+fn a_song_changes_to_its_video_and_back_without_a_gap() {
+    for crossfade in [None, Some(5.0)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut p, [song, video]) = versions(dir.path());
+        let mut events = p.take_events().unwrap();
+        p.set_crossfade(crossfade);
+        p.set_dj(crossfade.is_some());
+        p.load(&song, &HashMap::new(), None, Some(5.0), false).unwrap();
+        p.play().unwrap();
+        wait_for("the song", 5.0, || p.clock().is_some_and(|t| t > 5.3));
+        for (n, (to, offset)) in [(&video, INTRO), (&song, -INTRO)].into_iter().enumerate() {
+            while events.try_recv().is_ok() {}
+            let from = p.decks.active.load(Ordering::SeqCst);
+            let (old, new) =
+                (p.decks.mpv(from).unwrap().clone(), p.decks.mpv(1 - from).unwrap().clone());
+            let before = at(&old);
+            let started = Instant::now();
+            assert!(p.swap_version(to, &HashMap::new(), None, false, move |t| t + offset).unwrap());
+            // Ticks sent just before it are in the old version's time.
+            while events.try_recv().is_ok() {}
+            p.play().unwrap();
+            // The app primes the next song right away.
+            p.enqueue(&song).unwrap();
+            wait_for("the change", 6.0, || {
+                let changing = p.is_crossfading();
+                assert!(changing || old.get_property::<f64>("volume").unwrap() == 100.0);
+                changing
+            });
+            assert!((at(&new) - at(&old) - offset).abs() < 0.03, "{} {}", at(&new), at(&old));
+            let fading = Instant::now();
+            while p.is_crossfading() {
+                let heard = [&old, &new].map(|m| m.get_property::<f64>("volume").unwrap());
+                assert!(heard[0].max(heard[1]) > 70.0, "a hole: {heard:?}");
+                std::thread::sleep(Duration::from_millis(3));
+            }
+            assert!(fading.elapsed().as_secs_f64() < 0.6, "it was mixed");
+            let gone = at(&new) - offset - before;
+            assert!((gone - started.elapsed().as_secs_f64()).abs() < 0.06, "{n}: {gone}");
+            assert_eq!(new.get_property::<f64>("speed").unwrap(), 1.0);
+            assert!(!new.get_property::<String>("af").unwrap().contains("@dj"));
+            // The bar goes on in the new version's time.
+            while let Ok(e) = events.try_recv() {
+                assert!(!matches!(e, PlayerEvent::TrackEnded));
+                if let PlayerEvent::Position(t) = e {
+                    assert!(t > before + offset - 0.1, "{t} after {before}");
+                }
+            }
+            // Behind the new version, on the deck or in its playlist.
+            wait_for("the next song", 3.0, || match crossfade {
+                None => new.get_property::<i64>("playlist-count").unwrap() == 2,
+                Some(_) => p.decks.preloaded.load(Ordering::Acquire),
+            });
+            p.clear_playlist().unwrap();
+        }
+    }
+}
+
+#[test]
+fn pausing_or_seeking_while_the_other_version_opens_is_obeyed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (p, [song, video]) = versions(dir.path());
+    p.load(&song, &HashMap::new(), None, Some(5.0), false).unwrap();
+    assert!(
+        !p.swap_version(&video, &HashMap::new(), None, false, |t| t).unwrap(),
+        "nothing is heard"
+    );
+    p.play().unwrap();
+    wait_for("the song", 5.0, || p.clock().is_some_and(|t| t > 5.3));
+    assert!(p.swap_version(&video, &HashMap::new(), None, false, |t| t + INTRO).unwrap());
+    std::thread::sleep(Duration::from_millis(250));
+    p.pause().unwrap();
+    let on = |path: &str| p.current_path().as_deref() == Some(path) && !p.is_crossfading();
+    wait_for("the video, paused", 6.0, || on(&video));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(p.is_paused());
+    assert!((7.3..8.0).contains(&p.clock().unwrap()), "{:?}", p.clock());
+
+    p.play().unwrap();
+    wait_for("the video", 3.0, || p.clock().is_some_and(|t| t > 8.0));
+    assert!(p.swap_version(&song, &HashMap::new(), None, false, |t| t - INTRO).unwrap());
+    p.seek(20.0).unwrap();
+    wait_for("the song where asked", 6.0, || on(&song));
+    assert!((19.9..21.5).contains(&p.clock().unwrap()), "{:?}", p.clock());
+    assert!(!p.is_paused());
+}
+
+/// In a native window the video's picture comes up on its own deck while that one is still silent,
+/// and the picture leaving waits until its deck is: either holds mpv, and the sound with it.
+#[test]
+fn the_picture_changes_decks_only_in_silence() {
+    let dir = tempfile::tempdir().unwrap();
+    let (p, [song, video]) = versions(dir.path());
+    let decks = [0, 1].map(|n| p.decks.mpv(n).unwrap().clone());
+    for m in &decks {
+        m.set_property("vo", "null").unwrap();
+    }
+    p.decks.wid.store(1, Ordering::SeqCst);
+    let shows = |n: usize| decks[n].get_property::<i64>("video-out-params/w").is_ok();
+    let vo = |n: usize| decks[n].get_property::<bool>("vo-configured").unwrap_or(false);
+    p.load(&song, &HashMap::new(), None, Some(5.0), false).unwrap();
+    p.play().unwrap();
+    wait_for("the song", 5.0, || p.clock().is_some_and(|t| t > 5.3));
+    let from = p.decks.active.load(Ordering::SeqCst);
+
+    assert!(p.swap_version(&video, &HashMap::new(), None, true, |t| t + INTRO).unwrap());
+    p.set_video_for(&video, "av://lavfi:testsrc2=size=320x180:rate=25");
+    p.set_video_visible(true);
+    let mut early = false;
+    wait_for("the video", 8.0, || {
+        let changing = p.is_crossfading();
+        assert!(changing || !vo(from), "the song's own deck was held");
+        early |= !changing && shows(1 - from);
+        changing
+    });
+    assert!(early, "the picture came up while the video was heard");
+    wait_for("the end of the change", 3.0, || !p.is_crossfading());
+    assert!((at(&decks[1 - from]) - INTRO) > 5.3 && shows(1 - from));
+
+    assert!(p.swap_version(&song, &HashMap::new(), None, false, |t| t - INTRO).unwrap());
+    p.set_video_visible(false);
+    wait_for("the song again", 6.0, || {
+        let changing = p.is_crossfading();
+        assert!(changing || shows(1 - from), "the picture left while its deck was heard");
+        changing
+    });
+    wait_for("the picture to leave", 3.0, || !vo(1 - from));
+
+    // Called off half way, the deck still playing gets the picture's place back.
+    assert!(p.swap_version(&video, &HashMap::new(), None, true, |t| t + INTRO).unwrap());
+    p.set_video_visible(true);
+    wait_for("the other deck's turn", 3.0, || vo(1 - from));
+    p.clear_playlist().unwrap();
+    p.stop().unwrap();
+}

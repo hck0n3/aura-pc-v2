@@ -172,7 +172,7 @@ impl SmartQueue {
         };
         let (locked, mut rejected) = {
             let st = mem.state();
-            let styles = st.session.locked_styles.clone();
+            let styles = st.session.applied(st.session.locked_styles.clone());
             (Target { styles, ..Target::default() }, st.session.skipped_artists.clone())
         };
         rejected.extend(rejected_artists(&self.db.reco("continuation_skip_memory"), now_ms()));

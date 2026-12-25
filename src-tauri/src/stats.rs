@@ -171,13 +171,19 @@ pub fn shape(raw: Listening, all_time: bool, top_songs: usize) -> Stats {
 /// [`Listening::songs`]), counted exactly as the stats page counts them. Home used to keep a tally
 /// of its own, bumped as each song started, so skips and every launch counted there and not here.
 pub fn top_artists(songs: Vec<(String, i64, i64, i64)>, n: usize) -> Vec<TopArtist> {
-    let mut songs: Vec<TopSong> =
-        parse(songs).into_iter().map(|(s, _)| s).filter(|s| is_song(&s.song)).collect();
+    let mut artists =
+        rank_artists(parse(songs).into_iter().map(|(s, _)| s).filter(|s| is_song(&s.song)));
+    artists.truncate(n);
+    artists
+}
+
+/// Every artist of `songs`, the most played first.
+pub(crate) fn rank_artists(songs: impl Iterator<Item = TopSong>) -> Vec<TopArtist> {
+    let mut songs: Vec<TopSong> = songs.collect();
     songs.sort_by(|a, b| b.secs.cmp(&a.secs).then(b.plays.cmp(&a.plays)));
     let mut artists = tally_artists(&songs);
     // By plays, where the stats page goes by time: a poster shows only its play count.
     artists.sort_by(|a, b| b.plays.cmp(&a.plays).then(b.secs.cmp(&a.secs)));
-    artists.truncate(n);
     artists
 }
 

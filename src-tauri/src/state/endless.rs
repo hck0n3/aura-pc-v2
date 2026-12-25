@@ -8,6 +8,7 @@ use std::time::Duration;
 use aura_reco::session_moment::Moment;
 use aura_reco::style_continuity::Override;
 use innertube::SongItem;
+use rand::seq::SliceRandom;
 use tauri::{Emitter, Manager};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -193,13 +194,14 @@ impl AppState {
     pub(super) async fn land_song_radio(
         self: &Arc<Self>,
         memory: &Arc<QueueMemory>,
-        seed: &SongItem,
+        mut seed: SongItem,
         radio: SongRadio,
     ) {
         let SongRadio { mut items, playlist, token, .. } = radio;
+        credit(memory, &mut seed, &items);
         items.retain(|i| i.video_id != seed.video_id);
         self.smart.continue_radio(memory, &seed.video_id, &playlist, token);
-        let songs = self.smart.first_songs(memory, seed, items).await;
+        let songs = self.smart.first_songs(memory, &seed, items).await;
         {
             let mut q = self.queue.lock().await;
             if memory.is_replaced() {
@@ -237,6 +239,7 @@ impl AppState {
             }
             if let Some(orig) = q.shuffle_orig.as_mut() {
                 orig.extend(songs.iter().cloned());
+                songs.shuffle(&mut rand::thread_rng());
             }
             let mut at = play_next_index(&q.items, q.current);
             while q.items.get(at).is_some_and(|i| i.queued_end) {
@@ -352,7 +355,9 @@ impl AppState {
             return false;
         }
         let memory = self.smart_memory(q);
-        let all_smart = || q.items[q.current + 1..].iter().all(|i| memory.is_smart(&i.video_id));
+        // What the listener added is no list of its own: more songs go behind it.
+        let ours = |i: &SongItem| i.queued || i.queued_end || memory.is_smart(&i.video_id);
+        let all_smart = || q.items[q.current + 1..].iter().all(ours);
         memory.has_next_page() || (left <= RESERVE && all_smart())
     }
 
@@ -621,6 +626,15 @@ impl AppState {
             self.extend_queue(Need::Early).await;
             return;
         }
+    }
+}
+
+/// The radio's own row of its song names the singer that the card it was chosen from may lack, and
+/// without the singer there is no style to follow.
+pub(super) fn credit(memory: &QueueMemory, seed: &mut SongItem, radio: &[SongItem]) {
+    if let Some(row) = radio.iter().find(|i| i.video_id == seed.video_id) {
+        seed.adopt_credit(row);
+        memory.credit(seed);
     }
 }
 

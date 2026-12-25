@@ -96,6 +96,8 @@ pub struct AppState {
     /// turn, so the last one to write is also the last one to read.
     crossfade_apply: Mutex<()>,
     dj_songs: dj::Songs,
+    /// The load of this generation is the playing song in its other version.
+    version_swap: std::sync::Mutex<Option<VersionSwap>>,
     /// mpv's on-disk audio cache dir (context/14) — wiped by the settings "Clear caches" action.
     pub(crate) cache_dir: std::path::PathBuf,
     /// OS media integration (MPRIS/SMTC/NowPlaying). `None` if it failed to init. context/16.
@@ -701,6 +703,7 @@ impl AppState {
             playback_effects: Mutex::new(()),
             crossfade_apply: Mutex::new(()),
             dj_songs: dj::Songs::default(),
+            version_swap: std::sync::Mutex::default(),
             auth: tokio::sync::Mutex::default(),
             reload_mutex: tokio::sync::Mutex::default(),
             resolving: Default::default(),
@@ -1658,6 +1661,9 @@ impl AppState {
             q.shuffle_orig = (sticky && shuffled).then(|| q.items.clone());
             self.begin_song_radio(&q, &seed)
         };
+        if !no_radio {
+            self.smart.start_study(&memory);
+        }
         // Held until the radio is in, or the early trigger `start_current` is about to spawn would
         // look for the very same songs: this queue is one track long (#255).
         let turn = if no_radio { None } else { Some(memory.turn().await) };
@@ -1679,7 +1685,7 @@ impl AppState {
         match radio {
             Ok(radio) => {
                 self.adopt_details(&radio.items).await;
-                self.land_song_radio(&memory, &seed, radio).await;
+                self.land_song_radio(&memory, seed, radio).await;
             }
             Err(e) => tracing::warn!(error = %e, "radio hydration failed"),
         }
@@ -1700,6 +1706,7 @@ impl AppState {
         for item in radio {
             if let Some(have) = q.items.iter_mut().find(|i| i.video_id == item.video_id) {
                 adopt_twin(have, item);
+                have.adopt_credit(item);
                 have.album = have.album.take().or_else(|| item.album.clone());
                 have.library = have.library.take().or_else(|| item.library.clone());
             }
@@ -2189,12 +2196,13 @@ impl AppState {
     /// everything after them becomes the radio. Manual "add to queue" items are carried rather
     /// than destroyed (same rule as a context switch in `play_tracks`) — Metrolist silently drops
     /// them, which on a desktop app is just losing the user's work.
-    async fn splice_radio(self: &std::sync::Arc<Self>, seed: SongItem, radio: SongRadio) {
+    async fn splice_radio(self: &std::sync::Arc<Self>, mut seed: SongItem, radio: SongRadio) {
         let memory = {
             let q = self.queue.lock().await;
             self.begin_song_radio(&q, &seed)
         };
         let turn = memory.turn().await;
+        endless::credit(&memory, &mut seed, &radio.items);
         let tail = radio.items.iter().filter(|i| i.video_id != seed.video_id).cloned().collect();
         self.smart.continue_radio(&memory, &seed.video_id, &radio.playlist, radio.token);
         let items = self.smart.first_songs(&memory, &seed, tail).await;
@@ -2402,9 +2410,11 @@ impl AppState {
 
     /// The Song/Video switch (#442): play the current track's other version, from where it is. The
     /// row trades its id for its `counterpart` and keeps the old one there, so the switch goes back
-    /// the same way. The reload is the failed-track retry's (`on_track_failed`).
+    /// the same way. What is playing goes on until the other one is right where it is
+    /// (`Player::swap_version`): it is the same song, so nothing fades, mixes or stops, as on
+    /// Android.
     pub async fn switch_version(self: &std::sync::Arc<Self>) {
-        {
+        let (from, segments) = {
             let mut q = self.queue.lock().await;
             let cur = q.current;
             let pos = self.current_position();
@@ -2412,7 +2422,8 @@ impl AppState {
             let resume = q.duration > 0.0 && pos > 1.0 && pos < q.duration;
             let Some(item) = q.items.get_mut(cur) else { return };
             let old = item.video_id.clone();
-            let pos = twin_position(pos, &item.counterpart_segments);
+            let segments = item.counterpart_segments.clone();
+            let pos = twin_position(pos, &segments);
             if !swap_version(item) {
                 return;
             }
@@ -2430,8 +2441,10 @@ impl AppState {
                 }
             }
             q.lookahead_loaded = None;
-        }
+            (old, segments)
+        };
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        *self.version_swap.lock().unwrap() = Some(VersionSwap { gen, from, segments });
         if self.start_current(gen).await {
             self.prime_lookahead(gen).await;
         }
@@ -3008,14 +3021,35 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|(id, _)| *id == item.video_id)
                 || self.device_retry.lock().unwrap().as_ref().is_some_and(|r| r.gen == gen));
+        let swap = self.version_swap.lock().unwrap().take().filter(|s| s.gen == gen);
         // The reload is the same play: a pause pressed while its link resolved stays a pause.
-        let resume = !(in_place && self.player.is_paused());
+        let resume = !((in_place || swap.is_some()) && self.player.is_paused());
         // Nor into or out of a podcast: both decks share one speed, and a show has its own.
         // Nor when the sleep timer just stopped the music: this one waits, paused, at its start.
         let podcast = crate::podcast::is_url_id(&item.video_id)
             || self.podcast_playing.lock().unwrap().is_some();
         self.flush_podcast(true);
-        let faded = match if in_place || podcast || sleep_now {
+        // The other version of what is playing takes over in step with it. Two quick switches come
+        // back to the version still playing, and then a moment of one is the same of the other.
+        let playing = self.player.current_path().and_then(|p| self.dj_songs.id_of(&p));
+        let swapped = match swap.as_ref().filter(|_| !(podcast || sleep_now || data.live)) {
+            Some(s) if playing.as_ref() == Some(&s.from) => {
+                let segments = s.segments.clone();
+                let map = move |pos| twin_position(pos, &segments);
+                self.player.swap_version(&play_u, &data.headers, gain, item.is_video, map)
+            }
+            Some(_) if playing.as_ref() == Some(&item.video_id) => {
+                self.player.swap_version(&play_u, &data.headers, gain, item.is_video, |pos| pos)
+            }
+            _ => Ok(false),
+        }
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the other version did not open beside this one");
+            false
+        });
+        let faded = match if swapped {
+            Ok(true)
+        } else if in_place || podcast || sleep_now || swap.is_some() {
             self.player.load(&play_u, &data.headers, gain, seek, data.live).map(|()| false)
         } else {
             self.player.load_fading(&play_u, &data.headers, gain, seek, data.live)
@@ -5317,6 +5351,8 @@ impl AppState {
                 q.shuffle_orig = Some(q.items.clone());
                 let current = q.current;
                 shuffle_upcoming(&mut q.items, current, self.shuffle_whole_queue());
+                let memory = self.smart_memory(&q);
+                put_first(&mut q.items, current, |id| memory.goes_first(id));
                 let whole = q.filling != Some(q.epoch);
                 self.leave_out_heard(&mut q, true, whole);
             }
@@ -5961,6 +5997,15 @@ const DEVICE_RETRY_DELAYS: [std::time::Duration; 5] = [
     std::time::Duration::from_secs(8),
 ];
 
+/// See [`AppState::switch_version`].
+struct VersionSwap {
+    gen: u64,
+    /// The version that was playing.
+    from: String,
+    /// Where its moments fall in the other one.
+    segments: Vec<innertube::Segment>,
+}
+
 /// See [`AppState::on_audio_device_lost`].
 struct DeviceRetry {
     /// The generation this belongs to: the failed play's while waiting, the reload's after.
@@ -6110,6 +6155,16 @@ fn shuffle_upcoming(items: &mut [SongItem], current: usize, whole: bool) {
         shuffle_added_runs(&mut rest[playlist..added]);
         rest[added..].shuffle(&mut rand::thread_rng());
     }
+}
+
+/// Shuffled or not, some songs go right behind the leading run of manual adds: the ones by the
+/// singer the listener chose.
+fn put_first(items: &mut [SongItem], current: usize, goes_first: impl Fn(&str) -> bool) {
+    let mut start = (current + 1).min(items.len());
+    while items.get(start).is_some_and(|i| i.queued || i.queued_end) {
+        start += 1;
+    }
+    items[start..].sort_by_key(|i| i.queued_end || !goes_first(&i.video_id));
 }
 
 /// Inside a run of manual adds: a whole album/playlist added is a set of tracks like any other, so
@@ -6609,7 +6664,7 @@ mod tests {
         drop_duplicates, enqueue_at, format_duration, freshen, get_url, history_threshold, is_mix,
         karaoke_prepare_request, loading_current, loudness_gain, merge_radio, next_index,
         parse_duration_ms, persist_fingerprint, play_next_index, playlist_context, prefer_version,
-        prev_track_title, put_url, queue_fingerprint, radio_seed_for, retain_upcoming,
+        prev_track_title, put_first, put_url, queue_fingerprint, radio_seed_for, retain_upcoming,
         shuffle_new_queue, shuffle_upcoming, splice_radio_into, swap_version, trim_played,
         twin_position, unshuffled, upcoming_queued, LoadInFlight, QueueState, RepeatMode,
         VideoUrls, KEEP_PLAYED, LOCAL_PLAYLIST_PREFIX, MAX_BOOST_DB, MAX_STARVE_RELOADS,
@@ -7535,6 +7590,18 @@ mod tests {
         ];
         let (items, _) = unshuffled(with_adds, &heard(&["a"]), "a", 9);
         assert_eq!(ids(&items), ["a", "mine", "b", "c", "tail"]);
+    }
+
+    #[test]
+    fn the_singers_songs_stay_first_when_shuffled() {
+        let mut items: Vec<_> = (0..12).map(|i| song(&format!("t{i}"), None)).collect();
+        items[1].queued = true;
+        shuffle_upcoming(&mut items, 0, false);
+        put_first(&mut items, 0, |id| ["t9", "t10", "t11"].contains(&id));
+        assert_eq!(items[1].video_id, "t1");
+        let mut next: Vec<_> = items[2..5].iter().map(|i| i.video_id.as_str()).collect();
+        next.sort();
+        assert_eq!(next, ["t10", "t11", "t9"]);
     }
 
     #[test]

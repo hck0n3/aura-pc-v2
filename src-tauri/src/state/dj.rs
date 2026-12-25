@@ -51,6 +51,12 @@ impl Songs {
         songs.push_front(song);
     }
 
+    /// The song the player knows by this address.
+    pub(super) fn id_of(&self, play_url: &str) -> Option<String> {
+        let songs = self.0.lock().unwrap();
+        songs.iter().find(|s| s.play_url == play_url).map(|s| s.item.video_id.clone())
+    }
+
     fn has(&self, play_url: &str) -> bool {
         self.0.lock().unwrap().iter().any(|s| s.play_url == play_url)
     }
