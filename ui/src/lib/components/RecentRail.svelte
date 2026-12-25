@@ -53,7 +53,7 @@
 		{#each items as item (item.id)}
 			{@const round = item.kind === 'artist'}
 			<div
-				class="group/row flex break-inside-avoid cursor-pointer items-center gap-3 rounded-lg p-1.5 text-left transition-colors hover:bg-accent/10"
+				class="group/row flex break-inside-avoid cursor-pointer items-center gap-3 rounded-lg p-1.5 text-left hover:bg-accent/10"
 				data-ctx
 				role="button"
 				tabindex="0"
@@ -107,11 +107,11 @@
 				</div>
 				<ItemMenu
 					{item}
-					triggerClass="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus-visible:shown group-hover/row:shown"
+					triggerClass="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground on-hover hover:bg-muted hover:text-foreground group-hover/row:visible"
 				/>
 				{#if !round}
 					<button
-						class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-md transition-opacity hover:brightness-110 focus-visible:shown group-hover/row:shown {busy === item.id ? 'shown!' : ''}"
+						class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground on-hover shadow-md hover:brightness-110 group-hover/row:visible {busy === item.id ? 'visible! shown!' : ''}"
 						disabled={busy === item.id}
 						aria-label={t('a11y.play_item', { title: item.title })}
 						onclick={(e) => {

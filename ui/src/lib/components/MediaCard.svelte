@@ -60,7 +60,7 @@
 <div class="group relative flex w-full flex-col gap-2" data-ctx>
 	<!-- draggable: every card is a drag source for home's Shortcuts grid (the only drop target). -->
 	<div
-		class="flex flex-col text-left transition-colors hover:bg-accent/10 {compact
+		class="flex flex-col text-left hover:bg-accent/10 {compact
 			? 'gap-1.5 rounded-lg p-1.5'
 			: 'gap-2 rounded-xl p-2'}"
 		role="button"
@@ -78,15 +78,12 @@
 		}}
 		title={item.subtitle ? `${item.title} — ${item.subtitle}` : item.title}
 	>
-		<!-- The hover lift fades in a shadow that is already rasterized instead of transitioning
-		     box-shadow. Interpolating shadow-sm to shadow-xl makes WebKit compute a *different*
-		     gaussian blur on every frame for 300ms, over a region half again wider than the cover, and
-		     dragging the pointer across a grid has several cards doing it at once. As an opacity fade
-		     the blur is rasterized once and reused at every step, and opacity is composited.
-		     A wrapper, because the shadow has to paint outside a box that the cover below clips. -->
+		<!-- What hover shows (this shadow, the play button, the menu button) is switched by
+		     `visibility`, with no fade: see "Hover controls" in docs/UI-PERFORMANCE.md. A wrapper,
+		     because the shadow has to paint outside a box that the cover below clips. -->
 		<div class="relative">
 			<div
-				class="pointer-events-none absolute inset-0 opacity-0 shadow-xl transition-opacity duration-300 group-hover:shown {round
+				class="pointer-events-none absolute inset-0 on-hover shadow-xl group-hover:visible {round
 					? 'rounded-full'
 					: 'rounded-lg'}"
 			></div>
@@ -112,8 +109,7 @@
 						     composited animation, and each one starting or ending re-layerizes the whole
 						     page, so sweeping the pointer across a shelf did it on every card. Home top,
 						     perf/scroll.mjs at 4x CPU, hovering: 46-52% of frames over 20 ms in 1.0.0, 7-9%
-						     without this, StackCard's lift and the art-wash promotion. Fades are cheap
-						     enough to keep. -->
+						     without this, StackCard's lift and the art-wash promotion. -->
 						<img
 							{src}
 							{srcset}
@@ -129,10 +125,9 @@
 					<div class="absolute left-2 top-2"><LiveBadge onArt /></div>
 				{/if}
 				{#if item.kind !== 'artist'}
-					<!-- A fade only: the slide it used to have is a transform transition (see above). -->
 					<button
 						data-card-play
-						class="absolute flex cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground opacity-0 shadow-lg transition-opacity duration-200 ease-out group-hover:shown focus-visible:shown {compact
+						class="absolute flex cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground on-hover shadow-lg group-hover:visible {compact
 							? 'bottom-1.5 right-1.5 h-7 w-7'
 							: 'bottom-2 right-2 h-9 w-9'} {playing ? 'shown!' : ''}"
 						disabled={playing}
@@ -172,6 +167,6 @@
 	     hovered. At 90% over artwork there is nothing left to blur that you can see. -->
 	<ItemMenu
 		{item}
-		triggerClass="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground opacity-0 shadow-md transition hover:bg-background focus-visible:shown group-hover:shown cursor-pointer"
+		triggerClass="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground on-hover shadow-md hover:bg-background group-hover:visible cursor-pointer"
 	/>
 </div>

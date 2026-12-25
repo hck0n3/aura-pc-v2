@@ -11,6 +11,7 @@
 		ThumbsUpIcon,
 		VolumeHighIcon
 	} from '@hugeicons/core-free-icons';
+	import AuraLoader from './AuraLoader.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
@@ -120,6 +121,8 @@
 	// A row for the track that is already playing is a pause button: playing it again would restart
 	// it, and with crossfade on that is the song fading into itself (#920).
 	const togglesPause = $derived(active);
+	/** Pressed, its stream still being found. */
+	const opening = $derived(!active && playback.opening?.videoId === song.video_id);
 	// Only in select mode: at rest the row is a plain click-to-play row, with no checkbox and no
 	// Space/click rebinding.
 	const selectable = $derived(!!selection?.active && selectionKey !== undefined);
@@ -308,10 +311,12 @@
 						: 'text-muted-foreground'}"
 				>
 					<!-- Kept in flow on the playing row too, invisible: it is what sizes the column. -->
-					<span class={active ? 'invisible' : selectable ? '' : 'group-hover:invisible'}>
+					<span class={active || opening ? 'invisible' : selectable ? '' : 'group-hover:invisible'}>
 						{index + 1}
 					</span>
-					{#if active}
+					{#if opening}
+						<AuraLoader class="absolute inset-0 m-auto size-5" />
+					{:else if active}
 						<!-- The playing row's mark in place of its number. Still, on purpose: anything that
 						     loops keeps the compositor from ever idling while a track plays. -->
 						<HugeiconsIcon
@@ -319,7 +324,9 @@
 							class="absolute inset-0 m-auto h-3.5 w-3.5 {selectable ? '' : 'group-hover:invisible'}"
 						/>
 					{/if}
-					{#if togglesPause}
+					{#if opening}
+						<!-- The loader has the slot. -->
+					{:else if togglesPause}
 						<!-- Same slot, but a pause mark: this row pauses the track instead of restarting it. -->
 						<HugeiconsIcon
 							icon={PauseIcon}

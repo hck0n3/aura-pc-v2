@@ -130,7 +130,7 @@
 						onplay={() => playSong(song)}
 					/>
 					<div
-						class="absolute right-2 top-2 opacity-0 transition-opacity focus-within:shown group-hover:shown"
+						class="absolute right-2 top-2 on-hover group-hover:visible"
 					>
 						<TrackMenu
 							{song}

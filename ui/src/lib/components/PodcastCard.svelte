@@ -17,7 +17,7 @@
 	<a
 		href={podcastHref(show.feedUrl)}
 		draggable="false"
-		class="flex flex-col gap-2 rounded-xl p-2 transition-colors hover:bg-accent/10"
+		class="flex flex-col gap-2 rounded-xl p-2 hover:bg-accent/10"
 		title={show.author ? `${show.title} — ${show.author}` : show.title}
 	>
 		<PodcastCover url={show.artworkUrl} class="w-full rounded-lg" />
@@ -28,9 +28,9 @@
 	</a>
 	{#if podcasts.loaded}
 		<button
-			class="absolute right-3 top-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-background/90 shadow-md transition hover:bg-background focus-visible:shown group-hover:shown {saved
+			class="absolute right-3 top-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-background/90 shadow-md hover:bg-background group-hover:visible {saved
 				? 'text-primary'
-				: 'text-foreground opacity-0'}"
+				: 'text-foreground on-hover'}"
 			aria-pressed={saved}
 			aria-label={t('podcasts.save')}
 			title={t(saved ? 'podcasts.saved' : 'podcasts.save')}

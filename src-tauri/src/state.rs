@@ -2795,6 +2795,30 @@ impl AppState {
     /// Resolve + load the current track into mpv (replace). Returns false if resolve failed or the
     /// request was superseded.
     async fn start_current(self: &std::sync::Arc<Self>, gen: u64) -> bool {
+        let started = self.open_current(gen).await;
+        // Given up, and nothing newer is opening: the bar goes back to what is playing.
+        if !started && !self.current_loading() {
+            let _ = self.app.emit("track-opening", ());
+        }
+        started
+    }
+
+    /// The song pressed, before its stream is known: `now-playing` waits for the load, and until
+    /// then a click looked ignored. Title and cover only, for the player bar and the song's row.
+    fn emit_opening(&self, item: &SongItem) {
+        let _ = self.app.emit(
+            "track-opening",
+            serde_json::json!({
+                "videoId": item.video_id,
+                "title": item.title,
+                "artists": item.artists,
+                "artistRuns": item.artist_runs,
+                "thumbnail": item.thumbnail,
+            }),
+        );
+    }
+
+    async fn open_current(self: &std::sync::Arc<Self>, gen: u64) -> bool {
         if self.generation.load(Ordering::SeqCst) != gen {
             return false; // user moved on
         }
@@ -2823,6 +2847,7 @@ impl AppState {
                 return false;
             }
             let Some(item) = self.current_item().await else { return false };
+            self.emit_opening(&item);
             let resolved = self
                 .resolve(
                     &item.video_id,

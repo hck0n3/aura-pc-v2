@@ -111,14 +111,23 @@
 	// (docs/UI-PERFORMANCE.md), which is what showed up as a hitch in a game on another monitor.
 	// display:none forgets every scroll offset inside, so the scrolled elements are parked and put
 	// back. Both views close on navigation; `snapshot.capture` reads the parked offset all the same.
+	// The scrolled ones are noted as they scroll: asking every element of the page where it stands
+	// was 10 ms of the player view's opening on a full Home (6 000 elements, 1x, Chromium).
+	const scrolled = new Set<Element>();
+	const noteScroll = (e: Event) => {
+		const el = e.target as Element;
+		if (scrolled.has(el)) return;
+		for (const old of scrolled) if (!old.isConnected) scrolled.delete(old);
+		scrolled.add(el);
+	};
 	$effect(() => {
 		const covered = pageCover.player || pageCover.theater || pageCover.recap;
 		untrack(() => {
 			const main = scroller;
 			if (!main || covered === (parked !== null)) return;
 			if (covered) {
-				parked = [main, ...main.querySelectorAll('*')]
-					.filter((el) => el.scrollTop || el.scrollLeft)
+				parked = [...scrolled]
+					.filter((el) => main.contains(el) && (el.scrollTop || el.scrollLeft))
 					.map((el) => [el, el.scrollTop, el.scrollLeft]);
 				main.style.display = 'none';
 			} else {
@@ -130,6 +139,23 @@
 				parked = null;
 			}
 		});
+	});
+	// Tab is moving the focus, until the pointer moves: what `on-hover` (layout.css) goes by.
+	$effect(() => {
+		const root = document.documentElement;
+		const keys = (e: KeyboardEvent) => {
+			if (e.key === 'Tab') root.toggleAttribute('data-keys', true);
+		};
+		// Scrolling under a resting pointer sends moves too, of nothing.
+		const pointer = (e: PointerEvent) => {
+			if (e.movementX || e.movementY) root.removeAttribute('data-keys');
+		};
+		addEventListener('keydown', keys, { capture: true });
+		addEventListener('pointermove', pointer, { capture: true, passive: true });
+		return () => {
+			removeEventListener('keydown', keys, { capture: true });
+			removeEventListener('pointermove', pointer, { capture: true });
+		};
 	});
 	afterNavigate((nav) => {
 		if (!scroller || !nav.to) return;
@@ -338,6 +364,7 @@
 				data-app-main
 				class="min-w-0 flex-1 overflow-y-auto {video.hole ? 'invisible' : ''}"
 				bind:this={scroller}
+				onscrollcapture={noteScroll}
 				{@attach dragScroll}
 			>
 				<div class="top-mark" {@attach topMark}></div>

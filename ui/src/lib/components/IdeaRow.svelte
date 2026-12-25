@@ -49,7 +49,7 @@
 					alt=""
 					draggable="false"
 					onerror={() => (missed[card.photo!] = true)}
-					class="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+					class="absolute inset-0 h-full w-full object-cover"
 				/>
 			{/if}
 			<span class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 via-45% to-transparent"

@@ -169,7 +169,7 @@
 				{#each tiles as tile (tile.href)}
 					<a
 						href={tile.href}
-						class="flex w-52 items-center gap-3 rounded-2xl px-4 py-3 text-white transition-[filter] hover:brightness-110"
+						class="flex w-52 items-center gap-3 rounded-2xl px-4 py-3 text-white hover:brightness-110"
 						style="background:linear-gradient(135deg, {tile.colors})"
 					>
 						<HugeiconsIcon icon={tile.icon} class="h-5 w-5 shrink-0" />
@@ -183,7 +183,7 @@
 					<button
 						onclick={playTasteMix}
 						disabled={smartHome.mixing}
-						class="flex w-52 cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-left text-white transition-[filter] hover:brightness-110 disabled:cursor-default disabled:opacity-60"
+						class="flex w-52 cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-left text-white hover:brightness-110 disabled:cursor-default disabled:opacity-60"
 						style="background:linear-gradient(135deg, #9B6BFF, #5A2BB8)"
 					>
 						<HugeiconsIcon icon={ShuffleIcon} class="h-5 w-5 shrink-0" />

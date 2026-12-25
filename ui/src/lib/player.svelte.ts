@@ -31,6 +31,8 @@ import { opensForVideo } from './autoopen';
 
 export const playback = $state({
 	now: null as NowPlaying | null,
+	/** The song pressed, until it is `now`. The one before keeps sounding meanwhile. */
+	opening: null as api.OpeningTrack | null,
 	queue: { items: [], currentIndex: 0 } as QueueState,
 	paused: false,
 	position: 0,
@@ -1999,8 +2001,10 @@ export function initApp(mini = false): () => void {
 			receivedEffects = true;
 			Object.assign(playback, p);
 		}),
+		api.onTrackOpening((n) => (playback.opening = n)),
 		api.onNowPlaying((n) => {
 			playback.now = n;
+			playback.opening = null;
 			// Nothing playing: nothing more to show.
 			if (!n) return;
 			// Without music videos on there is no picture, only its sound.
