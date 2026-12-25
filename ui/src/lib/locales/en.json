@@ -705,7 +705,16 @@
 		"folders": "Folders",
 		"folders_hint": "Music in these folders plays without an internet connection.",
 		"no_folders": "No folders yet. Add the one your music sits in and it shows up here.",
-		"nothing_playable": "Nothing playable found in those folders yet. Looking for mp3, flac, m4a, aac, ogg, opus, wav, wma, aiff, ape, wv and mka files."
+		"nothing_playable": "Nothing playable found in those folders yet. Looking for mp3, flac, m4a, aac, ogg, opus, wav, wma, aiff, ape, wv and mka files.",
+		"hero_kicker": "On this computer",
+		"hero_title": "Your local music",
+		"hero_line": "{songs} songs • {size} • plays offline",
+		"hero_line_one": "1 song • {size} • plays offline",
+		"eps": "EPs",
+		"singles": "Singles",
+		"in_total": "{count} in total",
+		"nothing_yet": "Nothing here yet. What you download shows up here on its own, and so does the music in the folders you add.",
+		"nothing_of_kind": "Nothing here yet."
 	},
 	"settings": {
 		"title": "Settings",

@@ -956,7 +956,7 @@ export const getPlaylist = (id: string, sort?: ServerSort, desc?: boolean) =>
 		id !== ON_REPEAT_ID
 			? page.title === 'Liked Music' && /^\d+ songs$/.test(page.subtitle ?? '')
 				? { ...wordedPage(page), title: t('import.liked_songs') }
-				: page
+				: wordedPage(page)
 			: {
 					...page,
 					title: t('library.on_repeat'),
@@ -1187,6 +1187,35 @@ export interface Download extends DownloadTarget {
 	addedAt: number;
 	progress: number;
 }
+/** The album or playlist songs are asked for with. */
+export interface DownloadedList {
+	id: string;
+	title: string;
+	thumbnail?: string;
+}
+/** What is downloaded, sorted (Rust `download_shelves.rs`). */
+export interface LocalShelves {
+	albums: BrowseItem[];
+	eps: BrowseItem[];
+	/** Songs, and the singles of more than one. */
+	singles: BrowseItem[];
+	playlists: BrowseItem[];
+	/** Every downloaded song once, the newest first. */
+	songs: SongItem[];
+	bytes: number;
+	/** The local library's songs and albums that are these same files. */
+	covered: string[];
+	/** Which of the local library's other albums are an EP or a single. */
+	files: Record<string, 'ep' | 'single' | undefined>;
+}
+export const localShelves = () =>
+	invoke<LocalShelves>('local_shelves').then((s) => ({
+		...s,
+		albums: s.albums.map(wordedCard),
+		eps: s.eps.map(wordedCard),
+		singles: s.singles.map(wordedCard),
+		playlists: s.playlists.map(wordedCard)
+	}));
 export const downloadsList = () => invoke<Download[]>('downloads_list');
 /**
  * `withVideo` keeps a music video's picture with its offline copy. `list` is the album or playlist
@@ -1196,7 +1225,7 @@ export const downloadsAdd = (
 	songs: SongItem[],
 	kind: DownloadKind,
 	withVideo: boolean,
-	list?: { id: string; title: string }
+	list?: DownloadedList
 ) => invoke<{ added: number; already: number }>('downloads_add', { songs, kind, withVideo, list });
 /** Cancels what is under way and deletes what is done, exported files included. */
 export const downloadsRemove = (targets: DownloadTarget[]) =>

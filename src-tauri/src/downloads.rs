@@ -168,6 +168,7 @@ pub struct Target {
 pub struct List {
     pub id: String,
     pub title: String,
+    pub thumbnail: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -336,7 +337,11 @@ impl Db {
     }
 
     fn forget_download(&self, seq: i64) {
-        let _ = self.conn().execute("DELETE FROM downloads WHERE seq = ?1", [seq]);
+        let sql = "DELETE FROM downloads WHERE seq = ?1 RETURNING video_id";
+        let gone = self.conn().query_row(sql, [seq], |r| r.get::<_, String>(0));
+        if let Ok(id) = gone {
+            self.forget_membership(&id);
+        }
     }
 
     /// The folder of an album or playlist inside `root`: the one it already has there, else a new
@@ -781,6 +786,19 @@ fn add(
     with_video: bool,
     list: Option<List>,
 ) -> Added {
+    if let Err(e) = state.db.note_download_list(&songs, list.as_ref()) {
+        tracing::warn!(error = %e, "download: its list was not kept");
+    }
+    queue(state, songs, kind, with_video, list)
+}
+
+fn queue(
+    state: &AppState,
+    songs: Vec<SongItem>,
+    kind: Kind,
+    with_video: bool,
+    list: Option<List>,
+) -> Added {
     let mut out = Added { added: 0, already: 0 };
     let folder = list.filter(|_| kind == Kind::Mp3 && !songs.is_empty()).and_then(|l| {
         let artist = crate::local::primary_artist(&songs[0].artists);
@@ -818,12 +836,23 @@ fn add(
     out
 }
 
+/// A playlist's songs, downloaded because it downloads itself.
+fn add_auto(state: &AppState, songs: Vec<SongItem>, id: &str) -> Added {
+    // Edits name a playlist by its bare id; its card carries `VL` + id.
+    let whole = id.starts_with("VL") || id.contains(':');
+    let id = if whole { id.to_owned() } else { format!("VL{id}") };
+    if let Err(e) = state.db.note_auto_list(&songs, &id) {
+        tracing::warn!(error = %e, "download: its list was not kept");
+    }
+    queue(state, songs, Kind::Offline, false, None)
+}
+
 /// Queue whatever of a playlist isn't downloaded yet. Safe to call at any time, as often as wanted.
 /// Turning the switch off, or taking a song out of the list, never deletes a file.
 async fn sync_playlist(state: &Arc<AppState>, id: &str) {
     match crate::commands::playlist_songs(state, id).await {
         Ok(songs) => {
-            let r = add(state, songs, Kind::Offline, false, None);
+            let r = add_auto(state, songs, id);
             if r.added > 0 {
                 tracing::info!(playlist = id, added = r.added, "auto-download: queued");
             }
@@ -1743,7 +1772,7 @@ mod tests {
         std::fs::create_dir_all(root.join("Queen").join("Jazz")).unwrap();
         std::fs::create_dir_all(root.join("Hot Space")).unwrap();
         let name = |id: &str, title: &str, artist| {
-            let list = List { id: id.into(), title: title.into() };
+            let list = List { id: id.into(), title: title.into(), thumbnail: None };
             let path = db.list_folder(&root, &list, artist).unwrap();
             assert_eq!(path.parent(), Some(root.as_path()));
             path.file_name().unwrap().to_string_lossy().into_owned()

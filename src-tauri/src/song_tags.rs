@@ -379,7 +379,7 @@ fn cover_urls(url: &str) -> Vec<String> {
     vec![url.to_owned()]
 }
 
-async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
+pub(crate) async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
     let get = async {
         let r = crate::http::client().get(url).send().await.ok()?.error_for_status().ok()?;
         r.bytes().await.ok()

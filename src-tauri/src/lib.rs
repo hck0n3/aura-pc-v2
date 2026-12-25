@@ -17,6 +17,7 @@ mod diagnostics;
 mod dictation;
 mod discography;
 mod discover;
+mod download_shelves;
 mod downloads;
 mod guest;
 mod home_taste;
@@ -1742,6 +1743,7 @@ pub fn run() {
             commands::set_karaoke,
             commands::get_queue,
             commands::get_playback,
+            download_shelves::local_shelves,
             downloads::downloads_list,
             downloads::downloads_add,
             downloads::downloads_remove,

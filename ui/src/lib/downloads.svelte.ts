@@ -39,8 +39,9 @@ export const downloadDialog = $state<{
 	open: boolean;
 	songs: SongItem[];
 	title: string;
-	/** The album or playlist it is, when it is one. */
+	/** The album or playlist it is, when it is one, and its cover. */
 	listId?: string;
+	thumbnail?: string;
 	/** Set for a playlist: it can be told to download itself. */
 	playlistId?: string;
 	loading: boolean;
@@ -56,13 +57,15 @@ export function openDownload(
 	songs: SongItem[],
 	title: string,
 	listId?: string,
-	playlistId?: string
+	playlistId?: string,
+	thumbnail?: string
 ) {
 	Object.assign(downloadDialog, {
 		songs: songs.filter(downloadable),
 		title,
 		listId,
 		playlistId,
+		thumbnail,
 		loading: false,
 		open: true
 	});
@@ -76,9 +79,10 @@ export async function openDownloadList(
 	title: string,
 	listId: string,
 	playlistId: string | undefined,
+	thumbnail: string | undefined,
 	fetch: () => Promise<{ items: SongItem[]; continuation?: string }>
 ) {
-	openDownload([], title, listId, playlistId);
+	openDownload([], title, listId, playlistId, thumbnail);
 	downloadDialog.loading = true;
 	// Closed, or opened on something else, while the pages were coming in.
 	const stale = () => !downloadDialog.open || downloadDialog.listId !== listId;
@@ -104,7 +108,7 @@ export async function openDownloadList(
 export async function download(
 	songs: SongItem[],
 	kind: DownloadKind,
-	list?: { id: string; title: string }
+	list?: api.DownloadedList
 ) {
 	try {
 		const { added, already } = await api.downloadsAdd(songs, kind, songs.length === 1, list);
