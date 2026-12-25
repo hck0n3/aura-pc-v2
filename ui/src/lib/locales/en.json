@@ -2213,6 +2213,24 @@
 			"privacy": "The recording never leaves your computer: only a fingerprint of the sound is sent."
 		},
 		"taste": {
+			"summary": {
+				"title": "Your taste",
+				"one": "Yours is nearly always {styles}.",
+				"two": "You move between {styles}.",
+				"many": "You listen to a bit of everything, mostly {styles}.",
+				"artists": "Your go-to artists are {artists}.",
+				"artist": "Your go-to artist is {artists}.",
+				"most": "You have played {artist} {count} times.",
+				"morning": "You mostly listen in the morning",
+				"afternoon": "You mostly listen in the afternoon",
+				"night": "You mostly listen in the evening",
+				"late": "You mostly listen late at night",
+				"decade": "and often go back to the {decade}s",
+				"decade_only": "You often go back to the {decade}s",
+				"new": "Lately {artist} keeps you company too.",
+				"decade_chip": "{decade}s",
+				"note": "Made on this computer from what you have played. Nothing is sent."
+			},
 			"subtitle": "What Aura learned about you, and how to adjust it",
 			"intro": "Learned on this computer from what you play. Pin an artist to always keep them among your favorites, play them less, or make Aura forget what it learned about them. Your history isn't erased.",
 			"empty": "Aura doesn't know your taste yet. Play some music and come back.",
