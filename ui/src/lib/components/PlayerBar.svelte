@@ -9,7 +9,6 @@
 		RepeatIcon,
 		RepeatOne01Icon,
 		Queue01Icon,
-		Comment01Icon,
 		Mic01Icon,
 		VolumeHighIcon,
 		VolumeMute02Icon,
@@ -62,16 +61,12 @@
 		onToggleQueue,
 		queueOpen,
 		onToggleLyrics,
-		lyricsOpen,
-		onToggleComments,
-		commentsOpen
+		lyricsOpen
 	}: {
 		onToggleQueue: () => void;
 		queueOpen: boolean;
 		onToggleLyrics: () => void;
 		lyricsOpen: boolean;
-		onToggleComments: () => void;
-		commentsOpen: boolean;
 	} = $props();
 
 	// Pop the heart once when the user favourites (not when un-favouriting). Reset on animation end
@@ -528,17 +523,6 @@
 					<span class="absolute right-1 top-1 size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
 				{/if}
 			</Button>
-			<!-- A local file has no YouTube comment thread to open. -->
-			{#if playback.now && !api.isLocalId(playback.now.videoId)}
-				<Button
-					variant={commentsOpen ? 'secondary' : 'ghost'}
-					size="icon-sm"
-					onclick={onToggleComments}
-					aria-label={t('player.comments')}
-				>
-					<HugeiconsIcon icon={Comment01Icon} class="h-5 w-5" />
-				</Button>
-			{/if}
 			<DevicePicker />
 			<Button
 				variant={queueOpen ? 'secondary' : 'ghost'}

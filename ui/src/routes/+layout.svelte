@@ -37,7 +37,6 @@
 	import PlayerBar from '$lib/components/PlayerBar.svelte';
 	import QueuePanel from '$lib/components/QueuePanel.svelte';
 	import LyricsPanel from '$lib/components/LyricsPanel.svelte';
-	import CommentsPanel from '$lib/components/CommentsPanel.svelte';
 	import AddToPlaylist from '$lib/components/AddToPlaylist.svelte';
 	import NewPlaylistDialog from '$lib/components/NewPlaylistDialog.svelte';
 	import SettingsDialog from '$lib/components/SettingsDialog.svelte';
@@ -67,7 +66,7 @@
 	import KeyboardShortcuts from '$lib/components/KeyboardShortcuts.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { auth, initApp, np, pageCover, playback, prefs, toast, ui } from '$lib/player.svelte';
-	import { diagnostics, isLocalId, noteSoftLike } from '$lib/api';
+	import { diagnostics, noteSoftLike } from '$lib/api';
 	import { copyText } from '$lib/clipboard';
 	import { rescueCovers } from '$lib/coverrescue';
 	import { video } from '$lib/video.svelte';
@@ -147,12 +146,8 @@
 	// Queue and lyrics toggle independently and both float over the page rather than docking into
 	// it — two docked columns squeezed the content down to an unusable strip. At lg+ they sit side
 	// by side over the content; narrower, they stack (see QueuePanel / LyricsPanel).
-	// Comments take the lyrics' slot rather than a third column, so the two are exclusive with each
-	// other (opening one closes the other) and everything that offsets for "the lyrics panel" counts
-	// either as that one slot.
 	let queueOpen = $state(false);
 	let lyricsOpen = $state(false);
-	let commentsOpen = $state(false);
 	// Two ways the now-playing view and these panels can divide the same two buttons, picked in
 	// settings (#62). Tabbed (the default): the view carries queue and lyrics itself, so the panels
 	// step aside for it and the bar's buttons switch its tabs. Off: these are the only owner, the
@@ -163,7 +158,6 @@
 	// whatever was open before it (#365).
 	const showQueue = $derived(queueOpen && !tabbed);
 	const showLyrics = $derived(lyricsOpen && !tabbed);
-	const showComments = $derived(commentsOpen && !tabbed);
 	// Opening the lyrics of a song says something about it. The moment they open, not lyrics left
 	// open while the songs change.
 	const readingLyrics = $derived(showLyrics || (tabbed && np.open && np.tab === 'lyrics'));
@@ -172,19 +166,6 @@
 		const id = untrack(() => playback.now?.videoId);
 		if (id) void noteSoftLike(id, 'lyrics');
 	});
-	// A local file has no YouTube comments, and the bar and the view hide their comments buttons for
-	// it, so nothing could close them: comments count as closed. Docked, the panel goes; tabbed, the
-	// view goes back to the tab that was open before comments. Opened again on a YouTube track as usual.
-	let tabBeforeComments = $state<'queue' | 'lyrics'>('queue');
-	$effect(() => {
-		if (np.tab !== 'comments') tabBeforeComments = np.tab;
-	});
-	$effect(() => {
-		if (!playback.now || !isLocalId(playback.now.videoId)) return;
-		commentsOpen = false;
-		if (np.tab === 'comments') np.tab = tabBeforeComments;
-	});
-
 	// "Adapt colors to artwork": re-run on every track change and on the toggle itself. The 120px
 	// cover is the one the player bar has already loaded, so this costs no extra request. A Matugen
 	// palette owns every colour while it's on, so the artwork stands down.
@@ -372,15 +353,11 @@
 			{#if !prefs.nativeVideo}<VideoSurface />{/if}
 			{#if np.open && playback.now}<NowPlaying
 					queueOpen={showQueue}
-					lyricsOpen={showLyrics || showComments}
-					onLyrics={() => ((lyricsOpen = true), (commentsOpen = false))}
+					lyricsOpen={showLyrics}
+					onLyrics={() => (lyricsOpen = true)}
 				/>{/if}
 			<!-- Lyrics before queue: side by side over the page, lyrics on the left, queue on the right. -->
 			{#if showLyrics}<LyricsPanel onClose={() => (lyricsOpen = false)} queueOpen={showQueue} />{/if}
-			{#if showComments}<CommentsPanel
-					onClose={() => (commentsOpen = false)}
-					queueOpen={showQueue}
-				/>{/if}
 			{#if showQueue}<QueuePanel onClose={() => (queueOpen = false)} />{/if}
 			{#if license.open}
 				<div class="absolute inset-0 z-40 flex flex-col">
@@ -399,22 +376,8 @@
 				<PlayerBar
 					onToggleQueue={() => (tabbed ? (np.tab = 'queue') : (queueOpen = !queueOpen))}
 					queueOpen={tabbed ? np.tab === 'queue' : queueOpen}
-					onToggleLyrics={() => {
-						if (tabbed) np.tab = 'lyrics';
-						else {
-							lyricsOpen = !lyricsOpen;
-							if (lyricsOpen) commentsOpen = false;
-						}
-					}}
+					onToggleLyrics={() => (tabbed ? (np.tab = 'lyrics') : (lyricsOpen = !lyricsOpen))}
 					lyricsOpen={tabbed ? np.tab === 'lyrics' : lyricsOpen}
-					onToggleComments={() => {
-						if (tabbed) np.tab = 'comments';
-						else {
-							commentsOpen = !commentsOpen;
-							if (commentsOpen) lyricsOpen = false;
-						}
-					}}
-					commentsOpen={tabbed ? np.tab === 'comments' : commentsOpen}
 				/>
 			</div>
 		{/if}
