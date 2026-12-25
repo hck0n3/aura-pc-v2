@@ -807,7 +807,7 @@
 			"show_this_list": "단축키 안내 창 열기",
 			"refresh_page": "페이지 새로고침",
 			"like_song": "곡 좋아요 표시 또는 취소",
-			"quit_app": "Aura 종료"
+			"quit_app": "Aura Hi-Res 종료"
 		},
 		"tempo_pitch": {
 			"title": "템포, 피치 & 리버브",
@@ -876,9 +876,6 @@
 			"reset_all": "모두 초기화"
 		},
 		"link": {
-			"title": "링크 열기",
-			"desc": "YouTube Music 또는 Spotify의 곡, 재생목록, 앨범, 아티스트 링크를 붙여넣으세요.",
-			"open": "열기",
 			"invalid_link": "올바른 YouTube Music 또는 Spotify 링크가 아닙니다"
 		},
 		"new_playlist": {

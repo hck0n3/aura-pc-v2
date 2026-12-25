@@ -326,9 +326,9 @@
 		untrack(() => loadArt(sections));
 	});
 
-	function openMood(m: Mood) {
-		const q = new URLSearchParams({ id: api.MOODS_CATEGORY_ID, params: m.params, title: m.title });
-		goto(`/list?${q.toString()}`);
+	function openMood(m: Mood, kind: MoodKind) {
+		const q = new URLSearchParams({ params: m.params, title: m.title, color: m.color, kind });
+		goto(`/genre?${q.toString()}`);
 	}
 
 	// --- Results ----------------------------------------------------------------------------------
@@ -672,7 +672,7 @@
 							<SectionHeading title={sec.title} icon={MOOD_ICON[kind]} />
 							<div class="mood-grid {kind}">
 								{#each sec.items as m (m.params)}
-									<button class="mood" style="--mood: {m.color}" onclick={() => openMood(m)}>
+									<button class="mood" style="--mood: {m.color}" onclick={() => openMood(m, kind)}>
 										<span class="mood-title">
 											{#if kind === 'genres'}<span class="mood-dot"></span>{/if}{m.title}
 										</span>

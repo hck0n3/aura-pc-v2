@@ -831,7 +831,7 @@
 			"zoom_out": "Thu nhỏ",
 			"reset_zoom": "Đặt lại kích thước giao diện",
 			"show_this_list": "Hiển thị danh sách này",
-			"quit_app": "Thoát Aura",
+			"quit_app": "Thoát Aura Hi-Res",
 			"like_song": "Thích hoặc bỏ thích bài hát"
 		},
 		"tempo_pitch": {
@@ -901,9 +901,6 @@
 			"reset_all": "Đặt lại tất cả"
 		},
 		"link": {
-			"title": "Mở liên kết",
-			"desc": "Dán liên kết YouTube Music hoặc Spotify của bài hát, danh sách phát, album hoặc nghệ sĩ.",
-			"open": "Mở",
 			"invalid_link": "Đây không phải là liên kết YouTube Music hoặc Spotify hợp lệ"
 		},
 		"new_playlist": {

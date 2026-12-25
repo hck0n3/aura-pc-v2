@@ -1,4 +1,11 @@
 {
+	"genre": {
+		"genre": "Genre",
+		"mood": "Mood",
+		"artists": "Artists in this genre",
+		"artists_mood": "Artists for this mood",
+		"songs_of": "Songs from {name}"
+	},
 	"playlist_info": {
 		"about": "About this playlist",
 		"artists": "Artists in this playlist",
@@ -1099,6 +1106,7 @@
 			"beta": "Beta versions",
 			"beta_hint": "Get new versions a few days early, before everyone else. They are tested less. Turning this off keeps the version you have until the next regular release passes it.",
 			"install_update": "Install and Restart",
+			"update_notice": "Open Aura to install it.",
 			"downloading_update": "Downloading {percent} %",
 			"installing_update": "Installing...",
 			"download_page": "Open download page",
@@ -1358,7 +1366,7 @@
 			"zoom_in": "Zoom in",
 			"zoom_out": "Zoom out",
 			"reset_zoom": "Reset zoom",
-			"quit_app": "Quit Aura",
+			"quit_app": "Quit Aura Hi-Res",
 			"show_this_list": "Show this list"
 		},
 		"tempo_pitch": {
@@ -1428,9 +1436,6 @@
 			"reset_all": "Reset all"
 		},
 		"link": {
-			"title": "Open link",
-			"desc": "Paste a YouTube Music or Spotify link to a song, playlist, album or artist.",
-			"open": "Open",
 			"invalid_link": "That is not a YouTube Music or Spotify link"
 		},
 		"collab_invite": {
@@ -2048,7 +2053,7 @@
 	"license": {
 		"activated": "Aura license activated on this computer.",
 		"sign_in_failed": "Your phone's Google session could not be confirmed. Sign in from the account menu.",
-		"first_run_title": "Welcome to Aura",
+		"first_run_title": "Welcome to Aura Hi-Res",
 		"first_run_body": "Use the license you already have in Aura on your phone or TV, or try it free for 3 days.",
 		"demo_expired_title": "Your trial has ended",
 		"demo_expired_body": "The 3-day trial is over. To keep using Aura you need a subscription. If you already have one, activate it here.",

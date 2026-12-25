@@ -819,7 +819,7 @@
 			"reset_zoom": "重置缩放",
 			"show_this_list": "显示此列表",
 			"like_song": "喜欢或取消喜欢歌曲",
-			"quit_app": "退出 Aura"
+			"quit_app": "退出 Aura Hi-Res"
 		},
 		"tempo_pitch": {
 			"title": "速度、音高与混响",
@@ -888,9 +888,6 @@
 			"reset_all": "全部重置"
 		},
 		"link": {
-			"title": "打开链接",
-			"desc": "粘贴歌曲、播放列表、专辑或艺人的 YouTube Music 或 Spotify 链接。",
-			"open": "打开",
 			"invalid_link": "这不是 YouTube Music 或 Spotify 链接"
 		},
 		"new_playlist": {

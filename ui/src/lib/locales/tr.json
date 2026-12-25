@@ -774,7 +774,7 @@
 			"reset_zoom": "Yakınlaştırmayı sıfırla",
 			"show_this_list": "Bu listeyi göster",
 			"refresh_page": "Sayfayı yenile",
-			"quit_app": "Aura'ten çık",
+			"quit_app": "Aura Hi-Res'ten çık",
 			"like_song": "Şarkıyı beğen veya beğenme"
 		},
 		"tempo_pitch": {
@@ -844,9 +844,6 @@
 			}
 		},
 		"link": {
-			"title": "Bağlantı Aç",
-			"desc": "Şarkı, çalma listesi, albüm veya sanatçıya ait bir YouTube Music veya Spotify bağlantısı yapıştırın.",
-			"open": "Aç",
 			"invalid_link": "Bu geçerli bir YouTube Music veya Spotify bağlantısı değil"
 		},
 		"new_playlist": {

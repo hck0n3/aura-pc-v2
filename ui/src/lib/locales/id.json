@@ -751,7 +751,7 @@
 			"reset_zoom": "Atur ulang skala",
 			"show_this_list": "Tampilkan daftar ini",
 			"refresh_page": "Segarkan halaman",
-			"quit_app": "Keluar dari Aura",
+			"quit_app": "Keluar dari Aura Hi-Res",
 			"like_song": "Sukai atau batalkan suka pada lagu"
 		},
 		"tempo_pitch": {
@@ -821,9 +821,6 @@
 			"reset_all": "Reset semuanya"
 		},
 		"link": {
-			"title": "Buka tautan",
-			"desc": "Tempelkan tautan YouTube Music atau Spotify untuk lagu, daftar putar, album, atau artis.",
-			"open": "Buka",
 			"invalid_link": "Itu bukan tautan YouTube Music atau Spotify"
 		},
 		"new_playlist": {

@@ -793,7 +793,7 @@
 			"zoom_out": "Pomniejsz",
 			"reset_zoom": "Resetuj powiększenie",
 			"show_this_list": "Pokaż tę listę",
-			"quit_app": "Zamknij Aura",
+			"quit_app": "Zamknij Aura Hi-Res",
 			"like_song": "Polub albo cofnij polubienie piosenki"
 		},
 		"tempo_pitch": {
@@ -863,9 +863,6 @@
 			"reset_all": "Resetuj wszystko"
 		},
 		"link": {
-			"title": "Otwórz link",
-			"desc": "Wklej link YouTube Music lub Spotify do utworu, playlisty, albumu lub wykonawcy.",
-			"open": "Otwórz",
 			"invalid_link": "To nie jest link YouTube Music ani Spotify"
 		},
 		"new_playlist": {

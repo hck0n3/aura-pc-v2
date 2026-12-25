@@ -781,7 +781,7 @@
 			"reset_zoom": "Скинути масштаб",
 			"show_this_list": "Показати цей список",
 			"refresh_page": "Оновити сторінку",
-			"quit_app": "Вийти з Aura",
+			"quit_app": "Вийти з Aura Hi-Res",
 			"like_song": "Вподобати пісню або зняти вподобання"
 		},
 		"tempo_pitch": {
@@ -851,9 +851,6 @@
 			"reset_all": "Скинути все"
 		},
 		"link": {
-			"title": "Відкрити посилання",
-			"desc": "Вставте посилання з YouTube Music або Spotify на пісню, список відтворення, альбом чи виконавця.",
-			"open": "Відкрити",
 			"invalid_link": "Це не посилання YouTube Music або Spotify"
 		},
 		"new_playlist": {

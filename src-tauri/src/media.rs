@@ -102,7 +102,7 @@ fn run(app: AppHandle, rx: std::sync::mpsc::Receiver<MediaUpdate>) {
     #[cfg(not(target_os = "windows"))]
     let hwnd = None;
 
-    let config = PlatformConfig { dbus_name: "aura", display_name: "Aura", hwnd };
+    let config = PlatformConfig { dbus_name: "aura", display_name: "Aura Hi-Res", hwnd };
     let mut controls = match MediaControls::new(config) {
         Ok(c) => c,
         Err(e) => {

@@ -983,7 +983,7 @@
 			"zoom_in": "",
 			"zoom_out": "I-zoom out",
 			"reset_zoom": "",
-			"quit_app": "Itigil ang Aura",
+			"quit_app": "Itigil ang Aura Hi-Res",
 			"show_this_list": ""
 		},
 		"tempo_pitch": {
@@ -1053,9 +1053,6 @@
 			"reset_all": ""
 		},
 		"link": {
-			"title": "",
-			"desc": "",
-			"open": "",
 			"invalid_link": ""
 		},
 		"new_playlist": {

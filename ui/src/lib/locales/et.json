@@ -730,7 +730,7 @@
 			"zoom_in": "Suumi sisse",
 			"zoom_out": "Suumi välja",
 			"reset_zoom": "Lähtesta suum",
-			"quit_app": "Sulge Aura",
+			"quit_app": "Sulge Aura Hi-Res",
 			"show_this_list": "Näita seda loendit"
 		},
 		"tempo_pitch": {
@@ -740,9 +740,6 @@
 			"pitch": "Helikõrgus (helistik)"
 		},
 		"link": {
-			"title": "Ava link",
-			"desc": "Kleebi YouTube Musicu või Spotify link loole, esitusloendile, albumile või esitajale.",
-			"open": "Ava",
 			"invalid_link": "See pole YouTube Musicu ega Spotify link"
 		},
 		"new_playlist": {

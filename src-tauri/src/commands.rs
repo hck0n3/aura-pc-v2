@@ -3704,6 +3704,13 @@ pub async fn check_beta_update(webview: tauri::Webview) -> Result<Option<BetaUpd
     }))
 }
 
+/// Tell somebody whose Aura is in the tray, or behind other windows, that there is a new version. In
+/// front, the banner says it. The page words it, since that is where the languages are.
+#[tauri::command]
+pub fn notify_update(app: tauri::AppHandle, title: String, body: String) {
+    crate::notify::track_changed(&app, &title, &body, false);
+}
+
 /// Open a link from the UI in the real browser. An `<a href>` inside the webview would navigate
 /// the app itself off the SPA, with no way back.
 #[tauri::command]

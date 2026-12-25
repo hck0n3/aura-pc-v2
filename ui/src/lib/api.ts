@@ -408,6 +408,16 @@ export const searchSuggestions = (query: string) =>
 /** The same out of what was searched on this computer, with nothing to wait for. */
 export const searchPredictions = (query: string) =>
 	invoke<SearchSuggestions>('search_predictions', { query });
+/** Only words, from YouTube's search box, for when YouTube Music does not answer. */
+export const searchCompletions = (query: string) =>
+	invoke<SearchSuggestions>('search_completions', { query });
+/** The photo or cover of what a suggestion names. */
+export interface SuggestionPicture {
+	url: string;
+	artist: boolean;
+}
+export const suggestionPicture = (text: string) =>
+	invoke<SuggestionPicture | null>('suggestion_picture', { text });
 /** Filtered "Show more" card search for one category (albums / artists / playlists). */
 export const searchCards = (query: string, category: 'albums' | 'artists' | 'playlists') =>
 	invoke<BrowseItem[]>('search_cards', { query, category });
@@ -647,6 +657,9 @@ export const releaseNotes = () => invoke<ReleaseNote[]>('release_notes');
 /** False on Linux builds that aren't the AppImage (.rpm, the AUR package): they update through the
  *  package manager, so the UI offers a download link instead of an install button. */
 export const canSelfUpdate = () => invoke<boolean>('can_self_update');
+/** A system notification about an update, shown only while no Aura window has focus. */
+export const notifyUpdate = (title: string, body: string) => invoke<void>('notify_update', { title, body });
+
 /** The updater plugin's `check()` against the beta channel's manifest, as the metadata the
  *  plugin's `Update` class is built from. `null` when this build is what the channel offers. */
 export const checkBetaUpdate = () =>
@@ -1286,7 +1299,7 @@ export const missingSongs = (id: string, listed: SongItem[]) =>
 			by: s.artist_runs?.[0]?.text ?? s.artists
 		}))
 	});
-/** A Moods & Genres tile. `params` browses `MOODS_CATEGORY_ID` into that mood's playlists. */
+/** A Moods & Genres tile. `params` opens its page (`getMoodShelves`). */
 export interface Mood {
 	title: string;
 	params: string;
@@ -1297,7 +1310,6 @@ export interface MoodSection {
 	title: string;
 	items: Mood[];
 }
-export const MOODS_CATEGORY_ID = 'FEmusic_moods_and_genres_category';
 export const getMoods = () => invoke<MoodSection[]>('get_moods');
 /** A cover per tile (the first playlist in its category), keyed by the tile's `params`. */
 export const getMoodArt = (params: string[]) =>

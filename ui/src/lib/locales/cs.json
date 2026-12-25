@@ -795,7 +795,7 @@
 			"zoom_in": "Přiblížit",
 			"zoom_out": "Oddálit",
 			"reset_zoom": "Resetovat měřítko",
-			"quit_app": "Ukončit Aura",
+			"quit_app": "Ukončit Aura Hi-Res",
 			"show_this_list": "Zobrazit tento seznam"
 		},
 		"tempo_pitch": {
@@ -865,9 +865,6 @@
 			"reset_all": "Resetovat vše"
 		},
 		"link": {
-			"title": "Otevřít odkaz",
-			"desc": "Vložte odkaz ze služeb YouTube Music nebo Spotify na skladbu, playlist, album nebo umělce.",
-			"open": "Otevřít",
 			"invalid_link": "Nejedná se o platný odkaz na YouTube Music ani Spotify"
 		},
 		"new_playlist": {

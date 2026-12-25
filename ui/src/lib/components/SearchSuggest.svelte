@@ -7,13 +7,14 @@
 	// through to that form's onsubmit, which is where each caller decides what a full search means
 	// (run it in place, or navigate to /search).
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Search01Icon, HistoryIcon } from '@hugeicons/core-free-icons';
+	import { Search01Icon } from '@hugeicons/core-free-icons';
 	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import { Input } from '$lib/components/ui/input';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import ItemMenu from './ItemMenu.svelte';
+	import SuggestionRow from './SuggestionRow.svelte';
 	import type { BrowseItem } from '$lib/api';
 	import { learnFromSearch, openItem, rowMeta } from '$lib/browse';
 	import { MOD } from '$lib/shortcuts';
@@ -150,7 +151,7 @@
 			id="search-suggest"
 			role="listbox"
 			aria-label={t('a11y.search_preview')}
-			class="absolute top-full z-50 mt-2 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150 {panelClass}"
+			class="absolute top-full z-50 mt-2 max-h-[calc(100vh-14rem)] overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150 {panelClass}"
 		>
 			{#if found.loading && !items.length && !queries.length}
 				{#each Array(4) as _, i (i)}
@@ -231,7 +232,7 @@
 						role="option"
 						tabindex="-1"
 						aria-selected={row === active}
-						class="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-sm transition-colors {row ===
+						class="flex w-full cursor-pointer items-center gap-3 px-3 py-1.5 text-left text-sm transition-colors {row ===
 						active
 							? 'bg-accent/60'
 							: 'hover:bg-accent/40'} {i === 0 && items.length ? 'border-t' : ''}"
@@ -239,14 +240,7 @@
 						onmouseenter={() => (active = -1)}
 						onclick={() => search(q.text)}
 					>
-						<!-- altIcon/showAlt, not a ternary: HugeiconsIcon freezes `icon` at mount. -->
-						<HugeiconsIcon
-							icon={Search01Icon}
-							altIcon={HistoryIcon}
-							showAlt={q.history}
-							class="h-4 w-4 shrink-0 text-muted-foreground"
-						/>
-						<span class="truncate">{q.text}</span>
+						<SuggestionRow text={q.text} history={q.history} picture={found.picture(q)} />
 					</button>
 				{/each}
 			{/if}

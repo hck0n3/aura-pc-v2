@@ -7,22 +7,26 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { toast } from './player.svelte';
 import { t } from './i18n.svelte';
 import { friendlyNetError } from './neterr';
+import { logUi } from './errlog';
 import {
 	canSelfUpdate,
 	checkBetaUpdate,
 	getSettings,
+	notifyUpdate,
 	openExternal,
 	releaseNotes,
 	setSetting
 } from './api';
-import { followsBeta, isNewer, isPrerelease } from './version';
+import { followsBeta, isNewer, isPrerelease, quietCheckDue } from './version';
 import { getVersion } from '@tauri-apps/api/app';
 import { updatesConfigured } from './updatekey';
 
 const RELEASES_URL = 'https://github.com/hck0n3/aura-pc-v2/releases/latest';
 
-/** How often the quiet check repeats while the app stays open. */
-export const QUIET_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/** How often the quiet check repeats while the app stays open. It is one small file. */
+const QUIET_INTERVAL_MS = 15 * 60 * 1000;
+/** How long a banner closed with ✕ stays away. */
+const DISMISSED_MS = 24 * 60 * 60 * 1000;
 
 export const updateState = $state({
 	// Set when Latest differs from this build. `rollback` is true when Latest is OLDER than this
@@ -90,7 +94,7 @@ async function look(): Promise<boolean> {
 		// also demoted to a prerelease (which `release_notes` filters out). It lists no prereleases
 		// either, so an RC build only hears about a release that has passed it, the same rule as
 		// `allowDowngrades` above.
-		console.error('update manifest unusable, falling back to the releases API', e);
+		logUi('warn', `update manifest unusable, asking the releases API: ${String(e)}`);
 		const latest = (await releaseNotes())[0]?.version;
 		if (!latest || latest === current) return false;
 		if (isPrerelease(current) && !isNewer(latest, current)) return false;
@@ -118,26 +122,77 @@ export function availableMessage(a: { version: string; rollback: boolean }): str
 	});
 }
 
-/** On app open, and every `QUIET_INTERVAL_MS` after: show the update banner if one exists, stay
- *  silent otherwise. Repeating matters because ✕ hides to tray by default, so the webview mounts
- *  once and can stay up for days: a mount-only check never sees a release published while the app
- *  is running. With `update_banner` off the check is skipped entirely (no banner, no request),
- *  leaving Settings > About > Check for updates as the only way to find one. */
+let quietAt = 0; // when the last quiet check began
+let quietBusy = false;
+let announced = ''; // the version the system notification was shown for
+let dismissed = { version: '', at: 0 }; // what ✕ on the banner put away
+
+/** Look for an update and show the banner if there is one, stay silent otherwise. With
+ *  `update_banner` off the check is skipped entirely (no banner, no request), leaving Settings >
+ *  About > Check for updates as the only way to find one. */
 export async function checkForUpdatesQuiet() {
+	if (quietBusy) return;
+	quietBusy = true;
+	quietAt = Date.now();
 	try {
 		if (!updatesConfigured()) return; // no signing key in this build yet: nothing to ask
 		if (updateState.available) return; // one is already on screen; don't re-fetch behind it
 		if ((await getSettings()).update_banner === 'false') return;
-		await look();
+		if (!(await look())) return;
+		// Assigned by `look`, which TypeScript's narrowing above can't see.
+		const found = updateState.available as { version: string; rollback: boolean } | null;
+		if (!found) return;
+		if (found.version === dismissed.version && Date.now() - dismissed.at < DISMISSED_MS) {
+			updateState.available = null;
+			return;
+		}
+		if (announced === found.version) return;
+		announced = found.version;
+		logUi('info', `update found: ${found.version}`);
+		// The banner is no use to somebody whose Aura is playing from the tray.
+		await notifyUpdate(availableMessage(found), t('settings.about.update_notice')).catch(() => {});
 	} catch (e) {
-		console.error('update check failed', e); // no endpoint / offline — don't nag on launch
+		// Offline, or no endpoint: don't nag, the next check is minutes away. In the log, or an
+		// install that never hears of an update leaves no trace of why.
+		logUi('warn', `update check failed: ${String(e)}`);
+	} finally {
+		quietBusy = false;
 	}
+}
+
+/** The banner's ✕. Without this the next check would bring it back within minutes. */
+export function dismissUpdate() {
+	if (updateState.available) dismissed = { version: updateState.available.version, at: Date.now() };
+	updateState.available = null;
+}
+
+/** Check now and then for as long as the app is open, which can be days: ✕ hides to tray by default.
+ *  It used to be every 6 hours, so a version published in between was only found by hand. The timer
+ *  alone is not enough either, since a computer that slept through it wakes with the network still
+ *  down, so coming back to the window or to the internet asks as well. */
+export function startUpdateChecks(): () => void {
+	const back = () => {
+		if (document.visibilityState === 'visible' && quietCheckDue(quietAt, Date.now())) checkForUpdatesQuiet();
+	};
+	const online = () => checkForUpdatesQuiet();
+	checkForUpdatesQuiet();
+	const timer = setInterval(checkForUpdatesQuiet, QUIET_INTERVAL_MS);
+	window.addEventListener('focus', back);
+	window.addEventListener('online', online);
+	document.addEventListener('visibilitychange', back);
+	return () => {
+		clearInterval(timer);
+		window.removeEventListener('focus', back);
+		window.removeEventListener('online', online);
+		document.removeEventListener('visibilitychange', back);
+	};
 }
 
 /** After the update channel changes: drop what the old channel offered and ask the new one. */
 export async function recheckForUpdates() {
 	pending = null;
 	updateState.available = null;
+	dismissed = { version: '', at: 0 };
 	await checkForUpdatesQuiet();
 }
 

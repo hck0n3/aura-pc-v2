@@ -772,7 +772,7 @@
 			"reset_zoom": "Сбросить масштаб",
 			"show_this_list": "Показать этот список клавиш",
 			"refresh_page": "Обновить страницу",
-			"quit_app": "Выйти из Aura",
+			"quit_app": "Выйти из Aura Hi-Res",
 			"like_song": "Поставить или убрать отметку «Нравится»"
 		},
 		"tempo_pitch": {
@@ -842,9 +842,6 @@
 			"reset_all": "Сбросить всё"
 		},
 		"link": {
-			"title": "Открыть ссылку",
-			"desc": "Вставьте ссылку YouTube Music или Spotify на трек, плейлист, альбом или исполнителя.",
-			"open": "Открыть",
 			"invalid_link": "Это не ссылка YouTube Music или Spotify"
 		},
 		"new_playlist": {

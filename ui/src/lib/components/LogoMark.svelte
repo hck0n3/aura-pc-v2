@@ -12,16 +12,35 @@
 <script lang="ts">
 	// The mark in one colour (`currentColor`): inline so it takes a theme token, which an <img> of the
 	// icon can't. What stands in for a missing cover is `CoverFallback`, not this.
-	let { class: className = '' }: { class?: string } = $props();
+	let {
+		class: className = '',
+		colours = false,
+		width = RING_WIDTH
+	}: {
+		class?: string;
+		/** The app icon's own colours, for the mark that stands for the app itself. */
+		colours?: boolean;
+		/** Heavier where it is drawn small, to weigh the same as the icons beside it. */
+		width?: number;
+	} = $props();
+	const id = $props.id();
 </script>
 
 <svg
 	viewBox="0 0 200 200"
 	fill="none"
-	stroke="currentColor"
-	stroke-width={RING_WIDTH}
+	stroke={colours ? `url(#${id})` : 'currentColor'}
+	stroke-width={width}
 	aria-hidden="true"
-	class={className}
+	class="{className} {colours ? 'brightness-75 saturate-150 dark:brightness-100 dark:saturate-100' : ''}"
 >
+	{#if colours}
+		<linearGradient {id} gradientUnits="userSpaceOnUse" x1="13" y1="13" x2="187" y2="187">
+			<stop stop-color="#7ff0e0" />
+			<stop offset="0.35" stop-color="#7fb4ff" />
+			<stop offset="0.65" stop-color="#c39bff" />
+			<stop offset="1" stop-color="#ff9fb8" />
+		</linearGradient>
+	{/if}
 	{#each RINGS as d (d)}<path {d} />{/each}
 </svg>

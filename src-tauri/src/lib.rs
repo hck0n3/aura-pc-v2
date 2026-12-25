@@ -72,6 +72,7 @@ mod taskbar;
 mod taste;
 mod translate;
 mod tray;
+mod typed;
 mod videoproxy;
 mod watchtime;
 mod webhealth;
@@ -783,7 +784,7 @@ fn webview2_failed() -> ! {
          To repair it: open Settings > Apps > Installed apps, find \"Microsoft Edge WebView2 \
          Runtime\", choose Modify, then Repair. Then start Aura again.",
     );
-    unsafe { MessageBoxW(None, &text, &HSTRING::from("Aura"), MB_OK | MB_ICONERROR) };
+    unsafe { MessageBoxW(None, &text, &HSTRING::from("Aura Hi-Res"), MB_OK | MB_ICONERROR) };
     fatal("the main window's WebView2 did not start", "see the WebView2 error above")
 }
 
@@ -1827,6 +1828,8 @@ pub fn run() {
             home_taste::discovery_station,
             search_memory::search_made,
             search_memory::search_predictions,
+            typed::search_completions,
+            typed::suggestion_picture,
             search_memory::search_opened,
             search_memory::search_forgotten,
             search_memory::search_seed,
@@ -1931,6 +1934,7 @@ pub fn run() {
             commands::release_notes,
             commands::can_self_update,
             commands::check_beta_update,
+            commands::notify_update,
             commands::open_external,
             commands::source_url,
             commands::quit_app,

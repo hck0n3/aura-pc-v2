@@ -1006,7 +1006,7 @@
 			"zoom_in": "Aumentar o zoom",
 			"zoom_out": "Diminuir o zoom",
 			"reset_zoom": "Repor o zoom",
-			"quit_app": "Sair do Aura",
+			"quit_app": "Sair do Aura Hi-Res",
 			"show_this_list": "Mostrar esta lista"
 		},
 		"tempo_pitch": {
@@ -1076,9 +1076,6 @@
 			"reset_all": "Repor tudo"
 		},
 		"link": {
-			"title": "Abrir ligação",
-			"desc": "Cola uma ligação do YouTube Music ou do Spotify para uma música, lista de reprodução, álbum ou artista.",
-			"open": "Abrir",
 			"invalid_link": "Isso não é uma ligação do YouTube Music nem do Spotify"
 		},
 		"new_playlist": {
