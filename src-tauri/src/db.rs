@@ -2563,6 +2563,18 @@ impl Db {
         crate::own::changed(crate::own::Source::Cloud);
     }
 
+    /// One song of a folder was read, and the folder is its album's: the ones still known by their
+    /// file names go under it too, until they are read themselves.
+    pub fn cloud_album_known(&self, folder_key: &str, t: &LocalTrack) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "UPDATE cloud_tracks SET album = ?2, album_key = ?3, album_artist = ?4, cover = ?5
+             WHERE tagged = 0 AND album_key = ?1",
+            rusqlite::params![folder_key, t.album, t.album_key, t.album_artist, t.cover],
+        );
+        crate::own::changed(crate::own::Source::Cloud);
+    }
+
     pub fn delete_cloud_tracks(&self, ids: &[String]) {
         let mut conn = self.0.lock().unwrap();
         let Ok(tx) = conn.transaction() else { return };

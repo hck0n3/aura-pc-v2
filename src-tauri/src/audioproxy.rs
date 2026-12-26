@@ -46,7 +46,7 @@ type ProxyBody = BoxBody<Bytes, io::Error>;
 /// How much of the file to ask upstream for in one range request. Large enough to amortise the
 /// per-request round trip and land in the "served at full speed" regime, small enough that a seek
 /// abandons little work when mpv drops the connection.
-const CHUNK: u64 = 4 * 1024 * 1024;
+pub const CHUNK: u64 = 4 * 1024 * 1024;
 
 /// How long one upstream read may make no progress before the chunk is declared dead.
 ///
@@ -90,7 +90,20 @@ struct Registration {
     source: Source,
     headers: HashMap<String, String>,
     meta: Mutex<Option<Meta>>,
+    /// The first piece, already asked for when the song was looked up: taken by whoever reads the
+    /// song from the start first.
+    first: Mutex<Option<First>>,
 }
+
+/// An answer for the first [`CHUNK`] of a cloud song, not read yet.
+struct First {
+    response: reqwest::Response,
+    at: Instant,
+    _held: crate::cloud::Opened,
+}
+
+/// How long an answer nobody reads is trusted to still be good.
+const FIRST_KEPT: Duration = Duration::from_secs(30);
 
 enum Source {
     Url(String),
@@ -171,14 +184,40 @@ pub fn register(url: &str, headers: &HashMap<String, String>) -> Option<String> 
 }
 
 /// The loopback URL that plays a file in the user's cloud (cloud/mod.rs).
-pub fn register_cloud(remote: &str, path: &str) -> Option<String> {
-    add(Source::Cloud(remote.to_owned(), path.to_owned()), HashMap::new())
+///
+/// A cloud takes a second or so to open a file, whatever is asked of it. So the answer that says the
+/// song is there is the one it plays from: `first` is for its first [`CHUNK`], and `opened` is what
+/// keeps it coming.
+pub fn register_cloud(
+    remote: &str,
+    path: &str,
+    first: reqwest::Response,
+    opened: crate::cloud::Opened,
+) -> Option<String> {
+    let meta = meta_of(&first);
+    let first = First { response: first, at: Instant::now(), _held: opened };
+    let source = Source::Cloud(remote.to_owned(), path.to_owned());
+    register_with(source, HashMap::new(), meta, Some(first))
 }
 
 fn add(source: Source, headers: HashMap<String, String>) -> Option<String> {
+    register_with(source, headers, None, None)
+}
+
+fn register_with(
+    source: Source,
+    headers: HashMap<String, String>,
+    meta: Option<Meta>,
+    first: Option<First>,
+) -> Option<String> {
     let (port, token) = ENDPOINT.get()?;
     let id = format!("{:016x}", rand::random::<u64>());
-    let reg = Arc::new(Registration { source, headers, meta: Mutex::new(None) });
+    let reg = Arc::new(Registration {
+        source,
+        headers,
+        meta: Mutex::new(meta),
+        first: Mutex::new(first),
+    });
     {
         let mut r = REGISTRY.get()?.lock().ok()?;
         while r.order.len() >= MAX_REGISTRATIONS {
@@ -416,13 +455,7 @@ async fn probe(reg: &Registration) -> Result<Meta, StatusCode> {
     let resp = upstream_get(reg, 0, 0).await?;
     let status = resp.status();
     if status == reqwest::StatusCode::PARTIAL_CONTENT {
-        let total = resp
-            .headers()
-            .get(header::CONTENT_RANGE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(total_from_content_range)
-            .ok_or(StatusCode::BAD_GATEWAY)?;
-        Ok(Meta { total, content_type: content_type(&resp) })
+        meta_of(&resp).ok_or(StatusCode::BAD_GATEWAY)
     } else {
         // Anything but a 206 is a dead end here, including a 200 from a server that ignored the
         // range: every byte this proxy serves comes from a bounded range (`pump_chunks` accepts
@@ -479,6 +512,11 @@ async fn upstream_get(
         tracing::debug!(error = %e, "audio proxy: upstream failed");
         StatusCode::BAD_GATEWAY
     })
+}
+
+fn meta_of(resp: &reqwest::Response) -> Option<Meta> {
+    let range = resp.headers().get(header::CONTENT_RANGE)?.to_str().ok()?;
+    Some(Meta { total: total_from_content_range(range)?, content_type: content_type(resp) })
 }
 
 fn content_type(resp: &reqwest::Response) -> Option<String> {
@@ -578,6 +616,13 @@ async fn pump_piece(
     ttfb_ms: &mut Option<u64>,
 ) -> Ended {
     let began = Instant::now();
+    let first = reg.first.lock().ok().and_then(|mut f| f.take_if(|_| pos == 0));
+    // Only when all of it is wanted: a peek at the first bytes asks for itself.
+    let whole = |f: &First| f.response.content_length() == Some(last + 1);
+    if let Some(f) = first.filter(|f| whole(f) && f.at.elapsed() < FIRST_KEPT) {
+        *ttfb_ms = Some(0);
+        return forward(f.response, tx, bytes).await;
+    }
     let (request, _held) = match upstream_request(reg, pos, last).await {
         Ok(r) => r,
         Err(e) => {
@@ -604,6 +649,15 @@ async fn pump_piece(
         }
     };
     *ttfb_ms = Some(began.elapsed().as_millis() as u64);
+    forward(resp, tx, bytes).await
+}
+
+/// Hand an answer over as it comes.
+async fn forward(
+    resp: reqwest::Response,
+    tx: &mpsc::Sender<Result<Bytes, io::Error>>,
+    bytes: &mut u64,
+) -> Ended {
     let mut body = resp.bytes_stream();
     loop {
         let (item, ended) = match no_stall(body.next()).await {
@@ -762,7 +816,12 @@ mod tests {
                 let _ = conn.write_all(&body);
             }
         });
-        Registration { source: Source::Url(url), headers: HashMap::new(), meta: Mutex::new(None) }
+        Registration {
+            source: Source::Url(url),
+            headers: HashMap::new(),
+            meta: Mutex::new(None),
+            first: Mutex::new(None),
+        }
     }
 
     /// Each piece's log line says how it ended (#956), so these are the cases a report has to tell

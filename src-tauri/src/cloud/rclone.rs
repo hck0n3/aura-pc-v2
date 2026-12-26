@@ -3,7 +3,7 @@
 //!
 //! rclone (MIT) is what speaks to OneDrive and Dropbox. Its official build is downloaded the first
 //! time a cloud is connected and checked against a pinned SHA-256. It runs as a daemon on
-//! 127.0.0.1, on a random port behind a random password, and quits a minute after its last use.
+//! 127.0.0.1, on a random port behind a random password, and quits ten minutes after its last use.
 //!
 //! The accounts' tokens are in rclone's own config file, encrypted with a password of ours that is
 //! sealed for this Windows user (DPAPI), or readable only by this user elsewhere. rclone's output
@@ -64,7 +64,8 @@ const BUILDS: [(&str, &str, &str, &str); 6] = [
     ),
 ];
 
-const IDLE_STOP: Duration = Duration::from_secs(60);
+/// Longer than a song: the one after it would otherwise wait for rclone to start all over.
+const IDLE_STOP: Duration = Duration::from_secs(10 * 60);
 
 /// Every rclone call Aura may make. It is read-only toward the clouds: nothing that copies, moves,
 /// deletes or uploads is here, and neither is anything that could change the daemon's own settings.
@@ -139,6 +140,17 @@ impl Rc {
     }
 }
 
+/// What a file server is for: how much it asks the cloud for each time it opens a file. Left to
+/// itself rclone asks for all the rest of the song, and most of it is on its way before anyone says
+/// to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    /// As much as the audio proxy asks for at once.
+    Play,
+    /// Tags: a header, and a picture at most.
+    Tags,
+}
+
 /// A file server for one cloud, for the life of the daemon that runs it.
 #[derive(Clone)]
 pub struct Serve {
@@ -162,7 +174,7 @@ impl Serve {
 struct Running {
     child: Child,
     rc: Rc,
-    serves: Vec<(String, Serve)>,
+    serves: Vec<(String, Use, Serve)>,
 }
 
 /// Where rclone and its config live.
@@ -179,7 +191,7 @@ struct Inner {
     turn: AtomicUsize,
 }
 
-/// Keeps the daemon up. Dropping the last one lets it stop, a minute later.
+/// Keeps the daemon up. Dropping the last one lets it stop, some minutes later.
 pub struct Lease {
     pub rc: Rc,
     owner: Rclone,
@@ -291,10 +303,10 @@ impl Rclone {
     }
 
     /// The file server of `remote`, started on the first ask.
-    pub async fn serve(&self, lease: &Lease, remote: &str) -> Result<Serve, RcError> {
+    pub async fn serve(&self, lease: &Lease, remote: &str, of: Use) -> Result<Serve, RcError> {
         let mut running = self.inner.running.lock().await;
         let running = running.as_mut().ok_or_else(RcError::lost)?;
-        if let Some((_, s)) = running.serves.iter().find(|(r, _)| r == remote) {
+        if let Some((.., s)) = running.serves.iter().find(|(r, u, _)| r == remote && *u == of) {
             return Ok(s.clone());
         }
         let serve = Serve {
@@ -310,6 +322,8 @@ impl Rclone {
             "pass": serve.pass,
             "read_only": true,
             "vfs_cache_mode": "off",
+            "vfs_read_chunk_size": if of == Use::Play { "4M" } else { "256k" },
+            "dir_cache_time": "1h",
             "disable_zip": true,
             "disable_dir_list": true,
             // rclone reads 16 MB ahead of whoever is reading: for a title that is the whole song.
@@ -319,7 +333,7 @@ impl Rclone {
         // The call answers once the server is being started, not once it is listening.
         for _ in 0..50 {
             if tokio::net::TcpStream::connect(("127.0.0.1", serve.port)).await.is_ok() {
-                running.serves.push((remote.to_owned(), serve.clone()));
+                running.serves.push((remote.to_owned(), of, serve.clone()));
                 return Ok(serve);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -330,7 +344,7 @@ impl Rclone {
     /// A cloud whose sign-in changed gets a new file server: the old one holds the old token.
     pub async fn forget_serve(&self, remote: &str) {
         if let Some(r) = self.inner.running.lock().await.as_mut() {
-            r.serves.retain(|(name, _)| name != remote);
+            r.serves.retain(|(name, ..)| name != remote);
         }
     }
 
@@ -353,6 +367,9 @@ impl Rclone {
             .arg(format!("--config={}", self.config().display()))
             .arg(format!("--cache-dir={}", dir.join("cache").display()))
             .arg("--ask-password=false")
+            // A file server first asks the cloud to be told of changes, and when the cloud says no
+            // to that (OneDrive does to some accounts) it waits for ever and never opens.
+            .arg("--disable=ChangeNotify")
             // The environment, not the arguments: other users can list those.
             .env("RCLONE_RC_USER", &rc.user)
             .env("RCLONE_RC_PASS", &rc.pass)
