@@ -282,7 +282,9 @@
 		"only_one": "Or share just one",
 		"message": "Listen to your music with Aura Hi-Res. Get it for Android, Windows, Mac or Linux:",
 		"message_one": "Listen to your music with Aura Hi-Res. Get it for {system}:",
-		"android": "Phone, tablet and TV",
+		"android": "Phone and tablet",
+		"tv": "And older devices, from Android 8",
+		"tv_name": "Android TV and older devices",
 		"windows": "Windows 10 and 11",
 		"mac": "Apple chip, macOS 15 or newer",
 		"linux": "AppImage, 64-bit"

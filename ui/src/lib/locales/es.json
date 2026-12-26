@@ -102,7 +102,9 @@
 		"only_one": "O comparte solo una",
 		"message": "Escucha tu música con Aura Hi-Res. Descárgala para Android, Windows, Mac o Linux:",
 		"message_one": "Escucha tu música con Aura Hi-Res. Descárgala para {system}:",
-		"android": "Teléfono, tablet y TV",
+		"android": "Teléfono y tablet",
+		"tv": "Y dispositivos anteriores, desde Android 8",
+		"tv_name": "Android TV y dispositivos anteriores",
 		"windows": "Windows 10 y 11",
 		"mac": "Chip Apple, macOS 15 o más nuevo",
 		"linux": "AppImage, 64 bits"
