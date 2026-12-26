@@ -18,6 +18,7 @@
 	import type { SongItem } from '$lib/api';
 	import { t } from '$lib/i18n.svelte';
 	import type { TrackSelection } from '$lib/selection.svelte';
+	import { liquid } from '$lib/liquid';
 
 	// `onRemove` is only given where the list is one the user can edit (a playlist page they own);
 	// everywhere else there is nothing to remove from and the button is absent.
@@ -103,6 +104,8 @@
 		class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-40 flex justify-center"
 	>
 		<div
+			data-glass
+			{@attach liquid}
 			class="pointer-events-auto flex max-w-[min(52rem,calc(100vw-2rem))] flex-col gap-1 rounded-2xl border bg-card px-2 py-2 shadow-lg"
 			data-track-selection
 		>

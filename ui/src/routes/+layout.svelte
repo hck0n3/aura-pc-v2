@@ -78,6 +78,7 @@
 	import { loadNews } from '$lib/news.svelte';
 	import NewsDialog from '$lib/components/NewsDialog.svelte';
 	import NewsList from '$lib/components/NewsList.svelte';
+	import { liquid } from '$lib/liquid';
 	import {
 		updateState,
 		availableMessage,
@@ -453,6 +454,8 @@
 		>
 			<div
 				role="alert"
+				data-glass
+				{@attach liquid}
 				class="pointer-events-auto flex items-center gap-3 rounded-lg border bg-card px-4 py-2 text-sm shadow-lg"
 			>
 				<HugeiconsIcon icon={AlertCircleIcon} class="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -492,6 +495,8 @@
 			class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-[100] flex justify-center px-4"
 		>
 			<div
+				data-glass
+				{@attach liquid}
 				class="pointer-events-auto grid max-w-xl gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-lg"
 			>
 				<div class="flex items-center gap-3">
@@ -538,6 +543,8 @@
 			class="pointer-events-none fixed inset-x-0 bottom-40 z-[100] flex justify-center px-4"
 		>
 			<div
+				data-glass
+				{@attach liquid}
 				class="pointer-events-auto flex items-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm shadow-lg"
 			>
 				<!-- Three branches instead of a ternary on `icon`: HugeiconsIcon freezes `icon` at mount, so a

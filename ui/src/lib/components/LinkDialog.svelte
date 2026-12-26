@@ -174,7 +174,7 @@
 				</span>
 			</div>
 			<Dialog.Header class="w-full items-center gap-1.5">
-				<Dialog.Title class="line-clamp-2 text-lg leading-snug">
+				<Dialog.Title class="wrap-anywhere text-lg leading-snug">
 					{preview?.title || t('dialogs.collab_invite.fallback_title')}
 				</Dialog.Title>
 				<p class="w-full truncate text-xs text-muted-foreground">

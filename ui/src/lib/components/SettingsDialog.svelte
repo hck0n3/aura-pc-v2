@@ -818,13 +818,13 @@
 				query = '';
 			}
 		}}
-		class="gap-0 overflow-hidden p-0 {tab === 'scrobbling' || tab === 'themes' ? 'sm:max-w-5xl' : tab === 'hotkeys' ? 'sm:max-w-4xl' : 'sm:max-w-3xl'}"
+		class="gap-0 overflow-hidden p-0 {tab === 'scrobbling' || tab === 'themes' ? 'sm:max-w-5xl' : tab === 'hotkeys' ? 'sm:max-w-4xl' : 'sm:max-w-[50rem]'}"
 	>
 		<Dialog.Description class="sr-only">{t('settings.title')}</Dialog.Description>
 
 		<div class="flex min-w-0 h-[min(38rem,80vh)]">
 			<!-- Tab rail -->
-			<nav data-settings-nav class="flex w-52 shrink-0 flex-col border-r bg-muted/40 p-3">
+			<nav data-settings-nav class="flex w-60 shrink-0 flex-col border-r bg-muted/40 p-3">
 				<Dialog.Title class="px-3 pt-1 pb-4 font-heading text-base font-semibold">
 					{t('settings.title')}
 				</Dialog.Title>
@@ -867,7 +867,7 @@
 								strokeWidth={2}
 								class={active ? 'text-primary' : ''}
 							/>
-							<span class="truncate">{tb.label}</span>
+							<span class="min-w-0 leading-tight">{tb.label}</span>
 						</button>
 					{/each}
 				</div>
@@ -882,10 +882,10 @@
 				<!-- h-14 also keeps the dialog's close button clear of the first row. -->
 				<header
 					data-settings-header
-					class="flex h-14 shrink-0 flex-col justify-center border-b px-6 pr-14"
+					class="flex min-h-14 shrink-0 flex-col justify-center border-b px-6 py-2 pr-14"
 				>
 					<h2 class="text-sm font-semibold">{searching ? t('common.search') : currentTab.label}</h2>
-					<p class="truncate text-xs text-muted-foreground">
+					<p class="text-xs text-muted-foreground">
 						{searching ? t('settings.search.hint') : currentTab.hint}
 					</p>
 				</header>
@@ -906,7 +906,7 @@
 											<span class="min-w-0 flex-1">
 												<span class="block text-sm font-medium">{@render marked(t(e.title))}</span>
 												{#if e.desc}
-													<span class="mt-0.5 block truncate text-xs text-muted-foreground">{t(e.desc)}</span>
+													<span class="mt-0.5 block text-xs text-muted-foreground">{t(e.desc)}</span>
 												{/if}
 												{#if e.under}
 													<span class="mt-0.5 block text-xs text-muted-foreground">

@@ -46,7 +46,7 @@
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
 			<Dialog.Title>{t('hidden.choice_title')}</Dialog.Title>
-			<Dialog.Description class="truncate">{asking.song?.title ?? ''}</Dialog.Description>
+			<Dialog.Description class="wrap-anywhere">{asking.song?.title ?? ''}</Dialog.Description>
 		</Dialog.Header>
 		<div class="flex flex-col gap-2">
 			{@render choice(ThumbsDownIcon, t('common.dislike'), t('hidden.choice_song'), dislike)}

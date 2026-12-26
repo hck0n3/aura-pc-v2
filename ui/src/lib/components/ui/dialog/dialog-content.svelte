@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { liquid } from '$lib/liquid';
 	import { Dialog as DialogPrimitive } from "bits-ui";
 	import DialogPortal from "./dialog-portal.svelte";
 	import type { Snippet } from "svelte";
@@ -26,6 +27,8 @@
 		/** Opened over another dialog: the backdrop has to dim that one too. */
 		stacked?: boolean;
 	} = $props();
+
+	$effect(() => (ref ? liquid(ref) : undefined));
 </script>
 
 <DialogPortal {...portalProps}>
@@ -42,6 +45,7 @@
 		<DialogPrimitive.Content
 			bind:ref
 			data-slot="dialog-content"
+			data-glass
 			class={cn(
 				"bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/5 grid grid-cols-[minmax(0,1fr)] max-w-[calc(100%-2rem)] gap-6 rounded-4xl p-6 text-sm ring-1 duration-100 sm:max-w-md pointer-events-auto relative w-full outline-none",
 				className

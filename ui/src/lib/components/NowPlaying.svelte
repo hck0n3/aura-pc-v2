@@ -52,6 +52,7 @@
 	import CoverLyric from './CoverLyric.svelte';
 	import VideoQuality from './VideoQuality.svelte';
 	import CanvasCover from './CanvasCover.svelte';
+	import { liquid } from '$lib/liquid';
 
 	// Off in settings, this view drops its tabs and the queue/lyrics panels stay in charge of both
 	// (see +layout): they paint above this (z-30 over z-20), so all this needs is to hand back the
@@ -273,6 +274,8 @@
 {#snippet volPlate()}
 	<div
 		transition:fade={{ duration: 120 }}
+		data-glass
+		{@attach liquid}
 		class="pointer-events-none absolute {cine ? 'left-[30%]' : 'left-3'} top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-2 rounded-full border bg-popover/90 px-2 py-3 text-popover-foreground"
 	>
 		<HugeiconsIcon

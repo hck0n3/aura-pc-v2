@@ -27,6 +27,7 @@
 	} from '$lib/player.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import PlaylistCover from './PlaylistCover.svelte';
+	import { liquid } from '$lib/liquid';
 
 	// The library the sidebar already holds, which every in-app create, rename, delete and add keeps
 	// current, so the picker opens filled (#654). On Repeat and Liked Music are dropped: On Repeat is
@@ -151,6 +152,8 @@
 	>
 		<div
 			transition:scale={{ duration: 180, start: 0.96, easing: cubicOut }}
+			data-glass
+			{@attach liquid}
 			class="flex max-h-[32rem] w-full max-w-sm flex-col rounded-xl border bg-card p-4 shadow-xl"
 		>
 			<div class="mb-3 flex items-center gap-2">
@@ -168,7 +171,7 @@
 						{step === 'pick' ? t('player.add_to_playlist') : t('add_playlist.dupes_title')}
 					</h2>
 					{#if step === 'dupes'}
-						<p class="truncate text-xs text-muted-foreground">
+						<p class="wrap-anywhere text-xs text-muted-foreground">
 							{songs.length === 1 ? songs[0].title : t('library.songs_count', { count: songs.length })}
 						</p>
 					{/if}
@@ -227,13 +230,13 @@
 								</span>
 								<div class="h-10 w-10 shrink-0 rounded-md"><PlaylistCover item={pl} px={48} /></div>
 								<div class="min-w-0">
-									<div class="truncate text-sm font-medium">{pl.title}</div>
+									<div class="wrap-anywhere text-sm font-medium">{pl.title}</div>
 									{#if pl.subtitle}
 										<div class="flex items-center gap-1 truncate text-xs text-muted-foreground">
 											{#if api.isLocalPlaylist(pl.id)}
 												<HugeiconsIcon icon={ComputerIcon} class="h-3 w-3 shrink-0" />
 											{/if}
-											<span class="truncate">{pl.subtitle}</span>
+											<span class="wrap-anywhere">{pl.subtitle}</span>
 										</div>
 									{/if}
 								</div>
@@ -278,12 +281,12 @@
 							<div class="flex items-center gap-3 rounded-lg p-2">
 								<div class="h-10 w-10 shrink-0 rounded-md"><PlaylistCover item={pl} px={48} /></div>
 								<div class="min-w-0 flex-1">
-									<div class="truncate text-sm font-medium">{pl.title}</div>
+									<div class="wrap-anywhere text-sm font-medium">{pl.title}</div>
 									<div class="flex items-center gap-1 text-xs text-muted-foreground">
 										{#if api.isLocalPlaylist(pl.id)}
 											<HugeiconsIcon icon={ComputerIcon} class="h-3 w-3 shrink-0" />
 										{/if}
-										<span class="truncate">
+										<span class="wrap-anywhere">
 											{songs.length === 1
 												? t('add_playlist.dupes_there')
 												: t('add_playlist.dupes_of', { count: n, total: songs.length })}

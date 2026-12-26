@@ -103,7 +103,7 @@
 		`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
 			active
 				? 'bg-primary text-primary-foreground'
-				: 'bg-secondary text-foreground/85 hover:bg-muted hover:text-foreground'
+				: 'glass-pill bg-secondary text-foreground/85 hover:bg-muted hover:text-foreground'
 		}`;
 
 	// The chips stay while a filter is on even when Edit home switched them off: "All" is the way out.
@@ -505,7 +505,7 @@
 			onclick={() => (editing = true)}
 			title={chipRow ? t('home.edit_home') : undefined}
 			aria-label={chipRow ? t('home.edit_home') : undefined}
-			class="-mt-px flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-secondary py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground {chipRow
+			class="glass-pill -mt-px flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-secondary py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground {chipRow
 				? 'px-1.5'
 				: 'pl-3 pr-3.5 text-sm font-medium'}"
 		>
@@ -514,7 +514,7 @@
 		</button>
 		<div class="min-w-0 flex-1">
 			{#if showChips}
-				<div class="rail flex gap-2 overflow-x-auto">
+				<div class="rail flex gap-2 overflow-x-auto mask-r-from-[calc(100%-1.5rem)] pr-6">
 					<!-- An explicit "All" is the way out of a filter. Clicking the active chip again also
 					     clears it, but nobody discovers that, and nothing else on screen says you're filtered. -->
 					<button onclick={() => pickMood(null)} class={chipClass(!selected)}>{t('common.all')}</button>
@@ -552,7 +552,7 @@
 			<SearchSuggest
 				bind:value={searchQuery}
 				placeholder={t('common.search')}
-				inputClass="rounded-full pl-9"
+				inputClass="glass-pill rounded-full pl-9"
 				panelClass="right-0 max-h-[calc(100vh-7rem-var(--bar,0px))] w-[min(64rem,calc(100vw-var(--rail,16rem)-3rem))]"
 			/>
 		</form>
@@ -560,7 +560,7 @@
 			onclick={() => goto('/history')}
 			title={t('nav.history')}
 			aria-label={t('nav.history')}
-			class="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full border border-border bg-secondary text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+			class="glass-pill grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-full border border-border bg-secondary text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 		>
 			<HugeiconsIcon icon={HistoryIcon} class="h-5 w-5" />
 		</button>

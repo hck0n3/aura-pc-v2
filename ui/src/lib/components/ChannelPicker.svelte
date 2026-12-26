@@ -127,7 +127,7 @@
 							</span>
 						{/if}
 						<span class="min-w-0 flex-1">
-							<span class="block truncate text-sm font-medium">{identity.name}</span>
+							<span class="block wrap-anywhere text-sm font-medium">{identity.name}</span>
 							{#if identity.handle || identity.email}
 								<span class="block truncate text-xs text-muted-foreground">
 									{identity.handle ?? identity.email}

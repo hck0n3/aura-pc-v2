@@ -16,6 +16,7 @@
 	} from '$lib/dictation.svelte';
 	import { thumb } from '$lib/thumb';
 	import { t, type TranslationKey } from '$lib/i18n.svelte';
+	import { liquid } from '$lib/liquid';
 
 	let {
 		value = $bindable(''),
@@ -203,6 +204,8 @@
 			id="request-names"
 			role="listbox"
 			aria-label={t('request.label')}
+			data-glass
+			{@attach liquid}
 			class="absolute inset-x-0 {docked
 				? 'bottom-full mb-2'
 				: 'top-full mt-2'} z-20 overflow-hidden rounded-2xl border bg-popover p-1.5 text-popover-foreground shadow-lg"

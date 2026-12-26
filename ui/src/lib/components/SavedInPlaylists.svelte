@@ -80,13 +80,12 @@
 	<!-- The front cover, blurred into a wash behind the header. A 96px source, blurred once when the
 	     card opens; image and fade share one clipped wrapper (docs/UI-PERFORMANCE.md). -->
 	{#if playlists[0].thumbnail}
-		<div class="pointer-events-none absolute inset-0 overflow-hidden">
+		<div class="pointer-events-none absolute inset-0 overflow-hidden mask-b-from-10%">
 			<img
 				src={thumb(playlists[0].thumbnail, 96)}
 				alt=""
 				class="h-full w-full scale-150 object-cover opacity-45 blur-2xl"
 			/>
-			<div class="absolute inset-0 bg-gradient-to-b from-popover/10 to-popover"></div>
 		</div>
 	{/if}
 	<!-- A lone cover has no hand to fan into, so it takes the whole slot. -->
@@ -105,7 +104,7 @@
 		<p class="text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
 			{t('library.saved_in')}
 		</p>
-		<p class="truncate text-sm font-semibold">
+		<p class="wrap-anywhere text-sm font-semibold">
 			{single ? playlists[0].title : t('library.saved_in_count', { count: playlists.length })}
 		</p>
 		{#if single && playlists[0].subtitle}
@@ -118,6 +117,7 @@
 	<div
 		class="fixed z-50 w-64 animate-in overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
+		data-glass
 		{@attach fitMenu(anchor)}
 		onmouseenter={keep}
 		onmouseleave={hide}
@@ -153,7 +153,7 @@
 						onblur={() => (lifted = -1)}
 					>
 						<span class="min-w-0 flex-1">
-							<span class="block truncate text-sm">{pl.title}</span>
+							<span class="block wrap-anywhere text-sm">{pl.title}</span>
 							{#if pl.subtitle}
 								<span class="block truncate text-xs text-muted-foreground">{pl.subtitle}</span>
 							{/if}

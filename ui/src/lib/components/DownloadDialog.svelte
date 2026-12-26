@@ -130,7 +130,7 @@
 			<Dialog.Title>
 				{step === 'remove' ? t('downloads.remove_title') : t('downloads.dialog_title')}
 			</Dialog.Title>
-			<Dialog.Description class="truncate">{dlg.title}</Dialog.Description>
+			<Dialog.Description class="wrap-anywhere">{dlg.title}</Dialog.Description>
 		</Dialog.Header>
 
 		{#if dlg.loading}
@@ -232,8 +232,8 @@
 					>
 						<Checkbox checked={picked.has(i)} onCheckedChange={() => toggle(i)} />
 						<span class="min-w-0 flex-1">
-							<span class="block truncate text-sm">{song.title}</span>
-							<span class="block truncate text-xs text-muted-foreground">{song.artists}</span>
+							<span class="block wrap-anywhere text-sm">{song.title}</span>
+							<span class="block wrap-anywhere text-xs text-muted-foreground">{song.artists}</span>
 						</span>
 						{#if downloads.get(song.video_id, kind)?.status === 'done'}
 							<HugeiconsIcon icon={Tick02Icon} class="h-4 w-4 shrink-0 text-primary" />

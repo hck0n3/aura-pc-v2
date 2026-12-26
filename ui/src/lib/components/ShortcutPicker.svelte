@@ -15,6 +15,7 @@
 	import { windowCorners } from '$lib/win.svelte';
 	import PlaylistCover from './PlaylistCover.svelte';
 	import CoverFallback from './CoverFallback.svelte';
+	import { liquid } from '$lib/liquid';
 
 	let { onclose }: { onclose: () => void } = $props();
 
@@ -38,6 +39,8 @@
 >
 	<div
 		transition:scale={{ duration: 180, start: 0.96, easing: cubicOut }}
+		data-glass
+		{@attach liquid}
 		class="flex max-h-[32rem] w-full max-w-sm flex-col rounded-xl border bg-card p-4 shadow-xl"
 	>
 		<div class="mb-3 flex items-center justify-between">
@@ -81,7 +84,7 @@
 							<div class="h-10 w-10 shrink-0 rounded-md"><CoverFallback /></div>
 						{/if}
 						<div class="min-w-0 flex-1">
-							<div class="truncate text-sm font-medium">{item.title}</div>
+							<div class="wrap-anywhere text-sm font-medium">{item.title}</div>
 							{#if item.subtitle}
 								<div class="truncate text-xs text-muted-foreground">{item.subtitle}</div>
 							{/if}

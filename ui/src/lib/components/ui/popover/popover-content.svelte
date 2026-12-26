@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { liquid } from '$lib/liquid';
 	import { Popover as PopoverPrimitive } from "bits-ui";
 	import { cn, type WithoutChildrenOrChild } from "$lib/utils.js";
 	import PopoverPortal from "./popover-portal.svelte";
@@ -14,12 +15,15 @@
 	}: PopoverPrimitive.ContentProps & {
 		portalProps?: WithoutChildrenOrChild<ComponentProps<typeof PopoverPortal>>;
 	} = $props();
+
+	$effect(() => (ref ? liquid(ref) : undefined));
 </script>
 
 <PopoverPortal {...portalProps}>
 	<PopoverPrimitive.Content
 		bind:ref
 		data-slot="popover-content"
+		data-glass
 		{sideOffset}
 		{align}
 		class={cn(

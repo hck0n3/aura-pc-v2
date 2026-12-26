@@ -175,7 +175,8 @@
 		class="relative flex min-h-0 flex-1 flex-col overflow-y-auto @2xl:min-h-[24rem] @2xl:flex-row @2xl:overflow-hidden"
 	>
 		{#if lead}
-			<!-- The fades are painted over the photo, not masked out of it (see HomeHero). -->
+			<!-- Masked at the side, not painted over: the panel behind it can be glass, with no colour of its
+			     own to fade to. It is one picture, there only while the panel is open. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<div
 				role="option"
@@ -186,25 +187,24 @@
 				onmouseenter={() => onhover(stage?.hero)}
 				onclick={() => (stage ? onchoose(stage.hero) : onsearch(lead.title))}
 			>
-				{#if src}
-					{#key src}
-						<img
-							{src}
-							alt=""
-							draggable="false"
-							class="absolute inset-0 -z-10 h-full w-full object-cover object-[center_20%] transition-transform duration-500 group-hover:scale-[1.03]"
-							onerror={() => (missed = photo)}
-						/>
-					{/key}
-				{:else}
-					<CoverFallback class="absolute inset-0 -z-10" />
-				{/if}
-				<div
-					class="absolute inset-0 -z-10 bg-gradient-to-b from-transparent from-30% via-popover/80 via-70% to-popover"
-				></div>
-				<div
-					class="absolute inset-0 -z-10 hidden bg-gradient-to-r from-transparent from-60% to-popover @2xl:block"
-				></div>
+				<div class="absolute inset-0 -z-10 @2xl:mask-r-from-60%">
+					{#if src}
+						{#key src}
+							<img
+								{src}
+								alt=""
+								draggable="false"
+								class="absolute inset-0 h-full w-full object-cover object-[center_20%] transition-transform duration-500 group-hover:scale-[1.03]"
+								onerror={() => (missed = photo)}
+							/>
+						{/key}
+					{:else}
+						<CoverFallback class="absolute inset-0" />
+					{/if}
+					<div
+						class="absolute inset-0 bg-gradient-to-b from-transparent from-30% via-black/60 via-70% to-black/85"
+					></div>
+				</div>
 				<div class="absolute inset-x-6 bottom-6">
 					{#if stage}
 						<p class="text-xs font-bold uppercase tracking-wider text-primary">

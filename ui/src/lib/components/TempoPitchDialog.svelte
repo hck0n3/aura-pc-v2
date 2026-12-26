@@ -27,6 +27,7 @@
 	import type { Reverb } from '$lib/api';
 	import { playback, setTempoPitch } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { liquid } from '$lib/liquid';
 	import {
 		BUILTIN_PRESETS,
 		EFFECT_PRESETS_KEY,
@@ -317,7 +318,7 @@
 	     the tooltip: the name already says enough to choose by. -->
 	<button
 		type="button"
-		class="flex w-full cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50 {dashed
+		class="flex h-full w-full cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50 {dashed
 			? 'border-dashed'
 			: ''} {active
 			? 'border-primary bg-primary/8 text-foreground'
@@ -328,7 +329,7 @@
 		{onclick}
 	>
 		<HugeiconsIcon {icon} class="h-4 w-4 shrink-0 {active ? 'text-primary' : ''}" />
-		<span class="min-w-0 truncate">{label}</span>
+		<span class="min-w-0 leading-tight wrap-anywhere">{label}</span>
 	</button>
 {/snippet}
 
@@ -375,6 +376,8 @@
 		aria-labelledby="tempo-pitch-title"
 		aria-describedby="tempo-pitch-desc"
 		tabindex="-1"
+		data-glass
+		{@attach liquid}
 		class="fixed right-3 z-40 flex w-[28rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/5 outline-none animate-in fade-in-0 slide-in-from-bottom-2 duration-100"
 		style="bottom:{barGap}px;max-height:calc(100dvh - {barGap}px - 0.75rem)"
 		onkeydown={(e) => {
@@ -414,7 +417,7 @@
 		<div class="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
 			<h3 class={LABEL}>{t('dialogs.tempo_pitch.presets')}</h3>
 			<div class="mb-6">
-				<div class="grid grid-cols-3 gap-2">
+				<div class="grid grid-cols-2 gap-2">
 					{#each BUILTIN_PRESETS as preset (preset.id)}
 						{@render card(
 							t(`dialogs.tempo_pitch.builtin.${preset.id}`),
@@ -590,7 +593,7 @@
 											></span>
 										{/each}
 									</span>
-									<span class="min-w-0 truncate">{roomName(i + 1)}</span>
+									<span class="min-w-0 leading-tight wrap-anywhere">{roomName(i + 1)}</span>
 								</RadioGroup.Item>
 							{/each}
 						</RadioGroup.Root>
