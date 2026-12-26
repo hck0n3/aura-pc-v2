@@ -3078,7 +3078,12 @@ pub async fn cloud_connect(
     provider: crate::cloud::Provider,
     page: crate::cloud::login::ReturnPage,
 ) -> Result<crate::cloud::Status, String> {
-    crate::cloud::connect(&state.db, provider, page).await
+    let now = crate::cloud::connect(&state.db, provider, page).await?;
+    // Signed in again: on with what was left.
+    if now.chosen(provider) {
+        crate::cloud::sync(state.inner().clone(), crate::cloud::index::Plan::ALL);
+    }
+    Ok(now)
 }
 
 #[tauri::command]
@@ -3117,7 +3122,7 @@ pub async fn cloud_set_folders(
 
 #[tauri::command]
 pub async fn cloud_sync(state: St<'_>) -> Result<(), String> {
-    crate::cloud::sync(state.inner().clone(), usize::MAX);
+    crate::cloud::sync(state.inner().clone(), crate::cloud::index::Plan::ALL);
     Ok(())
 }
 

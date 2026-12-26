@@ -26,16 +26,18 @@ use tauri::{AppHandle, Emitter};
 
 use crate::db::{now_secs, Db};
 use crate::state::AppState;
-use index::Progress;
-use rclone::{Lease, Rclone, Serve};
+use index::{Plan, Progress};
+use rclone::{Lease, Rclone, Serve, Use};
 
 /// What a cloud file's "path" starts with, where a file on disk has its real one.
 pub const SCHEME: &str = "aura-cloud://";
 const ACCOUNTS: &str = "cloud_accounts";
 const INDEXED_AT: &str = "cloud_indexed_at";
 const DAY: i64 = 86_400;
-/// A run nobody asked for stays light; the rest of the tags wait for the next one.
-const QUIET_LIMIT: usize = 200;
+/// Before the first look after launch, and between tries while songs are left to read.
+const FIRST_LOOK: Duration = Duration::from_secs(5);
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
+const LOOK_RARELY: Duration = Duration::from_secs(6 * 60 * 60);
 const MAX_BROWSE: usize = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +168,13 @@ pub struct Status {
     /// Songs still known by their file name alone.
     pending: i64,
     indexed_at: Option<i64>,
+}
+
+impl Status {
+    /// Whether the user had already said where the music is in this cloud.
+    pub fn chosen(&self, provider: Provider) -> bool {
+        self.accounts.iter().any(|a| a.provider == provider && !a.folders.is_empty())
+    }
 }
 
 pub fn status(db: &Db) -> Status {
@@ -320,7 +329,9 @@ pub fn set_folders(state: &Arc<AppState>, provider: Provider, folders: Vec<Strin
     if let Some(account) = a.get_mut(provider.remote()) {
         account.folders = index::outermost(&folders);
         save_accounts(&state.db, &a);
-        sync(state.clone(), usize::MAX);
+        // Not walked yet: closing Aura half way through must not pass for done.
+        state.db.set_setting(INDEXED_AT, "0");
+        sync(state.clone(), Plan::ALL);
     }
     status(&state.db)
 }
@@ -328,7 +339,7 @@ pub fn set_folders(state: &Arc<AppState>, provider: Provider, folders: Vec<Strin
 // --- the library ---------------------------------------------------------------------------------
 
 /// Start a run, or have the one going start over when it ends.
-pub fn sync(state: Arc<AppState>, limit: usize) {
+pub fn sync(state: Arc<AppState>, plan: Plan) {
     let Some(c) = CLOUD.get() else { return };
     {
         let mut indexing = c.indexing.lock().unwrap();
@@ -341,11 +352,11 @@ pub fn sync(state: Arc<AppState>, limit: usize) {
     c.changed(&state.db);
     tauri::async_runtime::spawn(async move {
         let covers = crate::local::covers_dir(&c.app);
-        let mut limit = limit;
+        let mut plan = plan;
         loop {
             let accounts = accounts(&state.db);
             let last = Mutex::new(std::time::Instant::now());
-            let done = index::run(&state.db, &c.rclone, &accounts, &covers, limit, |p| {
+            let (walked, done) = index::run(&state.db, &c.rclone, &accounts, &covers, plan, |p| {
                 *c.indexing.lock().unwrap() = Some(p);
                 let mut last = last.lock().unwrap();
                 if last.elapsed() > Duration::from_millis(300) {
@@ -355,8 +366,9 @@ pub fn sync(state: Arc<AppState>, limit: usize) {
             })
             .await;
             let outcome = done.err().unwrap_or("ok");
-            tracing::info!(outcome, songs = state.db.count_cloud_tracks().0, "cloud: library read");
-            if done.is_ok() {
+            let (songs, unread) = state.db.count_cloud_tracks();
+            tracing::info!(outcome, walked, songs, unread, "cloud: library read");
+            if walked {
                 state.db.set_setting(INDEXED_AT, &now_secs().to_string());
             }
             if outcome == "reconnect" {
@@ -376,22 +388,40 @@ pub fn sync(state: Arc<AppState>, limit: usize) {
                 let _ = c.app.emit("cloud-library", json!({ "outcome": outcome }));
                 return;
             }
-            limit = usize::MAX;
+            plan = Plan::ALL;
         }
     });
 }
 
-/// A quiet run a while after launch, when the last one is a day old.
+/// Keep the library up to date with nobody asking: go on with the songs that are left to read,
+/// from the one Aura was closed or updated on, and look for new music once a day.
 pub fn spawn_auto_sync(state: Arc<AppState>) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(60)).await;
-        let at = state.db.get_setting(INDEXED_AT).and_then(|s| s.parse::<i64>().ok());
-        let any = accounts(&state.db).values().any(|a| !a.folders.is_empty() && !a.reconnect);
-        // A first read that Aura was closed on goes on until it is done: at a few songs a day, a
-        // big cloud would never be.
-        let unread = state.db.count_cloud_tracks().1 > QUIET_LIMIT as i64;
-        if any && (unread || at.is_none_or(|at| !(0..DAY).contains(&(now_secs() - at)))) {
-            sync(state, if unread { usize::MAX } else { QUIET_LIMIT });
+        tokio::time::sleep(FIRST_LOOK).await;
+        let mut left = i64::MAX;
+        let mut pause = LOOK_AGAIN;
+        let mut next = tokio::time::Instant::now();
+        loop {
+            let now = tokio::time::Instant::now();
+            let ready = accounts(&state.db).values().any(|a| !a.folders.is_empty() && !a.reconnect);
+            if CLOUD.get().is_some_and(|c| c.indexing.lock().unwrap().is_some()) {
+                next = now + pause; // counted from the end of the run
+            } else if ready && now >= next {
+                let unread = state.db.count_cloud_tracks().1;
+                let at = state.db.get_setting(INDEXED_AT).and_then(|s| s.parse::<i64>().ok());
+                let walk = at.is_none_or(|at| !(0..DAY).contains(&(now_secs() - at)));
+                if unread > 0 || walk {
+                    // No nearer than last time: the cloud is out of reach, or refuses those songs.
+                    let stuck = unread >= left;
+                    pause = if stuck { (pause * 2).min(LOOK_RARELY) } else { LOOK_AGAIN };
+                    left = unread;
+                    next = now + pause;
+                    sync(state.clone(), Plan { walk, limit: usize::MAX });
+                } else {
+                    (left, pause) = (i64::MAX, LOOK_AGAIN);
+                }
+            }
+            tokio::time::sleep(LOOK_AGAIN / 4).await;
         }
     });
 }
@@ -407,8 +437,10 @@ pub struct Opened {
 
 pub async fn open(remote: &str, path: &str) -> Result<Opened, &'static str> {
     let c = CLOUD.get().ok_or("other")?;
+    index::make_way();
     let lease = c.rclone.lease().await.map_err(|_| "other")?;
-    let serve: Serve = c.rclone.serve(&lease, remote).await.map_err(|e| login::classify(&e))?;
+    let serve: Serve =
+        c.rclone.serve(&lease, remote, Use::Play).await.map_err(|e| login::classify(&e))?;
     Ok(Opened { url: serve.url(path), authorization: serve.authorization(), _lease: lease })
 }
 
@@ -422,17 +454,16 @@ pub async fn playback_data(
 ) -> Result<crate::orchestrator::PlaybackData, &'static str> {
     let (remote, path) = db.cloud_file(id).ok_or("missing")?;
     let opened = open(&remote, &path).await;
-    if let Ok(o) = &opened {
+    if let Ok(o) = opened {
         let first = rclone::direct()
             .get(&o.url)
             .header("authorization", &o.authorization)
-            .header("range", "bytes=0-0")
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await;
-        if first.is_ok_and(|r| r.status() == reqwest::StatusCode::PARTIAL_CONTENT) {
+            .header("range", format!("bytes=0-{}", crate::audioproxy::CHUNK - 1))
+            .send();
+        let first = tokio::time::timeout(Duration::from_secs(20), first).await;
+        if let Ok(Ok(first)) = first.map(|r| r.and_then(|r| r.error_for_status())) {
             mark(db, &remote, false);
-            let url = crate::audioproxy::register_cloud(&remote, &path).ok_or("other")?;
+            let url = crate::audioproxy::register_cloud(&remote, &path, first, o).ok_or("other")?;
             return Ok(crate::local::playback_of(video_id, url, "cloud"));
         }
     }
@@ -518,8 +549,8 @@ mod tests {
         let account = Account { folders: vec![String::new()], reconnect: false };
         let accounts = Accounts::from([(remote.to_owned(), account)]);
         let covers = dir.join("covers");
-        let run = || index::run(&db, &rclone, &accounts, &covers, usize::MAX, |_| {});
-        run().await.unwrap();
+        let run = || index::run(&db, &rclone, &accounts, &covers, Plan::ALL, |_| {});
+        run().await.1.unwrap();
         let find = |title: &str| {
             db.cloud_tracks(None)
                 .into_iter()
@@ -536,11 +567,11 @@ mod tests {
         find("Cuatro");
 
         std::fs::remove_file(music.join("cuatro.m4a")).unwrap();
-        run().await.unwrap();
+        run().await.1.unwrap();
         assert_eq!(db.count_cloud_tracks(), (3, 0));
 
         // A write is refused by the server itself.
-        let serve = rclone.serve(&lease, remote).await.unwrap();
+        let serve = rclone.serve(&lease, remote, Use::Play).await.unwrap();
         let put = rclone::direct()
             .put(serve.url("new.mp3"))
             .header("authorization", serve.authorization())
