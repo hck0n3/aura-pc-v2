@@ -1526,7 +1526,9 @@
 			"youtube": "YouTube Music's own lyrics, where they're licensed.",
 			"netease": "Large Chinese catalogue. Adds Chinese translations under many songs.",
 			"qq": "Chinese catalogue, strong on Mandopop and Cantopop.",
-			"kugou": "Chinese catalogue, for the rarer tracks."
+			"kugou": "Chinese catalogue, for the rarer tracks.",
+			"betterlyrics": "Apple Music lyrics, word by word, for the songs Better Lyrics has saved.",
+			"paxsenix": "Apple Music lyrics through PaxSenix. A last resort: it refuses some connections."
 		}
 	},
 	"queue": {
