@@ -2309,7 +2309,8 @@ export function initApp(mini = false): () => void {
 			// playlists on this machine.
 			loadSavedIndex();
 		})
-		.catch(() => {});
+		// Without an answer the app would wait for one: the sign-in screen can still be used.
+		.catch(() => (auth.account ??= { signedIn: false }));
 	loadHidden();
 	followSavedArtists().catch(() => {});
 	// Seed the Listen Together state (server URL, any active room after a UI reload).

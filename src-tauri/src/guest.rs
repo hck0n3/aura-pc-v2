@@ -106,6 +106,12 @@ pub fn init(data_dir: &Path) -> Option<Db> {
         return None;
     }
     match Db::open(&data_dir.join(DB_FILE)) {
+        // A guest entered before Aura asked for an account.
+        Ok(owner) if !signed_in(&owner) => {
+            tracing::info!("guest: the owner is not signed in, leaving");
+            end_without_owner(data_dir, &owner);
+            None
+        }
         Ok(owner) => {
             tracing::info!("guest: starting in the guest profile");
             ACTIVE.store(true, Ordering::Relaxed);
@@ -116,6 +122,22 @@ pub fn init(data_dir: &Path) -> Option<Db> {
             let _ = leave(data_dir);
             None
         }
+    }
+}
+
+/// Aura asks for a Google account, and a guest is let in on the owner's.
+fn signed_in(owner: &Db) -> bool {
+    owner.get_setting("session_cookie").is_some_and(|c| !c.is_empty())
+}
+
+/// [`leave`] with no page to ask for its localStorage: the settings in the database still stay.
+fn end_without_owner(data_dir: &Path, owner: &Db) {
+    let web = read_json::<Web>(&data_dir.join(OWNER_WEB)).unwrap_or_default();
+    let kept = Db::open(&data_dir.join(DIR).join(DB_FILE))
+        .map_err(|e| e.to_string())
+        .and_then(|guest| carry_back(data_dir, owner, &guest, &web));
+    if let Err(e) = kept.and_then(|()| leave(data_dir)) {
+        tracing::warn!(error = %e, "guest: could not leave cleanly");
     }
 }
 
@@ -269,6 +291,9 @@ pub async fn switch_guest_mode(
         return Ok(());
     }
     let state = state.inner().clone();
+    if guest && !signed_in(&state.db) {
+        return Err("Sign in with Google first.".into());
+    }
     let data_dir = state.app.path().app_data_dir().map_err(|e| e.to_string())?;
     let _ = state.player.pause();
     let profile = state.clone();
@@ -415,6 +440,28 @@ mod tests {
         assert_eq!(settings, expected.map(|(k, v)| (k.to_owned(), v.to_owned())));
         let next: NextWeb = read_json(&dir.join(NEXT_WEB)).unwrap();
         assert_eq!(next.entries, web(&[("primary-theme", "nord"), ("aura:personal", "{1}")]));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_guest_needs_a_signed_in_owner() {
+        let dir = data_dir("owner");
+        let owner = Db::open(&dir.join(DB_FILE)).unwrap();
+        owner.set_setting("quality", "HIGH");
+        let page = web(&[("primary-theme", "aura"), ("aura:personal", "{1}")]);
+        enter(&dir, &owner, &page).unwrap();
+        Db::open(&dir.join(DIR).join(DB_FILE)).unwrap().set_setting("quality", "LOW");
+
+        assert!(!signed_in(&owner));
+        assert!(init(&dir).is_none());
+        assert!(!active());
+        assert!(!dir.join(MARKER).exists());
+        assert_eq!(owner.get_setting("quality").as_deref(), Some("LOW"));
+        let next: NextWeb = read_json(&dir.join(NEXT_WEB)).unwrap();
+        assert_eq!(next.entries, page);
+
+        owner.set_setting("session_cookie", "SAPISID=x");
+        assert!(signed_in(&owner));
         std::fs::remove_dir_all(&dir).ok();
     }
 

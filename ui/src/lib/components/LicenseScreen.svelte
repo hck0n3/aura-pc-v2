@@ -3,12 +3,12 @@
 	// while there is no license, and a page over it when opened from Settings.
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Cancel01Icon, RefreshIcon } from '@hugeicons/core-free-icons';
+	import { Cancel01Icon } from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Alert, AlertDescription } from '$lib/components/ui/alert';
-	import AuraLoader from './AuraLoader.svelte';
-	import LogoMark from './LogoMark.svelte';
+	import PhoneQr from './PhoneQr.svelte';
+	import RingsBackdrop from './RingsBackdrop.svelte';
 	import * as api from '$lib/api';
 	import { license, newLinkCode, settleActivation } from '$lib/license.svelte';
 	import { t } from '$lib/i18n.svelte';
@@ -57,13 +57,6 @@
 		if (license.problem === 'device_mismatch' && email.trim()) return t('license.problem_full');
 		return t(`license.problem_${license.problem}`);
 	});
-	const linkEnded = $derived(['expired', 'used', 'invalid', 'done'].includes(license.step));
-	const linkStatus = $derived(
-		license.step === 'received'
-			? t('license.link_received', { device: license.from })
-			: t(`license.link_${license.step}`)
-	);
-
 	onMount(() => {
 		license.problem = null;
 		if (license.status?.state !== 'needs_connection') newLinkCode();
@@ -136,37 +129,7 @@
 
 {#snippet qr()}
 	<p class="mt-1 text-xs leading-relaxed text-muted-foreground">{t('license.qr_body')}</p>
-	<!-- White in every theme: a dark QR on a dark page does not scan. -->
-	<div class="relative mx-auto mt-4 size-44 overflow-hidden rounded-xl bg-white">
-		{#if license.link}
-			<svg
-				viewBox="0 0 {license.link.qrSide} {license.link.qrSide}"
-				role="img"
-				aria-label={t('license.qr_body')}
-				shape-rendering="crispEdges"
-				class="size-full text-black {linkEnded || license.step === 'received' ? 'opacity-10' : ''}"
-			>
-				<path d={license.link.qrPath} fill="currentColor" />
-			</svg>
-		{/if}
-		{#if linkEnded}
-			<div class="absolute inset-0 flex items-center justify-center">
-				<Button size="sm" onclick={newLinkCode}>
-					<HugeiconsIcon icon={RefreshIcon} strokeWidth={2} />
-					{t('license.new_code')}
-				</Button>
-			</div>
-		{:else if !license.link || license.step === 'received'}
-			<div class="absolute inset-0 flex items-center justify-center"><AuraLoader /></div>
-		{/if}
-	</div>
-	<p class="mt-3 text-xs text-muted-foreground" role="status">{linkStatus}</p>
-	{#if license.link && !linkEnded}
-		<p class="mt-2 text-xs text-muted-foreground">{t('license.qr_type')}</p>
-		<p class="mt-0.5 select-text font-mono text-xs font-semibold" data-testid="license-code">
-			{license.link.code}
-		</p>
-	{/if}
+	<PhoneQr label={t('license.qr_body')} />
 	<Button variant="outline" class="mt-4 w-full" onclick={() => (typing = true)}>
 		{t('license.with_key')}
 	</Button>
@@ -199,14 +162,7 @@
 {/snippet}
 
 <div class="relative min-h-0 flex-1 overflow-y-auto bg-background" data-testid="license">
-	<div aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden">
-		<LogoMark
-			colours
-			width={3}
-			class="absolute -right-72 top-4 size-[60rem] opacity-20 dark:opacity-25 md:dark:opacity-55"
-		/>
-		<div class="fade absolute inset-0"></div>
-	</div>
+	<RingsBackdrop />
 	{#if onClose}
 		<Button
 			variant="ghost"
@@ -324,17 +280,6 @@
 </div>
 
 <style>
-	/* The words and the plans stay on the plain background; the rings show in the corner. */
-	.fade {
-		background:
-			linear-gradient(90deg, var(--background) 25%, transparent 80%),
-			linear-gradient(0deg, var(--background) 8%, transparent 55%),
-			radial-gradient(
-				60% 80% at 82% 20%,
-				color-mix(in oklab, var(--primary) 22%, transparent),
-				transparent 70%
-			);
-	}
 	.pane {
 		border: 1px solid var(--border);
 		background: color-mix(in oklab, var(--card) 88%, transparent);

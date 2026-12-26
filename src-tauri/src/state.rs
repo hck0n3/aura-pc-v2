@@ -788,6 +788,13 @@ impl AppState {
 
     // --- auth (context/15) ------------------------------------------------------------------
 
+    /// Whether anything may start playing: a license, and a Google account signed in. A guest has
+    /// no account of its own, and only a signed-in owner opens that profile (guest.rs). The stored
+    /// session answers, so being offline changes nothing.
+    fn may_play(&self) -> bool {
+        self.license.entitled() && (crate::guest::active() || self.it.is_logged_in())
+    }
+
     /// Sign in with the Cookie header captured from the login webview (context/15 Path A).
     ///
     /// `account_menu` validates the cookie and provides the active header. `accounts_list` then
@@ -843,11 +850,13 @@ impl AppState {
             // a silently-empty library.
             Ok(i) if i.name.is_some() => i,
             Ok(_) => {
+                self.restore_session_cookie_setting(previous_cookie.as_deref());
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 return Err("That session didn't authenticate — sign in again.".into());
             }
             // Auth didn't take (network) — roll back so we're not half-logged-in.
             Err(e) => {
+                self.restore_session_cookie_setting(previous_cookie.as_deref());
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 return Err(format!("Sign-in failed: {e}"));
             }
@@ -1192,6 +1201,7 @@ impl AppState {
             // selected account, so returning without undoing it would leave the app requesting as
             // one account while the database and the UI still describe the other.
             if let Err(e) = self.db.set_pending_auth_selection(&account.session_cookie, Some(id)) {
+                self.restore_session_cookie_setting(previous_cookie.as_deref());
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 self.it.set_visitor_data(previous_visitor);
                 return Err(format!("Couldn't activate the account: {e}"));
@@ -1214,6 +1224,7 @@ impl AppState {
         let refreshed_visitor = match outcome {
             Ok(visitor_data) => visitor_data,
             Err(message) => {
+                self.restore_session_cookie_setting(previous_cookie.as_deref());
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 self.it.set_visitor_data(previous_visitor);
                 return Err(message);
@@ -1254,8 +1265,10 @@ impl AppState {
         }
     }
 
-    /// Drop the live session back to guest, leaving the saved rows alone.
+    /// Drop the live session, leaving the saved rows alone. Aura needs an account, so the music
+    /// stops with it and the UI goes to the sign-in screen.
     fn clear_session(&self) {
+        let _ = self.player.pause();
         self.it.set_cookie(None);
         self.it.set_data_sync_id(None);
         self.db.delete_setting("session_cookie");
@@ -1801,7 +1814,7 @@ impl AppState {
         shuffle: bool,
         continuation: Option<String>,
     ) {
-        if items.is_empty() {
+        if items.is_empty() || !self.may_play() {
             return;
         }
         // A mix has no "rest of the playlist" worth walking (see `is_mix`) — drop the token.
@@ -2322,7 +2335,7 @@ impl AppState {
                 return;
             }
         }
-        if self.player.is_paused() && !self.license.entitled() {
+        if self.player.is_paused() && !self.may_play() {
             return;
         }
         let _ = self.player.toggle();
@@ -2337,6 +2350,10 @@ impl AppState {
     /// through `pending_seek` like every other start offset: mpv drops a seek sent before the file
     /// is loaded, so it can't be issued after this returns.
     pub async fn play_index_at(self: &std::sync::Arc<Self>, index: usize, start: Option<f64>) {
+        // Refused before the queue moves, or it would point at one song and the player at another.
+        if !self.may_play() {
+            return;
+        }
         self.leave_as(Leaving::Chosen);
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let video_id = {
@@ -2862,7 +2879,7 @@ impl AppState {
         // Resolve the current track, auto-skipping any that no client can play (dead / region-locked
         // videos — context/06 "no client could resolve") instead of stalling the queue on them.
         // Bounded: each failure advances current by one, so the loop terminates at the queue tail.
-        if !self.license.entitled() {
+        if !self.may_play() {
             return false;
         }
         let (mut item, data) = loop {
@@ -3060,7 +3077,8 @@ impl AppState {
         self.latest_position.store(seek.unwrap_or(0.0).to_bits(), Ordering::SeqCst);
         // On the new file, before it makes a sound: a podcast at its show's speed, music at its own.
         self.podcast_started(&item, &data).await;
-        if resume && !sleep_now {
+        // Asked again: the account can be signed out while a track loads.
+        if resume && !sleep_now && self.may_play() {
             let _ = self.player.play();
         }
         // Items played from cards/radio can arrive without a duration; the player response knows
@@ -4478,7 +4496,7 @@ impl AppState {
         } else if self.auto_paused.swap(false, Ordering::Relaxed)
             && self.player.is_paused()
             && !crate::devicesync::remote_in_charge()
-            && self.license.entitled()
+            && self.may_play()
         {
             let _ = self.player.play();
         }
