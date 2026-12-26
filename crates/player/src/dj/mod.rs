@@ -45,14 +45,12 @@ pub struct Track {
 const TRACKS_KEPT: usize = 8;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
-/// A graph put on a playing deck is first heard this much later: what is ahead of it is decoded.
-const BUFFERED: f64 = 0.25;
 const STEP: Duration = Duration::from_millis(20);
 /// The beats are first compared this long into a mix, with the new song still hardly heard: how soon
 /// a deck starts to sound depends on how busy the computer is.
 const PHASE_CHECK: f64 = 0.3;
-/// And again after this much of steady speed, as often as [`PHASE_CHECKS`].
-const PHASE_AGAIN: f64 = 0.4;
+/// And again after this much of steady speed heard, as often as [`PHASE_CHECKS`].
+const PHASE_AGAIN: f64 = 0.15;
 const PHASE_CHECKS: usize = 4;
 /// One reading can be off by a hiccup: the middle one of these counts.
 const PHASE_READINGS: usize = 5;
@@ -227,7 +225,7 @@ impl Job {
     fn run(self, decks: &Arc<Decks>) {
         let Some(out) = decks.mpv(self.deck).cloned() else { return };
         let position = || position(&out);
-        let start = self.plan.start.max(position().unwrap_or(0.0) + BUFFERED * self.speed);
+        let start = self.plan.start.max(position().unwrap_or(0.0) + decks.buffered() * self.speed);
         let mix = self.prepare(decks, start);
         // A seek back puts the mix off, and anything that changes what comes next calls it off.
         let stands = || {
@@ -293,7 +291,7 @@ pub(crate) fn manual(
 ) -> Option<Mix> {
     let out = decks.mpv(from)?;
     let speed = decks.speed();
-    let start = position(out)? + BUFFERED * speed;
+    let start = position(out)? + decks.buffered() * speed;
     // Unknown on a radio station: it has no end to reach.
     let duration = out.get_property::<f64>("duration").ok().filter(|d| d.is_finite());
     let track = |deck: usize| {
@@ -578,7 +576,7 @@ impl Tempo {
         let Some(beats) = self.beats else { return };
         if self.nudged.is_some_and(|end| elapsed >= end) {
             self.nudged = None;
-            self.next = elapsed + PHASE_AGAIN;
+            self.next = elapsed + decks.buffered() + PHASE_AGAIN;
             self.set(decks, beats.ratio);
         }
         if self.nudged.is_some() || self.checks >= PHASE_CHECKS || elapsed < self.next {
@@ -600,7 +598,7 @@ impl Tempo {
         self.readings.clear();
         let quiet = self.checks == 0;
         self.checks += 1;
-        self.next = elapsed + PHASE_AGAIN;
+        self.next = elapsed + decks.buffered() + PHASE_AGAIN;
         let phase = beats.correct(error, quiet);
         tracing::info!(error_ms = error * 1000.0, ?phase, "dj beats");
         match phase {
@@ -691,7 +689,7 @@ pub(crate) fn settle(decks: &Decks, from: usize, mix: &Mix) {
 /// of a stopping record go quiet.
 fn brake(decks: &Decks, deck: usize, out: &Mpv, speed: f64, at: f64, secs: f64) -> f64 {
     // The speed is of what is decoded, heard a moment later.
-    let ahead = (at + BUFFERED) / secs;
+    let ahead = (at + decks.buffered()) / secs;
     if ahead > 0.0 {
         let braked = {
             let part = &mut decks.dj.parts.lock().unwrap()[deck];
