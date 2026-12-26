@@ -97,7 +97,7 @@ impl InnerTube {
         params: Option<&str>,
         record_history: bool,
     ) -> Result<serde_json::Value, Error> {
-        let record_history = record_history || self.searches_as_account();
+        let as_account = record_history || self.searches_as_account();
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct SearchBody {
@@ -106,16 +106,32 @@ impl InnerTube {
             #[serde(skip_serializing_if = "Option::is_none")]
             params: Option<String>,
         }
-        let body = SearchBody {
-            context: if record_history {
-                self.context_for(client)
-            } else {
-                self.context_anonymous(client)
-            },
+        let body = |context| SearchBody {
+            context,
             query: query.to_owned(),
             params: params.map(str::to_owned),
         };
-        self.post("search", client, &body, /* set_login */ record_history).await
+        if !as_account {
+            return self.post("search", client, &body(self.context_anonymous(client)), false).await;
+        }
+        let account = body(self.context_for(client));
+        if self.searches_as_account() {
+            return self.post("search", client, &account, true).await;
+        }
+        // The user is looking at an empty page: a session YouTube refuses is healed behind the
+        // answer, which comes without the account. Only when that is refused too is it waited for.
+        match self.post_no_heal("search", client, &account, true).await {
+            Err(e) if self.is_logged_in() && is_refusal(&e) => {
+                tracing::warn!(error = %e, "search refused as the account, asking without it");
+                self.reject_session();
+                let anonymous = body(self.context_anonymous(client));
+                match self.post("search", client, &anonymous, false).await {
+                    Err(e) if is_refusal(&e) => self.post("search", client, &account, true).await,
+                    answer => answer,
+                }
+            }
+            answer => answer,
+        }
     }
 
     // --- "hide music videos" (user setting, off by default) ------------------------------------
@@ -2271,6 +2287,56 @@ mod tests {
 
     /// A first page that has a header and no threads: parses as `Empty`.
     const PAGE: &str = r#"{"x":{"continuationItems":[{"commentsHeaderRenderer":{}}]}}"#;
+
+    /// A search whose session is refused is answered at once without the account, and the healer is
+    /// told, so that the next one goes as the account again.
+    #[tokio::test]
+    async fn a_search_refused_as_the_account_is_answered_without_it() {
+        for status in [401, 403] {
+            let server = MockServer::start(move |req| {
+                if as_account(req) {
+                    (status, "{}".into())
+                } else {
+                    (200, "{}".into())
+                }
+            });
+            let it = it_against(&server, true);
+            let client = web();
+            let search = it.search_all(&client, "x", true);
+            let got = tokio::time::timeout(Duration::from_secs(5), search).await;
+            got.expect("no heal wait").unwrap();
+            assert_eq!(server.requests().iter().map(as_account).collect::<Vec<_>>(), [true, false]);
+            let told = tokio::time::timeout(Duration::from_millis(100), async {
+                it.session_rejected().notified().await
+            });
+            told.await.expect("the healer hears about it");
+            assert!(it.is_logged_in());
+        }
+    }
+
+    /// Refused both ways, it waits for the session to be renewed and is asked as the account again.
+    #[tokio::test]
+    async fn a_search_refused_both_ways_waits_for_the_session() {
+        let server = MockServer::start(|req| {
+            let renewed = req.header("cookie").is_some_and(|c| c.contains("renewed"));
+            (if renewed { 200 } else { 403 }, "{}".into())
+        });
+        let it = it_against(&server, true);
+        let healer = it.clone();
+        tokio::spawn(async move {
+            let rejected = healer.session_rejected();
+            loop {
+                rejected.notified().await;
+                let _heal = healer.begin_heal();
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                healer.set_cookie(Some("SAPISID=renewed".into()));
+            }
+        });
+        let client = web();
+        let search = it.search_all(&client, "x", true);
+        let got = tokio::time::timeout(Duration::from_secs(10), search).await;
+        got.expect("the heal is answered").unwrap();
+    }
 
     async fn no_heal(it: &InnerTube) {
         assert!(

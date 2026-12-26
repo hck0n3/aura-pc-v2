@@ -133,15 +133,26 @@ pub async fn search_suggestions(state: St<'_>, query: String) -> Result<SearchSu
     Ok(search_memory::suggestions(&state.db, &query, found.map_err(|e| e.to_string())?))
 }
 
-/// Filtered "Show more" search for one category (albums / artists / playlists).
+/// Filtered "Show more" search for one category (albums / artists / playlists). `asked`: the user is
+/// waiting for it, so when YouTube refuses it without the account it goes with it. Their search
+/// history has that query already.
 #[tauri::command]
 pub async fn search_cards(
     state: St<'_>,
     query: String,
     category: String,
+    asked: Option<bool>,
 ) -> Result<Vec<BrowseItem>, String> {
     let client = metadata_client(&state)?;
-    state.it.search_cards(client, &query, &category).await.map_err(|e| e.to_string())
+    let mut found = state.it.search_cards(client, &query, &category).await;
+    if let (true, Err(innertube::Error::Http(e))) = (asked == Some(true), &found) {
+        let account = state.it.as_account_in(crate::lookup::locale(&state.db));
+        if let (Some(status), Some(account)) = (e.status(), account) {
+            tracing::warn!(%status, "search refused without the account, asking with it");
+            found = account.search_cards(client, &query, &category).await;
+        }
+    }
+    found.map_err(|e| e.to_string())
 }
 
 /// Play a track (from a search result). The UI passes the full item so we can seed the queue
