@@ -13,7 +13,7 @@ use license::link::{self, Code, Pairing, Session};
 use license::logic::{AppState as Entitlement, Outcome, Stored};
 use license::relay::{self, End};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
 
 use crate::db::Db;
 use crate::state::AppState;
@@ -38,6 +38,8 @@ struct Record {
     last_state: Option<Entitlement>,
     /// The server called the stored key a master key.
     master: bool,
+    /// Why the key is blocked here: two people share it, each on one device.
+    shared: bool,
 }
 
 /// What the UI knows about the license.
@@ -52,6 +54,8 @@ pub struct Snapshot {
     key_hint: Option<String>,
     /// A master key: works on any number of devices, and pairs them only by a typed code.
     master: bool,
+    /// Blocked because two people share the license, each on one device.
+    shared: bool,
 }
 
 /// A code on screen.
@@ -99,6 +103,8 @@ pub struct License {
     /// Key and email a phone sent that did not activate, so the user only has to add the email.
     offered: Mutex<Option<(String, String)>>,
     waiting: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// Whose device the server was last told this is.
+    told: Mutex<Option<Vec<String>>>,
 }
 
 fn now_ms() -> i64 {
@@ -125,13 +131,14 @@ fn stored(db: &Db) -> Stored {
     }
 }
 
-fn save(db: &Db, s: &Stored, last_state: Entitlement, master: bool) {
+fn save(db: &Db, s: &Stored, last_state: Entitlement, master: bool, shared: bool) {
     let r = Record {
         last_verified_at: s.last_verified_at,
         demo_started_at: s.demo_started_at,
         last_seen_at: s.last_seen_at,
         last_state: Some(last_state),
         master,
+        shared,
     };
     db.set_setting(RECORD, &serde_json::to_string(&r).unwrap_or_default());
 }
@@ -177,6 +184,7 @@ impl License {
             answered_at: Mutex::new(0),
             offered: Mutex::new(None),
             waiting: Mutex::new(None),
+            told: Mutex::new(None),
         })
     }
 
@@ -185,7 +193,32 @@ impl License {
         self.entitled.load(Ordering::Relaxed)
     }
 
+    /// The Google account in use, as the server counts people. The guest is here on its owner's.
+    fn person(&self, key: &str) -> Option<Vec<String>> {
+        let state = self.app.try_state::<Arc<AppState>>()?;
+        if crate::guest::active() {
+            return None;
+        }
+        if !state.it.is_logged_in() {
+            return Some(Vec::new());
+        }
+        Some(license::person::tags(key, &crate::profiles::active_names(&self.app)))
+    }
+
     pub fn spawn(self: &Arc<Self>) {
+        let me = self.clone();
+        // Whoever signs in may be the other person of a shared license: the server is told at once.
+        self.app.listen("auth-changed", move |_| {
+            let me = me.clone();
+            tauri::async_runtime::spawn(async move {
+                let person = secret(&me.db, KEY).and_then(|key| me.person(&key));
+                if person
+                    .is_some_and(|p| !p.is_empty() && me.told.lock().unwrap().as_ref() != Some(&p))
+                {
+                    me.check().await;
+                }
+            });
+        });
         let me = self.clone();
         tauri::async_runtime::spawn(async move {
             loop {
@@ -195,7 +228,8 @@ impl License {
                 } else {
                     let _turn = me.turn.lock().await;
                     let state = me.current();
-                    me.settle(&stored(&me.db), state, record(&me.db).master);
+                    let r = record(&me.db);
+                    me.settle(&stored(&me.db), state, r.master, r.shared);
                 }
                 tokio::time::sleep(TICK).await;
             }
@@ -220,13 +254,14 @@ impl License {
                 chars[chars.len().saturating_sub(4)..].iter().collect()
             }),
             master: record(&self.db).master,
+            shared: state == Entitlement::DeviceBlocked && record(&self.db).shared,
         }
     }
 
     /// Persist a decision and act on it: playback stops when it takes the app away, and the UI
     /// hears about it either way.
-    fn settle(&self, s: &Stored, state: Entitlement, master: bool) {
-        save(&self.db, s, state, master);
+    fn settle(&self, s: &Stored, state: Entitlement, master: bool, shared: bool) {
+        save(&self.db, s, state, master, shared);
         let was = self.entitled.swap(state.entitled(), Ordering::Relaxed);
         if was && !state.entitled() {
             tracing::info!(?state, "license: playback stopped");
@@ -243,11 +278,14 @@ impl License {
         let http = crate::http::client();
         let mut s = stored(&self.db);
         s.touch(now_ms());
-        let mut master = record(&self.db).master;
+        let Record { mut master, mut shared, .. } = record(&self.db);
 
         let state = if let Some(key) = secret(&self.db, KEY) {
             let email = secret(&self.db, EMAIL);
-            let ask = |email| backend::verify(http, backend::BASE, &key, &self.device_id, email);
+            let person = self.person(&key);
+            let who = person.as_deref();
+            let ask =
+                |email| backend::verify(http, backend::BASE, &key, &self.device_id, email, who);
             let mut v = ask(email.as_deref()).await;
             // The buyer changed the email on Gumroad: carry on with the key alone rather than lock
             // this computer out over something the user can't see.
@@ -265,7 +303,9 @@ impl License {
                         s.verified(now);
                         master |= v.master;
                     }
+                    shared = status == Status::DeviceShared;
                     *self.answered_at.lock().unwrap() = now;
+                    *self.told.lock().unwrap() = person;
                     s.resolve(status.outcome(), now)
                 }
             }
@@ -280,7 +320,7 @@ impl License {
             }
             s.resolve(Outcome::Unverified, now)
         };
-        self.settle(&s, state, master);
+        self.settle(&s, state, master, shared);
         self.snapshot()
     }
 
@@ -293,7 +333,7 @@ impl License {
         let now = now_ms();
         let mut s = stored(&self.db);
         s.merge_demo(d.started_at, d.server_time, now);
-        self.settle(&s, s.resolve(Outcome::Unverified, now), record(&self.db).master);
+        self.settle(&s, s.resolve(Outcome::Unverified, now), record(&self.db).master, false);
         true
     }
 
@@ -316,7 +356,9 @@ impl License {
             }
         }
         let http = crate::http::client();
-        let v = backend::verify(http, backend::BASE, &key, &self.device_id, Some(&email)).await;
+        let person = self.person(&key);
+        let (id, who) = (&self.device_id, person.as_deref());
+        let v = backend::verify(http, backend::BASE, &key, id, Some(&email), who).await;
         tracing::info!(status = ?v.status, "license: activation");
         if v.status != Status::Active {
             return v.status;
@@ -332,11 +374,12 @@ impl License {
             self.db.delete_setting(EMAIL);
         }
         *self.offered.lock().unwrap() = None;
+        *self.told.lock().unwrap() = person;
         let now = now_ms();
         *self.answered_at.lock().unwrap() = now;
         let mut s = stored(&self.db);
         s.verified(now);
-        self.settle(&s, Entitlement::Active, master);
+        self.settle(&s, Entitlement::Active, master, false);
         let _ = self.app.emit("device-sync-refresh", ());
         Status::Active
     }
@@ -606,7 +649,7 @@ mod tests {
         assert_eq!(stored(&db), Stored::default());
         db.set_setting(KEY, &vault::seal("KEY"));
         let s = Stored { has_key: true, last_verified_at: 5, demo_started_at: 3, last_seen_at: 9 };
-        save(&db, &s, Entitlement::Expired, false);
+        save(&db, &s, Entitlement::Expired, false, false);
         assert_eq!(stored(&db), s);
         assert_eq!(record(&db).last_state, Some(Entitlement::Expired));
     }
@@ -618,7 +661,7 @@ mod tests {
         assert_eq!(sync_identity(&db), None);
         db.set_setting(EMAIL, &vault::seal("a@b.c"));
         assert_eq!(sync_identity(&db), Some(("KEY".into(), "a@b.c".into())));
-        save(&db, &stored(&db), Entitlement::Active, true);
+        save(&db, &stored(&db), Entitlement::Active, true, false);
         assert_eq!(sync_identity(&db), None);
     }
 

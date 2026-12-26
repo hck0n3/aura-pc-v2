@@ -42,6 +42,8 @@
 	/** Nothing can be activated without a connection, so that state only offers to try again. */
 	const offline = $derived(view === 'needs_connection');
 	const sells = $derived(!offline && view !== 'active');
+	/** Two people share the license and this computer is one device too many. */
+	const shared = $derived(view === 'device_blocked' && !!license.status?.shared);
 	const hint = $derived(license.status?.keyHint ?? null);
 	/** A license that needs its email, or an activation that failed, is settled in the form. */
 	const form = $derived(!!license.problem || (typing ?? view === 'device_blocked'));
@@ -49,7 +51,9 @@
 	const heading = $derived(
 		view === 'active'
 			? { title: t('license.activate_title'), body: t('license.activate_body') }
-			: { title: t(`license.${view}_title`), body: t(`license.${view}_body`) }
+			: shared
+				? { title: t('license.shared_title'), body: t('license.shared_body') }
+				: { title: t(`license.${view}_title`), body: t(`license.${view}_body`) }
 	);
 	const problem = $derived.by(() => {
 		if (!license.problem) return null;
@@ -192,7 +196,7 @@
 						{t(view === 'expired' ? 'license.renew' : 'license.subscribe', { price: plan.price })}
 					</Button>
 				{/if}
-				{#if offline || view === 'expired'}
+				{#if offline || shared || view === 'expired'}
 					<Button
 						variant={offline ? 'default' : 'outline'}
 						class="h-12 px-6 text-base"
@@ -201,7 +205,7 @@
 					>
 						{busy === 'check'
 							? t('license.checking')
-							: offline
+							: offline || shared
 								? t('common.try_again')
 								: t('license.already_paid')}
 					</Button>

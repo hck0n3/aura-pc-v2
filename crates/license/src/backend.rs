@@ -1,6 +1,6 @@
 //! The license server, the Worker the Android app uses (`docs/worker/worker.js` there). It checks the
-//! key against Gumroad and counts the devices: one per key, or up to three when the purchase email
-//! goes along.
+//! key against Gumroad and counts the devices: one per key, or, when the purchase email goes along, up
+//! to three of one person or one each of two ([`crate::person`]).
 
 use std::time::Duration;
 
@@ -19,6 +19,8 @@ pub enum Status {
     Ended,
     InvalidKey,
     DeviceMismatch,
+    /// Two people share the license and this device is one too many: each has one.
+    DeviceShared,
     /// The email sent is not the one that bought the license. Only answers a request that had one.
     EmailMismatch,
     NetworkError,
@@ -29,7 +31,9 @@ impl Status {
         match self {
             Status::Active => Outcome::Active,
             Status::Ended | Status::InvalidKey => Outcome::Ended,
-            Status::DeviceMismatch | Status::EmailMismatch => Outcome::DeviceMismatch,
+            Status::DeviceMismatch | Status::DeviceShared | Status::EmailMismatch => {
+                Outcome::DeviceMismatch
+            }
             Status::NetworkError => Outcome::Unverified,
         }
     }
@@ -57,6 +61,11 @@ fn parse_verify(body: &str) -> Verified {
         Some("active") => Status::Active,
         Some("ended") => Status::Ended,
         Some("invalid") => Status::InvalidKey,
+        Some("device_mismatch")
+            if matches!(v["reason"].as_str(), Some("shared" | "people_limit")) =>
+        {
+            Status::DeviceShared
+        }
         Some("device_mismatch") => Status::DeviceMismatch,
         Some("email_mismatch") => Status::EmailMismatch,
         _ => Status::NetworkError,
@@ -91,6 +100,7 @@ async fn post(http: &reqwest::Client, url: String, body: Value) -> Option<String
         .ok()
 }
 
+/// `person` is [`crate::person::tags`], empty with nobody signed in; `None` when that is not known.
 /// Any network or parse failure is [`Status::NetworkError`], which the caller answers with the
 /// offline grace.
 pub async fn verify(
@@ -99,10 +109,14 @@ pub async fn verify(
     key: &str,
     device_id: &str,
     email: Option<&str>,
+    person: Option<&[String]>,
 ) -> Verified {
     let mut body = json!({ "license_key": key, "device_id": device_id });
     if let Some(email) = email.map(str::trim).filter(|e| !e.is_empty()) {
         body["email"] = email.into();
+    }
+    if let Some(person) = person {
+        body["person"] = json!(person);
     }
     parse_verify(&post(http, format!("{base}/verify"), body).await.unwrap_or_default())
 }
@@ -130,6 +144,12 @@ mod tests {
         assert_eq!(status(r#"{"status":"ended"}"#), Status::Ended);
         assert_eq!(status(r#"{"status":"invalid"}"#), Status::InvalidKey);
         assert_eq!(status(r#"{"status":"device_mismatch"}"#), Status::DeviceMismatch);
+        let full = r#"{"status":"device_mismatch","reason":"device_limit"}"#;
+        assert_eq!(status(full), Status::DeviceMismatch);
+        for reason in ["shared", "people_limit"] {
+            let body = format!(r#"{{"status":"device_mismatch","reason":"{reason}"}}"#);
+            assert_eq!(status(&body), Status::DeviceShared);
+        }
         assert_eq!(status(r#"{"status":"email_mismatch"}"#), Status::EmailMismatch);
         // A server that could not reach Gumroad, and a captive portal's page, are not a verdict.
         assert_eq!(status(r#"{"status":"error"}"#), Status::NetworkError);
