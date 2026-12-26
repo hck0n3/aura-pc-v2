@@ -73,7 +73,7 @@ Version: $PKGVER
 Architecture: amd64
 Maintainer: hck0n3 <hck0n3@users.noreply.github.com>
 Installed-Size: $(du -sk "$ROOT" | cut -f1)
-Depends: fuse3 | fuse, ca-certificates, libgl1, libegl1, libgles2, libgbm1, libwayland-client0, libxkbcommon0, libx11-xcb1, libxcb-dri3-0, libfontconfig1, libfreetype6, libharfbuzz0b, libfribidi0, libasound2t64 | libasound2, libusb-1.0-0
+Depends: fuse3 | fuse, ca-certificates, libgl1, libegl1, libgles2, libgbm1, libwayland-client0, libxkbcommon0, libx11-xcb1, libxcb-dri3-0, libfontconfig1, libfreetype6, libharfbuzz0b, libfribidi0, libasound2t64 | libasound2, libusb-1.0-0, libgpg-error0, libcom-err2, libdrm2, libexpat1, zlib1g, libx11-6, libxcb1, libstdc++6
 Recommends: xdg-utils
 Section: sound
 Priority: optional
@@ -97,7 +97,8 @@ Requires: fuse3
 Requires: ca-certificates
 $(for lib in libGL.so.1 libEGL.so.1 libGLESv2.so.2 libgbm.so.1 libwayland-client.so.0 libxkbcommon.so.0 libX11-xcb.so.1 \
   libxcb-dri3.so.0 libfontconfig.so.1 libfreetype.so.6 libharfbuzz.so.0 libfribidi.so.0 libasound.so.2 \
-  libusb-1.0.so.0; do echo "Requires: $lib()(64bit)"; done)
+  libusb-1.0.so.0 libgpg-error.so.0 libcom_err.so.2 libdrm.so.2 libexpat.so.1 libz.so.1 libX11.so.6 \
+  libxcb.so.1 libstdc++.so.6; do echo "Requires: $lib()(64bit)"; done)
 %description
 $DESCRIPTION
 %files
