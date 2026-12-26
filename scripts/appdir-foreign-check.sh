@@ -191,7 +191,7 @@ PROBE
 app_python /tmp/trustprobe.py \
   || bad "the webview's TLS stack finds no trust anchors on this host — every https:// load fails as \"Unacceptable TLS certificate\""
 
-step "the bundled GStreamer can decode a music video"
+step "the bundled GStreamer can decode a music video and record the microphone"
 # Sources the AppRun hook rather than setting GST_PLUGIN_SYSTEM_PATH_1_0 by hand, because half of
 # what broke in v0.5.0 was that nothing set it at all. Loads our libgstreamer by absolute path and
 # leaves LD_LIBRARY_PATH alone: the bundled libs carry RUNPATH $ORIGIN, so they resolve on their
@@ -204,7 +204,10 @@ gst.gst_element_factory_find.restype = ctypes.c_void_p
 # A muted, video-only VP9/WebM stream, plus the audio sink WebKit builds whether or not the
 # stream has any audio in it.
 need = ["typefind", "matroskademux", "vp9dec", "videoconvert", "videoscale", "audioconvert",
-        "audioresample", "queue2", "appsink", "decodebin", "autoaudiosink"]
+        "audioresample", "queue2", "appsink", "decodebin", "autoaudiosink",
+        # Dictation and song recognition: the microphone, by either sound server, and the element
+        # Web Audio reads it through. Without the last one it records silence, with no error.
+        "pulsesrc", "alsasrc", "decodebin3", "deinterleave"]
 missing = [e for e in need if not gst.gst_element_factory_find(e.encode())]
 print("   elements missing: " + (", ".join(missing) if missing else "none"))
 sys.exit(1 if missing else 0)
@@ -218,7 +221,7 @@ PROBE
   . "$APPDIR/apprun-hooks/linuxdeploy-plugin-gtk.sh" >/dev/null 2>&1
   echo "   GST_PLUGIN_SYSTEM_PATH_1_0=${GST_PLUGIN_SYSTEM_PATH_1_0:-<unset>}"
   if [ -n "$COMPAT" ]; then app_python /tmp/gstprobe.py; else python3 /tmp/gstprobe.py; fi
-) || bad "the bundled GStreamer cannot build a video pipeline, so the webview aborts on a music video"
+) || bad "the bundled GStreamer is missing elements: the webview aborts on a music video, or the microphone records silence"
 
 WEBVIEW_OK='webview bridge OK|webview Mozilla/5\.0'
 step "launching the app under Xvfb"
