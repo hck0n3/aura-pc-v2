@@ -434,7 +434,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "aura-app"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "any_ascii",
  "anyhow",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "aura-reco"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "fancy-regex",
  "indexmap 2.14.0",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "dictation"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "anyhow",
  "hound",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "discography"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "futures-util",
  "innertube",
@@ -2163,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "export"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "anyhow",
  "mp3lame-sys",
@@ -3370,7 +3370,7 @@ dependencies = [
 
 [[package]]
 name = "innertube"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "karaoke"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "anyhow",
  "flacenc",
@@ -3832,7 +3832,7 @@ dependencies = [
 
 [[package]]
 name = "license"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -5155,7 +5155,7 @@ checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
 name = "player"
-version = "1.6.0-rc.21"
+version = "1.6.0-rc.22"
 dependencies = [
  "anyhow",
  "hound",
