@@ -858,32 +858,22 @@ impl AppState {
         if innertube::cookie_sapisid(&cookie).is_none() {
             return Err("Sign-in didn't complete — try signing in again.".into());
         }
-        let previous_cookie = self.it.cookie();
-        let previous_data_sync_id = self.it.data_sync_id();
         let (persisted_identity, persisted_id) = persisted_choice(&self.db, &cookie);
 
-        self.it.set_cookie(Some(cookie.clone()));
-        // Discovery must not inherit a stale/default identity. The persisted id is restored only
-        // after the fresh accounts list proves that this cookie can act as it.
-        self.it.set_data_sync_id(None);
+        // Until it is known whose it is, the new session is asked about apart: the library open now
+        // can be somebody else's, and a sync of it under way would fill it with this account's.
+        // Discovery must not inherit a stale/default identity either. The persisted id is restored
+        // only after the fresh accounts list proves that this cookie can act as it.
+        let arriving = self.it.signed_in_as(cookie.clone(), None, self.it.visitor_data());
         let client =
             self.clients.get(innertube::METADATA_CLIENT).ok_or("metadata client missing")?;
-        let active = match self.it.account_menu(client).await {
+        let active = match arriving.account_menu(client).await {
             // A valid, authenticating cookie returns the account header (name). No name means the
             // session didn't actually authenticate — reject it up front so we don't "succeed" into
             // a silently-empty library.
             Ok(i) if i.name.is_some() => i,
-            Ok(_) => {
-                self.restore_session_cookie_setting(previous_cookie.as_deref());
-                self.restore_auth_transport(previous_cookie, previous_data_sync_id);
-                return Err("That session didn't authenticate — sign in again.".into());
-            }
-            // Auth didn't take (network) — roll back so we're not half-logged-in.
-            Err(e) => {
-                self.restore_session_cookie_setting(previous_cookie.as_deref());
-                self.restore_auth_transport(previous_cookie, previous_data_sync_id);
-                return Err(format!("Sign-in failed: {e}"));
-            }
+            Ok(_) => return Err("That session didn't authenticate — sign in again.".into()),
+            Err(e) => return Err(format!("Sign-in failed: {e}")),
         };
 
         let active_visitor_data = active.visitor_data.clone();
@@ -891,23 +881,22 @@ impl AppState {
         // Discovery must go out with the login-bound visitorData account_menu just handed us, not
         // the anonymous bootstrap id still sitting in the session: pairing that id with login
         // cookies is what gets accounts_list rejected, and a rejected list reads below as "this
-        // Google account has one channel". Every success path persists this same value; hand the
-        // old one back until then so a rolled-back sign-in isn't left holding it.
-        let previous_visitor_data = self.it.visitor_data();
+        // Google account has one channel". Every success path persists this same value.
         if active_visitor_data.is_some() {
-            self.it.set_visitor_data(active_visitor_data.clone());
+            arriving.set_visitor_data(active_visitor_data.clone());
         }
         // Losing the list endpoint must not regress ordinary one-channel sign-in. It only removes
         // the optional switcher for this login attempt; account_menu still supplies a valid active
         // identity exactly as older releases used it.
-        let identities = match self.it.account_identities(client).await {
+        let identities = match arriving.account_identities(client).await {
             Ok(identities) => identities,
             Err(error) => {
                 tracing::warn!(%error, "could not discover alternate YouTube identities");
                 Vec::new()
             }
         };
-        self.it.set_visitor_data(previous_visitor_data);
+        // The answers can have rotated it.
+        let cookie = arriving.cookie().unwrap_or(cookie);
 
         // Another person's account never opens on this one's library (profiles.rs). The account as
         // Google answers for it first; its channels only when that says nothing.
@@ -934,8 +923,6 @@ impl AppState {
                     }
                     selected
                 });
-            self.restore_session_cookie_setting(previous_cookie.as_deref());
-            self.restore_auth_transport(previous_cookie, previous_data_sync_id);
             let account = StoredAccount {
                 id: crate::db::account_key(&cookie).ok_or("Sign-in didn't complete.")?,
                 session_cookie: cookie,
@@ -951,6 +938,11 @@ impl AppState {
             self.move_to(account, names);
             return Ok(SignInOutcome::Elsewhere);
         }
+
+        let previous_cookie = self.it.cookie();
+        let previous_data_sync_id = self.it.data_sync_id();
+        self.it.set_cookie(Some(cookie.clone()));
+        self.it.set_data_sync_id(None);
 
         let chosen = persisted_id
             .as_deref()
@@ -1258,7 +1250,19 @@ impl AppState {
         let previous_visitor = self.it.visitor_data();
         let names = crate::profiles::names_of(&account);
         let elsewhere = crate::profiles::place(&self.app, &names)? != Place::Here;
-        if elsewhere && account.selected_identity_json.is_none() {
+        if elsewhere {
+            let mut account = account;
+            if account.selected_identity_json.is_some() {
+                // Asked about apart: this library is not that account's, and a sync can be running.
+                let other = self.it.signed_in_as(
+                    account.session_cookie.clone(),
+                    account.data_sync_id.clone(),
+                    account.visitor_data.clone(),
+                );
+                let visitor_data = self.working_session(&other).await?;
+                account.session_cookie = other.cookie().unwrap_or(account.session_cookie);
+                account.visitor_data = visitor_data.or(account.visitor_data);
+            }
             self.move_to(account, names);
             return Ok(self.account_snapshot());
         }
@@ -1287,14 +1291,7 @@ impl AppState {
             return Ok(snapshot);
         }
 
-        let client =
-            self.clients.get(innertube::METADATA_CLIENT).ok_or("metadata client missing")?;
-        let outcome = match self.it.account_menu(client).await {
-            Ok(info) if info.name.is_some() => Ok(info.visitor_data),
-            Ok(_) => Err("That account's session has expired. Sign in with it again.".to_owned()),
-            Err(error) => Err(format!("Couldn't switch accounts: {error}")),
-        };
-        let refreshed_visitor = match outcome {
+        let refreshed_visitor = match self.working_session(&self.it).await {
             Ok(visitor_data) => visitor_data,
             Err(message) => {
                 self.restore_session_cookie_setting(previous_cookie.as_deref());
@@ -1303,19 +1300,6 @@ impl AppState {
                 return Err(message);
             }
         };
-
-        if elsewhere {
-            let account = StoredAccount {
-                session_cookie: self.it.cookie().unwrap_or(account.session_cookie),
-                visitor_data: refreshed_visitor.or(account.visitor_data),
-                ..account
-            };
-            self.restore_session_cookie_setting(previous_cookie.as_deref());
-            self.restore_auth_transport(previous_cookie, previous_data_sync_id);
-            self.it.set_visitor_data(previous_visitor);
-            self.move_to(account, names);
-            return Ok(self.account_snapshot());
-        }
 
         self.db.restore_account(&account).map_err(|e| format!("Couldn't switch accounts: {e}"))?;
         // After the switch held, so a rolled-back one keeps the previous channel's page id.
@@ -1329,6 +1313,17 @@ impl AppState {
         let snapshot = self.account_snapshot();
         let _ = self.app.emit("auth-changed", &snapshot);
         Ok(snapshot)
+    }
+
+    /// Whether a saved session still answers as its account, and the visitorData that goes with it.
+    async fn working_session(&self, it: &InnerTube) -> Result<Option<String>, String> {
+        let client =
+            self.clients.get(innertube::METADATA_CLIENT).ok_or("metadata client missing")?;
+        match it.account_menu(client).await {
+            Ok(info) if info.name.is_some() => Ok(info.visitor_data),
+            Ok(_) => Err("That account's session has expired. Sign in with it again.".to_owned()),
+            Err(error) => Err(format!("Couldn't switch accounts: {error}")),
+        }
     }
 
     /// Hand a signed-in account over to its own profile. The page answers with its localStorage
