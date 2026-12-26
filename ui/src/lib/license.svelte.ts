@@ -20,6 +20,8 @@ export const license = $state<{
 	phoneWithoutAccount: boolean;
 	/** Why the last activation failed, whichever way it was tried. `no_license`: the phone had none. */
 	problem: Exclude<LicenseStatus, 'active'> | 'no_license' | null;
+	/** That attempt carried the email typed on the form. */
+	problemWithEmail: boolean;
 }>({
 	status: null,
 	open: false,
@@ -28,17 +30,19 @@ export const license = $state<{
 	from: '',
 	importing: false,
 	phoneWithoutAccount: false,
-	problem: null
+	problem: null,
+	problemWithEmail: false
 });
 
 /** What the outcome of an activation does to the screen. */
-export function settleActivation(status: LicenseStatus): void {
+export function settleActivation(status: LicenseStatus, email = ''): void {
 	if (status === 'active') {
 		license.problem = null;
 		license.open = false;
 		toast.success(t('license.activated'));
 	} else {
 		license.problem = status;
+		license.problemWithEmail = !!email.trim();
 	}
 }
 

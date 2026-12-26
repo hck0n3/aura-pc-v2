@@ -58,8 +58,8 @@
 	);
 	const problem = $derived.by(() => {
 		if (!license.problem) return null;
-		// With the email already there, the license is simply on as many devices as it allows.
-		if (license.problem === 'device_mismatch' && email.trim()) return t('license.problem_full');
+		// Turned away with the email sent, not just typed since: the license is on all the devices it allows.
+		if (license.problem === 'device_mismatch' && license.problemWithEmail) return t('license.problem_full');
 		return t(`license.problem_${license.problem}`);
 	});
 	onMount(() => {
@@ -107,7 +107,7 @@
 		busy = 'activate';
 		license.problem = null;
 		try {
-			settleActivation(await api.licenseActivate(key, email));
+			settleActivation(await api.licenseActivate(key, email), email);
 		} catch {
 			license.problem = 'network_error';
 		}
