@@ -81,7 +81,9 @@ jobs:
     # The headroom over 12 is for the upload step: GitHub's asset endpoint had a bad afternoon
     # during v0.7.3 and the AppImage that normally goes up in 18 seconds took 4m45s, after an
     # attempt that moved nothing at all. Uploads retry, so the budget has to cover a few of those.
-    timeout-minutes: 45
+    # Aura's build with the .deb and .rpm takes about 25 min, and in 1.6.0-rc.21 two stalled .rpm
+    # uploads took the other 20 and killed the job, so it gets 80.
+    timeout-minutes: 80
     env:
       # mold instead of GNU ld: linking is the one part of a warm-cache build that isn't cached, so
       # it's most of what a release run actually spends time on. No clang needed, GCC 12.1+ resolves
