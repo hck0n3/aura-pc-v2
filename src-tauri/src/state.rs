@@ -4338,9 +4338,8 @@ impl AppState {
             }
             // Rows still to come take the version "Play the video first" picks, as album rows do.
             // Only with music videos on: off, a video the user put in a playlist stays what it was.
-            let moved = learned
-                && me.db.get_setting("music_videos").as_deref() == Some("true")
-                && me.apply_version_preference().await;
+            let moved =
+                learned && me.db.is_on("music_videos") && me.apply_version_preference().await;
             if !moved {
                 me.emit_queue().await;
             }
@@ -5656,7 +5655,7 @@ impl AppState {
             // Queued by hand, so it is the user's: switching Autoplay off leaves it be.
             item.autoplay = false;
         }
-        let dedupe = self.db.get_setting("prevent_duplicates").as_deref() == Some("true");
+        let dedupe = self.db.is_on("prevent_duplicates");
         let was_empty = {
             let mut q = self.queue.lock().await;
             let was_empty = q.items.is_empty();
@@ -6543,8 +6542,7 @@ pub(crate) fn twin_position(pos: f64, segments: &[innertube::Segment]) -> f64 {
 
 /// Whether a row YouTube pairs with its other version should play the music video (#464).
 pub(crate) fn wants_video(db: &Db) -> bool {
-    db.get_setting("music_videos").as_deref() == Some("true")
-        && db.get_setting("videos_first").as_deref() != Some("false")
+    db.is_on("music_videos") && db.get_setting("videos_first").as_deref() != Some("false")
 }
 
 /// Put a row on the version [`wants_video`] picked. False when it is already there or has no other.
@@ -6606,13 +6604,13 @@ pub fn saved_volume(db: &Db) -> i64 {
 }
 
 /// Crossfade length in seconds, or `None` when it's off. The DJ mix is one too, with the same
-/// length. Experimental, so off unless asked for, and clamped to the range the settings slider offers in case the stored value predates it.
+/// length. Clamped to the range the settings slider offers in case the stored value predates it.
 pub fn saved_crossfade(db: &Db) -> Option<f64> {
-    if db.get_setting("crossfade").as_deref() != Some("true") && !dj::saved_dj(db) {
+    if !db.is_on("crossfade") && !dj::saved_dj(db) {
         return None;
     }
-    let secs = db.get_setting("crossfade_secs").and_then(|s| s.parse::<f64>().ok());
-    Some(secs.filter(|s| s.is_finite()).unwrap_or(5.0).clamp(1.0, 10.0))
+    let secs = db.preference("crossfade_secs").and_then(|s| s.parse::<f64>().ok());
+    Some(secs.filter(|s| s.is_finite()).unwrap_or(8.0).clamp(1.0, 10.0))
 }
 
 /// Karaoke cache size limit in megabytes (default 2048, valid range 512..=20480).
@@ -6630,10 +6628,10 @@ pub fn set_saved_karaoke_cache_limit_mb(db: &Db, mb: u64) -> u64 {
     clamped
 }
 
-/// The karaoke quality tier (`light`, the default, `balanced` or `best`). Anything else, such as a
+/// The karaoke quality tier (`light`, `balanced` or `best`, the one Aura comes with). Anything else, such as a
 /// model key from before the tiers were named, falls back to the default.
 pub fn saved_karaoke_model(db: &Db) -> karaoke::models::ModelId {
-    db.get_setting("karaoke_model")
+    db.preference("karaoke_model")
         .as_deref()
         .and_then(karaoke::models::ModelId::from_key)
         .unwrap_or(karaoke::models::ModelId::DEFAULT)

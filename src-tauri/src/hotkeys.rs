@@ -62,9 +62,8 @@ pub struct HotkeysConfig {
 }
 
 impl Default for HotkeysConfig {
-    // Mute, shuffle, repeat and playlist toggle start unbound: Windows sends AltGr as Ctrl+Alt,
-    // so a Ctrl+Alt+letter default would take a character (Polish ś, German µ) from every app once
-    // hotkeys are on.
+    // On, as the owner has them. Mute, shuffle, repeat and playlist toggle start unbound: Windows sends AltGr as Ctrl+Alt,
+    // so a Ctrl+Alt+letter default would take a character (Polish ś, German µ) from every app.
     fn default() -> Self {
         let mut bindings = HashMap::new();
         bindings.insert(HotkeyAction::PlayPause, "Ctrl+Alt+Space".into());
@@ -76,7 +75,7 @@ impl Default for HotkeysConfig {
         bindings.insert(HotkeyAction::SeekBackward, "Ctrl+Alt+PageDown".into());
         bindings.insert(HotkeyAction::ShowApp, "Ctrl+Alt+Home".into());
         Self {
-            enabled: false,
+            enabled: true,
             bindings,
             target_playlist_id: None,
             target_playlist_name: None,

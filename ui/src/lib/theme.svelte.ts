@@ -133,7 +133,7 @@ export const appearance = $state({
 	artworkBackground: true,
 	/** Blur the cover behind a playlist's header. Sharp, a square cover stretched to the page's
 	 *  width is often too small for it and shows its pixels (#461). */
-	blurPlaylistHeader: false,
+	blurPlaylistHeader: true,
 	/** The "Now playing" pill a list floats over its rows while the playing one is off screen, in
 	 *  the queue and on a playlist (#366). Off for whoever finds it in the way. */
 	nowPlayingPill: true,
@@ -165,7 +165,7 @@ export const appearance = $state({
 	 *  shortcut do. Saved as `emptyClickTogglesPlayer` while it covered the player bar too. */
 	emptyClickClosesPlayer: true,
 	/** Take the accent colour from the playing track's cover, crossfading on each change. */
-	artworkAccent: false,
+	artworkAccent: true,
 	/** Theater mode's second and third columns (#297). Sticky, like every view toggle. */
 	theaterLyrics: true,
 	theaterQueue: false,

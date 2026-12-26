@@ -20,6 +20,23 @@ const CLEAR_LYRICS: &str =
 /// Held while a recommendation memory is read, changed and written back.
 static RECO_EDIT: Mutex<()> = Mutex::new(());
 
+/// What Aura comes with where it differs from "off": the owner's own setup, the same on Windows,
+/// Linux and macOS. Never written to a database, so whoever changes one of these keeps their choice.
+/// Read these keys with [`Db::preference`] or [`Db::is_on`]; `get_settings` hands them to the page.
+pub const FACTORY: [(&str, &str); 7] = [
+    ("ambient_light", "true"),
+    ("auto_pause_other_audio", "true"),
+    ("crossfade", "true"),
+    ("crossfade_secs", "8"),
+    ("karaoke_model", "best"),
+    ("music_videos", "true"),
+    ("prevent_duplicates", "true"),
+];
+
+fn factory(key: &str) -> Option<&'static str> {
+    FACTORY.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+}
+
 pub struct Db(Mutex<Connection>);
 
 /// The stored-account key (multi-account support): a stable per-Google-account identifier derived
@@ -1079,6 +1096,16 @@ impl Db {
         )?;
         tx.execute("DELETE FROM settings WHERE key = 'account_selection_pending'", [])?;
         tx.commit()
+    }
+
+    /// A setting as the app acts on it: what was chosen here, else what Aura comes with.
+    pub fn preference(&self, key: &str) -> Option<String> {
+        self.get_setting(key).or_else(|| factory(key).map(str::to_owned))
+    }
+
+    /// [`Db::preference`] of a switch.
+    pub fn is_on(&self, key: &str) -> bool {
+        self.preference(key).as_deref() == Some("true")
     }
 
     pub fn all_settings(&self) -> Vec<(String, String)> {
@@ -2887,6 +2914,22 @@ mod tests {
 
     fn db() -> Db {
         Db::open(std::path::Path::new(":memory:")).unwrap()
+    }
+
+    #[test]
+    fn a_new_install_starts_on_the_factory_setup_and_a_choice_outranks_it() {
+        let d = db();
+        for key in ["music_videos", "ambient_light", "prevent_duplicates", "crossfade"] {
+            assert!(d.is_on(key), "{key}");
+            d.set_setting(key, "false");
+            assert!(!d.is_on(key), "{key}");
+        }
+        assert_eq!(crate::state::saved_crossfade(&db()), Some(8.0));
+        assert_eq!(crate::state::saved_crossfade(&d), None);
+        // Only what differs is listed: these stay off, and nothing is written.
+        assert!(!d.is_on("dj_transition"));
+        assert_eq!(d.preference("update_channel"), None);
+        assert!(db().all_settings().iter().all(|(k, _)| factory(k).is_none()));
     }
 
     #[test]

@@ -1426,7 +1426,7 @@ pub fn run() {
             tauri::async_runtime::spawn(app_state.clone().push_to_account());
 
             app_state.set_auto_pause_enabled(
-                app_state.db.get_setting("auto_pause_other_audio").as_deref() == Some("true"),
+                app_state.db.is_on("auto_pause_other_audio"),
             );
             autopause::spawn(app_state.clone());
             import::spawn_auto_updates(app_state.clone());
@@ -1677,7 +1677,7 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             {
                 tune_webview_labelled(app.handle(), "main", true);
-                if db.get_setting("ambient_light").as_deref() == Some("true") {
+                if db.is_on("ambient_light") {
                     set_webgl(app.handle(), true);
                 }
                 if let Some(w) = app.get_webview_window("main") {
