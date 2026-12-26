@@ -1,18 +1,9 @@
 #!/usr/bin/env bash
-# Cut a signed release: publish the tag with an empty updater manifest, start the three CI builds,
-# build the .rpm locally while they run, then wait and verify the whole thing landed.
+# Cut a signed release: publish the tag with an empty updater manifest, start the CI builds, then
+# wait and verify the whole thing landed.
 #
-# ORDER MATTERS. The release is created and every workflow is dispatched BEFORE the local rpm
-# build, not after: CI's ~15 minutes and this machine's ~5 minutes then overlap instead of queueing.
-# The rpm is uploaded to the already-published release afterwards. The cost of that ordering is that
-# a failed rpm build leaves a published release with no rpm on it, recoverable with one
-# `gh release upload`, and the script tells you the exact command if it happens.
-#
-# Neither the AppImage nor the .deb is built here, and for the same reason: both inherit their
-# build host's glibc floor, and this machine is Fedora (the newest glibc in existence), so one built
-# here starts nowhere else. The deb is the worse of the two, because Tauri writes its Depends
-# verbatim from tauri.conf.json and never emits a libc6 constraint: a Fedora-built deb installs
-# cleanly on Debian and then dies at startup on a missing GLIBC symbol. Both are built by
+# Nothing is built here. A Linux build inherits its host's glibc floor, and this machine is Fedora
+# (the newest glibc in existence), so one built here starts nowhere else. All of it is built by
 # .github/workflows/linux-release.yml on a pinned ubuntu-24.04 runner, which also attaches them,
 # adds the linux-x86_64 entry to latest.json and marks the release "Latest". Windows and macOS do
 # the same for their own entries. So this script publishes the release NOT-latest on purpose: until
@@ -29,6 +20,8 @@ cd "$(dirname "$0")/.."
 
 REPO="hck0n3/aura-pc-v2"
 KEY="${TAURI_SIGNING_PRIVATE_KEY_FILE:-$HOME/.tauri/aura.key}"
+# macOS ships without an Apple certificate: the release page says how to open it. 0 leaves it out.
+MACOS=1
 NOTES="${1:-See the commit history for changes.}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -52,7 +45,7 @@ VERSION="$(jq -r .version src-tauri/tauri.conf.json)"
 [ "$VERSION" != "null" ] && [ -n "$VERSION" ] || die "no version in tauri.conf.json"
 TAG="v$VERSION"
 # A version with a `-` (1.1.0-rc.1) is a release candidate: published as a prerelease, never
-# Latest, no rpm, and reaching only installs on the beta channel (RELEASING.md §8).
+# Latest, and reaching only installs on the beta channel (RELEASING.md §8).
 RC=0; [[ "$VERSION" != *-* ]] || RC=1
 echo "==> Releasing $TAG$([ "$RC" = 0 ] || echo " (release candidate, beta channel only)")"
 
@@ -73,8 +66,7 @@ CARGO_VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
 [ "$CARGO_VERSION" = "$VERSION" ] \
   || die "Cargo.toml says $CARGO_VERSION but src-tauri/tauri.conf.json says $VERSION. Bump both"
 
-# The rpm is built from this working tree; the tag is cut from remote main. Anything uncommitted
-# means the shipped rpm and the source the tag names are different code.
+# The tag is cut from remote main, so anything uncommitted here would silently not be in it.
 git diff --quiet && git diff --cached --quiet \
   || die "uncommitted changes to tracked files. Commit or stash them first"
 
@@ -181,57 +173,27 @@ wait_for_run() { # $1 = workflow name, $2 = run id seen before the dispatch
 
 BEFORE_LINUX="$(latest_run "Linux release binaries")"
 BEFORE_WIN="$(latest_run "Windows release binaries")"
-BEFORE_MAC="$(latest_run "macOS release binaries")"
+[ "$MACOS" = 0 ] || BEFORE_MAC="$(latest_run "macOS release binaries")"
 
 # Dispatched from main rather than fired by the `release: published` event, and that ref matters:
 # Actions caches are readable only from the ref that wrote them plus the default branch. A
 # release-triggered run executes on the tag ref, so it could never reuse the previous release's
 # cache — Windows recompiled all of Rust from scratch every time, 11m25s of a 15m run. Dispatching
 # from main shares one cache across releases. All three workflows check out $TAG regardless, so
-# the binaries still come from the tagged source. They also run in parallel with each other, and now
-# with the local rpm build below as well.
+# the binaries still come from the tagged source. They also run in parallel with each other.
 echo "==> Dispatching the build workflows…"
 gh workflow run "Linux release binaries"   --repo "$REPO" --ref main -f tag="$TAG"
 gh workflow run "Windows release binaries" --repo "$REPO" --ref main -f tag="$TAG"
-gh workflow run "macOS release binaries"   --repo "$REPO" --ref main -f tag="$TAG"
+[ "$MACOS" = 0 ] || gh workflow run "macOS release binaries" --repo "$REPO" --ref main -f tag="$TAG"
 
 RUN_LINUX="$(wait_for_run "Linux release binaries" "$BEFORE_LINUX" || true)"
 RUN_WIN="$(wait_for_run "Windows release binaries" "$BEFORE_WIN" || true)"
-RUN_MAC="$(wait_for_run "macOS release binaries" "$BEFORE_MAC" || true)"
-echo "    linux run ${RUN_LINUX:-?}, windows run ${RUN_WIN:-?}, macos run ${RUN_MAC:-?}"
-
-# No rpm for a release candidate: an rpm install can't take an update, so it can't be on the beta
-# channel, and the RC's only audience is the beta channel.
-if [ "$RC" = 1 ]; then
-  echo "==> Release candidate: no rpm"
-else
-  echo "==> Building the rpm locally while CI runs…"
-  if ! cargo tauri build --bundles rpm; then
-    echo >&2
-    echo "ERROR: the rpm build failed, but $TAG is already published and CI is building the rest." >&2
-    echo "       Fix it, then attach the rpm by hand:" >&2
-    echo "         cargo tauri build --bundles rpm" >&2
-    echo "         gh release upload $TAG target/release/bundle/rpm/aura-$VERSION-*.rpm --clobber --repo $REPO" >&2
-    exit 1
-  fi
-
-  # Pin to $VERSION — a stale bundle from a previous build otherwise sorts first and gets shipped
-  # (e.g. an old 0.1.1 rpm uploaded to the 0.1.2 release).
-  RPM="$(ls target/release/bundle/rpm/aura-${VERSION}-*.rpm 2>/dev/null | head -1)"
-  [ -n "$RPM" ] || die "no rpm for $VERSION in target/release/bundle/rpm"
-  # The rpm requires only what tauri.conf.json lists, and the binary links OpenSSL by soname (reqwest's
-  # native-tls, switched on by rustypipe-botguard). Fedora 45 moved libssl.so.3 out of the default
-  # install, so an rpm that doesn't ask for it installs and then can't start (#707). A build host on
-  # OpenSSL 4 links .so.4 and makes the list in tauri.conf.json wrong: stop before that ships.
-  for so in $(readelf -d target/release/aura-app | sed -n 's/.*\[\(lib\(ssl\|crypto\)\.so\.[0-9]*\)\]/\1/p'); do
-    rpm -qpR "$RPM" | grep -qxF "$so()(64bit)" || die "the binary links $so but $(basename "$RPM") \
-doesn't require it. Fix bundle.linux.rpm.depends in src-tauri/tauri.conf.json, rebuild with
-  cargo tauri build --bundles rpm
-and attach it by hand: gh release upload $TAG $RPM --clobber --repo $REPO"
-  done
-  gh release upload "$TAG" "$RPM" --clobber --repo "$REPO"
-  echo "    attached $(basename "$RPM")"
+RUNS=("$RUN_LINUX" "$RUN_WIN")
+if [ "$MACOS" = 1 ]; then
+  RUN_MAC="$(wait_for_run "macOS release binaries" "$BEFORE_MAC" || true)"
+  RUNS+=("$RUN_MAC")
 fi
+echo "    linux run ${RUN_LINUX:-?}, windows run ${RUN_WIN:-?}, macos run ${RUN_MAC:-not launched}"
 
 # ---------------------------------------------------------------------------
 # Wait for CI and check the release is actually complete. Without this the
@@ -240,7 +202,7 @@ fi
 # ---------------------------------------------------------------------------
 echo "==> Waiting for CI (Ctrl-C is safe, the builds keep running without this terminal)…"
 CI_OK=1
-for run in "$RUN_LINUX" "$RUN_WIN" "$RUN_MAC"; do
+for run in "${RUNS[@]}"; do
   if [ -z "$run" ] || [ "$run" = "0" ]; then
     echo "    could not resolve a run id, watch it at Actions instead"
     CI_OK=0
@@ -260,6 +222,9 @@ LATEST_TAG="$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null ||
 has_platform() { printf '%s' "$MANIFEST" | jq -e --arg k "$1" '.platforms[$k].url // empty' >/dev/null 2>&1; }
 
 OK=1
+# GPL-3.0 §6: the source goes with the download.
+gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx "aura_${VERSION}_source.tar.gz" \
+  || { echo "    MISSING: the source archive (scripts/source-archive.sh, then gh release upload)"; OK=0; }
 if [ "$RC" = 0 ]; then
   [ "$LATEST_TAG" = "$TAG" ] || { echo "    NOT LATEST: /releases/latest still resolves to ${LATEST_TAG:-nothing}"; OK=0; }
 fi
@@ -267,21 +232,21 @@ fi
   || { echo "    WRONG MANIFEST: the live latest.json is not for $VERSION"; OK=0; }
 has_platform linux-x86_64   || { echo "    MISSING: latest.json has no linux-x86_64 entry (AppImage users get no update)"; OK=0; }
 has_platform windows-x86_64 || { echo "    MISSING: latest.json has no windows-x86_64 entry (Windows users get no update)"; OK=0; }
-has_platform darwin-aarch64 || { echo "    MISSING: latest.json has no darwin-aarch64 entry (Mac users get no update)"; OK=0; }
+[ "$MACOS" = 0 ] || has_platform darwin-aarch64 || { echo "    MISSING: latest.json has no darwin-aarch64 entry (Mac users get no update)"; OK=0; }
 
 if [ "$OK" = 1 ] && [ "$CI_OK" = 1 ] && [ "$RC" = 1 ]; then
-  echo "==> $TAG is live on the beta channel: AppImage + Windows installer + macOS app, all three"
-  echo "    platforms in the beta manifest. Stable installs are not offered it."
+  echo "==> $TAG is live on the beta channel: AppImage + Windows installer + source, every platform in"
+  echo "    the beta manifest. Stable installs are not offered it."
 elif [ "$OK" = 1 ] && [ "$CI_OK" = 1 ]; then
-  echo "==> $TAG is live and complete: rpm + deb + AppImage + Windows installers + macOS dmg, all"
-  echo "    three platforms in latest.json, marked Latest. Installed users will be prompted."
+  echo "==> $TAG is live and complete: rpm + deb + AppImage + Windows installers + source,"
+  echo "    every platform in latest.json, marked Latest. Installed users will be prompted."
 else
   echo >&2
   echo "==> $TAG IS PUBLISHED BUT INCOMPLETE. Check what failed, then re-dispatch that workflow:" >&2
   echo "      gh run list --repo $REPO --limit 5" >&2
   echo "      gh workflow run \"Linux release binaries\"   --repo $REPO --ref main -f tag=$TAG" >&2
   echo "      gh workflow run \"Windows release binaries\" --repo $REPO --ref main -f tag=$TAG" >&2
-  echo "      gh workflow run \"macOS release binaries\"   --repo $REPO --ref main -f tag=$TAG" >&2
+  [ "$MACOS" = 0 ] || echo "      gh workflow run \"macOS release binaries\"   --repo $REPO --ref main -f tag=$TAG" >&2
   echo "    Only fixes to .github/workflows/ take effect on a re-dispatch; anything in scripts/," >&2
   echo "    src/ or ui/ needs a new version, since the run checks out the tag." >&2
   exit 1

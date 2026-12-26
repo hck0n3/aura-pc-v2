@@ -151,7 +151,6 @@
 		"back_to": "Kembali ke {title}",
 		"song": "Lagu",
 		"video": "Video",
-		"comments": "Komentar",
 		"up_next": "Selanjutnya",
 		"fullscreen_video": "Video layar penuh",
 		"exit_fullscreen_video": "Keluar dari mode layar penuh",
@@ -164,7 +163,8 @@
 		"link_paused_on": "Dijeda di {name}",
 		"link_continue_here": "Lanjutkan di sini",
 		"this_computer": "Komputer ini",
-		"karaoke": "Karaoke: hilangkan vokal"
+		"karaoke": "Karaoke: hilangkan vokal",
+		"shuffle_hint": "Lagu-lagu ini diputar secara acak"
 	},
 	"home": {
 		"good_morning": "Selamat pagi",
@@ -299,9 +299,6 @@
 		"scanning": "Memindai folder...",
 		"rescan": "Pindai ulang",
 		"nothing_matches_device": "Tidak ada apa pun di perangkat ini yang cocok dengan “{query}”.",
-		"albums_count": "Album ({count})",
-		"artists_count": "Artis ({count})",
-		"songs_count": "Lagu ({count})",
 		"add_folder": "Tambah folder",
 		"pick_folder_dialog": "Tambah folder musik",
 		"folders": "Folder",
@@ -466,7 +463,9 @@
 			"theater_clock_format_24": "24 jam",
 			"cover_lyric_romanized": "Lirik romanisasi di bawah sampul",
 			"cover_lyric_romanized_hint": "Baris lirik di bawah sampul menampilkan romanisasi alih-alih aksara aslinya, untuk lagu yang memilikinya. Tab lirik tetap memiliki tombol Romanisasi tersendiri. Hanya untuk tata letak baru.",
-			"cover_lyric": "Baris lirik di bawah artwork"
+			"cover_lyric": "Baris lirik di bawah artwork",
+			"cover_lyric_hint": "Menampilkan baris yang dinyanyikan di antara sampul dan judul lagunya, untuk lagu dengan lirik tersinkron. Mengetuk itu membuka tampilan lirik secara penuh. Hanya untuk tata letak baru.",
+			"player_album": "Album dan tahun di bawah judul lagu"
 		},
 		"playback": {
 			"audio_quality": "Kualitas audio",
@@ -748,7 +747,7 @@
 			"reset_zoom": "Atur ulang skala",
 			"show_this_list": "Tampilkan daftar ini",
 			"refresh_page": "Segarkan halaman",
-			"quit_app": "Keluar dari Aura",
+			"quit_app": "Keluar dari Aura Hi-Res",
 			"like_song": "Sukai atau batalkan suka pada lagu"
 		},
 		"tempo_pitch": {
@@ -818,9 +817,6 @@
 			"reset_all": "Reset semuanya"
 		},
 		"link": {
-			"title": "Buka tautan",
-			"desc": "Tempelkan tautan YouTube Music atau Spotify untuk lagu, daftar putar, album, atau artis.",
-			"open": "Buka",
 			"invalid_link": "Itu bukan tautan YouTube Music atau Spotify"
 		},
 		"new_playlist": {
@@ -887,7 +883,6 @@
 		"show_artwork": "Tampilkan gambar sampul",
 		"show_video": "Tampilkan video",
 		"zoom": "Skala antarmuka",
-		"close_comments": "Tutup komentar",
 		"share_start_time": "Waktu mulai"
 	},
 	"lyrics": {
@@ -931,7 +926,6 @@
 		"translation": "Terjemahan",
 		"translation_hint": "Tampilkan terjemahan yang disediakan beberapa sumber di bawah setiap baris",
 		"about": {
-			"boidu": "Basis data Better Lyrics. Kata demi kata, untuk lagu yang pernah dicari seseorang sebelumnya.",
 			"lyricsplus": "Lirik Apple Music, kata demi kata, dengan romanisasi resmi Apple.",
 			"lrclib": "Pustaka terbuka untuk lirik tersinkronisasi. Cakupan lagu terluas.",
 			"youtube": "Lirik resmi YouTube Music jika memiliki lisensi.",
@@ -1029,15 +1023,6 @@
 		"added_to_playlists": "Ditambahkan ke {count} daftar putar",
 		"added_to_playlists_dupes": "Ditambahkan ke {count} daftar putar. Duplikat yang dilewati: {dupes}",
 		"already_in_selected": "Semua lagu sudah ada di daftar putar yang dipilih",
-		"could_not_load_comments": "Tidak dapat memuat komentar",
-		"comment_action_rejected": "YouTube tidak mengirimkan itu. Suara Anda tidak berubah.",
-		"comment_action_failed": "Tidak dapat memperbarui suara Anda. Coba lagi.",
-		"comment_write_rejected": "YouTube tidak menerima itu. Teks Anda masih ada.",
-		"comment_write_failed": "Tidak dapat mengirimkan itu. Teks Anda masih ada.",
-		"comment_write_unconfirmed": "Tidak dapat memverifikasi apakah komentar Anda diposting. Periksa sebelum mengirimkannya lagi.",
-		"comment_posted": "Diposting. Akan muncul pada saat komatan berikutnya dimuat.",
-		"comment_delete_failed": "Tidak dapat menghapus. Periksa koneksi Anda dan coba lagi.",
-		"comment_gone": "Komentar tersebut tidak lagi ada.",
 		"playlist_not_editable": "Hanya pemilik {playlist} yang dapat menambahkan lagu ke daftar putar itu."
 	},
 	"history": {
@@ -1201,53 +1186,6 @@
 			"cooldown": "YouTube Music meminta Aura untuk memperlambat proses, sehingga impor dijeda hingga {time}. Semua trek yang telah ditemukan tetap tersimpan."
 		},
 		"paste_link_hint": "Hanya tersedia sebagai video di YouTube? Tempel tautannya."
-	},
-	"comments": {
-		"title": "Komentar",
-		"sort_top": "Teratas",
-		"sort_newest": "Terbaru",
-		"show_replies": "Lihat balasan",
-		"hide_replies": "Sembunyikan balasan",
-		"show_more_replies": "Tampilkan lebih banyak balasan",
-		"load_more": "Muat lebih banyak",
-		"disabled": "Komentar dimatikan atau tidak tersedia untuk lagu ini.",
-		"empty": "Belum ada komentar.",
-		"load_failed": "Tidak dapat memuat komentar.",
-		"retry": "Coba lagi",
-		"pinned": "Disematkan",
-		"hearted": "Disukai oleh pembuat",
-		"verified": "Terverifikasi",
-		"creator": "Pembuat",
-		"artist": "Artis",
-		"show_more": "Tampilkan lebih banyak",
-		"show_less": "Tampilkan lebih sedikit",
-		"vote": "Suara Anda",
-		"like": "Suka",
-		"remove_like": "Hapus suka",
-		"dislike": "Tidak suka",
-		"remove_dislike": "Hapus tidak suka",
-		"reload_needed": "Komentar ini sudah ketinggalan. Muat ulang untuk melanjutkan.",
-		"reload": "Muat ulang",
-		"composer_label": "Tulis komentar",
-		"add_placeholder": "Tambahkan komentar...",
-		"reply_placeholder": "Tambahkan balasan...",
-		"edit_label": "Edit komentar Anda",
-		"reply": "Balas",
-		"delete": "Hapus",
-		"post": "Komentar",
-		"post_reply": "Balas",
-		"save": "Simpan",
-		"sending": "Mengirim...",
-		"delete_title": "Hapus komentar ini?",
-		"delete_desc": "Tidak dapat dibatalkan. Balasan apa pun akan ikut terhapus.",
-		"held": "Komentar pada {title}",
-		"follow_current": "Tampilkan lagu saat ini",
-		"count": "{count} komentar",
-		"count_one": "1 komentar",
-		"replies": "{count} balasan",
-		"replies_one": "1 balasan",
-		"edit": "Sunting",
-		"jump_to": "Lompat ke {time}"
 	},
 	"stats": {
 		"title": "Statistik dengarkan",
@@ -1433,5 +1371,37 @@
 			"proxy": "Karaoke tidak tersedia saat proksi diatur.",
 			"stopped": "Karaoke berhenti secara tak terduga. Mulai ulang Aura untuk memakainya lagi."
 		}
+	},
+	"recap": {
+		"close": "Tutup Kilas Balik",
+		"go_to": "Slide {n}",
+		"sound_on": "Mainkan soundtracknya",
+		"sound_off": "Bisukan sountracknya",
+		"volume": "volume soundtrack",
+		"guess_kicker": "Pertanyaan singkat",
+		"guess_title": "Lagu mana yang paling sering kamu putar tahun ini?",
+		"guess_right": "Tepat sekali. Kamu memang paling tahu seleramu.",
+		"guess_wrong": "Tidak tepat! Yang benar adalah ini.",
+		"guess_reveal": "Lihat lagu",
+		"song_grid": "Hari per hari",
+		"song_days": "Dimainkan di {days}",
+		"song_streak": "{days} berturut-turut di puncaknya",
+		"again": "Tonton kembali"
+	},
+	"own": {
+		"genres": "Genre",
+		"years": "Tahun",
+		"quality": "Kualitas",
+		"size": "Ukuran",
+		"filter": "Filter",
+		"search_in": "Cari di {count} lagu",
+		"search_cloud": "Cari di cloud Anda",
+		"hires_share": "{percent}% dalam Hi-Res",
+		"lasts": "{time} musik",
+		"unplugged": "Drive tidak terhubung. Lagunya kembali sendiri saat Anda menghubungkannya.",
+		"drive_unplugged": "Drive tempat lagu ini berada tidak terhubung.",
+		"cloud_kicker": "Musik Anda di cloud",
+		"cloud_line": "{count} lagu yang diputar tanpa memenuhi disk Anda",
+		"up_to_date": "Sudah terbaru"
 	}
 }

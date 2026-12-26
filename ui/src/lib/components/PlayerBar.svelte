@@ -9,20 +9,22 @@
 		RepeatIcon,
 		RepeatOne01Icon,
 		Queue01Icon,
-		Comment01Icon,
 		Mic01Icon,
 		VolumeHighIcon,
 		VolumeMute02Icon,
 		FavouriteIcon,
+		ThumbsDownIcon,
 		Add01Icon,
 		InfinityIcon,
 		ArrowUp01Icon,
 		ArrowDown01Icon,
 		PreferenceVerticalIcon,
+		TurntableIcon,
 		GoBackward15SecIcon,
 		GoForward15SecIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import AuraLoader from './AuraLoader.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { fade } from 'svelte/transition';
 	import { goto } from '$app/navigation';
 	import { Button } from '$lib/components/ui/button';
@@ -30,41 +32,42 @@
 	import {
 		np,
 		playback,
+		prefs,
 		commitVolume,
 		cycleRepeat,
 		dragVolume,
 		openAddToPlaylist,
+		setDjTransition,
 		SKIP_SECS,
 		skipBy,
+		toast,
 		toggleMute,
 		toggleNowPlayingRating,
 		ui,
 		wheelVolume
 	} from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
-	import { appearance } from '$lib/theme.svelte';
+	import { coverMissed } from '$lib/cover';
 	import ArtistLine from './ArtistLine.svelte';
 	import M3SeekWave from './M3SeekWave.svelte';
 	import Marquee from './Marquee.svelte';
 	import SpeedPicker from './SpeedPicker.svelte';
+	import SleepTimerButton from './SleepTimerButton.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import LiveBadge from './LiveBadge.svelte';
+	import DevicePicker from './DevicePicker.svelte';
 
 	let {
 		onToggleQueue,
 		queueOpen,
 		onToggleLyrics,
-		lyricsOpen,
-		onToggleComments,
-		commentsOpen
+		lyricsOpen
 	}: {
 		onToggleQueue: () => void;
 		queueOpen: boolean;
 		onToggleLyrics: () => void;
 		lyricsOpen: boolean;
-		onToggleComments: () => void;
-		commentsOpen: boolean;
 	} = $props();
 
 	// Pop the heart once when the user favourites (not when un-favouriting). Reset on animation end
@@ -86,12 +89,21 @@
 		return `${h ? `${h}:` : ''}${mm}:${s.toString().padStart(2, '0')}`;
 	};
 
+	// The open player writes the song's name and shows its cover, so this bar keeps to the buttons.
+	const titled = $derived(np.open && np.titled);
 	const shuffleOn = $derived(playback.queue.shuffle ?? false);
 	// Lit like shuffle while any effect is on: a speed set last week and forgotten is the case to
 	// catch, since the song then just sounds wrong.
 	const effectsOn = $derived(
 		playback.speed !== 1 || playback.semitones !== 0 || playback.reverb.enabled
 	);
+	const djTitle = $derived(prefs.djTransition ? t('player.dj_on') : t('player.dj_off'));
+	// The song playing keeps its sound, so the press says when the change will be heard.
+	async function toggleDj() {
+		const on = !prefs.djTransition;
+		await setDjTransition(on);
+		if (prefs.djTransition === on) toast.success(on ? t('player.dj_turned_on') : t('player.dj_turned_off'));
+	}
 	const repeat = $derived(playback.queue.repeat ?? 'off');
 	// A podcast episode trades shuffle for speed and gets the 15-second skips either side of play.
 	const episode = $derived(!!playback.now?.isEpisode);
@@ -137,103 +149,117 @@
 		api.seek(v);
 	}
 
+	/** The song pressed shows at once, before its stream is found. */
+	const shown = $derived(playback.opening ?? playback.now);
+	/** It is taking long enough to say so. A song already at hand opens before this. */
+	let waiting = $state(false);
+	$effect(() => {
+		if (!playback.opening) return;
+		const timer = setTimeout(() => (waiting = true), 250);
+		return () => {
+			clearTimeout(timer);
+			waiting = false;
+		};
+	});
+
 	const onVolume = (e: Event) => dragVolume(Number((e.target as HTMLInputElement).value));
 	const onVolumeCommit = (e: Event) => commitVolume(Number((e.target as HTMLInputElement).value));
 	// "60 %": the number in the locale's digits, then a space the line can't break at (#609).
 	const volumePct = $derived(
 		`${new Intl.NumberFormat(currentLocale.id).format(Math.round(playback.volume))}\u00a0%`
 	);
-
-	const isControl = (t: EventTarget | null) =>
-		!!(t as HTMLElement | null)?.closest?.('button, a, input, [role="button"]');
-
-	// Dragging a slider past its end and releasing outside it retargets the click at the bar (the
-	// click lands on the common ancestor of press and release), which used to toggle the view.
-	// So judge by where the press started, not where the release happened.
-	let pressedControl = false;
-
-	// Anywhere on the bar that isn't a control opens (or closes) the now-playing view: the bar is
-	// what's left of it once it's minimised, so it's the way back in. Deliberately no pointer
-	// cursor, because this is the whole bar, not a button, and every real button keeps its own click.
-	// Settings can switch it off for whoever keeps tripping it on a missed control.
-	function onBarClick(e: MouseEvent) {
-		if (!appearance.emptyClickTogglesPlayer || pressedControl || isControl(e.target)) return;
-		np.open = !np.open;
-	}
 </script>
 
-<!-- The chevron button below is the keyboard equivalent of clicking the bar, so the bar itself
-     stays a plain region rather than becoming a focusable control wrapping every other control. -->
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
+{#snippet autoplayBadge()}
+	{#if autoplayTrack}
+		<span
+			class="shrink-0 text-muted-foreground"
+			title={t('player.autoplay_notice')}
+			in:fade={{ duration: 200 }}
+		>
+			<HugeiconsIcon icon={InfinityIcon} class="h-3.5 w-3.5" />
+		</span>
+	{/if}
+{/snippet}
+
 <footer
 	data-player-bar
 	data-playing={playback.paused ? 'false' : 'true'}
-	onpointerdown={(e) => (pressedControl = isControl(e.target))}
-	onclick={onBarClick}
 	class="flex items-center gap-2 border-t bg-card px-2 py-2.5 sm:gap-4 sm:px-4 sm:py-3"
 >
 	<!-- Now playing. data-ctx: right-clicking the cover or the title opens the ⋮ menu for the track
 	     that's playing (not the buttons beside them — those keep their own meaning). -->
-	<div class="flex min-w-0 flex-1 items-center gap-3" data-ctx>
-		{#key playback.now?.videoId}
-			{#if playback.now?.thumbnail}
-				<img
+	<div class="flex min-w-0 flex-1 items-center gap-3 {titled ? 'pl-2' : ''}" data-ctx>
+		{#if titled}
+			{@render autoplayBadge()}
+		{:else}
+			{#key shown?.videoId}
+				<!-- The one way from the bar into the now-playing view. The rest of the bar does nothing on
+				     purpose: a click that misses a control must not cover the page. -->
+				<button
+					type="button"
 					data-player-art
-					src={thumb(playback.now.thumbnail, 120)}
-					alt=""
-					style="max-width:none"
-					class="h-12 w-12 shrink-0 rounded-lg object-cover"
+					onclick={() => (np.open = !np.open)}
+					aria-label={np.open ? t('player.minimize_player') : t('player.open_player')}
+					title={np.open ? t('player.minimize_player') : t('player.open_player')}
+					class="group/art relative flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-muted"
 					in:fade={{ duration: 250 }}
-				/>
-			{:else}
-				<div
-					data-player-art
-					class="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground/20"
 				>
-					<LogoMark class="size-3/4" />
-				</div>
-			{/if}
-		{/key}
-		<div class="min-w-0">
-			<div class="flex items-center gap-1.5">
-				{#snippet title()}
-					<Marquee
-						text={playback.now?.title ?? t('player.not_playing')}
-						class="text-sm font-medium"
-					/>
-				{/snippet}
-				<!-- The button wraps the whole marquee rather than the text inside it: mid-scroll the
-				     visible half of the line is the inert trailing copy, so a button around the text
-				     itself is only clickable while the original copy is on screen. The underline goes
-				     on the spans, not the button: text-decoration doesn't reach the trailing copy,
-				     which is absolutely positioned. -->
-				{#if albumId}
-					<button
-						class="min-w-0 cursor-pointer text-left hover:[&_span]:underline"
-						onclick={() => goto(`/album/${encodeURIComponent(albumId)}`)}
-					>
-						{@render title()}
-					</button>
-				{:else}
-					{@render title()}
-				{/if}
-				{#if autoplayTrack}
+					{#if shown?.thumbnail}
+						<img
+							src={thumb(shown.thumbnail, 120)}
+							alt=""
+							onerror={coverMissed}
+							class="h-full w-full object-cover"
+						/>
+					{:else}
+						<CoverFallback />
+					{/if}
 					<span
-						class="shrink-0 text-muted-foreground"
-						title={t('player.autoplay_notice')}
-						in:fade={{ duration: 200 }}
+						class="absolute inset-0 flex items-center justify-center bg-background/60 text-foreground opacity-0 transition-opacity group-hover/art:opacity-100 group-focus-visible/art:opacity-100"
 					>
-						<HugeiconsIcon icon={InfinityIcon} class="h-3.5 w-3.5" />
+						<HugeiconsIcon
+							icon={ArrowUp01Icon}
+							altIcon={ArrowDown01Icon}
+							showAlt={np.open}
+							class="h-5 w-5"
+						/>
 					</span>
-				{/if}
+				</button>
+			{/key}
+			<div class="min-w-0">
+				<div class="flex items-center gap-1.5">
+					{#snippet title()}
+						<Marquee
+							text={shown?.title ?? t('player.not_playing')}
+							class="text-sm font-medium"
+						/>
+					{/snippet}
+					<!-- The button wraps the whole marquee rather than the text inside it: mid-scroll the
+					     visible half of the line is the inert trailing copy, so a button around the text
+					     itself is only clickable while the original copy is on screen. The underline goes
+					     on the spans, not the button: text-decoration doesn't reach the trailing copy,
+					     which is absolutely positioned. -->
+					{#if albumId && !playback.opening}
+						<button
+							class="min-w-0 cursor-pointer text-left hover:[&_span]:underline"
+							onclick={() => goto(`/album/${encodeURIComponent(albumId)}`)}
+						>
+							{@render title()}
+						</button>
+					{:else}
+						{@render title()}
+					{/if}
+					{@render autoplayBadge()}
+				</div>
+				<ArtistLine
+					runs={shown?.artistRuns}
+					text={shown?.artists ?? ''}
+					marquee
+					class="block max-w-full text-xs text-muted-foreground"
+				/>
 			</div>
-			<ArtistLine
-				runs={playback.now?.artistRuns}
-				text={playback.now?.artists ?? ''}
-				marquee
-				class="block max-w-full text-xs text-muted-foreground"
-			/>
-		</div>
+		{/if}
 		{#if playback.now}
 			<div class="flex items-center">
 				<!-- A local file has no YouTube identity (see api.isLocalId): nothing to like. It can
@@ -259,6 +285,18 @@
 								class="h-4 w-4 {playback.rating === 'like' ? 'fill-current text-primary' : 'text-muted-foreground'}"
 							/>
 						</span>
+					</Button>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						class="hidden lg:inline-flex"
+						onclick={() => toggleNowPlayingRating('dislike')}
+						aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
+					>
+						<HugeiconsIcon
+							icon={ThumbsDownIcon}
+							class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current text-foreground' : 'text-muted-foreground'}"
+						/>
 					</Button>
 				{/if}
 				<Button
@@ -299,7 +337,7 @@
 	</div>
 
 	<!-- Transport -->
-	<div class="flex flex-[1.5] flex-col items-center gap-1">
+	<div data-player-transport class="flex flex-[1.5] flex-col items-center gap-1">
 		<div class="flex items-center gap-1">
 			{#if episode}
 				<SpeedPicker
@@ -342,12 +380,16 @@
 			>
 				<!-- HugeiconsIcon only re-renders `altIcon`/`showAlt`, not `icon` (frozen at mount) —
 			     so toggle via showAlt, not a ternary on `icon`. -->
-			<HugeiconsIcon
-				icon={PauseIcon}
-				altIcon={PlayIcon}
-				showAlt={playback.paused}
-				class="h-5 w-5"
-			/>
+			{#if waiting}
+				<AuraLoader class="size-6 text-primary-foreground" />
+			{:else}
+				<HugeiconsIcon
+					icon={PauseIcon}
+					altIcon={PlayIcon}
+					showAlt={playback.paused}
+					class="h-5 w-5"
+				/>
+			{/if}
 			</Button>
 			{#if episode}
 				<Button
@@ -461,6 +503,18 @@
 		</div>
 		<!-- One cluster, so they sit tighter to each other than to the volume slider. -->
 		<div class="flex items-center gap-0.5">
+			<SleepTimerButton />
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				class={prefs.djTransition ? 'bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary' : ''}
+				onclick={toggleDj}
+				aria-label={t('settings.playback.dj')}
+				aria-pressed={prefs.djTransition}
+				title={djTitle}
+			>
+				<HugeiconsIcon icon={TurntableIcon} class="h-5 w-5" />
+			</Button>
 			<Button
 				variant={ui.tempoPitchOpen ? 'secondary' : 'ghost'}
 				size="icon-sm"
@@ -487,17 +541,7 @@
 					<span class="absolute right-1 top-1 size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
 				{/if}
 			</Button>
-			<!-- A local file has no YouTube comment thread to open. -->
-			{#if playback.now && !api.isLocalId(playback.now.videoId)}
-				<Button
-					variant={commentsOpen ? 'secondary' : 'ghost'}
-					size="icon-sm"
-					onclick={onToggleComments}
-					aria-label={t('player.comments')}
-				>
-					<HugeiconsIcon icon={Comment01Icon} class="h-5 w-5" />
-				</Button>
-			{/if}
+			<DevicePicker />
 			<Button
 				variant={queueOpen ? 'secondary' : 'ghost'}
 				size="icon-sm"
@@ -506,23 +550,18 @@
 			>
 				<HugeiconsIcon icon={Queue01Icon} class="h-5 w-5" />
 			</Button>
-			<!-- The keyboard (and discoverable) way in and out of the now-playing view; clicking the
-			     bar's empty space does the same thing. -->
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				onclick={() => (np.open = !np.open)}
-				aria-label={np.open ? t('player.minimize_player') : t('player.open_player')}
-				aria-expanded={np.open}
-			>
-				<!-- icon swap via altIcon/showAlt — `icon` is frozen at mount (see play/pause above) -->
-				<HugeiconsIcon
-					icon={ArrowUp01Icon}
-					altIcon={ArrowDown01Icon}
-					showAlt={np.open}
-					class="h-5 w-5"
-				/>
-			</Button>
+			<!-- The way back to the page. The way in is the cover, at the bar's other end. -->
+			{#if np.open}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					onclick={() => (np.open = false)}
+					aria-label={t('player.minimize_player')}
+					title={t('player.minimize_player')}
+				>
+					<HugeiconsIcon icon={ArrowDown01Icon} class="h-5 w-5" />
+				</Button>
+			{/if}
 		</div>
 	</div>
 </footer>

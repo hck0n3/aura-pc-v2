@@ -3,21 +3,80 @@
 
 use std::sync::Arc;
 
+use aura_reco::request::focus::Focus;
 use innertube::{
-    ActionError, AlbumPage, ArtistPage, BrowseItem, Comment, CommentAction, CommentReplies,
-    CommentThread, CommentWrite, CommentsPage, HistoryGroup, HomePage, MoodSection,
-    PlaylistContinuation, PlaylistPage, PlaylistSort, PlaylistSuggestions, Provenance, Rating,
-    SearchResults, SearchSuggestions, SongItem, VoteState,
+    AlbumPage, ArtistPage, BrowseItem, HistoryGroup, HomePage, MoodSection, PlaylistContinuation,
+    PlaylistPage, PlaylistSort, PlaylistSuggestions, Rating, SearchResults, SearchSuggestions,
+    SongItem,
 };
 use tauri::{Emitter, Manager, State};
 
-use crate::blocked::BlockedArtist;
+use aura_reco::dislikes::Kind as HiddenKind;
+use aura_reco::soft_like_log::Source as SoftLikeSource;
+
+use crate::request::session;
+use crate::search_memory;
+use crate::state::likes::{HiddenItem, LessOf};
 use crate::state::{
     is_local_playlist, AppState, LOCAL_PLAYLIST_PREFIX, ON_REPEAT_ID, ON_REPEAT_LIMIT,
     ON_REPEAT_WINDOW_SECS,
 };
+use crate::suggestion_memory;
+use crate::taste::HiddenName;
 
 type St<'a> = State<'a, Arc<AppState>>;
+type Lic<'a> = State<'a, Arc<crate::license::License>>;
+
+// --- license (license.rs) -------------------------------------------------------------------
+
+/// The license as last decided, without asking the server.
+#[tauri::command]
+pub fn license_status(license: Lic<'_>) -> crate::license::Snapshot {
+    license.snapshot()
+}
+
+/// Ask the server now ("Retry", "I already paid").
+#[tauri::command]
+pub async fn license_check(license: Lic<'_>) -> Result<crate::license::Snapshot, String> {
+    Ok(license.check().await)
+}
+
+/// `false` when the server could not be reached.
+#[tauri::command]
+pub async fn license_start_demo(license: Lic<'_>) -> Result<bool, String> {
+    Ok(license.start_demo().await)
+}
+
+/// An empty `key` retries the one a phone sent or the one stored, with this email.
+#[tauri::command]
+pub async fn license_activate(
+    license: Lic<'_>,
+    key: String,
+    email: String,
+) -> Result<license::backend::Status, String> {
+    Ok(license.activate(&key, &email).await)
+}
+
+/// The license key on the clipboard, for coming back from the checkout with the key copied from the
+/// receipt. Anything else that is there never leaves this function.
+#[tauri::command]
+pub async fn license_copied_key(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    let text = app.clipboard().read_text().ok()?;
+    license::logic::license_key(&text).map(str::to_owned)
+}
+
+/// A new code for the phone to scan. What happens to it arrives as `license-link` events.
+#[tauri::command]
+pub async fn license_link_start(license: Lic<'_>) -> Result<crate::license::LinkCode, String> {
+    license.start_link().ok_or_else(|| "qr".into())
+}
+
+#[tauri::command]
+pub fn license_link_stop(license: Lic<'_>) {
+    license.stop_link();
+}
 
 /// `record_history`: true only for a query the user submitted. A typeahead preview passes false and
 /// goes out unauthenticated, so half-typed prefixes never reach the account's search history (#203).
@@ -30,7 +89,7 @@ pub async fn search(
     let client = state.clients.get(innertube::METADATA_CLIENT).ok_or("metadata client missing")?;
     let result =
         state.it.search_songs(client, &query, record_history).await.map_err(|e| e.to_string())?;
-    Ok(result.items)
+    Ok(search_memory::songs(&state.db, &query, result.items))
 }
 
 /// Search video uploads only: the Videos shelf and its "Show more" page (#209, #266). Never
@@ -59,14 +118,19 @@ pub async fn search_all(
     record_history: bool,
 ) -> Result<SearchResults, String> {
     let client = metadata_client(&state)?;
-    state.it.search_all(client, &query, record_history).await.map_err(|e| e.to_string())
+    let found = state.it.search_all(client, &query, record_history).await;
+    Ok(search_memory::results(&state.db, &query, found.map_err(|e| e.to_string())?))
 }
 
-/// Typeahead completions + a few matching rows, signed in (see `InnerTube::search_suggestions`).
+/// Typeahead completions + a few matching rows (see `lookup::while_typing`).
 #[tauri::command]
 pub async fn search_suggestions(state: St<'_>, query: String) -> Result<SearchSuggestions, String> {
     let client = metadata_client(&state)?;
-    state.it.search_suggestions(client, &query).await.map_err(|e| e.to_string())
+    let found = crate::lookup::while_typing(&state.it, client, &state.db, &query).await;
+    if let Err(e) = &found {
+        tracing::warn!(error = %e, "no search suggestions");
+    }
+    Ok(search_memory::suggestions(&state.db, &query, found.map_err(|e| e.to_string())?))
 }
 
 /// Filtered "Show more" search for one category (albums / artists / playlists).
@@ -92,6 +156,7 @@ pub async fn play(state: St<'_>, item: SongItem) -> Result<(), String> {
 #[tauri::command]
 pub async fn play_index(state: St<'_>, index: usize, start: Option<f64>) -> Result<(), String> {
     let state = state.inner().clone();
+    crate::devicesync::note_user_start();
     state.play_index_at(index, start).await;
     Ok(())
 }
@@ -172,6 +237,7 @@ pub async fn prev_track(state: St<'_>) -> Result<(), String> {
 /// point of the line, so it doesn't rewind first.
 #[tauri::command]
 pub async fn back_to_previous(state: St<'_>) -> Result<(), String> {
+    crate::devicesync::note_user_start();
     state.inner().clone().restore_prev_context().await;
     Ok(())
 }
@@ -210,7 +276,13 @@ pub async fn seek(state: St<'_>, position: f64) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn set_volume(state: St<'_>, volume: i64) -> Result<(), String> {
+    use crate::devicesync::{redirect, Order};
+    if redirect(Order::Volume { level: volume * 10 }) {
+        return Ok(());
+    }
+    let before = state.player.volume();
     state.player.set_volume(volume).map_err(|e| e.to_string())?;
+    state.note_volume(before, volume).await;
     if volume > 0 {
         crate::hotkeys::LAST_NONZERO_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
     }
@@ -228,23 +300,6 @@ pub async fn playback_clock(state: St<'_>) -> Result<Option<serde_json::Value>, 
     Ok(state.playback_clock())
 }
 
-/// The outputs the player can use, `auto` (the system default) first.
-#[tauri::command]
-pub fn audio_devices(state: St<'_>) -> Vec<player::AudioDevice> {
-    state.player.audio_devices()
-}
-
-/// The DSP (`player::dsp`): what plays now, and saved for the next launch.
-#[tauri::command]
-pub fn get_dsp(state: St<'_>) -> player::DspSettings {
-    state.dsp()
-}
-
-#[tauri::command]
-pub async fn set_dsp(state: St<'_>, dsp: player::DspSettings) -> Result<(), String> {
-    state.set_dsp(dsp).await
-}
-
 /// Session-only tempo (0.5–2.0), pitch (−12..=12 semitones), and reverb controls.
 #[tauri::command]
 pub async fn set_playback_params(
@@ -253,7 +308,9 @@ pub async fn set_playback_params(
     semitones: i32,
     reverb: player::Reverb,
 ) -> Result<(), String> {
-    state.set_playback_params(speed, semitones, reverb).await
+    state.set_playback_params(speed, semitones, reverb).await?;
+    state.remember_podcast_speed(speed).await;
+    Ok(())
 }
 
 /// Vocal reduction. Session-only on purpose, never persisted, resets on restart like tempo/pitch.
@@ -296,9 +353,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-const UI_SETTINGS: [&str; 34] = [
-    "dsp_profiles",
-    "audio_device",
+pub(crate) const UI_SETTINGS: [&str; 42] = [
     "volume",
     "proxy",
     "quality",
@@ -312,15 +367,20 @@ const UI_SETTINGS: [&str; 34] = [
     "autostart",
     "start_minimized",
     "autoplay",
+    "queue_focus",
     "hide_videos",
     "prevent_duplicates",
     "auto_pause_other_audio",
     "update_banner",
     "update_channel",
+    "seen_version",
     "lyrics_providers",
     "lyrics_prefer_words",
     "music_videos",
     "videos_first",
+    crate::state::QUALITY_SETTING,
+    "sponsorblock",
+    "animated_covers",
     "ambient_light",
     "sticky_shuffle",
     "shuffle_whole_queue",
@@ -330,7 +390,12 @@ const UI_SETTINGS: [&str; 34] = [
     "lastfm_config",
     "crossfade",
     "crossfade_secs",
+    crate::state::DJ_SETTING,
     "locale",
+    "radar_notifications",
+    crate::downloads::FOLDER_SETTING,
+    crate::downloads::SUBFOLDERS_SETTING,
+    crate::downloads::ON_LIKE_SETTING,
 ];
 
 /// Resolve the music video for `video_id` and hand back a `auravideo://` URL the player view
@@ -343,17 +408,22 @@ pub async fn video_stream(
     video_id: String,
     max_height: i32,
 ) -> Result<Option<String>, String> {
-    if crate::local::is_local_song(&video_id) {
-        return Ok(None);
-    }
     // Already resolved and still live: the loopback URL is a pure function of the videoId, so
     // there is nothing left to do. Re-resolving costs up to two `/player` round trips, and the
     // player view pays them on every reopen otherwise.
     if state.video_url(&video_id).is_some() {
         return Ok(crate::videoproxy::url_for(&video_id));
     }
-    // The webview picks the height from its own box, so clamp it here rather than trusting it.
-    let max_height = max_height.clamp(144, 1080);
+    // Nothing to ask YouTube for. An episode has the picture its feed named, or none.
+    if crate::local::off_youtube(&video_id) {
+        return Ok(None);
+    }
+    // The webview picks the height from its own box, so clamp it here rather than trusting it. The
+    // quality the user picked goes before it.
+    let max_height = match state.chosen_picture() {
+        0 => max_height.clamp(144, 1080),
+        chosen => chosen,
+    };
     match state.orchestrator.resolve_video(&video_id, max_height, &state.disabled_clients()).await {
         Some(url) => {
             state.put_video_url(&video_id, url);
@@ -361,6 +431,91 @@ pub async fn video_stream(
         }
         None => Ok(None),
     }
+}
+
+/// What the user keeps of podcasts: saved shows, how far each episode was heard, and the country
+/// picked for the charts (`null` until one is).
+#[derive(serde::Serialize)]
+pub struct PodcastState {
+    pinned: Vec<crate::podcast::Show>,
+    progress: Vec<crate::podcast::Progress>,
+    region: Option<String>,
+}
+
+#[tauri::command]
+pub async fn podcast_state(state: St<'_>) -> Result<PodcastState, String> {
+    Ok(PodcastState {
+        pinned: crate::podcast::pinned(&state.db),
+        progress: crate::podcast::progress(&state.db),
+        region: crate::podcast::region(&state.db),
+    })
+}
+
+#[tauri::command]
+pub async fn podcast_search(query: String) -> Result<Vec<crate::podcast::Show>, String> {
+    crate::podcast::search(&query).await
+}
+
+/// The most played shows of an Apple genre in a two-letter country.
+#[tauri::command]
+pub async fn podcast_top(genre: u32, country: String) -> Result<Vec<crate::podcast::Show>, String> {
+    crate::podcast::top(genre, &country).await
+}
+
+#[tauri::command]
+pub async fn podcast_episodes(show: crate::podcast::Show) -> Result<crate::podcast::Feed, String> {
+    crate::podcast::episodes(show).await
+}
+
+/// A cover the webview failed to load (coverrescue.ts), as raw bytes.
+#[tauri::command]
+pub async fn fetch_cover(url: String) -> Result<tauri::ipc::Response, String> {
+    crate::podcast::cover(&url).await.map(tauri::ipc::Response::new)
+}
+
+/// Save a show, or take it out. Answers with the saved shows.
+#[tauri::command]
+pub async fn podcast_toggle_pin(
+    state: St<'_>,
+    show: crate::podcast::Show,
+) -> Result<Vec<crate::podcast::Show>, String> {
+    let pinned = crate::podcast::toggle_pin(&state.db, show);
+    let _ = state.app.emit("podcasts-changed", ());
+    Ok(pinned)
+}
+
+#[tauri::command]
+pub async fn podcast_set_region(state: St<'_>, code: String) -> Result<(), String> {
+    crate::podcast::set_region(&state.db, &code);
+    Ok(())
+}
+
+/// Play a show from `episodes[index]`, where that one was left, and on through the rest.
+#[tauri::command]
+pub async fn podcast_play(
+    state: St<'_>,
+    show: crate::podcast::Show,
+    episodes: Vec<crate::podcast::Episode>,
+    index: usize,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    let picked = episodes.get(index).ok_or("no such episode")?.id.clone();
+    let songs = crate::podcast::to_songs(&state.db, &show, &episodes);
+    let index = songs.iter().position(|s| s.video_id == picked).ok_or("no such episode")?;
+    let source = format!("{}{}", crate::podcast::SHOW_PREFIX, show.feed_url);
+    let resume = crate::podcast::resume_at(&state.db, &picked);
+    state.set_start(&picked, resume);
+    state.play_tracks(songs, Some(index), Some(source), Some(show.title), false, None).await;
+    Ok(())
+}
+
+/// Pick up an episode from the history, without asking its feed again.
+#[tauri::command]
+pub async fn podcast_resume(state: St<'_>, url: String) -> Result<(), String> {
+    let state = state.inner().clone();
+    let song = crate::podcast::to_song(&state.db, &url).ok_or("no such episode")?;
+    state.play_song(song).await;
+    Ok(())
 }
 
 /// The glow around the music video, where mpv draws the picture (Linux): the newest small frame
@@ -421,6 +576,15 @@ pub async fn forget_video_stream(state: St<'_>, video_id: String) -> Result<(), 
     state.forget_video_url(&video_id);
     state.orchestrator.mark_video_failed(&video_id);
     Ok(())
+}
+
+/// The qualities the music video playing can be watched in, and the one picked for all of them.
+#[tauri::command]
+pub async fn video_qualities(
+    state: St<'_>,
+    video_id: String,
+) -> Result<crate::state::Qualities, String> {
+    Ok(state.picture_qualities(&video_id))
 }
 
 /// Who draws the window frame, as the SPA needs to know it (issue #65). Read-only, derived: the
@@ -501,6 +665,9 @@ pub async fn set_setting(
     if key == "music_videos" && value == "true" {
         state.inner().attach_current_video().await;
     }
+    if key == crate::state::QUALITY_SETTING {
+        state.inner().picture_quality_picked().await;
+    }
     // And the rest of the queue moves to the version the settings now pick.
     if key == "music_videos" || key == "videos_first" {
         state.inner().apply_version_preference().await;
@@ -513,6 +680,10 @@ pub async fn set_setting(
     if key == "auto_pause_other_audio" {
         state.inner().set_auto_pause_enabled(value == "true");
     }
+    // Acts on the video already playing.
+    if key == "sponsorblock" {
+        state.sponsorblock.set_enabled(value == "true");
+    }
     // The Scrobbling tab's settings, read whole each time: the two switches from #231 keep rows of
     // their own, and the scrobbler wants all of it in one message.
     if matches!(key.as_str(), "lastfm_config" | "lastfm_primary_artist" | "lastfm_primary_strict") {
@@ -520,11 +691,6 @@ pub async fn set_setting(
     }
     // Retune the track that's playing. Unlike crossfade below, this one has to apply to what the
     // user is hearing right now: the switch exists so they can A/B the same loud section (#298).
-    if key == "audio_device" {
-        if let Err(e) = state.player.set_audio_device(&value) {
-            tracing::warn!(error = %e, "output device not applied");
-        }
-    }
     if key == "normalize_volume" {
         state.reapply_gain().await;
     }
@@ -539,6 +705,10 @@ pub async fn set_setting(
     if key == "crossfade" || key == "crossfade_secs" {
         state.apply_crossfade().await;
     }
+    if key == crate::state::DJ_SETTING {
+        state.inner().apply_dj();
+        state.apply_crossfade().await;
+    }
     // The language YouTube answers in (#274). The SPA writes it whenever the two disagree, which is
     // also how a fresh install's language gets here at all. It drops its own browse cache and
     // remounts the route afterwards, so what is already on screen follows without a restart.
@@ -548,6 +718,9 @@ pub async fn set_setting(
     // Applies to what's fetched from here on: the live queue keeps whatever is already in it.
     if key == "hide_videos" {
         state.it.set_hide_videos(value == "true");
+    }
+    if key == crate::smart_queue::FOCUS_SETTING {
+        state.smart.focus_changed();
     }
     // Cached lyrics outlive the order that produced them, so a reorder would otherwise reach only
     // songs never played. Songs whose source was picked by hand keep it.
@@ -573,11 +746,31 @@ pub async fn get_global_hotkeys(
     Ok(hotkeys.get_config())
 }
 
+/// What a desktop key binding runs for `--hotkey`, on Wayland only.
+#[derive(serde::Serialize)]
+pub struct HotkeyCommand {
+    /// The program to run: the AppImage file itself (its inner binary moves on every launch), else
+    /// this executable. `aura-app` alone is on PATH only for the deb and rpm.
+    program: String,
+    /// Hyprland has no keyboard settings page, so Settings shows the config line to add.
+    hyprland: bool,
+}
+
 /// A Wayland session, where the X11 grab the hotkeys use only fires if the compositor passes keys
 /// on to XWayland (KDE Plasma does, GNOME does not). The GDK backend doesn't matter, the session does.
 #[tauri::command]
-pub fn global_hotkeys_on_wayland() -> bool {
-    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some()
+pub fn global_hotkeys_on_wayland() -> Option<HotkeyCommand> {
+    if !cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return None;
+    }
+    let program = std::env::var("APPIMAGE")
+        .ok()
+        .or_else(|| std::env::current_exe().ok().map(|p| p.display().to_string()))
+        .unwrap_or_else(|| "aura-app".into());
+    // Pasted into a shell command line, so a path with a space needs its quotes.
+    let program = if program.contains(' ') { format!("'{program}'") } else { program };
+    let hyprland = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some();
+    Some(HotkeyCommand { program, hyprland })
 }
 
 #[tauri::command]
@@ -601,8 +794,12 @@ pub async fn reset_global_hotkeys(
     hotkeys: State<'_, Arc<crate::hotkeys::HotkeysManager>>,
 ) -> Result<crate::hotkeys::HotkeyRegisterResult, String> {
     // Resets the bindings only: the default has hotkeys off, and the button is on the enabled page.
+    let prev = hotkeys.get_config();
     let default_config = crate::hotkeys::HotkeysConfig {
-        enabled: hotkeys.get_config().enabled,
+        enabled: prev.enabled,
+        target_playlist_id: prev.target_playlist_id,
+        target_playlist_name: prev.target_playlist_name,
+        notify_playlist_toggle: prev.notify_playlist_toggle,
         ..Default::default()
     };
     let result = hotkeys.apply_config(&app, default_config);
@@ -776,7 +973,9 @@ fn tally_data_dir(dir: &std::path::Path) -> StorageUsage {
             // Also a quarantined `aura.corrupt-<stamp>.sqlite`.
             n if n.starts_with("aura.") && n.contains("sqlite") => &mut u.library,
             n if n.starts_with("aura.") => &mut u.other,
-            "cipher_cache" | "covers" | "app-icon.png" => &mut u.other,
+            "cipher_cache" | "covers" | "app-icon.png" | "lyric-drafts" | "guest" | "accounts" => {
+                &mut u.other
+            }
             _ => &mut u.web,
         };
         *slot += disk_size(&entry.path());
@@ -856,6 +1055,7 @@ pub async fn switch_google_account(state: St<'_>, id: String) -> Result<serde_js
 #[tauri::command]
 pub async fn remove_google_account(state: St<'_>, id: String) -> Result<(), String> {
     state.remove_google_account(&id).await;
+    crate::session::forget_google(&state.app, &id).await;
     Ok(())
 }
 
@@ -865,6 +1065,7 @@ pub async fn remove_google_account(state: St<'_>, id: String) -> Result<(), Stri
 /// already holds a Google session.
 #[tauri::command]
 pub async fn login_webview(state: St<'_>, add_account: Option<bool>) -> Result<(), String> {
+    crate::guest::refuse()?;
     let state = state.inner().clone();
     let app = state.app.clone();
     crate::session::open_login(app, state, add_account.unwrap_or(false));
@@ -912,7 +1113,23 @@ pub async fn set_mini_compact(app: tauri::AppHandle, compact: bool) -> Result<()
 /// The arguments this process was launched with, handed over once (#348). See `LAUNCH_ARGS`.
 #[tauri::command]
 pub fn take_launch_args() -> Vec<String> {
-    std::mem::take(&mut *crate::LAUNCH_ARGS.lock().unwrap())
+    crate::LAUNCH_ARGS.lock().unwrap().take().unwrap_or_default()
+}
+
+/// Play the music files among what Aura was opened with (open_files.rs). False when there are none
+/// and the arguments are something else, such as a link.
+#[tauri::command]
+pub fn open_files(state: St<'_>, args: Vec<String>) -> bool {
+    crate::open_files::open(state.inner().clone(), &args)
+}
+
+/// The last time a window's web process died or hung and the page was reloaded (#807), handed
+/// over once so the main window can say so. Always `None` off Linux.
+#[tauri::command]
+pub fn take_web_recovery(
+    slot: State<'_, crate::webhealth::RecoverySlot>,
+) -> Option<crate::webhealth::WebRecovery> {
+    slot.take()
 }
 
 #[tauri::command]
@@ -930,7 +1147,7 @@ pub async fn show_main(state: St<'_>, window: tauri::WebviewWindow) -> Result<bo
 
 // --- browse / library (context/08) ---------------------------------------------------------
 
-fn metadata_client(state: &Arc<AppState>) -> Result<&innertube::YouTubeClient, String> {
+pub(crate) fn metadata_client(state: &Arc<AppState>) -> Result<&innertube::YouTubeClient, String> {
     state.clients.get(innertube::METADATA_CLIENT).ok_or_else(|| "metadata client missing".into())
 }
 
@@ -1010,303 +1227,6 @@ pub async fn network_reachable() -> bool {
     crate::http::network_reachable().await
 }
 
-/// Why a comments command failed, as a stable word the UI words itself. Details go to the debug log.
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CommentsError {
-    /// The comments belong to a session that is gone (another account, signed out, or a token
-    /// from before the last reload): reload them.
-    AccountChanged,
-    /// Another action on the same comment is still running.
-    Busy,
-    /// YouTube answered and did not accept it.
-    Rejected,
-    /// YouTube answered 404: the comment no longer exists.
-    Gone,
-    /// A post or reply that may have gone through (`Error::WriteUncertain`).
-    Uncertain,
-    /// Anything else: network, refusals, an unreadable answer, an action not on offer.
-    Failed,
-}
-
-impl CommentsError {
-    /// Classify an innertube error, logging it (its text holds no token or account data).
-    fn of(e: &innertube::Error) -> Self {
-        tracing::debug!(error = %e, "comments command failed");
-        match e {
-            innertube::Error::AccountChanged => CommentsError::AccountChanged,
-            innertube::Error::ActionRejected => CommentsError::Rejected,
-            innertube::Error::WriteUncertain => CommentsError::Uncertain,
-            _ => CommentsError::Failed,
-        }
-    }
-
-    /// [`Self::of`] for a request about one comment, where a 404 means it is gone. `kind` names
-    /// the request in the log.
-    fn of_comment(e: &innertube::Error, kind: &'static str) -> Self {
-        if e.is_not_found() {
-            tracing::debug!(kind, "comment request: the comment no longer exists (404)");
-            CommentsError::Gone
-        } else {
-            tracing::debug!(kind, "comment request failed");
-            Self::of(e)
-        }
-    }
-}
-
-impl From<String> for CommentsError {
-    /// The helpers shared with the other commands report plain strings; here that is a failure.
-    fn from(e: String) -> Self {
-        tracing::debug!(error = %e, "comments command failed");
-        CommentsError::Failed
-    }
-}
-
-impl From<ActionError> for CommentsError {
-    fn from(e: ActionError) -> Self {
-        match e {
-            ActionError::Unknown => CommentsError::AccountChanged,
-            ActionError::Busy => CommentsError::Busy,
-            ActionError::Unavailable => CommentsError::Failed,
-        }
-    }
-}
-
-/// First page of comments for a video (see `InnerTube::comments`). Starts a new session: every
-/// token on the page is remembered with who it was issued to.
-#[tauri::command]
-pub async fn get_comments(state: St<'_>, video_id: String) -> Result<CommentsPage, CommentsError> {
-    let client = metadata_client(&state)?;
-    let epoch = {
-        let mut session = state.comments.lock().unwrap();
-        session.start(&video_id);
-        session.epoch()
-    };
-    let before = state.it.comments_identity();
-    let page = state.it.comments(client, &video_id).await.map_err(|e| CommentsError::of(&e))?;
-    let provenance = if page.read_as_account {
-        // If the account changed during the read, the page belongs to nobody signed in now.
-        match (before, state.it.comments_identity()) {
-            (Some(was), Some(is)) if was == is => Provenance::Account(is),
-            _ => return Err(CommentsError::AccountChanged),
-        }
-    } else {
-        Provenance::Anonymous
-    };
-    remember_read(&state, epoch, |s| s.remember_page(&provenance, &page))?;
-    Ok(page)
-}
-
-/// Remember what a read returned, unless the session was cleared while it was in flight (another
-/// track or an auth change): then the answer belongs to comments that are gone, and the UI reloads.
-fn remember_read(
-    state: &AppState,
-    epoch: u64,
-    remember: impl FnOnce(&mut innertube::CommentsSession),
-) -> Result<(), CommentsError> {
-    let mut session = state.comments.lock().unwrap();
-    if session.epoch() != epoch {
-        tracing::debug!("comments read: the session was cleared during it");
-        return Err(CommentsError::AccountChanged);
-    }
-    remember(&mut session);
-    Ok(())
-}
-
-/// How a token goes back: the way it was issued, and an account's only while that account is active.
-fn comments_token_origin(
-    state: &Arc<AppState>,
-    token: &str,
-) -> Result<(Provenance, bool), CommentsError> {
-    let origin = state.comments.lock().unwrap().provenance(token);
-    match origin {
-        None => Err(CommentsError::AccountChanged),
-        Some(Provenance::Anonymous) => Ok((Provenance::Anonymous, false)),
-        Some(Provenance::Account(who)) => {
-            if state.it.comments_identity().as_deref() == Some(who.as_str()) {
-                Ok((Provenance::Account(who), true))
-            } else {
-                Err(CommentsError::AccountChanged)
-            }
-        }
-    }
-}
-
-/// Next page of comments, or the same comments in another order: pagination tokens and the
-/// header's sort tokens both load through here.
-#[tauri::command]
-pub async fn get_comments_more(
-    state: St<'_>,
-    token: String,
-) -> Result<CommentsPage, CommentsError> {
-    let client = metadata_client(&state)?;
-    let epoch = state.comments.lock().unwrap().epoch();
-    let (provenance, as_account) = comments_token_origin(&state, &token)?;
-    let page = state
-        .it
-        .comments_continuation(client, &token, as_account)
-        .await
-        .map_err(|e| CommentsError::of(&e))?;
-    remember_read(&state, epoch, |s| s.remember_page(&provenance, &page))?;
-    Ok(page)
-}
-
-/// A page of one thread's replies, with the token for the next page when there is one.
-#[tauri::command]
-pub async fn get_comment_replies(
-    state: St<'_>,
-    token: String,
-) -> Result<CommentReplies, CommentsError> {
-    let client = metadata_client(&state)?;
-    let epoch = state.comments.lock().unwrap().epoch();
-    let (provenance, as_account) = comments_token_origin(&state, &token)?;
-    let replies = state
-        .it
-        .comment_replies(client, &token, as_account)
-        .await
-        .map_err(|e| CommentsError::of(&e))?;
-    remember_read(&state, epoch, |s| s.remember_replies(&provenance, &replies))?;
-    Ok(replies)
-}
-
-/// A comment after an accepted action. No counts: the UI swaps the two it already has.
-#[derive(serde::Serialize)]
-pub struct CommentActionOutcome {
-    pub vote: VoteState,
-    /// What the comment offers next, which may be nothing.
-    pub actions: Vec<CommentAction>,
-}
-
-/// Like, unlike, dislike or undislike one comment. The token is looked up here under the active
-/// account, and only if the comment offers that action.
-#[tauri::command]
-pub async fn comment_action(
-    state: St<'_>,
-    comment_id: String,
-    action: CommentAction,
-) -> Result<CommentActionOutcome, CommentsError> {
-    // Nobody signed in (any more) is the same as a changed account: reload the comments.
-    let client = require_login(&state).map_err(|_| CommentsError::AccountChanged)?;
-    let identity = state.it.comments_identity().ok_or(CommentsError::AccountChanged)?;
-    let ticket = state.comments.lock().unwrap().begin_action(&identity, &comment_id, action)?;
-    let sent = state.it.comment_action(client, ticket.token(), action.name()).await;
-    // Under the identity it was sent as, whoever is active now.
-    let accepted = sent.is_ok().then_some(ticket.resulting_vote);
-    let after = state.comments.lock().unwrap().finish_action(&identity, &comment_id, accepted);
-    if sent.as_ref().err().is_some_and(innertube::Error::is_not_found) {
-        // The comment is gone: nothing may be sent for it again.
-        state.comments.lock().unwrap().forget(&identity, &comment_id);
-    }
-    sent.map_err(|e| CommentsError::of_comment(&e, action.name()))?;
-    Ok(CommentActionOutcome {
-        vote: ticket.resulting_vote,
-        actions: after.map(|(_, actions)| actions).unwrap_or_default(),
-    })
-}
-
-// --- writing comments: replay the command the active account's read issued (see
-// `innertube::WriteCommand`); the UI sends only the comment id and the text. ---------------
-
-/// The text of a comment about to be sent: trimmed, and not empty.
-fn comment_text(text: &str) -> Result<&str, CommentsError> {
-    let text = text.trim();
-    if text.is_empty() {
-        Err(CommentsError::Failed)
-    } else {
-        Ok(text)
-    }
-}
-
-/// Reply, edit or delete one comment. The answer is returned for a reply to be looked at.
-async fn write_on_comment(
-    state: &Arc<AppState>,
-    comment_id: &str,
-    write: CommentWrite,
-    text: Option<&str>,
-) -> Result<(serde_json::Value, String), CommentsError> {
-    // Nobody signed in (any more) is the same as a changed account: reload the comments.
-    let client = require_login(state).map_err(|_| CommentsError::AccountChanged)?;
-    let identity = state.it.comments_identity().ok_or(CommentsError::AccountChanged)?;
-    let ticket = state.comments.lock().unwrap().begin_write(&identity, comment_id, write)?;
-    let replayable = write != CommentWrite::Reply;
-    let sent = state.it.comment_write(client, ticket.command(), text, replayable).await;
-    // Under the identity it was sent as. A delete that went through, and a 404, forget the comment.
-    let gone = sent.as_ref().err().is_some_and(innertube::Error::is_not_found);
-    state.comments.lock().unwrap().finish_write(
-        &identity,
-        comment_id,
-        gone || (sent.is_ok() && write == CommentWrite::Delete),
-    );
-    let answer = sent.map_err(|e| CommentsError::of_comment(&e, ticket.command().log_kind()))?;
-    Ok((answer, identity))
-}
-
-/// The comment a post or reply put on the page, if its answer carried it: remembered under the
-/// identity that wrote it, so it can be acted on at once.
-fn remember_written(
-    state: &AppState,
-    kind: &'static str,
-    identity: String,
-    answer: &serde_json::Value,
-) -> Option<CommentThread> {
-    let thread = innertube::parse_written_comment(answer);
-    if let Some(thread) = &thread {
-        state.comments.lock().unwrap().remember_thread(&Provenance::Account(identity), thread);
-    }
-    tracing::debug!(kind, found = thread.is_some(), "comment write: the comment in the answer");
-    thread
-}
-
-/// Post a top-level comment on `video_id`, the track whose comments the UI shows. Refused, with
-/// nothing sent, if the composer was read for another track. Returns the comment when the answer
-/// carried it.
-#[tauri::command]
-pub async fn comment_create(
-    state: St<'_>,
-    video_id: String,
-    text: String,
-) -> Result<Option<CommentThread>, CommentsError> {
-    let text = comment_text(&text)?;
-    let client = require_login(&state).map_err(|_| CommentsError::AccountChanged)?;
-    let identity = state.it.comments_identity().ok_or(CommentsError::AccountChanged)?;
-    let ticket = state.comments.lock().unwrap().begin_create(&identity, &video_id)?;
-    let sent = state.it.comment_write(client, ticket.command(), Some(text), false).await;
-    state.comments.lock().unwrap().finish_create(&identity);
-    let answer = sent.map_err(|e| CommentsError::of(&e))?;
-    Ok(remember_written(&state, "create", identity, &answer))
-}
-
-/// Reply to a comment. Returns the reply when the answer carried it.
-#[tauri::command]
-pub async fn comment_reply(
-    state: St<'_>,
-    comment_id: String,
-    text: String,
-) -> Result<Option<Comment>, CommentsError> {
-    let text = comment_text(&text)?;
-    let (answer, identity) =
-        write_on_comment(&state, &comment_id, CommentWrite::Reply, Some(text)).await?;
-    Ok(remember_written(&state, "reply", identity, &answer).map(|t| t.comment))
-}
-
-/// Replace the text of one of the viewer's own comments.
-#[tauri::command]
-pub async fn comment_edit(
-    state: St<'_>,
-    comment_id: String,
-    text: String,
-) -> Result<(), CommentsError> {
-    write_on_comment(&state, &comment_id, CommentWrite::Edit, Some(comment_text(&text)?)).await?;
-    Ok(())
-}
-
-/// Delete one of the viewer's own comments.
-#[tauri::command]
-pub async fn comment_delete(state: St<'_>, comment_id: String) -> Result<(), CommentsError> {
-    write_on_comment(&state, &comment_id, CommentWrite::Delete, None).await?;
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn get_library(state: St<'_>) -> Result<Vec<BrowseItem>, String> {
     let client = metadata_client(&state)?;
@@ -1339,10 +1259,27 @@ pub async fn get_library(state: St<'_>) -> Result<Vec<BrowseItem>, String> {
             },
         );
     }
+    // Likes made signed out live here; with an account, YouTube lists its own Liked Music.
+    let likes = if state.it.is_logged_in() { Vec::new() } else { crate::taste::likes(&state.db) };
+    if let Some(last) = likes.first() {
+        items.push(BrowseItem {
+            kind: "playlist",
+            id: LIKED_MUSIC_ID.into(),
+            title: LIKED_MUSIC.into(),
+            subtitle: Some(format!("{} songs", likes.len())),
+            thumbnail: last.song.thumbnail.clone(),
+            duration: None,
+            album_id: None,
+            artist_runs: Vec::new(),
+            play_count: None,
+            is_video: false,
+            is_upload: false,
+            explicit: false,
+        });
+    }
     // The playlists on this machine next, signed in or not: they belong to no account.
     let at = usize::from(items.first().is_some_and(|i| i.id == ON_REPEAT_ID));
-    let local: Vec<BrowseItem> =
-        state.db.local_playlists().iter().map(|p| local_playlist_card(&state, p)).collect();
+    let local = local_playlist_cards(&state);
     items.splice(at..at, local);
     // A card has nowhere to put two images, so a custom cover simply is the artwork here.
     for item in &mut items {
@@ -1410,6 +1347,7 @@ pub async fn get_library_subscriptions(state: St<'_>) -> Result<Vec<BrowseItem>,
 /// already has the list in, which is what a fresh visit wants (it matches YouTube Music).
 #[tauri::command]
 pub async fn get_playlist(
+    app: tauri::AppHandle,
     state: St<'_>,
     id: String,
     sort: Option<PlaylistSort>,
@@ -1428,6 +1366,7 @@ pub async fn get_playlist(
             continuation: None,
             owned: false, // nothing to rename or delete; it rebuilds itself from what you play
             collaborative: false,
+            contributor: false,
             sort_menu: None, // built from local history, so YouTube has no order to give
             suggestions: None,
         });
@@ -1435,11 +1374,47 @@ pub async fn get_playlist(
     if is_local_playlist(&id) {
         return local_playlist_page(&state, &id);
     }
+    // Apple Music's or Spotify's list of an artist (discography.rs).
+    if id.starts_with(::discography::lists::PREFIX) {
+        return crate::discography::playlist_page(&app, &state, &id).await;
+    }
+    if id == LIKED_MUSIC_ID && !state.it.is_logged_in() {
+        let items: Vec<SongItem> =
+            crate::taste::likes(&state.db).into_iter().map(|l| l.song).collect();
+        return Ok(PlaylistPage {
+            title: Some(LIKED_MUSIC.into()),
+            subtitle: Some(format!("{} songs", items.len())),
+            thumbnail: items.first().and_then(|s| s.thumbnail.clone()),
+            description: None,
+            privacy: None,
+            cover: None,
+            items,
+            continuation: None,
+            owned: false,
+            collaborative: false,
+            contributor: false,
+            sort_menu: None,
+            suggestions: None,
+        });
+    }
     let client = metadata_client(&state)?;
     let sort = sort.map(|s| (s, desc.unwrap_or(false)));
-    let mut page = state.it.playlist(client, &id, sort).await.map_err(|e| e.to_string())?;
+    let mut page = match state.it.playlist(client, &id, sort).await {
+        Ok(page) => page,
+        // No connection: what is downloaded of it.
+        Err(e) => {
+            return crate::download_shelves::playlist_page(&state.db, &id)
+                .ok_or_else(|| e.to_string())
+        }
+    };
     // Alongside YouTube's own thumbnail, not over it: the dialog offers to drop the custom one.
     page.cover = custom_cover(&state, &id);
+    // YouTube's header only calls a playlist collaborative once someone has joined it, so one
+    // opened from here reads closed until then. Read only: a private playlist can't take collaborators, so the
+    // mark doesn't count there, and only the commands that change it ever write it.
+    if !page.collaborative && page.privacy.as_deref() != Some("PRIVATE") {
+        page.collaborative = state.db.get_setting(&collab_key(&id)).is_some();
+    }
     Ok(page)
 }
 
@@ -1465,26 +1440,110 @@ pub fn play_counts(state: St<'_>) -> std::collections::HashMap<String, i64> {
     state.db.play_counts(0).into_iter().collect()
 }
 
-/// The stats page (#396): everything heard since `since` (unix secs, 0 for all time). The page
-/// picks the window, because the calendar it is drawn against is the webview's.
+/// The stats page (#396): everything heard since `since` (unix secs, 0 for all time), up to `until`
+/// or now. The page picks the window, because the calendar it is drawn against is the webview's.
+/// The Recap passes `until`, since in January it looks back at a year that has ended, and asks for
+/// more top songs (`top`, at most 100) to save as a playlist.
 #[tauri::command]
-pub fn listening_stats(state: St<'_>, since: i64) -> crate::stats::Stats {
-    let now = now_secs();
+pub fn listening_stats(
+    state: St<'_>,
+    since: i64,
+    until: Option<i64>,
+    top: Option<usize>,
+) -> crate::stats::Stats {
+    let now = until.map_or(now_secs(), |u| u.clamp(0, now_secs()));
     let since = since.clamp(0, now);
     let raw = state.db.listening(since, now);
     let all_time = !matches!(raw.first_at, Some(first) if since > first);
-    let mut stats = crate::stats::shape(raw, all_time);
+    let top = top.unwrap_or(crate::stats::TOP_SONGS).min(100);
+    let mut stats = crate::stats::shape(raw, all_time, top);
     for t in &mut stats.top_songs {
         t.song = shed_queue_context(std::mem::take(&mut t.song));
     }
+    if let Some(f) = &mut stats.first_song {
+        f.song = shed_queue_context(std::mem::take(&mut f.song));
+    }
     stats
+}
+
+/// "Your year in Aura" and "Your month": what was heard from `since` up to `until`, and how much
+/// in the stretch it is compared with. The page picks both, like the stats page's window.
+#[tauri::command]
+pub async fn wrapped(
+    state: St<'_>,
+    since: i64,
+    until: i64,
+    before: (i64, i64),
+) -> Result<crate::wrapped::Recap, String> {
+    let state = state.inner().clone();
+    let mut recap =
+        blocking(move || crate::wrapped::recap(&state.db, since, until, before)).await?;
+    for t in &mut recap.top_songs {
+        t.song = shed_queue_context(std::mem::take(&mut t.song));
+    }
+    Ok(recap)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Heard {
+    /// Unix seconds.
+    played_at: i64,
+    song: SongItem,
+}
+
+/// What was played on this machine, newest first: a history that needs no account, and that knows
+/// the local files, which YouTube's own never sees.
+#[tauri::command]
+pub fn listen_log(state: St<'_>) -> Vec<Heard> {
+    const PLAYS: usize = 2_000;
+    let rows = state.db.listen_log(PLAYS).into_iter();
+    rows.filter_map(|(played_at, json)| {
+        let song = shed_queue_context(serde_json::from_str(&json).ok()?);
+        Some(Heard { played_at, song })
+    })
+    .collect()
+}
+
+/// The Recap's listening clock: the three songs played most in `[since, until)` at a local hour
+/// from `from` up to `to` (round past midnight when `from` is the larger).
+#[tauri::command]
+pub fn recap_hour_songs(
+    state: St<'_>,
+    since: i64,
+    until: i64,
+    from: i64,
+    to: i64,
+) -> Vec<crate::stats::TopSong> {
+    let rows = state.db.hour_songs(since, until.min(now_secs()), from, to);
+    let mut songs = crate::stats::hour_songs(rows, 3);
+    for t in &mut songs {
+        t.song = shed_queue_context(std::mem::take(&mut t.song));
+    }
+    songs
+}
+
+/// The Recap's day-by-day grid for its song of the year: plays of `video_id` per local day in
+/// `[since, until)`.
+#[tauri::command]
+pub fn recap_song_days(
+    state: St<'_>,
+    video_id: String,
+    since: i64,
+    until: i64,
+) -> Vec<(String, i64)> {
+    state.db.song_days(&video_id, since, until.min(now_secs()))
 }
 
 /// Home's Familiar Artists and the community shelf's seed (#497): the `limit` most played artists
 /// of all time, on the stats page's counts.
 #[tauri::command]
 pub fn top_artists(state: St<'_>, limit: usize) -> Vec<crate::stats::TopArtist> {
-    crate::stats::top_artists(state.db.listened_songs(0, now_secs()), limit)
+    let hidden = crate::blocked::block_list(&state.db);
+    let mut top = crate::stats::top_artists(state.db.listened_songs(0, now_secs()), usize::MAX);
+    top.retain(|a| !hidden.blocks_artist(a.id.as_deref(), &a.name));
+    top.truncate(limit);
+    top
 }
 
 /// "Clear listening history" on the stats page. On Repeat empties too: it is built from the same
@@ -1512,7 +1571,7 @@ fn on_repeat_songs(state: &Arc<AppState>) -> Vec<SongItem> {
 /// `set_video_id` from whatever playlist it was played from. None of that describes the song, so
 /// On Repeat sheds it: otherwise playing On Repeat drops it into "Next in queue" instead of the
 /// playlist. Strips on read so rows already stored this way are fixed too.
-fn shed_queue_context(s: SongItem) -> SongItem {
+pub(crate) fn shed_queue_context(s: SongItem) -> SongItem {
     SongItem {
         queued: false,
         queued_end: false,
@@ -1542,11 +1601,45 @@ pub async fn get_playlist_more(
     total: Option<usize>,
 ) -> Result<PlaylistContinuation, String> {
     let client = metadata_client(&state)?;
-    match total {
-        Some(total) => state.it.playlist_pages(client, &token, total).await,
-        None => state.it.playlist_continuation(client, &token).await,
+    match total.filter(|_| !token.starts_with(::discography::lists::PREFIX)) {
+        Some(total) => {
+            state.it.playlist_pages(client, &token, total).await.map_err(|e| e.to_string())
+        }
+        None => {
+            crate::discography::continuation(
+                &state,
+                client,
+                &token,
+                ::discography::prepared::Wait::First,
+            )
+            .await
+        }
     }
-    .map_err(|e| e.to_string())
+}
+
+/// Every song of a playlist, all its pages.
+pub(crate) async fn playlist_songs(
+    state: &Arc<AppState>,
+    id: &str,
+) -> Result<Vec<SongItem>, String> {
+    if is_local_playlist(id) {
+        return Ok(local_playlist_page(state, id)?.items);
+    }
+    let client = metadata_client(state)?;
+    // Edits name a playlist by its bare id, pages by `VL` + id.
+    let id = if id.starts_with("VL") { id.to_owned() } else { format!("VL{id}") };
+    let page = state.it.playlist(client, &id, None).await.map_err(|e| e.to_string())?;
+    let (mut items, mut next) = (page.items, page.continuation);
+    while let Some(token) = next {
+        let more = state.it.playlist_continuation(client, &token).await;
+        let more = more.map_err(|e| e.to_string())?;
+        if more.items.is_empty() {
+            break;
+        }
+        items.extend(more.items);
+        next = more.continuation;
+    }
+    Ok(items)
 }
 
 /// A batch of suggestions for a playlist you own (#395). `token` is the page's `suggestions`, the
@@ -1558,27 +1651,43 @@ pub async fn get_playlist_suggestions(
     token: Option<String>,
 ) -> Result<PlaylistSuggestions, String> {
     let client = metadata_client(&state)?;
-    state
-        .it
-        .playlist_suggestions(client, &playlist_id, token.as_deref())
-        .await
-        .map_err(|e| e.to_string())
+    let batch = state.it.playlist_suggestions(client, &playlist_id, token.as_deref()).await;
+    let mut batch = batch.map_err(|e| e.to_string())?;
+    batch.items = suggestion_memory::sorted(&state.db, &playlist_id, batch.items);
+    Ok(batch)
 }
 
 /// An album page. `id` is the album browseId (`MPRE…`).
 #[tauri::command]
-pub async fn get_album(state: St<'_>, id: String) -> Result<AlbumPage, String> {
-    // A local album is built from SQLite, so it opens the same page while offline (local.rs).
-    if let Some(key) = id.strip_prefix(crate::local::ALBUM_PREFIX) {
-        return Ok(crate::local::album_page(&state.db, key));
+pub async fn get_album(
+    app: tauri::AppHandle,
+    state: St<'_>,
+    id: String,
+) -> Result<AlbumPage, String> {
+    // A local album or artist is built from SQLite, so it opens the same page while offline, with
+    // what was learnt of it from the web before. The page then asks for more (`complete_local`).
+    if let Some(page) = crate::local_web::page(&state.db, &id) {
+        return Ok(page);
     }
-    // A local artist rides this route too: same page shape, and none of the artist route's
-    // YouTube furniture applies to files on disk (see `local::artist_page`).
-    if let Some(name) = id.strip_prefix(crate::local::ARTIST_PREFIX) {
-        return Ok(crate::local::artist_page(&state.db, name));
+    // A release YouTube Music has no album for, played from its songs (discography.rs).
+    if id.starts_with(::discography::build::PREFIX) {
+        return crate::discography::album_page(&app, &state, &id).await;
     }
     let client = metadata_client(&state)?;
-    let mut page = state.it.album(client, &id).await.map_err(|e| e.to_string())?;
+    let mut page = match state.it.album(client, &id).await {
+        Ok(page) => page,
+        // No connection: what is downloaded of it.
+        Err(e) => {
+            return crate::download_shelves::album_page(&state.db, &id).ok_or_else(|| e.to_string())
+        }
+    };
+    // No header and no tracks: YouTube took the album down, which it does when it re-releases one
+    // under a new id (#797). The old tracks still play and still link here.
+    if page.title.is_none() && page.items.is_empty() {
+        if let Some(moved) = relocate_album(&state, client, &id).await {
+            page = moved;
+        }
+    }
     // `album()` hands back the album audio for rows YouTube linked to a music video. With music
     // videos on, those rows play the video, as on YouTube Music, with the song a switch away (#442),
     // unless `videos_first` is off: some videos carry intros and extra scenes the song doesn't (#464).
@@ -1589,23 +1698,139 @@ pub async fn get_album(state: St<'_>, id: String) -> Result<AlbumPage, String> {
     Ok(page)
 }
 
+/// Where a taken-down album went, as `settings` remembers it: old browseId → new.
+const ALBUM_MOVED_PREFIX: &str = "album_moved:";
+
+/// The release that replaced album `id`, which YouTube took down (#797). Nothing about the album is
+/// left on YouTube, so the songs heard off it name it: a search for its title and artist finds the
+/// re-release. Their plays move onto its tracks, or the stats would count every song twice and the
+/// album twice, the old half stuck on a page that opens empty. The answer is kept for a playlist
+/// row that still links the old id once its plays are gone. `None` when nothing was heard off it
+/// or no release matches: the empty page stays.
+async fn relocate_album(
+    state: &AppState,
+    client: &innertube::YouTubeClient,
+    id: &str,
+) -> Option<AlbumPage> {
+    let heard: Vec<SongItem> =
+        state.db.album_listens(id).iter().filter_map(|j| serde_json::from_str(j).ok()).collect();
+    let key = format!("{ALBUM_MOVED_PREFIX}{id}");
+    let to = match state.db.get_setting(&key) {
+        Some(to) => to,
+        None => {
+            let first = heard.first()?;
+            let q = format!("{} {}", first.album.as_deref()?, first.artists);
+            let cards = state.it.search_cards(client, q.trim(), "albums").await.ok()?;
+            replacement(id, &heard, &cards)?.id.clone()
+        }
+    };
+    let mut page = state.it.album(client, &to).await.ok().filter(|p| !p.items.is_empty())?;
+    tracing::info!(from = id, to = %to, "album taken down; opening its re-release");
+    state.db.set_setting(&key, &to);
+    state.db.move_listens(&pair_tracks(&heard, &page.items));
+    page.moved_to = Some(to);
+    Some(page)
+}
+
+/// The search card that is `heard`'s album re-released: the same title, credited to an artist those
+/// songs credit, and explicit if they were, since a clean version has the same title and tracks.
+fn replacement<'a>(
+    id: &str,
+    heard: &[SongItem],
+    cards: &'a [BrowseItem],
+) -> Option<&'a BrowseItem> {
+    use crate::import::norm;
+    let title = norm(heard.first()?.album.as_deref()?);
+    let ids: Vec<&str> = heard.iter().filter_map(|s| s.artist_id.as_deref()).collect();
+    let names: Vec<String> = heard
+        .iter()
+        .filter_map(|s| s.artist_names().first().map(|n| norm(n)))
+        .filter(|n| !n.is_empty())
+        .collect();
+    let by = |c: &BrowseItem| {
+        let line = format!(" {} ", norm(c.subtitle.as_deref().unwrap_or_default()));
+        c.artist_runs.iter().any(|r| r.id.as_deref().is_some_and(|i| ids.contains(&i)))
+            || names.iter().any(|n| line.contains(&format!(" {n} ")))
+    };
+    let same: Vec<&BrowseItem> =
+        cards.iter().filter(|c| c.id != id && norm(&c.title) == title && by(c)).collect();
+    let explicit = heard.iter().any(|s| s.explicit);
+    same.iter().find(|c| c.explicit == explicit).or(same.first()).copied()
+}
+
+/// The plays to move, as [`Db::move_listens`] takes them: each song heard off the old album onto the
+/// new album's track of the same title, each track taken once. A music video is left alone (it isn't
+/// part of a release, so it keeps its id), and so is a song the re-release dropped.
+///
+/// [`Db::move_listens`]: crate::db::Db::move_listens
+fn pair_tracks(heard: &[SongItem], tracks: &[SongItem]) -> Vec<(String, String, String)> {
+    use crate::import::norm;
+    let mut free: Vec<&SongItem> = tracks.iter().collect();
+    heard
+        .iter()
+        .filter(|s| !s.is_video)
+        .filter_map(|s| {
+            let t = free.remove(free.iter().position(|t| norm(&t.title) == norm(&s.title))?);
+            if t.video_id == s.video_id {
+                return None;
+            }
+            Some((s.video_id.clone(), t.video_id.clone(), serde_json::to_string(t).ok()?))
+        })
+        .collect()
+}
+
 /// An artist page. `id` is the channel browseId (`UC…`).
 #[tauri::command]
 pub async fn get_artist(state: St<'_>, id: String) -> Result<ArtistPage, String> {
     let client = metadata_client(&state)?;
-    state.it.artist(client, &id).await.map_err(|e| e.to_string())
+    let page = state.it.artist(client, &id).await.map_err(|e| e.to_string())?;
+    crate::discography::remember(&id, &page);
+    Ok(page)
 }
 
-/// The artist page's "Appears on" shelf (#456). `songs_id` is the page's `topSongsId`. Its own
+/// The artist page's popular songs and its "Appears on" shelf (#456). `songs_id` is the page's `topSongsId`. Its own
 /// call so the page paints without waiting on the second browse it costs.
 #[tauri::command]
 pub async fn get_artist_appears_on(
     state: St<'_>,
     id: String,
     songs_id: String,
-) -> Result<Vec<BrowseItem>, String> {
+) -> Result<ArtistSongs, String> {
     let client = metadata_client(&state)?;
-    state.it.artist_appears_on(client, &id, &songs_id).await.map_err(|e| e.to_string())
+    let (appears_on, songs) =
+        state.it.artist_appears_on(client, &id, &songs_id).await.map_err(|e| e.to_string())?;
+    Ok(ArtistSongs { appears_on, songs: crate::discography::popular(&id, songs) })
+}
+
+/// What an artist's own list of songs adds to their page.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistSongs {
+    appears_on: Vec<BrowseItem>,
+    /// Their popular songs, the page's first.
+    songs: Vec<SongItem>,
+}
+
+/// The liked songs of an artist, the most played first.
+#[tauri::command]
+pub async fn artist_liked_songs(
+    state: St<'_>,
+    id: Option<String>,
+    name: String,
+) -> Result<Vec<SongItem>, String> {
+    let state = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let plays: std::collections::HashMap<String, i64> =
+            state.db.play_counts(0).into_iter().collect();
+        let mut songs: Vec<SongItem> = crate::taste::likes_by(&state.db, id.as_deref(), &name)
+            .into_iter()
+            .map(|l| l.song)
+            .collect();
+        songs.sort_by_key(|s| -plays.get(&s.video_id).unwrap_or(&0));
+        songs
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Moods & Genres, the tiles the search page opens on.
@@ -1707,12 +1932,132 @@ fn require_login(state: &Arc<AppState>) -> Result<&innertube::YouTubeClient, Str
 /// Like, dislike, or clear a track's rating. One command for all three: YouTube's states are
 /// mutually exclusive, so a dislike un-likes in the same call and the UI never has to send two.
 #[tauri::command]
-pub async fn rate(state: St<'_>, video_id: String, rating: Rating) -> Result<(), String> {
-    let client = require_login(&state)?;
-    // Before the write, not after: a `refresh_from_next` round trip already in flight was asked
-    // before this rating existed, so its answer is stale from here on either way (issue #93).
-    state.rate_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    state.it.rate(client, &video_id, rating).await.map_err(|e| e.to_string())
+pub async fn rate(state: St<'_>, song: SongItem, rating: Rating) -> Result<(), String> {
+    let state = state.inner().clone();
+    state.set_rating(song, rating).await;
+    Ok(())
+}
+
+// --- not interested, less of this (state/likes.rs) ----------------------------------------------
+
+/// Everything hidden or softened, for the list that lets the listener take it back.
+#[tauri::command]
+pub async fn hidden_items(state: St<'_>) -> Result<Vec<HiddenItem>, String> {
+    Ok(state.hidden_items())
+}
+
+/// Hide an album or a playlist from what is recommended. An artist is [`block_artist`]'s.
+#[tauri::command]
+pub async fn hide_item(
+    state: St<'_>,
+    kind: HiddenKind,
+    id: String,
+    name: HiddenName,
+) -> Result<(), String> {
+    if !matches!(kind, HiddenKind::Album | HiddenKind::Playlist) {
+        return Err("only albums and playlists are hidden this way".into());
+    }
+    let state = state.inner().clone();
+    state.hide(kind, &id, &name);
+    state.purge_blocked(&crate::taste::hidden_from_home(&state.db)).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn unhide_item(state: St<'_>, kind: HiddenKind, id: String) -> Result<(), String> {
+    let state = state.inner().clone();
+    state.unhide(kind, &id).await;
+    Ok(())
+}
+
+/// Recommend less of a song and its artist. Answers what it marked, for «Undo» to take back.
+#[tauri::command]
+pub async fn less_of_song(state: St<'_>, song: SongItem) -> Result<LessOf, String> {
+    Ok(state.less_of(&song))
+}
+
+/// How many likes hiding this artist takes away, to say it before doing it.
+#[tauri::command]
+pub async fn likes_of_artist(
+    state: St<'_>,
+    id: Option<String>,
+    name: String,
+) -> Result<usize, String> {
+    Ok(state.likes_of_artist(id.as_deref(), &name))
+}
+
+/// Something the listener did in the interface that says they like a song: sharing it, opening its
+/// lyrics, downloading it.
+#[tauri::command]
+pub async fn note_soft_like(state: St<'_>, video_id: String, source: String) -> Result<(), String> {
+    if let Some(source) = SoftLikeSource::of(&source) {
+        state.soft_like_id(&video_id, source).await;
+    }
+    Ok(())
+}
+
+/// The mood opened on the Home page, whose songs the queue goes on with. No `params`: none.
+#[tauri::command]
+pub fn set_mood(state: St<'_>, params: Option<String>, title: Option<String>) {
+    let title = title.unwrap_or_default();
+    state.set_mood(params.map(|params| crate::smart_queue::Mood { params, title }));
+}
+
+/// What the smart queue follows, to be shown and corrected. `None` when there is nothing to steer.
+#[tauri::command]
+pub async fn queue_steering(state: St<'_>) -> Result<Option<crate::smart_queue::Steering>, String> {
+    Ok(state.steering().await)
+}
+
+/// The radios the queue can be turned to, for the song playing.
+#[tauri::command]
+pub async fn queue_chips(state: St<'_>) -> Result<Vec<crate::smart_queue::Chip>, String> {
+    Ok(state.queue_chips().await)
+}
+
+/// Turn the queue to one of those radios. `false`: it had nothing for this queue.
+#[tauri::command]
+pub async fn turn_queue(state: St<'_>, chip: crate::smart_queue::Chip) -> Result<bool, String> {
+    let state = state.inner().clone();
+    Ok(state.turn_queue(chip).await)
+}
+
+/// The listener corrects the style the queue follows. `None`: what Aura recognised.
+#[tauri::command]
+pub async fn set_queue_style(
+    state: St<'_>,
+    said: Option<aura_reco::style_continuity::Override>,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    state.say_queue_style(said).await;
+    Ok(())
+}
+
+/// The listener says whether the queue is Christian. `rebuild`: make it again that way, whatever
+/// it started from.
+#[tauri::command]
+pub async fn set_queue_faith(state: St<'_>, christian: bool, rebuild: bool) -> Result<(), String> {
+    let state = state.inner().clone();
+    if rebuild {
+        state.rebuild_queue_faith(christian).await;
+    } else {
+        state.say_queue_faith(christian).await;
+    }
+    Ok(())
+}
+
+/// The listener chooses the moment the queue is for, or none.
+#[tauri::command]
+pub fn set_queue_moment(state: St<'_>, moment: Option<aura_reco::session_moment::Moment>) {
+    state.choose_moment(moment);
+}
+
+/// Why Aura put each of its songs in the queue, by videoId.
+#[tauri::command]
+pub async fn queue_reasons(
+    state: St<'_>,
+) -> Result<std::collections::HashMap<String, aura_reco::ranking::Reason>, String> {
+    Ok(state.smart.memory().map(|memory| memory.reasons()).unwrap_or_default())
 }
 
 /// Add a song to the library (Library ▸ Songs), or take it out. `token` comes from the row's own
@@ -1739,7 +2084,7 @@ pub async fn set_album_saved(
 /// Login, plus the guard every playlist edit needs. Two ids never reach `edit_playlist`: On Repeat
 /// has no YouTube playlist behind it, and Liked Music is an auto-playlist YouTube edits through the
 /// rating endpoint instead. Both answer 400 there.
-fn editable_playlist<'a>(
+pub(crate) fn editable_playlist<'a>(
     state: &'a Arc<AppState>,
     playlist_id: &str,
 ) -> Result<&'a innertube::YouTubeClient, String> {
@@ -1761,24 +2106,31 @@ fn editable_playlist<'a>(
 /// us nothing: `search` responses carry no `likeStatus` at all (live-checked 2026-08-28), so
 /// membership of this list is the only way a result can draw its heart filled. Not shown in the
 /// "saved in" chip, though: the thumbs-up already says it (the UI filters it out there).
-const LIKED_MUSIC_ID: &str = "VLLM";
+pub(crate) const LIKED_MUSIC_ID: &str = "VLLM";
+const LIKED_MUSIC: &str = "Liked Music";
 /// When the index was last crawled, as unix seconds. `_v2`: the key changed when Liked Music joined
 /// the index, so an install with a fresh stamp re-crawled once instead of showing hearts empty for
-/// another six hours.
-pub(crate) const PLAYLIST_INDEX_STAMP: &str = "playlist_index_synced_at_v2";
+/// another six hours. `_v3`: the crawl now also fills the likes and follows kept here.
+pub(crate) const PLAYLIST_INDEX_STAMP: &str = "playlist_index_synced_at_v3";
 /// The library playlists the last crawl found this account can't edit (saved from someone else),
 /// as a JSON array of ids. The add-to-playlist picker leaves them out (#651).
 pub(crate) const PLAYLIST_INDEX_READONLY: &str = "playlist_index_readonly";
 /// What `add_to_playlist` rejects with when YouTube refuses the add because the playlist belongs
 /// to someone else. A code, not a sentence: the UI words it in the user's language.
 const NOT_EDITABLE: &str = "not_editable";
+/// What the collaboration commands reject with, codes like [`NOT_EDITABLE`]: YouTube wouldn't
+/// open the playlist; it wouldn't and the playlist is left unlisted (the trip back to private
+/// failed too); the invite link no longer works.
+const COLLAB_REFUSED: &str = "collab_refused";
+const COLLAB_LEFT_UNLISTED: &str = "collab_left_unlisted";
+const INVITE_INVALID: &str = "invite_invalid";
 /// How long the membership index is trusted before a re-crawl. Adds and removes made in this app
 /// patch it as they happen, so this window only ever covers edits made somewhere else.
 const PLAYLIST_INDEX_TTL_SECS: i64 = 6 * 3600;
 /// Continuation pages per playlist. YouTube hands back 100 tracks a page, so this covers 5000 of
 /// them. ponytail: a hard stop, not paging state. A playlist past it marks its first 5000 tracks
 /// and no more, which beats one pathological list turning a sync into hundreds of requests.
-const PLAYLIST_INDEX_MAX_PAGES: usize = 50;
+pub(crate) const PLAYLIST_INDEX_MAX_PAGES: usize = 50;
 
 /// videoId → the ids of your playlists holding it, straight from SQLite with no network at all,
 /// so a track list can draw the "saved" mark on its first paint. Empty until the first sync.
@@ -1834,26 +2186,39 @@ pub async fn sync_playlist_index(
             indexed.push(item.id);
             continue;
         };
-        // A collaborative playlist reads `owned: false` (YouTube drops the editable header on it)
-        // but is one you add to and remove from, so the membership index has to cover it too.
-        // Liked Music is exempt: YouTube sends it without the editable header, so it reads
-        // `owned: false` even though it is yours.
-        if item.id != LIKED_MUSIC_ID && !page.owned && !page.collaborative {
+        // A collaborative playlist you were invited to reads `owned: false` (YouTube drops the
+        // editable header on it) but is one you add to and remove from, so the membership index
+        // has to cover it too. One you only saved is collaborative as well, but not yours to add
+        // to (#546): `contributor` tells them apart. Liked Music is exempt: YouTube sends it
+        // without the editable header, so it reads `owned: false` even though it is yours.
+        if item.id != LIKED_MUSIC_ID && !page.owned && !page.contributor {
             readonly.push(item.id);
             continue;
         }
-        let mut video_ids: Vec<String> = page.items.into_iter().map(|song| song.video_id).collect();
+        let mut songs = page.items;
         let mut token = page.continuation;
+        let mut complete = true;
         for _ in 0..PLAYLIST_INDEX_MAX_PAGES {
             let Some(next) = token.take() else { break };
-            let Ok(more) = state.it.playlist_continuation(client, &next).await else { break };
-            video_ids.extend(more.items.into_iter().map(|song| song.video_id));
+            let Ok(more) = state.it.playlist_continuation(client, &next).await else {
+                complete = false;
+                break;
+            };
+            songs.extend(more.items);
             token = more.continuation;
         }
+        if item.id == LIKED_MUSIC_ID {
+            state.sync_likes(&mut songs, complete && token.is_none());
+        }
+        let video_ids: Vec<String> = songs.into_iter().map(|song| song.video_id).collect();
         state.db.set_playlist_tracks(&item.id, &video_ids);
         indexed.push(item.id);
     }
     state.db.retain_playlists(&indexed);
+    if let Ok(followed) = state.it.library_subscriptions(client).await {
+        state.sync_followed(followed);
+    }
+    state.smart.taste_changed();
     state.db.set_setting(
         PLAYLIST_INDEX_READONLY,
         &serde_json::to_string(&readonly).unwrap_or_default(),
@@ -1895,6 +2260,21 @@ pub async fn add_to_playlist(
     // Also on `false`: YouTube refusing a duplicate means the playlist holds the track, which is
     // exactly what the index should say. A stale index is how it got asked in the first place.
     state.db.add_playlist_track(&playlist_id, &video_id);
+    if let Some(copy) = state.db.synced_copy(&playlist_id) {
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(client) = metadata_client(&state) else { return };
+            let Ok(next) = state.it.next(client, Some(&video_id), None).await else { return };
+            let Some(song) = next.items.into_iter().find(|i| i.video_id == video_id) else {
+                return;
+            };
+            if let Ok(json) = serde_json::to_string(&song) {
+                let now = crate::db::now_secs();
+                let _ = state.db.add_local_playlist_tracks(copy, &[(video_id, json)], now);
+            }
+        });
+    }
+    crate::downloads::playlist_changed(&state, &playlist_id);
     Ok(added)
 }
 
@@ -1916,6 +2296,7 @@ pub async fn remove_from_playlist(
         .await
         .map_err(|e| e.to_string())?;
     state.db.remove_playlist_track(&playlist_id, &video_id);
+    remove_from_synced_copy(&state, &playlist_id, &[&video_id]);
     Ok(())
 }
 
@@ -1945,7 +2326,26 @@ pub async fn remove_many_from_playlist(
     for (video_id, _) in &tracks {
         state.db.remove_playlist_track(&playlist_id, video_id);
     }
+    let gone: Vec<&str> = tracks.iter().map(|(video_id, _)| video_id.as_str()).collect();
+    remove_from_synced_copy(&state, &playlist_id, &gone);
     Ok(())
+}
+
+/// The user's other devices learn about an edit to a YouTube playlist from the copy kept here
+/// (devicesync/library.rs).
+fn remove_from_synced_copy(state: &Arc<AppState>, playlist_id: &str, video_ids: &[&str]) {
+    let Some(copy) = state.db.synced_copy(playlist_id) else { return };
+    let rows: Vec<i64> = state
+        .db
+        .local_playlist_tracks(copy)
+        .into_iter()
+        .filter(|(_, json, _)| {
+            serde_json::from_str::<SongItem>(json)
+                .is_ok_and(|s| video_ids.contains(&s.video_id.as_str()))
+        })
+        .map(|(row, ..)| row)
+        .collect();
+    let _ = state.db.remove_local_playlist_tracks(copy, &rows, crate::db::now_secs());
 }
 
 /// Move a track within a playlist. `before_set_video_id` None = move to the end;
@@ -1998,17 +2398,120 @@ pub async fn create_playlist(
     state.it.create_playlist(client, &title).await.map_err(|e| e.to_string())
 }
 
+/// Open a playlist you own to collaborators, or close it again. Opening answers a fresh invite
+/// link; closing answers `None`.
+///
+/// `make_unlisted`: the playlist is private, which takes no collaborators, so it goes unlisted
+/// first, and back to private if collaboration still doesn't open.
+#[tauri::command]
+pub async fn set_playlist_collaboration(
+    state: St<'_>,
+    playlist_id: String,
+    enabled: bool,
+    make_unlisted: Option<bool>,
+) -> Result<Option<String>, String> {
+    let client = editable_playlist(&state, &playlist_id)?;
+    if !enabled {
+        state
+            .it
+            .playlist_disable_collaboration(client, &playlist_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        state.db.delete_setting(&collab_key(&playlist_id));
+        return Ok(None);
+    }
+    let unlisted = make_unlisted.unwrap_or(false);
+    if unlisted {
+        state
+            .it
+            .playlist_edit_details(client, &playlist_id, None, None, Some("UNLISTED"))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    match state.it.playlist_enable_collaboration(client, &playlist_id, unlisted).await {
+        Ok(link) => {
+            state.db.set_setting(&collab_key(&playlist_id), "1");
+            Ok(Some(link))
+        }
+        Err(e) => {
+            if unlisted {
+                let private = Some("PRIVATE");
+                if let Err(err) =
+                    state.it.playlist_edit_details(client, &playlist_id, None, None, private).await
+                {
+                    tracing::warn!(error = %err, "playlist left unlisted after collaboration failed");
+                    return Err(COLLAB_LEFT_UNLISTED.to_owned());
+                }
+            }
+            Err(match e {
+                innertube::Error::CollaborationRefused => COLLAB_REFUSED.to_owned(),
+                e => e.to_string(),
+            })
+        }
+    }
+}
+
+/// Another invite link for a playlist already open to collaborators. Never closes it, so a reply
+/// without a link leaves everyone who joined where they are.
+#[tauri::command]
+pub async fn playlist_invite_link(state: St<'_>, playlist_id: String) -> Result<String, String> {
+    let client = editable_playlist(&state, &playlist_id)?;
+    state.it.playlist_invite_link(client, &playlist_id).await.map_err(|e| match e {
+        innertube::Error::CollaborationRefused => COLLAB_REFUSED.to_owned(),
+        e => e.to_string(),
+    })
+}
+
+/// Join a collaborative playlist with the `jct` token from its invite link. `false`: YouTube
+/// refused it in the way it refuses a collaborator already in (see
+/// `InnerTube::playlist_join_collaboration`), which the UI checks against the library.
+#[tauri::command]
+pub async fn join_playlist_collaboration(
+    state: St<'_>,
+    playlist_id: String,
+    token: String,
+) -> Result<bool, String> {
+    let client = editable_playlist(&state, &playlist_id)?;
+    let joined = match state.it.playlist_join_collaboration(client, &playlist_id, &token).await {
+        Ok(joined) => joined,
+        Err(innertube::Error::InviteInvalid) => return Err(INVITE_INVALID.to_owned()),
+        Err(e) => return Err(e.to_string()),
+    };
+    if !joined {
+        return Ok(false);
+    }
+    // Saved before as someone else's, the last crawl filed it as one the picker leaves out (#651).
+    // It takes songs from this account now, so take it off that list rather than wait on a crawl.
+    let bare = playlist_id.strip_prefix("VL").unwrap_or(&playlist_id);
+    let readonly: Option<Vec<String>> = state
+        .db
+        .get_setting(PLAYLIST_INDEX_READONLY)
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    if let Some(mut readonly) = readonly {
+        let before = readonly.len();
+        readonly.retain(|id| id.strip_prefix("VL").unwrap_or(id) != bare);
+        if readonly.len() != before {
+            state.db.set_setting(
+                PLAYLIST_INDEX_READONLY,
+                &serde_json::to_string(&readonly).unwrap_or_default(),
+            );
+        }
+    }
+    Ok(true)
+}
+
 /// Edit a playlist you own, from the "Edit playlist" dialog: name, description, visibility.
 ///
 /// Each field is `None` when the user left it alone, and only what changed is sent: an edit of
-/// the name must not blank a description we failed to read back off the page.
+/// the name must not blank a description we failed to read back off the page. `privacy` is
+/// YouTube's own word: `PUBLIC`, `UNLISTED` or `PRIVATE`.
 #[tauri::command]
 pub async fn edit_playlist_details(
     state: St<'_>,
     playlist_id: String,
     name: Option<String>,
     description: Option<String>,
-    public: Option<bool>,
+    privacy: Option<String>,
 ) -> Result<(), String> {
     // Nobody else can see a playlist on this machine, so there is no visibility to set.
     if is_local_playlist(&playlist_id) {
@@ -2022,9 +2525,10 @@ pub async fn edit_playlist_details(
             .edit_local_playlist(key, name, description.as_deref(), crate::db::now_secs())
             .map_err(db_err);
     }
+    if privacy.as_deref().is_some_and(|p| !matches!(p, "PUBLIC" | "UNLISTED" | "PRIVATE")) {
+        return Err(format!("Unknown playlist privacy {privacy:?}."));
+    }
     let client = editable_playlist(&state, &playlist_id)?;
-    // The switch is two-state; YouTube's third value (UNLISTED) is only ever left as it was.
-    let privacy = public.map(|p| if p { "PUBLIC" } else { "PRIVATE" });
     state
         .it
         .playlist_edit_details(
@@ -2032,10 +2536,18 @@ pub async fn edit_playlist_details(
             &playlist_id,
             name.as_deref(),
             description.as_deref(),
-            privacy,
+            privacy.as_deref(),
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // A private playlist takes no collaborators.
+    if privacy.as_deref() == Some("PRIVATE") {
+        state.db.delete_setting(&collab_key(&playlist_id));
+    }
+    if let (Some(copy), Some(name)) = (state.db.synced_copy(&playlist_id), name.as_deref()) {
+        let _ = state.db.edit_local_playlist(copy, Some(name), None, crate::db::now_secs());
+    }
+    Ok(())
 }
 
 /// Custom playlist artwork, in both places it lives.
@@ -2210,6 +2722,11 @@ fn cover_key(playlist_id: &str) -> String {
     format!("playlist_cover:{}", playlist_id.strip_prefix("VL").unwrap_or(playlist_id))
 }
 
+/// Set while a playlist was opened to collaborators from here. See `get_playlist`.
+fn collab_key(playlist_id: &str) -> String {
+    format!("playlist_collab:{}", playlist_id.strip_prefix("VL").unwrap_or(playlist_id))
+}
+
 /// Set once a cover of ours has actually landed on the account, so a removal knows whether there
 /// is anything up there to warn about failing to clear.
 fn synced_key(playlist_id: &str) -> String {
@@ -2237,7 +2754,11 @@ pub async fn delete_playlist(state: St<'_>, playlist_id: String) -> Result<(), S
     }
     let client = editable_playlist(&state, &playlist_id)?;
     state.it.delete_playlist(client, &playlist_id).await.map_err(|e| e.to_string())?;
+    if let Some(copy) = state.db.synced_copy(&playlist_id) {
+        let _ = state.db.delete_local_playlist(copy);
+    }
     state.db.forget_playlist(&playlist_id);
+    state.db.delete_setting(&collab_key(&playlist_id));
     crate::import::forget_source(&state, &playlist_id);
     Ok(())
 }
@@ -2247,15 +2768,15 @@ pub async fn delete_playlist(state: St<'_>, playlist_id: String) -> Result<(), S
 // edit, cover, delete), and each one answers it from SQLite before any of the YouTube path runs.
 // That is what lets every playlist surface in the UI take both kinds without branching.
 
-const GONE: &str = "This playlist is no longer on this device.";
+pub(crate) const GONE: &str = "This playlist is no longer on this device.";
 
 /// `LOCALPLAYLIST:<n>` → n. An id with the prefix and no number is still not YouTube's, so it is
 /// an error rather than a fall-through to a browse YouTube would 400.
-fn local_key(id: &str) -> Result<i64, String> {
+pub(crate) fn local_key(id: &str) -> Result<i64, String> {
     id.strip_prefix(LOCAL_PLAYLIST_PREFIX).and_then(|n| n.parse().ok()).ok_or_else(|| GONE.into())
 }
 
-fn db_err(e: rusqlite::Error) -> String {
+pub(crate) fn db_err(e: rusqlite::Error) -> String {
     match e {
         rusqlite::Error::QueryReturnedNoRows => GONE.into(),
         e => e.to_string(),
@@ -2288,6 +2809,18 @@ fn local_playlist_card(state: &Arc<AppState>, p: &crate::db::LocalPlaylist) -> B
     }
 }
 
+/// Without the ones that are copies of a playlist the signed-in account already lists: those exist so
+/// the user's other devices can be told about them (devicesync/library.rs).
+fn local_playlist_cards(state: &Arc<AppState>) -> Vec<BrowseItem> {
+    let twice = if state.it.is_logged_in() {
+        state.db.synced_duplicates()
+    } else {
+        std::collections::HashSet::new()
+    };
+    let own = state.db.local_playlists();
+    own.iter().filter(|p| !twice.contains(&p.id)).map(|p| local_playlist_card(state, p)).collect()
+}
+
 fn local_playlist_page(state: &Arc<AppState>, id: &str) -> Result<PlaylistPage, String> {
     let key = local_key(id)?;
     let p = state.db.local_playlist(key).ok_or(GONE)?;
@@ -2313,6 +2846,7 @@ fn local_playlist_page(state: &Arc<AppState>, id: &str) -> Result<PlaylistPage, 
         continuation: None, // it is all here: nothing to page through
         owned: true,
         collaborative: false,
+        contributor: false,
         sort_menu: None, // no server to keep an order, so every sort is done on the page
         suggestions: None, // YouTube suggests only for its own playlists
     })
@@ -2336,7 +2870,7 @@ fn remove_local_rows(state: &Arc<AppState>, playlist_id: &str, rows: &[i64]) -> 
 /// library can't be fetched, since these need no network.
 #[tauri::command]
 pub async fn local_playlists(state: St<'_>) -> Result<Vec<BrowseItem>, String> {
-    Ok(state.db.local_playlists().iter().map(|p| local_playlist_card(&state, p)).collect())
+    Ok(local_playlist_cards(&state))
 }
 
 /// Add tracks to a playlist on this machine, answering per track whether it went in (`false`: it
@@ -2358,51 +2892,37 @@ pub async fn add_to_local_playlist(
             Ok((song.video_id, json))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    state.db.add_local_playlist_tracks(key, &rows, crate::db::now_secs()).map_err(db_err)
+    let added = state.db.add_local_playlist_tracks(key, &rows, crate::db::now_secs());
+    crate::downloads::playlist_changed(&state, &playlist_id);
+    added.map_err(db_err)
 }
 
 #[tauri::command]
-pub async fn subscribe(state: St<'_>, channel_id: String, subscribed: bool) -> Result<(), String> {
+pub async fn subscribe(
+    state: St<'_>,
+    channel_id: String,
+    subscribed: bool,
+    name: Option<String>,
+) -> Result<(), String> {
     let client = require_login(&state)?;
-    state.it.subscribe(client, &channel_id, subscribed).await.map_err(|e| e.to_string())
+    state.it.subscribe(client, &channel_id, subscribed).await.map_err(|e| e.to_string())?;
+    state.set_followed(&channel_id, name.as_deref(), subscribed);
+    Ok(())
 }
 
 // --- blocked artists (blocked.rs, plan 046) ----------------------------------------------------
 
-/// The blocked-artist list, for the settings pane.
+/// Stop recommending an artist ([`AppState::hide_artist`]). `id` is the channel browseId
+/// when the caller has one (a track row often does not).
 #[tauri::command]
-pub async fn get_blocked_artists(state: St<'_>) -> Result<Vec<BlockedArtist>, String> {
-    Ok(crate::blocked::list(&state.db))
-}
-
-/// Block an artist: persist, re-arm the fetch filter, and drop them out of the live queue. Returns
-/// the new list. `id` is the channel browseId when the caller has one (a track row often does not).
-#[tauri::command]
-pub async fn block_artist(
-    state: St<'_>,
-    id: Option<String>,
-    name: String,
-) -> Result<Vec<BlockedArtist>, String> {
+pub async fn block_artist(state: St<'_>, id: Option<String>, name: String) -> Result<(), String> {
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err("an artist needs a name to be blocked".into());
     }
     let state = state.inner().clone();
-    let list =
-        crate::blocked::block(&state.db, BlockedArtist { id: id.filter(|i| !i.is_empty()), name });
-    let predicate = crate::blocked::block_list(&state.db);
-    state.it.set_blocked(predicate.clone());
-    // The fetch filter only covers what is fetched from here on, so the queue already on screen
-    // has to be cleaned out separately or the block reads as having done nothing.
-    state.purge_blocked(&predicate).await;
-    Ok(list)
-}
-
-#[tauri::command]
-pub async fn unblock_artist(state: St<'_>, key: String) -> Result<Vec<BlockedArtist>, String> {
-    let list = crate::blocked::unblock(&state.db, &key);
-    state.it.set_blocked(crate::blocked::block_list(&state.db));
-    Ok(list)
+    state.hide_artist(id.filter(|i| !i.is_empty()), name).await;
+    Ok(())
 }
 
 // --- Spotify import (spotify.rs, import.rs, #375) ----------------------------------------------
@@ -2414,11 +2934,12 @@ pub async fn unblock_artist(state: St<'_>, key: String) -> Result<Vec<BlockedArt
 /// files, or a CSV). Answers what it holds; the tracks stay here until `import_start`.
 #[tauri::command]
 pub async fn import_read(
+    app: tauri::AppHandle,
     link: Option<String>,
     path: Option<String>,
 ) -> Result<crate::import::Preview, String> {
     if let Some(link) = link {
-        return crate::import::read_link(&link).await;
+        return crate::import::read_link(&app, &link).await;
     }
     let path = path.ok_or("nothing_read")?;
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
@@ -2442,6 +2963,17 @@ pub async fn import_read_file(
         .map(|v| v.into_owned())
         .unwrap_or_default();
     crate::import::read_file(bytes, &name)
+}
+
+/// Read a Tidal or Amazon Music library, through a sign-in window of theirs.
+#[tauri::command]
+pub async fn import_sign_in(
+    app: tauri::AppHandle,
+    service: String,
+    title: String,
+    store: Option<String>,
+) -> Result<crate::import::Preview, String> {
+    crate::import::sign_in(&app, &service, title, &store.unwrap_or_default()).await
 }
 
 /// Start matching the lists picked out of the last read (their indices in its preview).
@@ -2525,47 +3057,141 @@ pub async fn import_resolve(
     crate::import::resolve(&state, &link).await
 }
 
-// --- local music (local.rs) ------------------------------------------------------------------
+// --- cloud music (cloud/) --------------------------------------------------------------------
 
-/// Rescan the watched folders and return the library. The scan is the deletion check too: its
-/// `removed` list is every id that was on screen but is gone from disk, so the UI can drop those
-/// tiles without waiting for anyone to click a dead one.
 #[tauri::command]
-pub async fn get_local_library(state: St<'_>) -> Result<crate::local::LocalLibrary, String> {
-    scan_local(&state).await
+pub async fn cloud_status(state: St<'_>) -> Result<crate::cloud::Status, String> {
+    Ok(crate::cloud::status(&state.db))
 }
 
+/// Returns once the user has signed in on the provider's page, or given up. `page` holds the
+/// words, in the UI's language, of the page their browser ends on.
 #[tauri::command]
-pub async fn add_local_folder(
+pub async fn cloud_connect(
     state: St<'_>,
-    path: String,
-) -> Result<crate::local::LocalLibrary, String> {
-    crate::local::add_folder(&state.db, path);
-    scan_local(&state).await
+    provider: crate::cloud::Provider,
+    page: crate::cloud::login::ReturnPage,
+) -> Result<crate::cloud::Status, String> {
+    crate::cloud::connect(&state.db, provider, page).await
 }
 
-/// Stop watching a folder. Its tracks disappear from the library on the rescan that follows (they
-/// come back untouched if the folder is added again — nothing on disk is modified).
 #[tauri::command]
-pub async fn remove_local_folder(
-    state: St<'_>,
-    path: String,
-) -> Result<crate::local::LocalLibrary, String> {
-    crate::local::remove_folder(&state.db, &path);
-    scan_local(&state).await
+pub fn cloud_cancel() {
+    crate::cloud::cancel();
 }
 
-/// Disk IO + tag parsing off the async runtime's worker threads.
-async fn scan_local(state: &Arc<AppState>) -> Result<crate::local::LocalLibrary, String> {
-    let app = state.app.clone();
-    let state = state.clone();
-    let covers = crate::local::covers_dir(&state.app);
-    let lib = tauri::async_runtime::spawn_blocking(move || crate::local::scan(&state.db, &covers))
-        .await
-        .map_err(|e| e.to_string())?;
-    // Artwork reaches the page over the asset protocol, which starts out allowing nothing.
-    crate::local::allow_covers(&app, &lib.songs);
-    Ok(lib)
+#[tauri::command]
+pub async fn cloud_disconnect(
+    state: St<'_>,
+    provider: crate::cloud::Provider,
+) -> Result<crate::cloud::Status, String> {
+    let now = crate::cloud::disconnect(&state.db, provider).await?;
+    state.own.renew(&state, crate::own::Source::Cloud).await;
+    Ok(now)
+}
+
+#[tauri::command]
+pub async fn cloud_browse(
+    state: St<'_>,
+    provider: crate::cloud::Provider,
+    path: String,
+) -> Result<Vec<crate::cloud::Folder>, String> {
+    crate::cloud::browse(&state.db, provider, &path).await
+}
+
+/// Which folders hold the music ("" is the whole cloud). Reads them right away.
+#[tauri::command]
+pub async fn cloud_set_folders(
+    state: St<'_>,
+    provider: crate::cloud::Provider,
+    folders: Vec<String>,
+) -> Result<crate::cloud::Status, String> {
+    Ok(crate::cloud::set_folders(state.inner(), provider, folders))
+}
+
+#[tauri::command]
+pub async fn cloud_sync(state: St<'_>) -> Result<(), String> {
+    crate::cloud::sync(state.inner().clone(), usize::MAX);
+    Ok(())
+}
+
+// --- backup (backup.rs) ----------------------------------------------------------------------
+//
+// `web` is the window's localStorage, which only the page can read; backup.rs picks what it keeps.
+
+#[tauri::command]
+pub async fn backup_save(
+    state: St<'_>,
+    path: std::path::PathBuf,
+    web: crate::backup::Web,
+    choice: Option<crate::backup::Choice>,
+) -> Result<crate::backup::Summary, String> {
+    let state = state.inner().clone();
+    let now = crate::db::now_secs();
+    blocking(move || crate::backup::save(&state.db, &web, &path, choice.as_ref(), now)).await?
+}
+
+/// What there is to pick from for a copy.
+#[tauri::command]
+pub async fn backup_contents(state: St<'_>) -> Result<crate::backup::Contents, String> {
+    let state = state.inner().clone();
+    blocking(move || crate::backup::contents(&state.db)).await?
+}
+
+/// What a copy holds, once the whole file has been read and checked.
+#[tauri::command]
+pub async fn backup_inspect(path: std::path::PathBuf) -> Result<crate::backup::Summary, String> {
+    blocking(move || crate::backup::inspect(&path)).await?
+}
+
+/// Put a copy back: a whole one replaces the library and settings, one with parts adds
+/// to them. The page writes its own half and restarts.
+#[tauri::command]
+pub async fn backup_restore(
+    state: St<'_>,
+    path: std::path::PathBuf,
+    web: crate::backup::Web,
+) -> Result<crate::backup::Restored, String> {
+    crate::guest::refuse()?;
+    let dir = crate::guest::app_dir(&state.app).ok_or("unreadable")?;
+    let safety = dir.join("backups").join("before-restore.backup");
+    let state = state.inner().clone();
+    let now = crate::db::now_secs();
+    blocking(move || crate::backup::restore(&state.db, &web, &path, &safety, now)).await?
+}
+
+#[tauri::command]
+pub async fn backup_status(state: St<'_>) -> Result<crate::backup::Status, String> {
+    Ok(crate::backup::status(&state.db))
+}
+
+#[tauri::command]
+pub async fn backup_set_auto(
+    state: St<'_>,
+    enabled: bool,
+    weekly: bool,
+    folder: Option<String>,
+) -> Result<crate::backup::Status, String> {
+    // A guest's copies would land among the owner's and push them out of the folder.
+    crate::guest::refuse()?;
+    Ok(crate::backup::set_auto(&state.db, enabled, weekly, folder.as_deref()))
+}
+
+/// The page asks on launch and every hour; `force` is "Back up now".
+#[tauri::command]
+pub async fn backup_auto(
+    state: St<'_>,
+    web: crate::backup::Web,
+    force: bool,
+) -> Result<crate::backup::Status, String> {
+    let state = state.inner().clone();
+    let now = crate::db::now_secs();
+    blocking(move || crate::backup::auto(&state.db, &web, force, now)).await
+}
+
+/// Disk work off the async runtime's worker threads.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
 // --- lyrics ---------------------------------------------------------------------------------
@@ -2625,6 +3251,55 @@ pub fn lyrics_providers(state: St<'_>) -> Vec<crate::lyrics::ProviderInfo> {
     crate::lyrics::providers(state.inner())
 }
 
+/// The Recap's share card: a PNG the page drew, sent as the raw request body. Only a PNG: this
+/// writes wherever the user points the dialog, so it never writes anything else.
+fn recap_png(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, String> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => {
+            Ok(bytes.clone())
+        }
+        _ => Err("not a png".into()),
+    }
+}
+
+/// Save the Recap's share card wherever the user picks, named by `x-file-name`. `false` when the
+/// dialog was cancelled. The dialog opens here, so the page never
+/// hands over a path to write to.
+#[tauri::command]
+pub async fn save_recap_card(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let png = recap_png(&request)?;
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| urlencoding::decode(v).ok())
+        .map_or_else(|| "aura-recap.png".to_owned(), |v| v.into_owned());
+    let dialog =
+        app.dialog().file().set_parent(&window).add_filter("PNG", &["png"]).set_file_name(name);
+    let Some(file) = dialog.blocking_save_file() else { return Ok(false) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(path, png).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// The Recap's share card onto the clipboard as an image, for pasting into a chat.
+#[tauri::command]
+pub async fn copy_recap_card(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    let png = recap_png(&request)?;
+    let image = tauri::image::Image::from_bytes(&png).map_err(|e| e.to_string())?;
+    app.clipboard().write_image(&image).map_err(|e| e.to_string())
+}
 // --- Changelog ------------------------------------------------------------------------------
 
 #[derive(Clone, serde::Serialize)]
@@ -2634,6 +3309,8 @@ pub struct ReleaseNote {
     date: String,
     /// The release description, verbatim markdown. The About tab renders it.
     body: String,
+    /// A beta. Listed only for somebody running one.
+    prerelease: bool,
 }
 
 /// What's new, read straight from the GitHub releases API so the release description is the only
@@ -2668,7 +3345,8 @@ pub async fn release_notes() -> Result<Vec<ReleaseNote>, String> {
         .map_err(|e| e.to_string())?;
     let notes: Vec<ReleaseNote> = releases
         .into_iter()
-        .filter(|r| !r.draft && !r.prerelease)
+        // Only app versions: `deps` is a release too, and holds the DLL Windows builds are linked with.
+        .filter(|r| !r.draft && r.tag_name.starts_with('v'))
         .map(|r| ReleaseNote {
             version: r.tag_name.trim_start_matches('v').to_string(),
             date: r
@@ -2676,6 +3354,7 @@ pub async fn release_notes() -> Result<Vec<ReleaseNote>, String> {
                 .and_then(|d| d.split('T').next().map(str::to_string))
                 .unwrap_or_default(),
             body: r.body.unwrap_or_default(),
+            prerelease: r.prerelease,
         })
         .collect();
     Ok(CACHE.get_or_init(|| notes).clone())
@@ -2765,11 +3444,31 @@ pub async fn check_beta_update(webview: tauri::Webview) -> Result<Option<BetaUpd
     }))
 }
 
+/// Tell somebody whose Aura is in the tray, or behind other windows, that there is a new version. In
+/// front, the banner says it. The page words it, since that is where the languages are.
+#[tauri::command]
+pub fn notify_update(app: tauri::AppHandle, title: String, body: String) {
+    crate::notify::track_changed(&app, &title, &body, false);
+}
+
 /// Open a link from the UI in the real browser. An `<a href>` inside the webview would navigate
 /// the app itself off the SPA, with no way back.
 #[tauri::command]
 pub async fn open_external(url: String) -> Result<(), String> {
     crate::lastfm::open_browser(&url)
+}
+
+/// A link as a QR for the "Share Aura" screen: an SVG path and the side of its viewBox.
+#[tauri::command]
+pub fn link_qr(url: String) -> Option<(String, i32)> {
+    license::link::qr_path(&url)
+}
+
+/// Where the source of this very build is, for Settings ▸ About (GPL-3.0 §6).
+#[tauri::command]
+pub fn source_url() -> String {
+    const REPO: &str = "https://github.com/hck0n3/aura-pc-v2";
+    option_env!("AURA_SOURCE_COMMIT").map_or(REPO.into(), |c| format!("{REPO}/tree/{c}"))
 }
 
 /// Real quit from the UI (Ctrl+Q / Cmd+Q). Positions are saved by the Exit handler in lib.rs.
@@ -2821,6 +3520,7 @@ pub fn log_ui(level: String, message: String) {
 /// stored, or an error) arrives via the `lastfm-state` event.
 #[tauri::command]
 pub async fn lastfm_connect(state: St<'_>) -> Result<(), String> {
+    crate::guest::refuse()?;
     crate::lastfm::connect(state.inner().clone()).await
 }
 
@@ -2866,6 +3566,7 @@ pub async fn listenbrainz_connect(
     token: String,
     url: Option<String>,
 ) -> Result<(), String> {
+    crate::guest::refuse()?;
     crate::listenbrainz::connect(state.inner().clone(), token, url.unwrap_or_default()).await
 }
 
@@ -3270,6 +3971,120 @@ pub fn stop_matugen_watcher() {
     crate::matugen::stop();
 }
 
+// --- "Pedir música" (see `request::session`) -------------------------------------------------------
+
+/// The state of the request; the UI then follows the `music-request` event.
+#[tauri::command]
+pub fn music_request() -> session::View {
+    session::view()
+}
+
+#[tauri::command]
+pub async fn ask_for_music(state: St<'_>, text: String, focus: Focus) -> Result<(), String> {
+    session::ask(&state, &text, focus).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_music_request(state: St<'_>) -> Result<(), String> {
+    session::cancel(&state);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn other_music_request(state: St<'_>) -> Result<(), String> {
+    session::ask_other(&state);
+    Ok(())
+}
+
+/// Keep the songs found as a playlist on this computer. `other`: those of the second option.
+#[tauri::command]
+pub async fn save_music_request(state: St<'_>, other: bool) -> Result<(), String> {
+    session::save(&state, other)
+}
+
+#[tauri::command]
+pub async fn leave_out_of_music_request(state: St<'_>, video_id: String) -> Result<(), String> {
+    session::leave_out(&state, &video_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn dismiss_music_request(state: St<'_>) -> Result<(), String> {
+    session::dismiss(&state);
+    Ok(())
+}
+
+/// `text`: the one to take out of the history; every one without it.
+#[tauri::command]
+pub async fn forget_music_request(state: St<'_>, text: Option<String>) -> Result<(), String> {
+    session::forget(&state, text.as_deref());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn suggest_for_music_request(
+    state: St<'_>,
+    text: String,
+    picked: String,
+) -> Result<Vec<session::Suggestion>, String> {
+    Ok(session::suggest(&state, &text, &picked).await)
+}
+
+// --- Dictating a request (see `dictation`) ---
+
+#[tauri::command]
+pub async fn dictation_model(app: tauri::AppHandle) -> Result<crate::dictation::Model, String> {
+    Ok(crate::dictation::model(&app))
+}
+
+/// The UI follows the `dictation-model` event.
+#[tauri::command]
+pub async fn dictation_download(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn(async move { crate::dictation::download(&app).await });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn dictation_cancel_download(app: tauri::AppHandle) -> Result<(), String> {
+    crate::dictation::cancel_download(&app);
+    Ok(())
+}
+
+/// `rate`: of the samples to come. The answer is the id that the rest take and that the `dictation`
+/// event carries.
+#[tauri::command]
+pub async fn dictation_start(
+    app: tauri::AppHandle,
+    rate: usize,
+    hint: String,
+) -> Result<u64, String> {
+    crate::dictation::start(&app, rate, &hint)
+}
+
+/// `audio`: 16-bit little-endian mono samples, in base64. The answer is whether to go on.
+#[tauri::command]
+pub async fn dictation_feed(id: u64, audio: String) -> Result<bool, String> {
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, audio)
+        .map_err(|e| e.to_string())?;
+    let samples = bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]));
+    let samples: Vec<f32> = samples.map(|s| f32::from(s) / 32768.0).collect();
+    Ok(crate::dictation::feed(id, &samples))
+}
+
+/// Without waiting for the silence.
+#[tauri::command]
+pub async fn dictation_finish(id: u64) -> Result<(), String> {
+    crate::dictation::finish(id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn dictation_stop(id: u64) -> Result<(), String> {
+    crate::dictation::stop(id);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3361,4 +4176,170 @@ mod tests {
         );
         assert_eq!(row.title, played.title, "the song itself survives");
     }
+
+    fn heard(id: &str, title: &str) -> SongItem {
+        SongItem {
+            video_id: id.into(),
+            title: title.into(),
+            artists: "underscores".into(),
+            artist_id: Some("UCunderscores".into()),
+            album: Some("fishmonger".into()),
+            album_id: Some("MPREb_old".into()),
+            explicit: true,
+            ..Default::default()
+        }
+    }
+
+    fn album_card(
+        id: &str,
+        title: &str,
+        by: &str,
+        by_id: Option<&str>,
+        explicit: bool,
+    ) -> BrowseItem {
+        BrowseItem {
+            kind: "album",
+            id: id.into(),
+            title: title.into(),
+            subtitle: Some(format!("Album • {by} • 2021")),
+            thumbnail: None,
+            duration: None,
+            album_id: None,
+            artist_runs: vec![innertube::models::metadata::ArtistRun {
+                text: by.into(),
+                id: by_id.map(Into::into),
+            }],
+            play_count: None,
+            is_video: false,
+            is_upload: false,
+            explicit,
+        }
+    }
+
+    /// #797: the re-release has the album's title and artist, and is as explicit as it was.
+    #[test]
+    fn a_taken_down_album_is_found_by_its_title_and_artist() {
+        let songs = [heard("a", "The fish song")];
+        let pick =
+            |cards: &[BrowseItem]| replacement("MPREb_old", &songs, cards).map(|c| c.id.clone());
+        let cards = [
+            album_card("MPREb_old", "fishmonger", "underscores", Some("UCunderscores"), true),
+            album_card(
+                "MPREb_bsides",
+                "fishmonger (b-sides and demos)",
+                "underscoresfan79",
+                None,
+                false,
+            ),
+            album_card("MPREb_clean", "Fishmonger", "underscores", Some("UCunderscores"), false),
+            album_card("MPREb_new", "fishmonger", "underscores", None, true),
+        ];
+        assert_eq!(pick(&cards).as_deref(), Some("MPREb_new"), "explicit, matched by name");
+        assert_eq!(pick(&cards[..3]).as_deref(), Some("MPREb_clean"), "clean when that's all");
+        assert_eq!(pick(&cards[..2]), None, "not itself, nor another title");
+        let tribute = [album_card("MPREb_t", "fishmonger", "Someone Else", Some("UCx"), true)];
+        assert_eq!(pick(&tribute), None, "another artist's album of the same name");
+    }
+
+    #[test]
+    fn plays_move_onto_the_track_of_the_same_title_once() {
+        let new = |id: &str, title: &str| SongItem {
+            album_id: Some("MPREb_new".into()),
+            ..heard(id, title)
+        };
+        let tracks = [new("n1", "The fish song"), new("n2", "70%"), new("same", "Bozo bozo bozo")];
+        let mv = SongItem { is_video: true, ..heard("mv", "The fish song") };
+        let moves = pair_tracks(
+            &[
+                mv,
+                heard("o1", "the FISH song"),
+                heard("o2", "70%"),
+                heard("o3", "70%"),
+                heard("same", "Bozo bozo bozo"),
+                heard("o4", "Dropped from the re-release"),
+            ],
+            &tracks,
+        );
+        let ids: Vec<_> = moves.iter().map(|(a, b, _)| (a.as_str(), b.as_str())).collect();
+        assert_eq!(ids, [("o1", "n1"), ("o2", "n2")]);
+        let json: SongItem = serde_json::from_str(&moves[0].2).unwrap();
+        assert_eq!(json, tracks[0], "the new track is what the history shows from now on");
+    }
+}
+
+// --- the user's other devices (devicesync) --------------------------------------------------
+
+/// The link, the devices in the room and the one in charge; `null` until the first look.
+#[tauri::command]
+pub fn device_sync_status() -> serde_json::Value {
+    crate::devicesync::status()
+}
+
+/// Join the devices that share `code` (typed, or the link inside a pairing QR). Empty leaves them.
+#[tauri::command]
+pub fn device_sync_set_code(state: St<'_>, code: String) -> Result<(), String> {
+    use crate::devicesync::{code as sync_code, host};
+    if code.trim().is_empty() {
+        state.db.delete_setting(host::CODE);
+    } else {
+        let code = sync_code::normalize(&code).ok_or("invalid code")?;
+        state.db.set_setting(host::CODE, &code);
+    }
+    crate::devicesync::refresh();
+    Ok(())
+}
+
+/// Start a group of its own, for the other devices to join.
+#[tauri::command]
+pub fn device_sync_new_code(state: St<'_>) {
+    use crate::devicesync::{code as sync_code, host};
+    state.db.set_setting(host::CODE, &sync_code::generate());
+    crate::devicesync::refresh();
+}
+
+/// The pairing's settings. A field left out stays as it is; an empty name goes back to the
+/// computer's own.
+#[tauri::command]
+pub fn device_sync_configure(
+    state: St<'_>,
+    name: Option<String>,
+    auto: Option<bool>,
+    handoff: Option<bool>,
+    library: Option<bool>,
+) {
+    use crate::devicesync::host;
+    if let Some(name) = name {
+        state.db.set_setting(host::NAME, name.trim());
+    }
+    for (key, on) in [(host::AUTO, auto), (host::HANDOFF, handoff), (host::LIBRARY, library)] {
+        if let Some(on) = on {
+            state.db.set_setting(key, if on { "true" } else { "false" });
+        }
+    }
+    crate::devicesync::refresh();
+}
+
+/// The answer to the removals from other devices that were held back: apply them here, or keep what is
+/// here and give it back to the others.
+#[tauri::command]
+pub fn device_sync_resolve(apply: bool) {
+    crate::devicesync::resolve_held(apply);
+}
+
+/// An order for the device in charge, from its bar.
+#[tauri::command]
+pub fn device_sync_control(order: crate::devicesync::Order) {
+    crate::devicesync::redirect(order);
+}
+
+/// "Continue here": bring over what `device` plays.
+#[tauri::command]
+pub fn device_sync_take(device: String) {
+    crate::devicesync::take_from(device);
+}
+
+/// Send what plays here to `device`.
+#[tauri::command]
+pub fn device_sync_send(device: String) {
+    crate::devicesync::send_to(device);
 }

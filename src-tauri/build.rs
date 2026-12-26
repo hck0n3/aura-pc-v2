@@ -14,6 +14,22 @@ fn main() {
             }
         }
     }
+    // The commit this is built from, for the link to its own source in Settings ▸ About. Missing when
+    // building from the source archive, which has no git: the link then goes to the repository.
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    if let Some(commit) = git(&["rev-parse", "HEAD"]) {
+        println!("cargo:rustc-env=AURA_SOURCE_COMMIT={commit}");
+        // Moves with every commit and checkout, unlike HEAD, which only names the branch.
+        if let Some(log) = git(&["rev-parse", "--git-path", "logs/HEAD"]) {
+            if std::path::Path::new(&log).exists() {
+                println!("cargo:rerun-if-changed={log}");
+            }
+        }
+    }
+
     // tauri-build watches tauri.conf.json but not the icons it embeds, so editing a PNG here
     // leaves `generate_context!` emitting the old `default_window_icon` (window, tray, taskbar).
     println!("cargo:rerun-if-changed=icons");

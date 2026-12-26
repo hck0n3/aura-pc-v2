@@ -19,17 +19,18 @@
 		DashboardSquare02Icon,
 		PlayListAddIcon,
 		Share08Icon,
+		Download04Icon,
 		UserBlock01Icon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
-	import { addItemToPlaylist, enqueueItem, playItem } from '$lib/browse';
+	import { addItemToPlaylist, downloadItem, enqueueItem, playItem } from '$lib/browse';
 	import { anchorMenu, ctxHost, fitMenu, NO_ANCHOR, toBody } from '$lib/menu';
+	import { askHideArtist, hideItem, isHidden, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import {
 		addPick,
 		addToLibrary,
-		blockArtist,
 		auth,
 		inLibrary,
 		isSaved,
@@ -53,7 +54,7 @@
 		iconClass = 'h-4 w-4',
 		// Visibility lives here too: most triggers only appear on hover, but a row that has nothing
 		// else to reveal on hover shows its ⋯ all the time.
-		triggerClass = 'absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition hover:bg-sidebar-accent hover:text-foreground focus-visible:shown focus-visible:ring-2 focus-visible:ring-ring group-hover/row:shown'
+		triggerClass = 'absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground on-hover hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/row:visible'
 	}: {
 		item: BrowseItem;
 		showPin?: boolean;
@@ -80,6 +81,27 @@
 	// Radio and Share both need a YouTube item behind them: local folders and the locally-built
 	// On Repeat have none.
 	const onYouTube = $derived(!api.isLocalId(item.id) && item.id !== api.ON_REPEAT_ID);
+	// What «Not interested» can hide.
+	const HIDE_DESC = {
+		artist: 'hidden.artist_desc',
+		album: 'hidden.album_desc',
+		playlist: 'hidden.playlist_desc'
+	} as const;
+	const hides = $derived(
+		onYouTube && item.kind in HIDE_DESC ? (item.kind as keyof typeof HIDE_DESC) : null
+	);
+
+	function toggleHidden() {
+		if (!hides) return;
+		if (isHidden(hides, item.id)) return unhide(hides, item.id);
+		if (hides === 'artist') return askHideArtist({ id: item.id, name: item.title });
+		return hideItem(hides, item.id, {
+			title: item.title,
+			subtitle: item.subtitle,
+			thumbnail: item.thumbnail
+		});
+	}
+
 	// An artist isn't a track list — there's nothing unambiguous to queue. Songs, albums and
 	// playlists (local ones included) all are.
 	const canQueue = $derived(item.kind === 'song' || item.kind === 'album' || item.kind === 'playlist');
@@ -186,7 +208,7 @@
      submit button there is what Enter clicks, opening this menu at the top left (#334). -->
 <button
 	type="button"
-	class="{triggerClass} {menuOpen ? 'shown!' : ''}"
+	class="{triggerClass} {menuOpen ? 'visible! shown!' : ''}"
 	onclick={openMenu}
 	aria-label={t('a11y.playlist_options')}
 	{@attach ctxHost(openMenu)}
@@ -219,6 +241,7 @@
 		class="pointer-events-auto fixed z-[70] min-w-48 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
 		{@attach toBody}
+		data-glass="menu"
 		{@attach fitMenu(anchor)}
 	>
 		<!-- One row, two targets: the row plays, the small button on its right shuffles. Two
@@ -295,6 +318,14 @@
 				<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" /> {t('player.save_to_playlist')}
 			</button>
 		{/if}
+		{#if (onYouTube || api.isLocalPlaylist(item.id)) && (item.kind === 'album' || item.kind === 'playlist')}
+			<button
+				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => downloadItem(item))}
+			>
+				<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" /> {t('downloads.action')}
+			</button>
+		{/if}
 		<button
 			class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 			onclick={(e) => run(e, () => (isPick ? removePick(item.id) : addPick(item)))}
@@ -355,14 +386,15 @@
 				<HugeiconsIcon icon={BookmarkMinus02Icon} class="h-4 w-4" /> {t('library.remove_from_library')}
 			</button>
 		{/if}
-		<!-- Artist cards only. An album or playlist card's artist line is a composed subtitle, and
-		     there is no reliable identity in it to block by (plan 046). -->
-		{#if onYouTube && item.kind === 'artist'}
+		<!-- Not on the user's own playlists: those are never recommended to begin with. -->
+		{#if hides && !owned}
 			<button
 				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, () => blockArtist(item.id, item.title))}
+				title={t(HIDE_DESC[hides])}
+				onclick={(e) => run(e, toggleHidden)}
 			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
+				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" />
+				{isHidden(hides, item.id) ? t('hidden.recommend_again') : t('hidden.not_interested')}
 			</button>
 		{/if}
 	</div>

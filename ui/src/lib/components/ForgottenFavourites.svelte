@@ -8,13 +8,14 @@
 	import type { HomeSection, SongItem } from '$lib/api';
 	import { openAddToPlaylist, openPlayer, playback } from '$lib/player.svelte';
 	import { asSong } from '$lib/browse';
+	import { seen } from '$lib/hidden.svelte';
 
 	let { section, onMore }: { section: HomeSection; onMore?: () => void } = $props();
 
 	// ponytail: 15 keeps the block scannable (5 rows × 3 columns at full width); the shelf's "More"
 	// button is where the rest of a longer shelf lives.
 	const songs = $derived<SongItem[]>(
-		section.items
+		seen(section.items)
 			.filter((i) => i.kind === 'song')
 			.slice(0, 15)
 			.map(asSong)

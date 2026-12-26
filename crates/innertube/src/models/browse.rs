@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::metadata::{
     album_id, artist_runs, artists_from_runs, duration_from_runs, find_all, find_all_shallow,
     find_first_str, first_artist_id, flex_column_text, flex_runs, is_explicit, is_upload_endpoint,
-    is_upload_row, is_video_endpoint, is_video_row, is_video_type, last_thumbnail,
+    is_upload_row, is_video_endpoint, is_video_row, is_video_type, is_year, last_thumbnail,
     list_item_video_id, parse_episode_item, parse_list_item, play_count, runs_text, runs_text_opt,
     ArtistRun, SongItem,
 };
@@ -21,11 +21,12 @@ use super::metadata::{
 /// One clickable card in a home carousel or library grid. Flat + `kind`-tagged so the UI can
 /// switch cheaply: `song` plays `id` (a videoId); `playlist`/`album`/`artist` navigate to the
 /// browse page for `id` (a browseId).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowseItem {
     /// `song` | `playlist` | `album` | `artist`.
-    pub kind: &'static str,
+    #[serde(deserialize_with = "known_kind")]
+    pub kind: Kind,
     /// videoId (song) or browseId (playlist/album/artist).
     pub id: String,
     pub title: String,
@@ -46,7 +47,7 @@ pub struct BrowseItem {
     /// the player bar with the same navigable artists a track row has; on an album or playlist card
     /// it is the only structured artist identity there is, which is what the blocked-artist filter
     /// matches. Empty when nothing in the line links a channel.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artist_runs: Vec<ArtistRun>,
     /// Song rows only: the play count as YouTube abbreviates it ("2.5B"), from a search row's
     /// plays column. Absent on rows that carry no such column (home cards, carousels).
@@ -63,6 +64,58 @@ pub struct BrowseItem {
     /// YouTube marks this card explicit ([`is_explicit`]) — a track, or an album whose tracks are.
     #[serde(default)]
     pub explicit: bool,
+}
+
+/// Under a name of its own: serde would take a plain `&str` for text to borrow.
+type Kind = &'static str;
+
+/// A card the app stored earlier, or that the page sends back.
+fn known_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<&'static str, D::Error> {
+    let kind = String::deserialize(d)?;
+    ["song", "playlist", "album", "artist"]
+        .into_iter()
+        .find(|k| *k == kind)
+        .ok_or_else(|| serde::de::Error::custom("unknown kind of card"))
+}
+
+impl From<SongItem> for BrowseItem {
+    fn from(song: SongItem) -> Self {
+        Self {
+            kind: "song",
+            id: song.video_id,
+            title: song.title,
+            subtitle: Some(song.artists).filter(|a| !a.is_empty()),
+            thumbnail: song.thumbnail,
+            duration: song.duration,
+            album_id: song.album_id,
+            artist_runs: song.artist_runs,
+            play_count: song.play_count,
+            is_video: song.is_video,
+            is_upload: song.is_upload,
+            explicit: song.explicit,
+        }
+    }
+}
+
+impl BrowseItem {
+    /// The track of a song card.
+    pub fn into_song(self) -> SongItem {
+        SongItem {
+            video_id: self.id,
+            title: self.title,
+            artists: self.subtitle.unwrap_or_default(),
+            artist_id: self.artist_runs.iter().find_map(|r| r.id.clone()),
+            artist_runs: self.artist_runs,
+            album_id: self.album_id,
+            duration: self.duration,
+            play_count: self.play_count,
+            thumbnail: self.thumbnail,
+            is_video: self.is_video,
+            is_upload: self.is_upload,
+            explicit: self.explicit,
+            ..SongItem::default()
+        }
+    }
 }
 
 /// A titled row of cards on the home feed.
@@ -222,6 +275,13 @@ pub struct PlaylistPage {
     /// what you added (which is per row, see `SongItem::set_video_id`). YouTube says so by turning
     /// the header's facepile into the "Collaborate" panel's button.
     pub collaborative: bool,
+    /// The signed-in user may add to this collaborative playlist: they were invited, not merely
+    /// saved it. YouTube says so with a "You have permission to add songs and videos" banner
+    /// (`alertWithActionsRenderer`, icon `PEOPLE`) heading the track list, which a non-member's
+    /// page lacks although its facepile still opens the Collaborate panel (#546); failing that, the
+    /// up/down votes members get on each track. Can be true on one the user owns as well (its rows
+    /// carry the votes too); `owned` is what says it is theirs.
+    pub contributor: bool,
     /// Absent on lists YouTube will not reorder at all: albums and its own radio mixes.
     pub sort_menu: Option<SortMenu>,
     /// Token for the "Suggestions" shelf YouTube Music puts under a playlist you own (#395), read
@@ -246,7 +306,7 @@ pub struct PlaylistSuggestions {
 }
 
 /// An artist detail page (`browse` on a `UC…` channel id). context/08.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtistPage {
     pub name: Option<String>,
@@ -279,6 +339,9 @@ pub struct ArtistPage {
     pub top_songs_id: Option<String>,
     /// Card carousels (Albums / Singles / Videos / …), each with an optional "More" browse target.
     pub sections: Vec<ArtistCarousel>,
+    /// The ids of the page's videos that YouTube says a user uploaded, not the artist.
+    #[serde(skip)]
+    pub user_videos: Vec<String>,
 }
 
 /// One titled card row on an artist page, plus where its "More" button navigates.
@@ -324,6 +387,17 @@ pub struct AlbumPage {
     /// from the artist, related albums. Same response as the tracks, so they cost no extra fetch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<ArtistCarousel>,
+    /// Set when the album asked for is gone from YouTube and this page is the release that replaced
+    /// it (#797): its browseId, which the UI moves its address to. Never set by the parser.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<String>,
+    /// On the page of an album or artist of the user's own files: the same one on YouTube Music.
+    /// Never set by the parser.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_id: Option<String>,
+    /// On such a page, the ids of the rows that play from their files.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<String>,
 }
 
 /// Parse a `FEmusic_home` response into filter chips + titled carousel sections. context/08.
@@ -412,6 +486,31 @@ pub fn parse_moods(root: &Value) -> Vec<MoodSection> {
         .collect()
 }
 
+/// Parse one mood's page (`FEmusic_moods_and_genres_category`): its shelves in YouTube's order, each
+/// under its title. They come as carousels or as titled grids, and one page can mix the two.
+pub fn parse_mood_shelves(root: &Value) -> Vec<Section> {
+    let mut shelves = parse_home(root).sections;
+    shelves.extend(find_all(root, "gridRenderer").into_iter().filter_map(|grid| {
+        let title = grid
+            .get("header")
+            .and_then(|h| find_all(h, "gridHeaderRenderer").into_iter().next())
+            .and_then(|h| runs_text(h.get("title")))
+            .unwrap_or_default();
+        let items: Vec<BrowseItem> = find_all(grid.get("items")?, "musicTwoRowItemRenderer")
+            .into_iter()
+            .filter_map(parse_two_row_item)
+            .collect();
+        (!items.is_empty()).then_some(Section {
+            title,
+            kind: None,
+            items,
+            more_browse_id: None,
+            more_params: None,
+        })
+    }));
+    shelves
+}
+
 /// One date bucket of the play history ("Today", "Yesterday", "This week"). context/08.
 #[derive(Debug, Clone, Serialize)]
 pub struct HistoryGroup {
@@ -461,9 +560,8 @@ pub fn parse_playlist(root: &Value) -> PlaylistPage {
     let subtitle = header
         .and_then(|h| runs_text(h.get("secondSubtitle")).or_else(|| runs_text(h.get("subtitle"))));
     let thumbnail = header.and_then(last_thumbnail);
-    // An uploaded album opens on this route, not the album one: YouTube gives a privately-owned
-    // release a `FEmusic_library_privately_owned_release_detail…` browseId, which is not an
-    // `MPRE…`, so `browse_kind_from_id` calls it a playlist. Its rows carry no per-track art (the
+    // An uploaded album can still land on this route (a card saved before #910 sent its
+    // `FEmusic_library_privately_owned_release_detail…` id here as a playlist). Its rows carry no per-track art (the
     // cover is shown once in the header), and a track played off the page reached the queue, the
     // player bar and the OS widget with nothing to draw. Fill the gap from the cover, exactly as
     // `parse_album` does. Scoped to the header's own thumbnail subtree for the same reason it is
@@ -482,11 +580,23 @@ pub fn parse_playlist(root: &Value) -> PlaylistPage {
     // Present only for playlists the signed-in user owns — the sole reliable ownership signal.
     let owned = !find_all(root, "musicEditablePlaylistDetailHeaderRenderer").is_empty();
     // The facepile is on every playlist header (the owner's avatar); only a collaborative one taps
-    // through to the Collaborate panel, and it also carries an avatar per contributor. Note a
-    // collaborative playlist you own has no editable header at all, so `owned` reads false on it.
+    // through to the Collaborate panel, and it also carries an avatar per contributor. A
+    // collaborative playlist you own keeps its editable header (checked 2026-12-02), so `owned`
+    // holds on it; one you were invited to has none.
     let collaborative = find_all(root, "facepile")
         .iter()
         .any(|f| find_all(f, "tag").iter().any(|t| t.as_str() == Some("PAplaylist_collaborate")));
+    // The banner heads the track list's column; matched by its icon, since its text is localized.
+    // Members also get up/down votes on every track, which a non-member's rows lack: the fallback
+    // if the banner changes (an empty playlist has no rows to say it).
+    let banner = root
+        .pointer(
+            "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer\
+             /header/alertWithActionsRenderer/icon/iconType",
+        )
+        .and_then(|i| i.as_str())
+        == Some("PEOPLE");
+    let contributor = collaborative && (banner || !find_all(root, "votingViewModel").is_empty());
     PlaylistPage {
         title,
         subtitle,
@@ -498,6 +608,7 @@ pub fn parse_playlist(root: &Value) -> PlaylistPage {
         continuation: shelf_continuation(root),
         owned,
         collaborative,
+        contributor,
         sort_menu: sort_menu(root),
         suggestions: owned.then(|| suggestions_token(root)).flatten(),
     }
@@ -726,7 +837,8 @@ fn list_item_to_browse_item(node: &Value) -> Option<BrowseItem> {
             thumbnail,
             duration: None,
             album_id: None,
-            artist_runs: Vec::new(),
+            // Who it is by, linked: a namesake shares the name and never the channel.
+            artist_runs: flex_runs(node, 1).map(|r| artist_runs(r)).unwrap_or_default(),
             play_count: None,
             is_video: false,
             is_upload: false,
@@ -819,6 +931,13 @@ pub fn parse_album(root: &Value) -> AlbumPage {
     let title = header.and_then(|h| runs_text(h.get("title")));
     let subtitle = header.and_then(|h| runs_text(h.get("subtitle")));
     let second_subtitle = header.and_then(|h| runs_text(h.get("secondSubtitle")));
+    // "Album • 2026": the header's last segment, stamped on every row so the player can show it.
+    let year = subtitle
+        .as_deref()
+        .and_then(|s| s.rsplit('•').next())
+        .map(str::trim)
+        .filter(|y| is_year(y))
+        .map(str::to_owned);
 
     // The artist link + avatar live in the header's "strapline".
     let strapline = header.and_then(|h| h.get("straplineTextOne"));
@@ -856,6 +975,7 @@ pub fn parse_album(root: &Value) -> AlbumPage {
             // Every row here belongs to this album, so the page title is the album.
             // It fixes #451, where a play count written word-first was read as the album.
             it.album = title.clone().or(it.album.take());
+            it.year = year.clone().or(it.year.take());
             it
         })
         .collect();
@@ -884,6 +1004,9 @@ pub fn parse_album(root: &Value) -> AlbumPage {
             .collect(),
         in_library: library_toggle(header)
             .is_some_and(|t| t.get("isToggled").and_then(Value::as_bool).unwrap_or(false)),
+        moved_to: None,
+        web_id: None,
+        own: Vec::new(),
     }
 }
 
@@ -1030,6 +1153,7 @@ pub fn parse_artist(root: &Value, browse_id: &str) -> ArtistPage {
         top_songs,
         top_songs_id,
         sections,
+        user_videos: super::metadata::videos_of_type(root, super::metadata::USER_VIDEO_TYPE),
     }
 }
 
@@ -1115,7 +1239,7 @@ pub(crate) fn is_signed_out(root: &Value) -> bool {
 
 /// A carousel content node is a two-row card, a track row, or a podcast episode (the home
 /// Podcasts feed, #286).
-fn parse_carousel_item(node: &Value) -> Option<BrowseItem> {
+pub(crate) fn parse_carousel_item(node: &Value) -> Option<BrowseItem> {
     if let Some(tr) = node.get("musicTwoRowItemRenderer") {
         return parse_two_row_item(tr);
     }
@@ -1140,7 +1264,7 @@ fn parse_carousel_item(node: &Value) -> Option<BrowseItem> {
 }
 
 /// A `musicTwoRowItemRenderer` → one card. Kind inferred from its navigation endpoint.
-fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
+pub(crate) fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
     let title = runs_text(node.get("title"))?;
     let subtitle = runs_text(node.get("subtitle"));
     let thumbnail = last_thumbnail(node);
@@ -1224,7 +1348,11 @@ fn parse_two_row_item(node: &Value) -> Option<BrowseItem> {
 /// Classify a browseId: albums are `MPRE…`, artist/user channels are `UC…`, everything else
 /// (`VL…`, `PL…`, `RD…`) is treated as a playlist. context/08.
 fn browse_kind_from_id(id: &str) -> &'static str {
-    if id.starts_with("MPRE") || id.starts_with("VLMPRE") {
+    // An album the user uploaded has a browseId of its own, not an `MPRE…` (#910).
+    if id.starts_with("MPRE")
+        || id.starts_with("VLMPRE")
+        || id.starts_with("FEmusic_library_privately_owned_release_detail")
+    {
         "album"
     } else if id.starts_with("UC") {
         "artist"
@@ -1365,6 +1493,13 @@ pub fn parse_live_search(root: &Value) -> Vec<LiveVideo> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn uploaded_album_is_an_album() {
+        let id = "FEmusic_library_privately_owned_release_detailb_abc";
+        assert_eq!(browse_target(id), ("album", id.to_owned()));
+        assert_eq!(browse_kind_from_id("VLPLabc"), "playlist");
+    }
 
     // underscores' top songs, trimmed to six rows: two of their own, then features on Oklou's
     // "choke enough", Danny Brown's "Stardust" (twice) and Yaeji's "booboo2". Captured 2026-10-12.
@@ -1823,6 +1958,49 @@ mod tests {
         assert!(parse_playlist(&page(collab)).collaborative);
     }
 
+    /// A collaborative playlist someone only saved keeps the Collaborate facepile, so only the
+    /// member's "You have permission to add" banner says songs can go in (#546).
+    #[test]
+    fn only_a_member_of_a_collaborative_playlist_is_a_contributor() {
+        let facepile = json!({ "avatarStackViewModel": { "rendererContext": { "commandContext": {
+            "onTap": { "innertubeCommand": { "showEngagementPanelEndpoint": {
+                "identifier": { "tag": "PAplaylist_collaborate" } } } } } } } });
+        let page = |banner: Option<serde_json::Value>| {
+            let mut list = json!({ "contents": [] });
+            if let Some(b) = banner {
+                list["header"] = json!({ "alertWithActionsRenderer": b });
+            }
+            json!({ "contents": { "twoColumnBrowseResultsRenderer": {
+                "tabs": [{ "tabRenderer": { "content": { "sectionListRenderer": { "contents": [
+                    { "musicResponsiveHeaderRenderer": { "facepile": facepile } }
+                ] } } } }],
+                "secondaryContents": { "sectionListRenderer": list }
+            } } })
+        };
+        let banner = json!({
+            "alertMessage": { "runs": [{ "text": "You have permission to add songs and videos" }] },
+            "icon": { "iconType": "PEOPLE" }
+        });
+        let saved = parse_playlist(&page(None));
+        assert!(saved.collaborative && !saved.contributor);
+        let member = parse_playlist(&page(Some(banner.clone())));
+        assert!(member.collaborative && member.contributor);
+        // Only where YouTube puts it: the same banner anywhere else on the page doesn't count.
+        let mut elsewhere = page(None);
+        elsewhere["contents"]["twoColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+            ["content"]["sectionListRenderer"]["header"] =
+            json!({ "alertWithActionsRenderer": banner });
+        assert!(!parse_playlist(&elsewhere).contributor);
+        // No banner, but the rows carry the members' votes.
+        let mut voted = page(None);
+        voted["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]
+            ["sectionListRenderer"]["contents"] = json!([{ "musicPlaylistShelfRenderer": {
+                "contents": [{ "musicResponsiveListItemRenderer": { "engagementBar": {
+                    "engagementBarViewModel": { "actions": [{ "votingViewModel": {} }] } } } }]
+            } }]);
+        assert!(parse_playlist(&voted).contributor);
+    }
+
     /// An owned playlist's page carries a suggestions section ("add more to this playlist") with a
     /// continuation of its own. Paging that appended recommended songs to the track list — a
     /// 6-track playlist showed 13. Only the track shelf's own token counts.
@@ -2225,6 +2403,8 @@ mod tests {
         assert_eq!(a.description.as_deref(), Some("Iceman is one of three studio albums."));
         assert_eq!(a.items.len(), 1);
         assert_eq!(a.items[0].video_id, "trk1");
+        // #664: the header's year rides on every track, for the player.
+        assert_eq!(a.items[0].year.as_deref(), Some("2026"));
         // Track row has no thumbnail of its own → falls back to the album cover (for the player bar).
         assert_eq!(a.items[0].thumbnail.as_deref(), Some("cover_big.jpg"));
         // The album's own OLAK id from the track rows — never the carousel's other-album id.

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { scale } from 'svelte/transition';
@@ -10,28 +11,35 @@
 		Home01Icon,
 		Search01Icon,
 		LibraryIcon,
+		DiscoverCircleIcon,
 		Settings01Icon,
+		Share08Icon,
 		Sun01Icon,
 		Moon02Icon,
 		Add01Icon,
 		PinIcon,
-		ListRestartIcon,
 		ComputerIcon,
 		SquareArrowLeft01Icon,
 		SquareArrowRight01Icon,
-		SpotifyIcon,
+		FileImportIcon,
 		Chart02Icon,
+		Download04Icon,
 		VolumeHighIcon,
 		PlayIcon,
-		PauseIcon
+		PauseIcon,
+		PodcastIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
+	import LogoMark from './LogoMark.svelte';
+	import { appIcon } from '$lib/appicon.svelte';
 	import { playItem } from '$lib/browse';
 	import { toggleMode } from 'mode-watcher';
 	import { Button } from '$lib/components/ui/button';
-	import { ON_REPEAT_ID, isLocalPlaylist, openExternal, togglePause, type BrowseItem } from '$lib/api';
+	import { isLocalPlaylist, openExternal, togglePause, type BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import PlaylistMenu from './PlaylistMenu.svelte';
 	import {
 		library,
@@ -43,13 +51,18 @@
 		toast
 	} from '$lib/player.svelte';
 	import { mergeSaved, orderLibrary } from '$lib/personal';
+	import { seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { imp } from '$lib/import.svelte';
+	import { downloads } from '$lib/downloads.svelte';
 
 	const nav = $derived([
 		{ href: '/', label: t('nav.home'), icon: Home01Icon },
 		{ href: '/search', label: t('nav.search'), icon: Search01Icon },
 		{ href: '/library', label: t('nav.library'), icon: LibraryIcon },
+		{ href: '/discover', label: t('discover.title'), icon: DiscoverCircleIcon },
+		{ href: '/podcasts', label: t('podcasts.title'), icon: PodcastIcon },
+		{ href: '/downloads', label: t('downloads.title'), icon: Download04Icon },
 		{ href: '/stats', label: t('nav.stats'), icon: Chart02Icon }
 	]);
 	const isActive = (href: string) =>
@@ -59,7 +72,7 @@
 	// the shared `library` store so the Library page keeps YouTube's own ordering. Playlists saved
 	// on this machine sit in the same list: signed out they are the only ones there.
 	const playlists = $derived(
-		orderLibrary(mergeSaved(personal, library.items, 'playlist'), personal)
+		orderLibrary(seen(mergeSaved(personal, library.items, 'playlist')), personal)
 	);
 	// The playlist the queue is playing from (#646), like Spotify's library: its title in the accent
 	// colour, and a speaker while it plays. Not once autoplay has moved on to a radio past its end.
@@ -134,6 +147,14 @@
 				return { label: t('import.pill_failed'), progress: null };
 		}
 	});
+	// Downloads under way: how many are left, and how far along the one being made is.
+	const downloading = $derived.by(() => {
+		const left = downloads.active;
+		if (!left.length) return null;
+		const now = left.filter((d) => d.status === 'running');
+		const percent = now.reduce((n, d) => n + downloads.percent(d), 0) / (now.length || 1);
+		return { label: t('downloads.pill', { count: left.length }), percent };
+	});
 	// An update has no dialog to go back to, so its pill goes to the playlist instead.
 	function openImporting() {
 		const id = imp.snapshot?.update;
@@ -145,14 +166,20 @@
 
 <aside
 	data-nav-rail
-	class="flex h-full w-16 shrink-0 flex-col border-r bg-sidebar p-3 text-sidebar-foreground {wide(
-		'lg:w-60'
-	)}"
+	class="flex h-full w-(--rail) shrink-0 flex-col border-r bg-sidebar p-3 text-sidebar-foreground"
 >
-	<div class="flex items-center justify-center px-2 py-2 {wide('lg:justify-between')}">
-		<span class="hidden font-heading text-lg font-bold tracking-tight {wide('lg:block')}">Aura</span>
-		<!-- Column when collapsed: the two buttons don't fit side by side in the 64px rail. -->
-		<div class="flex items-center gap-1 {collapsed ? 'flex-col' : ''}">
+	<!-- Drawn by the Aura theme only (layout.css); the others keep the wordmark below on its own. -->
+	<div data-nav-logo class="hidden">
+		{#if appIcon.own}
+			<img src={appIcon.src} alt="" class="h-full w-full" />
+		{:else}
+			<LogoMark colours width={11} class="h-full w-full" />
+		{/if}
+	</div>
+	<div data-nav-head class="flex items-center justify-center px-2 py-2 {wide('lg:justify-between')}">
+		<span class="hidden whitespace-nowrap font-heading text-lg font-bold tracking-tight {wide('lg:block')}">Aura Hi-Res</span>
+		<!-- Column on the 64px rail (two buttons don't fit side by side), a row only when wide (#886). -->
+		<div class="flex flex-col items-center gap-1 {wide('lg:flex-row')}">
 			<Button
 				variant="ghost"
 				size="icon-sm"
@@ -173,6 +200,7 @@
 				variant="ghost"
 				size="icon-sm"
 				class="hover:text-primary"
+				data-mode-toggle
 				onclick={toggleMode}
 				aria-label={t('a11y.toggle_theme')}
 			>
@@ -231,6 +259,16 @@
 			/>
 			<span class="hidden {wide('lg:inline')}">{t('nav.settings')}</span>
 		</button>
+		<button
+			onclick={() => (ui.shareAura = true)}
+			title={t('share_aura.button')}
+			class="group flex items-center justify-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-foreground {wide(
+				'lg:justify-start'
+			)}"
+		>
+			<HugeiconsIcon icon={Share08Icon} class="h-5 w-5 shrink-0" />
+			<span class="hidden {wide('lg:inline')}">{t('share_aura.button')}</span>
+		</button>
 	</nav>
 
 	{#if importing}
@@ -240,7 +278,7 @@
 			class="mt-2 flex flex-col gap-1.5 rounded-lg bg-primary/10 px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-primary/15"
 		>
 			<span class="flex items-center justify-center gap-3 {wide('lg:justify-start')}">
-				<HugeiconsIcon icon={SpotifyIcon} class="h-5 w-5 shrink-0" />
+				<HugeiconsIcon icon={FileImportIcon} class="h-5 w-5 shrink-0" />
 				<span class="hidden truncate {wide('lg:inline')}">{importing.label}</span>
 			</span>
 			{#if importing.progress !== null}
@@ -252,6 +290,23 @@
 				</span>
 			{/if}
 		</button>
+	{/if}
+
+	{#if downloading}
+		<a
+			href="/downloads"
+			title={downloading.label}
+			class="mt-2 flex flex-col gap-1.5 rounded-lg bg-primary/10 px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-primary/15"
+		>
+			<span class="flex items-center justify-center gap-3 {wide('lg:justify-start')}">
+				<HugeiconsIcon icon={Download04Icon} class="h-5 w-5 shrink-0" />
+				<span class="hidden truncate {wide('lg:inline')}">{downloading.label}</span>
+			</span>
+			<span class="block h-1 w-full overflow-hidden rounded-full bg-primary/15">
+				<span class="block h-full rounded-full bg-primary" style="width: {downloading.percent}%"
+				></span>
+			</span>
+		</a>
 	{/if}
 
 	<!-- Playlists. Hidden on the icon rail (needs labels; matches YTM's collapsed rail). flex-1 lets
@@ -285,26 +340,18 @@
 									? 'rounded-full'
 									: 'rounded-md'}"
 							>
-								{#if pl.thumbnail && pl.id !== ON_REPEAT_ID}
+								{#if pl.kind === 'playlist'}
+									<PlaylistCover item={pl} px={48} />
+								{:else if pl.thumbnail}
 									<img
 										src={thumb(pl.thumbnail, 96)}
 										alt=""
+										onerror={coverMissed}
 										class="h-full w-full object-cover"
 										loading="lazy"
 									/>
 								{:else}
-									<!-- On Repeat has no artwork by nature: icon tile, same as its card. -->
-									<div
-										class="flex h-full w-full items-center justify-center {pl.id === ON_REPEAT_ID
-											? 'bg-primary/10 text-primary'
-											: 'text-muted-foreground/20'}"
-									>
-										{#if pl.id === ON_REPEAT_ID}
-											<HugeiconsIcon icon={ListRestartIcon} class="h-5 w-5" />
-										{:else}
-											<LogoMark class="size-3/4" />
-										{/if}
-									</div>
+									<CoverFallback />
 								{/if}
 							</div>
 							{#if personal.pins.includes(pl.id)}
@@ -315,7 +362,10 @@
 								</span>
 							{/if}
 							<div class="min-w-0 flex-1">
-								<div class="truncate text-[13px] font-medium {current ? 'text-primary' : ''}">
+								<div
+									class="text-[13px] font-medium [overflow-wrap:anywhere] {current ? 'text-primary' : ''}"
+									{@attach fitName(pl.title)}
+								>
 									{pl.title}
 								</div>
 								{#if current}

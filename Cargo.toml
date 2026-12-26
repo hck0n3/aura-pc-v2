@@ -1,14 +1,19 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/export",
     "crates/innertube",
     "crates/player",
+    "crates/dictation",
     "crates/karaoke",
+    "crates/discography",
+    "crates/license",
+    "crates/reco",
     "src-tauri",
 ]
 
 [workspace.package]
-version = "1.5.0-rc.2"
+version = "1.6.0-rc.20"
 edition = "2021"
 license = "GPL-3.0-or-later"
 authors = ["hck0n3"]
@@ -37,6 +42,9 @@ strip = "symbols"
 [profile.dev.package.karaoke]
 opt-level = 3
 
+[profile.dev.package.dictation]
+opt-level = 3
+
 [profile.dev.package.realfft]
 opt-level = 3
 
@@ -47,4 +55,8 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.ort]
+opt-level = 3
+
+# LAME, the same reason: an exported song would take minutes.
+[profile.dev.package.mp3lame-sys]
 opt-level = 3

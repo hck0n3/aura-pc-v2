@@ -64,7 +64,9 @@ jobs:
   build:
     # PINNED. macos-latest tracks the newest macOS, and since every bundled Homebrew dylib is built
     # for the runner's OS, that would silently raise the floor for users. Oldest arm64 runner wins.
-    runs-on: macos-15
+    # MAC_RUNNER (a repository variable, unset by default) must keep to that: macOS 15, Apple Silicon. This job holds the
+    # updater's signing key, so it also decides whose machine sees it.
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15' }}
     # A healthy run is ~15 min, ~25 on a cold cargo cache (brew install mpv alone is a few minutes).
     timeout-minutes: 45
     steps:
@@ -102,6 +104,31 @@ jobs:
             fi
           fi
 
+      # A beta is published with `scripts/publish-beta.sh`, which creates the release and leaves the
+      # manifest to the builds. Done here, long before the merge at the end, so that the merge never
+      # has to tell a manifest that is missing from one the other job is replacing. The two jobs can
+      # race: the loser's upload is refused because the name is taken, which is just as good.
+      - name: Make sure the release has an updater manifest
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          set -euo pipefail
+          has_manifest() {
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              --jq '[.assets[] | select(.name == "latest.json")] | length')" != 0 ]
+          }
+          if ! has_manifest; then
+            mkdir -p seed
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              | jq --arg v "$VERSION" '{version: $v, notes: (.body // ""), pub_date: .published_at, platforms: {}}' \
+              > seed/latest.json
+            gh release upload "$TAG" seed/latest.json --repo "$GITHUB_REPOSITORY" || { sleep 10; has_manifest; }
+            rm -rf seed
+          fi
+
       # Bake a snapshot of the community player-cipher registry into src-tauri/cipher_configs.json,
       # which is `include_str!`d into the binary. The tracked file is deliberately empty and the app
       # refreshes the table at runtime, so this only covers a first run on a network that blocks
@@ -130,6 +157,9 @@ jobs:
       # libmpv (the whole point of this being a chore) plus dylibbundler, which does the dependency
       # walk further down. HOMEBREW_NO_AUTO_UPDATE: `brew update` is a minute of git fetching that
       # changes nothing about which bottles this job pours.
+      #
+      # pkgconf is not for the app: the FFmpeg libavfilter rebuild below finds librubberband through
+      # it, and a runner has no pkg-config otherwise.
       - name: libmpv + dylibbundler
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -137,7 +167,7 @@ jobs:
           HOMEBREW_NO_ENV_HINTS: "1"
         run: |
           set -euo pipefail
-          brew install mpv dylibbundler
+          brew install mpv dylibbundler pkgconf
           PREFIX="$(brew --prefix)"
           # The formula could stop shipping libmpv (it is a build option, not the formula's point).
           # Fail here with a sentence, rather than 200 lines of linker error further down.
@@ -153,6 +183,118 @@ jobs:
           echo "LIBRARY_PATH=$PREFIX/lib" >> "$GITHUB_ENV"
           echo "BREW_PREFIX=$PREFIX" >> "$GITHUB_ENV"
           echo "libmpv: $(cd "$PREFIX/lib" && ls -l libmpv*.dylib | head -3)"
+
+      # FFmpeg's own `rubberband` filter, without which Reverb cannot run alongside Speed or Pitch:
+      # the room graph stretches the song inside lavfi, FFmpeg rejects the whole graph when the
+      # filter is missing (`No such filter: 'rubberband'`), libmpv answers Raw(-12), and the app
+      # reports "Reverb isn't available: Raw(-12)" (#944).
+      #
+      # Homebrew's ffmpeg bottle does not have it. --enable-librubberband lives in the ffmpeg-full
+      # formula now, whose libavfilter links tesseract, whisper.cpp and ggml, so taking that one
+      # would put an OCR engine and a speech model into a music player. Instead rebuild FFmpeg from
+      # the source of the version this runner already links, with rubberband on, and package only
+      # its libavfilter.
+      #
+      # mpv's own rubberband filter (a different binary, linked straight against librubberband) is
+      # not a substitute. mpv refuses frames that reach a lavfi graph already speed-changed ("speed
+      # changing filters before libavfilter ... can cause desyncs"), and the room has to run on
+      # stretched audio so its decay stays in listening seconds at 0.5x, which is the whole point of
+      # Slowed + Reverb.
+      - name: Build FFmpeg's libavfilter with librubberband
+        timeout-minutes: 20
+        # Same reason as the install step: `brew info` must describe the formula that was poured,
+        # not whatever a mid-job auto-update fetched, or the checksum and version disagree with the
+        # bottle the app links.
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig"
+          # The tarball and its checksum come from the formula Homebrew just poured, so the rebuild
+          # is the exact source of the FFmpeg this runner links, and the download is verified before
+          # it is compiled into an artifact users auto-update to. It also means the version is read
+          # from the same place rather than parsed out of `ffmpeg -version`.
+          INFO="$(brew info --json=v2 ffmpeg)"
+          URL="$(printf '%s' "$INFO" | jq -r '.formulae[0].urls.stable.url')"
+          SHA="$(printf '%s' "$INFO" | jq -r '.formulae[0].urls.stable.checksum')"
+          SHA="${SHA#sha256:}"
+          [ -n "$URL" ] && [ "${#SHA}" -eq 64 ] \
+            || { echo "::error::Homebrew's ffmpeg formula gave no stable url/checksum: url=$URL checksum=$SHA"; exit 1; }
+          VERSION="$(basename "$URL")"
+          VERSION="${VERSION#ffmpeg-}"
+          VERSION="${VERSION%.tar.xz}"
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)+$ ]] \
+            || { echo "::error::cannot read an FFmpeg version from $URL"; exit 1; }
+          # The formula describes the newest release, not necessarily the keg this runner has: a
+          # preinstalled ffmpeg makes `brew install mpv` keep the older one. Their sonames match
+          # across a minor bump, so the ABI guard further down would not notice, and the app would
+          # then die on a missing symbol. Rebuild only the version actually linked.
+          INSTALLED="$(brew list --versions ffmpeg | awk '{print $2}')"
+          INSTALLED="${INSTALLED%%_*}"
+          [ "$INSTALLED" = "$VERSION" ] || {
+            echo "::error::Homebrew has ffmpeg ${INSTALLED:-<none>} installed but the formula points at $VERSION; rebuild would not match the keg this app links"
+            exit 1
+          }
+          echo "rebuilding libavfilter for FFmpeg $VERSION"
+          curl -fsSL --retry 3 --max-time 300 -o "$RUNNER_TEMP/ffmpeg.tar.xz" "$URL"
+          printf '%s  %s\n' "$SHA" "$RUNNER_TEMP/ffmpeg.tar.xz" | shasum -a 256 -c -
+          tar -xf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ffmpeg-$VERSION"
+          # --disable-autodetect keeps every external library out except rubberband, which is what
+          # makes this minutes instead of half an hour and what keeps the .dylib small. The built-in
+          # filters, demuxers and decoders all stay: `amovie` decodes the reverb IR, and mpv's lavfi
+          # wrapper must not meet a filter this job forgot to switch on.
+          #
+          # pthreads is in THREADS_LIST, which configure still autodetects even under
+          # --disable-autodetect (it disables only the external and hwaccel lists). Asking for it
+          # explicitly keeps the rebuild aligned with the bottle if that ever changes.
+          ./configure --prefix="$RUNNER_TEMP/ffmpeg-lavfilter" \
+            --disable-programs --disable-doc --disable-network --disable-autodetect \
+            --disable-avdevice --enable-gpl --enable-pthreads --enable-librubberband \
+            --enable-shared
+          grep -q '^#define CONFIG_RUBBERBAND_FILTER 1' config_components.h \
+            || { echo "::error::this FFmpeg configure has no rubberband filter"; exit 1; }
+          make -j"$(sysctl -n hw.ncpu)"
+          make install
+          echo "FFMPEG_LAVFILTER=$RUNNER_TEMP/ffmpeg-lavfilter" >> "$GITHUB_ENV"
+
+      # dylibbundler follows install names, so the way to bundle a libavfilter it did not find on the
+      # runner is to make the bottles that import it point at the rebuilt one. libmpv and libavdevice
+      # are the only two that do, and both are edited in this job's own Homebrew keg: a throwaway
+      # runner, never a user's machine.
+      #
+      # The rebuilt lib's own FFmpeg imports are rewired to the bottle's copies first. The rebuild has
+      # no external codecs (no libopus, no x264); if dylibbundler packaged its libavcodec in place of
+      # the bottle's, every YouTube audio stream would stop decoding.
+      - name: Point libmpv at the rebuilt libavfilter
+        run: |
+          set -euo pipefail
+          NEW="$FFMPEG_LAVFILTER/lib/libavfilter.12.dylib"
+          BOTTLED="$BREW_PREFIX/opt/ffmpeg/lib/libavfilter.12.dylib"
+          [ -f "$NEW" ] || { echo "::error::no rebuilt libavfilter at $NEW"; exit 1; }
+          chmod u+w "$NEW"
+          for lib in libavutil libavcodec libavformat libswresample libswscale; do
+            built="$(otool -L "$NEW" | awk 'NR > 1 {print $1}' | grep -E "/$lib\.[0-9]+\.dylib$" | head -1 || true)"
+            [ -n "$built" ] || continue
+            bottled="$(otool -L "$BOTTLED" | awk 'NR > 1 {print $1}' | grep -E "/$lib\.[0-9]+\.dylib$" | head -1 || true)"
+            # Same soname, or the rebuild either cannot load against the bottle's libraries or pulls
+            # a second copy of FFmpeg into the app. A new major FFmpeg is a job to re-read, not to
+            # discover on a user's Mac.
+            [ "$(basename "$built")" = "$(basename "$bottled")" ] || {
+              echo "::error::the rebuilt libavfilter wants ${built##*/} and the bottle ships ${bottled##*/}: Homebrew moved to a new FFmpeg ABI"
+              exit 1
+            }
+            install_name_tool -change "$built" "$BREW_PREFIX/opt/ffmpeg/lib/$(basename "$built")" "$NEW"
+          done
+          for ref in "$BREW_PREFIX/opt/mpv/lib/libmpv.2.dylib" "$BREW_PREFIX/opt/ffmpeg/lib/libavdevice.63.dylib"; do
+            [ -f "$ref" ] || { echo "::error::no such library to repoint: $ref"; exit 1; }
+            chmod u+w "$ref"
+            otool -L "$ref" | awk 'NR > 1 {print $1}' | grep -E 'libavfilter\.12\.dylib$' | while read -r dep; do
+              echo "${ref##*/}: $dep -> $NEW"
+              install_name_tool -change "$dep" "$NEW" "$ref"
+            done
+          done
 
       # pnpm before setup-node, so `cache: pnpm` can find the binary and cache its store.
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -250,6 +392,54 @@ jobs:
             -s "$BREW_PREFIX/lib" < /dev/null
           echo "bundled $(ls "$APP/Contents/Frameworks" | wc -l | tr -d ' ') libraries"
 
+      # The regression that shipped 1.5.0 (#944): every library links, every signature verifies, and
+      # Reverb + Speed still dies at runtime because the libavfilter in here has no rubberband
+      # filter. So ask the library that will actually load, from inside the bundle (its
+      # @executable_path imports resolve relative to the process that opens it, which is why the
+      # probe is built into Contents/MacOS and deleted again), whether FFmpeg really has the filter.
+      - name: Check the bundled libavfilter has FFmpeg's rubberband filter
+        run: |
+          set -euo pipefail
+          APP=target/release/bundle/macos/aura.app
+          # Exactly one, not a glob that picks whichever comes first: a second copy means something
+          # still imports the bottle's libavfilter and the app may load that one instead.
+          set -- "$APP"/Contents/Frameworks/libavfilter.12*.dylib
+          [ "$#" = 1 ] || { echo "::error::expected one bundled libavfilter, found $#: $*"; exit 1; }
+          cat > "$RUNNER_TEMP/lavfi-probe.c" <<'EOF'
+          #include <dlfcn.h>
+          #include <stdio.h>
+
+          int main(int argc, char **argv)
+          {
+              void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+              if (!lib) {
+                  fprintf(stderr, "dlopen: %s\n", dlerror());
+                  return 1;
+              }
+              void *(*find)(const char *) = dlsym(lib, "avfilter_get_by_name");
+              if (!find) {
+                  fprintf(stderr, "libavfilter has no avfilter_get_by_name\n");
+                  return 1;
+              }
+              if (!find(argv[2])) {
+                  fprintf(stderr, "libavfilter has no '%s' filter\n", argv[2]);
+                  return 1;
+              }
+              return 0;
+          }
+          EOF
+          PROBE="$APP/Contents/MacOS/lavfi-probe"
+          clang -o "$PROBE" "$RUNNER_TEMP/lavfi-probe.c"
+          # rubberband is the one #944 is about; the rest are every filter reverb_filter() uses, so a
+          # rebuild that lost one fails here instead of as "Reverb isn't available" for a user.
+          for filter in rubberband asetrate aresample aeval volume aformat asplit afir lowpass \
+                       adelay amix alimiter asetpts amovie; do
+            "$PROBE" "$1" "$filter" \
+              || { echo "::error::the bundled libavfilter has no '$filter' filter"; exit 1; }
+          done
+          rm -f "$PROBE"
+          echo "the bundled libavfilter can run Reverb with Speed or Pitch"
+
       # dylibbundler rewrites EVERY LC_RPATH it finds to the same -p prefix, and Homebrew's libmpv
       # ships two of them (the Xcode Swift toolchain and /usr/lib/swift). Both become
       # "@executable_path/../Frameworks/", and dyld refuses to load a Mach-O that lists one rpath
@@ -340,16 +530,20 @@ jobs:
           # [[:space:]], not \s: this runs under BSD grep, whose POSIX regex has no \s, and a
           # pattern that quietly matches nothing is worse than no guard at all.
           #
+          # $RUNNER_TEMP is in the pattern because the rebuilt libavfilter lives there: if
+          # dylibbundler ever leaves a reference to it unresolved, the bundle still passes every
+          # other check and then fails to start on every Mac that never had that directory.
+          #
           # `|| true` on the inner pipeline is load-bearing: grep exits 1 on every clean file, and
           # under `set -e` + pipefail that would abort the command substitution, failing the step
           # on exactly the builds that are fine.
           LEAKS="$(find "$APP" -type f -print0 | while IFS= read -r -d '' f; do
             otool -L "$f" 2>/dev/null | tail -n +2 \
-              | grep -E '^[[:space:]]+/(opt/homebrew|usr/local)/' \
+              | grep -E -e '^[[:space:]]+/(opt/homebrew|usr/local)/' -e "^[[:space:]]+${RUNNER_TEMP}/" \
               | sed "s|^|${f#$APP/} <- |" || true
           done)"
           if [ -n "$LEAKS" ]; then
-            echo "::error::the bundle still links libraries from Homebrew, so it only runs on a machine that has them:"
+            echo "::error::the bundle still links libraries from a build machine path, so it only runs on a machine that has them:"
             echo "$LEAKS"
             echo "Add the missing search path to the dylibbundler step, or bundle them by hand."
             exit 1
@@ -406,17 +600,37 @@ jobs:
           # ditto, not cp: it is the copy that preserves a bundle's metadata and signature intact.
           ditto "$APP" "$STAGE/aura.app"
           ln -s /Applications "$STAGE/Applications"
+          # Without an Apple certificate the first launch is refused, and whoever got the DMG from
+          # somewhere other than the release page has only this to go by.
+          printf '%s\n' \
+            'Aura no lleva la firma de pago de Apple, así que la Mac la bloquea la primera vez.' \
+            '' \
+            '1. Arrastra aura a la carpeta Applications (Aplicaciones).' \
+            '2. Abre la app Terminal, pega esta línea y pulsa Intro:' \
+            '' \
+            '   xattr -dr com.apple.quarantine /Applications/aura.app' \
+            '' \
+            '3. Abre aura desde Aplicaciones. Solo hace falta una vez.' \
+            '' \
+            'Necesita una Mac con chip Apple (M1 o más nuevo) y macOS 15 o más nuevo.' \
+            > "$STAGE/Cómo abrir Aura.txt"
           hdiutil create -volname "Aura" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
           echo "DMG=$DMG" >> "$GITHUB_ENV"
           echo "dmg: $(du -h "$DMG" | cut -f1)"
+
+      # GPL-3.0 §6: whoever gets the binaries gets the source they were built from, in the same place.
+      # On a release the Linux leg attaches it.
+      - name: Pack the source to go with the download
+        if: ${{ inputs.dry_run }}
+        shell: bash
+        run: scripts/source-archive.sh target/release/bundle/source
 
       - name: Dry run, built and verified, attaching nothing
         if: ${{ inputs.dry_run }}
         run: echo "dry_run - every build step and guard passed; release assets left untouched."
 
-      # Nothing in this job launches the app, and nobody here owns a Mac, so the dry run hands the
-      # DMG over as a workflow artifact instead. That is the only way to click through a macOS build
-      # before it ships. Artifacts are not release assets, so no user is exposed to one.
+      # Nobody here owns a Mac, so the dry run hands the DMG over as a workflow artifact. That is the
+      # only way to click through a macOS build before it ships. Artifacts are not release assets, so no user is exposed to one.
       - name: Dry run, keep the DMG as an artifact
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -426,8 +640,32 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/macos/*.app.tar.gz
             target/release/bundle/macos/*.app.tar.gz.sig
+            target/release/bundle/source/*.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+      # After the upload on purpose: a build that fails here is still worth downloading to debug.
+      # Launches the app out of the DMG, the way a user gets it. Homebrew's libraries are moved out
+      # of the way first, so a dependency that was missed by the bundling cannot be found here.
+      - name: Dry run, start the app from the DMG
+        if: ${{ inputs.dry_run }}
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          MNT="$(mktemp -d)"
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT"
+          ditto "$MNT/aura.app" /tmp/smoke/aura.app
+          hdiutil detach "$MNT" || true
+          sudo mv "$BREW_PREFIX/lib" "$BREW_PREFIX/lib.off"
+          "/tmp/smoke/aura.app/Contents/MacOS/$EXECUTABLE" > /tmp/smoke.log 2>&1 &
+          pid=$!
+          sleep 30
+          alive=0; kill -0 "$pid" 2>/dev/null && alive=1
+          sudo mv "$BREW_PREFIX/lib.off" "$BREW_PREFIX/lib"
+          tail -n 60 /tmp/smoke.log
+          [ "$alive" = 1 ] || { echo "::error::the app exited within 30 seconds of starting"; exit 1; }
+          kill "$pid" || true
+          echo "the app started and was still running after 30 seconds"
 
       - name: Attach the DMG + teach latest.json about macOS
         if: ${{ !inputs.dry_run }}
@@ -512,6 +750,19 @@ jobs:
 
           retry 5 upload "$DMG" "$TAR" "$TAR.sig"
 
+          # The steps go next to the download, once: a re-run finds the heading and leaves it.
+          BODY="$(retry 3 gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq '.body // ""')"
+          if ! grep -qx '## En Mac' <<<"$BODY"; then
+            printf '%s\n' "$BODY" '' '## En Mac' '' \
+              "Descarga \`$(basename "$DMG")\`. Necesita chip Apple (M1 o más nuevo) y macOS 15 o más nuevo." '' \
+              'Aura no lleva la firma de pago de Apple, así que la Mac la bloquea la primera vez. Para abrirla:' '' \
+              '1. Abre el archivo y arrastra **aura** a **Applications**.' \
+              '2. Abre la app **Terminal**, pega esta línea y pulsa Intro: `xattr -dr com.apple.quarantine /Applications/aura.app`' \
+              '3. Abre **aura** desde Aplicaciones. Solo hace falta una vez.' > body.md
+            jq -n --rawfile b body.md '{body: $b}' > body.json
+            retry 3 gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --input body.json --silent
+          fi
+
           # latest.json has three writers now and no compare-and-swap, so: merge, upload, read back,
           # re-merge if one of the other jobs clobbered us in between. Whoever loses a round merges
           # onto the winner's copy, so it converges.
@@ -541,7 +792,7 @@ jobs:
           #
           # The updater resolves through /releases/latest/download/latest.json, so whatever is
           # Latest is what every installed client reads. This block runs identically at the end of
-          # all three release workflows, and only the leg that finds all three keys present flips
+          # all three release workflows, and only the leg that finds every required key present flips
           # the flag. Which leg that is depends on who finishes last, and it does not matter.
           #
           # Linux used to own this flip and checked only for its own key, which promoted incomplete
@@ -571,10 +822,14 @@ jobs:
           # signature: after 1.2.0's Windows installer was swapped (#436), the stale copy failed every
           # beta install's signature check. The pointer never moves backwards here, so a re-dispatch
           # against an old tag cannot roll the beta channel back; that is done by hand (RELEASING.md §8).
-          REQUIRED_PLATFORMS='["darwin-aarch64","linux-x86_64","windows-x86_64"]'
+          #
+          # macOS is published too, but nobody waits for it: GitHub is often short of Mac runners, and
+          # Windows and Linux should not be held back by that. Its leg joins the manifest, and moves
+          # the beta pointer again, whenever it finishes.
+          REQUIRED_PLATFORMS='["linux-x86_64","windows-x86_64"]'
           retry 3 fetch_manifest final
           HAVE="$(jq -c '.platforms | keys' final/latest.json)"
-          if [ "$HAVE" != "$REQUIRED_PLATFORMS" ]; then
+          if ! jq -ne --argjson have "$HAVE" --argjson need "$REQUIRED_PLATFORMS" '$need - $have == []' > /dev/null; then
             echo "::notice::not promoting yet, latest.json carries $HAVE and needs $REQUIRED_PLATFORMS"
             exit 0
           fi
@@ -582,7 +837,7 @@ jobs:
             echo "$TAG is a release candidate: never Latest, beta channel only"
           else
             retry 3 gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
-            echo "All three platforms present, marked $TAG as Latest: $HAVE"
+            echo "Every platform present, marked $TAG as Latest: $HAVE"
           fi
 
           # semver_gt A B: A ranks above B. x.y.z numerically, then a release above its own

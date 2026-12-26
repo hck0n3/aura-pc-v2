@@ -17,12 +17,15 @@
 	import { Button } from '$lib/components/ui/button';
 	import TrackFilter, { filterTracks } from './TrackFilter.svelte';
 	import TrackRow from './TrackRow.svelte';
+	import TrackColumns, { ListColumns } from './TrackColumns.svelte';
 	import TrackRowSkeleton from './TrackRowSkeleton.svelte';
 	import ErrorState from './ErrorState.svelte';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { getCached, putCached, LIBRARY_SONGS_KEY } from '$lib/pagecache';
+	import { seen } from '$lib/hidden.svelte';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import {
 		openAddToPlaylist,
 		openPlayer,
@@ -51,7 +54,8 @@
 
 	// `$state.raw`, same reason as the playlist page: a deep proxy puts every read of every row
 	// through a trap, and this list is as long as someone's library.
-	let songs = $state.raw<SongItem[]>([]);
+	let loaded = $state.raw<SongItem[]>([]);
+	const songs = $derived(seen(loaded));
 	let token = $state<string | undefined>(undefined);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
@@ -114,7 +118,7 @@
 	onMount(() => {
 		const cached = getCached<Cached>(KEY);
 		if (cached) {
-			songs = cached.items;
+			loaded = cached.items;
 			token = cached.continuation;
 			loading = false;
 			return;
@@ -123,7 +127,7 @@
 	});
 
 	function cache() {
-		putCached(KEY, { items: songs, continuation: token } satisfies Cached);
+		putCached(KEY, { items: loaded, continuation: token } satisfies Cached);
 	}
 
 	async function load() {
@@ -132,7 +136,7 @@
 		moreError = false;
 		try {
 			const page = await api.getPlaylist(BROWSE_ID);
-			songs = page.items;
+			loaded = page.items;
 			token = page.continuation;
 			cache();
 		} catch (e) {
@@ -158,7 +162,7 @@
 		try {
 			const more = await api.getPlaylistMore(t!);
 			if (token !== t) return; // reloaded under us
-			songs = [...songs, ...more.items];
+			loaded = [...loaded, ...more.items];
 			// An empty page would leave the sentinel in view with nothing left to show: that's the end.
 			token = more.items.length ? more.continuation : undefined;
 			cache();
@@ -180,9 +184,9 @@
 		walking = true;
 		(async () => {
 			while (token && !moreError) {
-				const before = songs.length;
+				const before = loaded.length;
 				await loadMore();
-				if (songs.length === before) break; // no progress, and nothing left to try
+				if (loaded.length === before) break; // no progress, and nothing left to try
 			}
 			walking = false;
 		})();
@@ -217,7 +221,7 @@
 	// back to the tab paints from there, and a row that is gone from YouTube must not reappear.
 	async function remove(song: SongItem) {
 		if (!(await removeSongFromLibrary(song))) return;
-		songs = songs.filter((s) => s !== song);
+		loaded = loaded.filter((s) => s !== song);
 		cache();
 	}
 
@@ -226,6 +230,9 @@
 		openPlayer();
 		api.playPlaylist(songs, start, undefined, SOURCE, shuffle, token);
 	}
+
+	// Not #each's slice: what the columns can say is a matter of the whole list.
+	const cols = new ListColumns(() => shownSongs);
 </script>
 
 {#if loading}
@@ -256,11 +263,11 @@
 			{#if covers.length >= 4}
 				<div class="grid h-28 w-28 shrink-0 grid-cols-2 grid-rows-2 overflow-hidden rounded-xl shadow-lg">
 					{#each covers.slice(0, 4) as cover (cover)}
-						<img src={thumb(cover, 400)} alt="" class="h-full w-full object-cover" />
+						<img src={thumb(cover, 400)} alt="" onerror={coverMissed} class="h-full w-full object-cover" />
 					{/each}
 				</div>
 			{:else if covers.length}
-				<img src={thumb(covers[0], 400)} alt="" class="h-28 w-28 shrink-0 rounded-xl object-cover shadow-lg" />
+				<img src={thumb(covers[0], 400)} alt="" onerror={coverMissed} class="h-28 w-28 shrink-0 rounded-xl object-cover shadow-lg" />
 			{:else}
 				<div class="flex h-28 w-28 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
 					<HugeiconsIcon icon={uploads ? CloudUploadIcon : MusicNote01Icon} class="h-10 w-10" />
@@ -296,7 +303,8 @@
 	</div>
 
 	{#if shownSongs.length}
-		<div class="content-in">
+		<div class="content-in" bind:clientWidth={cols.px}>
+			<TrackColumns available={cols.available} columns={cols.shown} sticky={!limit} />
 			<!-- Keyed on the id *and* the position: nothing stops the same song sitting in a library
 			     twice, and a repeated key is a crash. -->
 			{#each shownSongs.slice(0, limit ?? shown) as song, i (song.video_id + i)}
@@ -304,6 +312,7 @@
 					{song}
 					index={i}
 					lazy
+					columns={cols.shown}
 					active={song.video_id === nowId}
 					inLibraryList={!uploads}
 					onplay={() => play(songs.indexOf(song))}

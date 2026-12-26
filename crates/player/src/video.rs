@@ -17,7 +17,8 @@
 use std::collections::VecDeque;
 use std::ffi::{c_void, CStr};
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use libmpv2::render::{OpenGLInitParams, RenderContext, RenderParam, RenderParamApiType};
 
@@ -26,6 +27,14 @@ use crate::{quoted, Decks, Error, Player};
 /// The playing track and the gapless-next one are all that matter; the rest covers a skip landing
 /// while a resolve is in flight.
 const MAX_VIDEOS: usize = 4;
+
+/// How long a hidden picture stays ready to be shown again, in a native window.
+const HIDE_GRACE: Duration = Duration::from_secs(10);
+
+/// Seconds of sound kept ready for the device when mpv draws into a native window. Bringing its
+/// output and decoder up holds mpv, and its default of 0.2 s ran dry meanwhile: a cut each time a
+/// video came after a song, or its view was opened. Volume, pause and seek do not wait for it.
+pub(crate) const EMBEDDED_BUFFER: f64 = 1.0;
 
 #[derive(Default)]
 pub(crate) struct Videos {
@@ -49,6 +58,20 @@ impl Videos {
         let path = self.loaded[deck].as_deref()?;
         self.by_audio.iter().rev().find(|(a, _)| a == path).map(|(_, v)| v.clone())
     }
+
+    /// Another picture was given for `audio` since `video` was: the same one in another quality.
+    fn superseded(&self, audio: &str, video: &str) -> bool {
+        self.by_audio.iter().any(|(a, v)| a == audio && v != video)
+    }
+
+    /// Record the file a deck was handed before mpv has reported it.
+    ///
+    /// A manual crossfade swaps decks the moment the incoming deck's `FileLoaded` arrives, before
+    /// [`file_loaded`] has read `path`: without this the new track would come up with no picture.
+    /// `file_loaded` overwrites it with mpv's own answer a moment later.
+    pub(crate) fn set_loaded(&mut self, deck: usize, path: &str) {
+        self.loaded[deck] = Some(path.to_owned());
+    }
 }
 
 /// The display connection the app's GL context runs on. mpv needs it for zero-copy hardware
@@ -60,13 +83,17 @@ pub enum GlDisplay {
 
 impl Player {
     /// `video_url` is the picture for the audio file mpv was (or will be) handed as `audio_url`.
-    /// Attached now if that file is the one playing, otherwise when it starts.
+    /// Attached now if that file is the one playing, otherwise when it starts. When it already has
+    /// one, that stays up until this one is open, and the sound never notices.
     pub fn set_video_for(&self, audio_url: &str, video_url: &str) {
-        let deck = self.decks.active.load(Ordering::SeqCst);
-        let now = {
+        let (deck, now) = {
             let mut v = self.decks.videos.lock().unwrap();
             v.insert(audio_url, video_url);
-            v.loaded[deck].as_deref() == Some(audio_url)
+            let deck = picture_deck(&self.decks);
+            // Ahead of its file, `seam_opened` adds it.
+            let ahead = deck != self.decks.active.load(Ordering::SeqCst);
+            let open = !(ahead && self.decks.seam.picture_due());
+            (deck, open && v.loaded[deck].as_deref() == Some(audio_url))
         };
         if now {
             add_video(&self.decks, deck, audio_url.to_owned(), video_url.to_owned());
@@ -81,9 +108,22 @@ impl Player {
     /// Whether anyone can see the picture. Off, mpv decodes no video at all; back on, it picks the
     /// track up again at the current position, already in step.
     pub fn set_video_visible(&self, on: bool) {
-        if self.decks.video_visible.swap(on, Ordering::SeqCst) != on {
-            apply_vid(&self.decks);
+        if self.decks.video_visible.swap(on, Ordering::SeqCst) == on {
+            return;
         }
+        let gen = self.decks.video_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        if on || !self.decks.embedded() {
+            return apply_vid(&self.decks);
+        }
+        // Bringing mpv's window up again holds the sound for a moment, so one that is hidden only
+        // to change places (another view, the mini player) stays up. The app hides its own.
+        let decks = self.decks.clone();
+        let _ = std::thread::Builder::new().name("mpv-video-hide".into()).spawn(move || {
+            std::thread::sleep(HIDE_GRACE);
+            if decks.video_gen.load(Ordering::SeqCst) == gen {
+                apply_vid(&decks);
+            }
+        });
     }
 
     /// Draw the picture into the native window `wid` (mpv's `wid`, an HWND on Windows) with mpv's
@@ -103,7 +143,8 @@ impl Player {
     /// Whether the deck being heard has its video output up, i.e. mpv's window (black until a
     /// frame) is in the one handed to [`Player::set_video_window`].
     pub fn video_output_up(&self) -> bool {
-        self.mpv().get_property::<bool>("vo-configured").unwrap_or(false)
+        let mpv = self.decks.mpv(picture_deck(&self.decks));
+        mpv.is_some_and(|m| m.get_property::<bool>("vo-configured").unwrap_or(false))
     }
 
     /// A copy of the picture shrunk to at most `max_width` pixels wide, for a glow drawn around it.
@@ -118,7 +159,15 @@ impl Player {
         if unless_at == Some(pts) || mpv.get_property::<i64>("video-out-params/w").is_err() {
             return None;
         }
-        let (width, height, rgba) = screenshot_shrunk(mpv, max_width)?;
+        // Nor right after it did: the output is up a while before its first frame, and the page
+        // asks every few milliseconds.
+        static REFUSED: Mutex<Option<Instant>> = Mutex::new(None);
+        if REFUSED.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_millis(500)) {
+            return None;
+        }
+        let shot = screenshot_shrunk(mpv, max_width);
+        *REFUSED.lock().unwrap() = shot.is_none().then(Instant::now);
+        let (width, height, rgba) = shot?;
         Some(Thumbnail { pts, width, height, rgba })
     }
 
@@ -145,6 +194,31 @@ impl Player {
     }
 }
 
+impl Decks {
+    /// mpv draws into a native window of the app's.
+    pub(crate) fn embedded(&self) -> bool {
+        self.wid.load(Ordering::SeqCst) != 0
+    }
+
+    /// How long until a change to a playing deck's filters or speed is heard: what is ahead of it
+    /// is decoded already.
+    pub(crate) fn buffered(&self) -> f64 {
+        0.05 + if self.embedded() { EMBEDDED_BUFFER } else { 0.2 }
+    }
+}
+
+/// The deck the picture belongs on: the one being heard, or already the one about to be, when the
+/// song is changing to its video (see [`crate::seam`]).
+fn picture_deck(decks: &Decks) -> usize {
+    let active = decks.active.load(Ordering::SeqCst);
+    let ahead = decks.manual_fade_ms.load(Ordering::Acquire) > 0 && decks.seam.has_picture();
+    if ahead {
+        1 - active
+    } else {
+        active
+    }
+}
+
 /// `vid` on every deck: on only for the one being heard, and only while someone can see it.
 ///
 /// Under the `videos` lock, like the selection after a `video-add` (see [`add_video`]): the two
@@ -156,18 +230,44 @@ impl Player {
 /// show through. Off with the picture, which closes the output and frees what it held.
 pub(crate) fn apply_vid(decks: &Decks) {
     let _serial = decks.videos.lock().unwrap();
-    let active = decks.active.load(Ordering::SeqCst);
+    let to = picture_deck(decks);
     let on = decks.video_visible.load(Ordering::SeqCst);
-    let embedded = decks.wid.load(Ordering::SeqCst) != 0;
     for deck in 0..2 {
-        if let Some(m) = decks.mpv(deck) {
-            let show = on && deck == active;
-            if embedded {
-                let _ = m.set_property("force-window", if show { "yes" } else { "no" });
-            }
-            let _ = m.set_property("vid", if show { "auto" } else { "no" });
-        }
+        set_vid(decks, deck, on && deck == to);
     }
+}
+
+fn set_vid(decks: &Decks, deck: usize, show: bool) {
+    let Some(m) = decks.mpv(deck) else { return };
+    if decks.embedded() {
+        let _ = m.set_property("force-window", if show { "yes" } else { "no" });
+    }
+    let _ = m.set_property("vid", if show { "auto" } else { "no" });
+}
+
+/// Take the picture off the deck that is not heard any more.
+pub(crate) fn hide_idle(decks: &Decks) {
+    let _serial = decks.videos.lock().unwrap();
+    set_vid(decks, 1 - picture_deck(decks), false);
+}
+
+/// The song's other version is open on `deck`, silent: its picture, if it has one, goes up there
+/// from now on. False when it has none.
+pub(crate) fn seam_opened(decks: &Arc<Decks>, deck: usize) -> bool {
+    if !decks.seam.has_picture() {
+        return false;
+    }
+    apply_vid(decks);
+    let (audio, video) = {
+        let v = decks.videos.lock().unwrap();
+        // Under the lock: whichever comes last, this or `set_video_for`, adds it.
+        decks.seam.open_picture();
+        (v.loaded[deck].clone(), v.video_for(deck))
+    };
+    if let (Some(audio), Some(url)) = (audio, video) {
+        add_video(decks, deck, audio, url);
+    }
+    true
 }
 
 /// Point one deck at the native window `wid`. The window first: an output switched to before it
@@ -177,6 +277,7 @@ pub(crate) fn embed(mpv: &libmpv2::Mpv, wid: i64) -> Result<(), Error> {
     mpv.set_property("wid", wid)?;
     mpv.set_property("vo", "gpu-next,gpu")?;
     let _ = mpv.set_property("video-timing-offset", 0.05);
+    let _ = mpv.set_property("audio-buffer", EMBEDDED_BUFFER);
     Ok(())
 }
 
@@ -296,8 +397,17 @@ pub(crate) fn file_loaded(decks: &Arc<Decks>, deck: usize) {
 }
 
 /// A crossfade made the other deck the one being heard: move the picture over with the sound.
-pub(crate) fn deck_swapped(decks: &Arc<Decks>) {
-    apply_vid(decks);
+/// When it is the same song in its other version (`seam`), a native window has the new picture up
+/// already, and the old one waits until its deck is silent ([`hide_idle`]): closing it holds the
+/// sound for a moment.
+pub(crate) fn deck_swapped(decks: &Arc<Decks>, seam: bool) {
+    if seam && decks.embedded() {
+        if decks.seam.has_picture() {
+            return;
+        }
+    } else {
+        apply_vid(decks);
+    }
     let deck = decks.active.load(Ordering::SeqCst);
     let (audio, video) = {
         let v = decks.videos.lock().unwrap();
@@ -327,28 +437,64 @@ fn add_video(decks: &Arc<Decks>, deck: usize, audio: String, url: String) {
             let _ = decks.tx.send(crate::PlayerEvent::VideoFailed(audio));
             return;
         }
-        let _serial = decks.videos.lock().unwrap();
-        let shown = decks.video_visible.load(Ordering::SeqCst)
-            && decks.active.load(Ordering::SeqCst) == deck;
-        let track = shown.then(|| newest_video_track(&mpv)).flatten();
-        let _ = match track {
-            Some(id) => mpv.set_property("vid", id),
-            None => mpv.set_property("vid", "no"),
+        let videos = decks.videos.lock().unwrap();
+        let tracks = video_tracks(&mpv);
+        // The one just opened, by name: another quality picked meanwhile may have opened first.
+        let mine = tracks.iter().rev().find(|t| t.file.as_deref() == Some(&url));
+        if videos.superseded(&audio, &url) {
+            // Only by name: the later pick may have removed this one already, and the last track
+            // is then that pick, on screen.
+            if let Some(mine) = mine {
+                let _ = mpv.command("video-remove", &[&mine.id.to_string()]);
+            }
+            return;
+        }
+        let Some(mine) = mine.or(tracks.last()) else { return };
+        let shown = decks.video_visible.load(Ordering::SeqCst) && picture_deck(&decks) == deck;
+        let _ = match shown {
+            true => mpv.set_property("vid", mine.id),
+            false => mpv.set_property("vid", "no"),
         };
-        tracing::debug!(deck, ?track, "video: attached");
+        // The same picture in the quality it had before. Its download would go on for nothing.
+        for old in tracks.iter().filter(|t| t.id != mine.id && t.file.is_some()) {
+            let _ = mpv.command("video-remove", &[&old.id.to_string()]);
+        }
+        tracing::debug!(deck, id = mine.id, shown, mine.width, mine.height, "video: attached");
+        let (width, height) = (mine.width, mine.height);
+        let _ = decks.tx.send(crate::PlayerEvent::VideoAttached { audio, width, height });
     });
 }
 
-/// The id of the last video track in the file, which is the one `video-add` just appended.
-fn newest_video_track(mpv: &libmpv2::Mpv) -> Option<i64> {
-    let n = mpv.get_property::<i64>("track-list/count").ok()?;
-    (0..n).rev().find_map(|i| {
-        let kind = mpv.get_property::<String>(&format!("track-list/{i}/type")).ok()?;
-        if kind != "video" {
-            return None;
-        }
-        mpv.get_property::<i64>(&format!("track-list/{i}/id")).ok()
-    })
+/// A picture mpv has open for the file it is playing.
+struct VideoTrack {
+    id: i64,
+    /// Where it came from, for one added to the file. A cover inside the file has none.
+    file: Option<String>,
+    width: i64,
+    height: i64,
+}
+
+/// Every video track of the file, oldest first.
+fn video_tracks(mpv: &libmpv2::Mpv) -> Vec<VideoTrack> {
+    let n = mpv.get_property::<i64>("track-list/count").unwrap_or(0);
+    let text = |i: i64, what| mpv.get_property::<String>(&format!("track-list/{i}/{what}")).ok();
+    let number = |i: i64, what| mpv.get_property::<i64>(&format!("track-list/{i}/{what}")).ok();
+    (0..n)
+        .filter(|&i| text(i, "type").as_deref() == Some("video"))
+        .filter_map(|i| {
+            Some(VideoTrack {
+                id: number(i, "id")?,
+                file: text(i, "external-filename"),
+                width: number(i, "demux-w").unwrap_or(0),
+                height: number(i, "demux-h").unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn video_count(mpv: &libmpv2::Mpv) -> usize {
+    video_tracks(mpv).len()
 }
 
 /// mpv's render contexts, one per deck, living on the app's GL thread.

@@ -1,14 +1,18 @@
 <script lang="ts">
-	import { untrack, tick } from 'svelte';
+	import { setWebPref } from '$lib/webprefs';
+	import { onMount, untrack, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
+		AiMagicIcon,
 		PlayIcon,
 		ShuffleIcon,
+		SparklesIcon,
 		PencilEdit02Icon,
 		Delete02Icon,
+		Download04Icon,
 		MoreVerticalIcon,
 		Radio02Icon,
 		ArrowUpNarrowWideIcon,
@@ -20,26 +24,33 @@
 		BookmarkAdd02Icon,
 		BookmarkCheck02Icon,
 		BookmarkMinus02Icon,
-		ListRestartIcon,
 		Sorting01Icon,
 		ArrowUpDownIcon,
 		ComputerIcon,
 		SpotifyIcon,
 		Search01Icon
 	} from '@hugeicons/core-free-icons';
+	import { downloadItem } from '$lib/browse';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
+	import PlaylistCover from '$lib/components/PlaylistCover.svelte';
+	import PlaylistPanel from '$lib/components/PlaylistPanel.svelte';
+	import PlaylistFacts from '$lib/components/PlaylistFacts.svelte';
+	import { topArtists } from '$lib/playlistfacts';
 	import TrackRow from '$lib/components/TrackRow.svelte';
-	import TrackColumns, { chosen, loadMyPlays, myPlays } from '$lib/components/TrackColumns.svelte';
-	import { availableColumns, fitColumns } from '$lib/trackcolumns';
+	import TrackColumns, { ListColumns, loadMyPlays, myPlays } from '$lib/components/TrackColumns.svelte';
 	import TrackSelectionBar from '$lib/components/TrackSelectionBar.svelte';
 	import TrackSelectButton from '$lib/components/TrackSelectButton.svelte';
 	import { trackSelection } from '$lib/selection.svelte';
 	import { subtitleCount, withSubtitleCount } from '$lib/trackcount';
+	import AiEditDialog from '$lib/components/discover/AiEditDialog.svelte';
+	import ShuffleCount from '$lib/components/discover/ShuffleCount.svelte';
 	import EditPlaylistDialog from '$lib/components/EditPlaylistDialog.svelte';
+	import { topMark } from '$lib/topglass.svelte';
+	import type { TrackColumn } from '$lib/trackcolumns';
 	import TrackFilter, { filterTracks } from '$lib/components/TrackFilter.svelte';
 	import PlaylistSuggestions from '$lib/components/PlaylistSuggestions.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
@@ -50,12 +61,17 @@
 	import { dragScroll, PLAYLIST_ROW_MIME } from '$lib/dnd';
 	import { canDropAt, reorder, successorId } from '$lib/reorder';
 	import { getCached, putCached, invalidateCachedPrefix } from '$lib/pagecache';
+	import { keptUntil, WHOLE_FOR_MS } from '$lib/pagekeep';
+	import { openedFrom, take } from '$lib/ahead';
+	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import { thumb } from '$lib/thumb';
+	import { maybeCollage } from '$lib/playlistcover';
 	import { appearance } from '$lib/theme.svelte';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
 	import { rowWindow } from '$lib/rows';
 	import { rowScroller } from '$lib/rows.svelte';
 	import { restoreTo } from '$lib/scrollrestore';
+	import { isHidden, seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { imp, updateFromSpotify } from '$lib/import.svelte';
 
@@ -69,6 +85,7 @@
 	} from '$lib/sort';
 	import {
 		addPick,
+		addSongsToPlaylist,
 		addToLibrary,
 		auth,
 		library,
@@ -82,6 +99,7 @@
 		openAddManyToPlaylist,
 		openShare,
 		playFrom,
+		playSmartMix,
 		startRadio,
 		toast,
 		toggleSaved,
@@ -93,7 +111,8 @@
 		forgetPlaylist,
 		lastPlaylistAdd,
 		lastPlaylistRemove,
-		refreshLocalPlaylists
+		refreshLocalPlaylists,
+		loadLibrary
 	} from '$lib/player.svelte';
 
 	// `$state.raw`, not `$state`: a deep proxy makes every read of a row go through a trap and
@@ -104,6 +123,8 @@
 	// mutates `pl` in place. Keep it that way, or the page stops updating.
 	let pl = $state.raw<PlaylistPage | null>(null);
 	let loading = $state(true);
+	// Headed by the card it was opened from while the songs come in.
+	let arriving = $state(false);
 	let error = $state<string | null>(null);
 	let loadingMore = $state(false);
 	let moreError = $state(false);
@@ -145,7 +166,10 @@
 
 	function onDrop() {
 		if (dragFrom !== null && dropAt !== null) {
-			moveTrack(dragFrom, dropAt);
+			// Between the rows on screen there can be hidden ones.
+			const at = (n: number) =>
+				n < shown.length ? pl!.items.indexOf(shown[n]) : pl!.items.indexOf(shown[n - 1]) + 1;
+			moveTrack(at(dragFrom), at(dropAt));
 		}
 		dragFrom = null;
 		dropAt = null;
@@ -211,8 +235,6 @@
 	// is worth drawing, and a blurb that short reads fine in full either way; measure the paragraph
 	// (and re-measure on resize) only if the button starts showing up under one-liners.
 	const longDescription = $derived((pl?.description?.length ?? 0) > 120);
-	// The artwork on the page: whatever the user picked on this machine, else YouTube's own.
-	const art = $derived(thumb(pl?.cover ?? pl?.thumbnail, 400));
 
 	// Header filter box: matches title / artist / album over the rows loaded so far.
 	//
@@ -247,6 +269,8 @@
 	const isLiked = $derived(id === api.LIKED_MUSIC_ID);
 	// On Repeat is built locally from play counts: no artwork, and no radio to seed autoplay from.
 	const isOnRepeat = $derived(id === ON_REPEAT_ID);
+	// Apple Music's or Spotify's: no YouTube playlist to share, save or seed a radio from.
+	const isStoreList = $derived(api.isStoreList(id));
 	// Kept on this machine (#251): no YouTube item behind it, so no radio and nothing to share, and
 	// every row is already here (no pages to walk).
 	const isLocalList = $derived(api.isLocalPlaylist(id));
@@ -274,10 +298,6 @@
 		});
 	}
 	const updatingFromSpotify = $derived(imp.snapshot?.update === id);
-	// YouTube's auto-built 2x2 collage of the first four tracks. It comes off yt3 with an `=s<size>`
-	// suffix; every cover somebody actually chose (uploaded here, in YTM, or in Studio) arrives as
-	// `=w<n>-h<n>-...` or straight off i.ytimg. Checked against live browse responses, 2026-09-02.
-	const COLLAGE = /yt3\.(ggpht|googleusercontent)\.com\/.*=s\d+/;
 	// The backdrop: a cover the playlist really has, else a random song's art. The collage isn't a
 	// cover anyone picked, and blown up behind the header it just repeats the rows below it.
 	// A playlist on this machine has the same problem: its thumbnail is only its first track's art.
@@ -286,13 +306,25 @@
 	const backdrop = $derived.by(() => {
 		const own =
 			pl?.cover ??
-			(pl?.thumbnail && !COLLAGE.test(pl.thumbnail) && !isLocalList ? pl.thumbnail : null);
+			(pl?.thumbnail && !maybeCollage(pl.thumbnail) && !isLocalList ? pl.thumbnail : null);
 		if (appearance.blurPlaylistHeader) return thumb(own ?? bgImage, 96);
 		return thumb(own, 1200) ?? bgImage;
 	});
 	// Only offer rename/delete on playlists the signed-in user actually owns (backend `owned` flag).
+	// A collaborative one reads `owned: false` (YouTube drops the editable header there), so the
+	// owner's name on it decides instead.
 	// Liked Music reports owned but can't be renamed/deleted, so exclude it explicitly.
-	const editable = $derived((pl?.owned ?? false) && !isLiked);
+	const editable = $derived(
+		((pl?.owned ?? false) ||
+			(!!pl?.collaborative &&
+				ownedByUser({
+					kind: 'playlist',
+					id,
+					title: pl?.title ?? '',
+					subtitle: pl?.subtitle
+				}))) &&
+			!isLiked
+	);
 	// Saving someone else's playlist keeps it on this machine, signed in or not: YouTube has no
 	// "save" for a playlist that doesn't cost an account, and the local one works offline. Your own
 	// playlists, Liked Music and On Repeat are in the library already by definition.
@@ -303,7 +335,14 @@
 	const inAccount = $derived(
 		!!auth.account?.signedIn && (isSynced(id) || library.items.some((i) => i.id === id))
 	);
-	const savable = $derived(!isOnRepeat && !isLiked && !editable && !inAccount);
+	/** What the page shows, plays and copies: `pl.items` without what is hidden, which stays in the
+	 *  playlist. The songs of a hidden artist, opened from their own page, are whole. */
+	const rows = $derived(
+		isHidden('artist', page.url.searchParams.get('artist') ?? undefined)
+			? (pl?.items ?? [])
+			: seen(pl?.items ?? [])
+	);
+	const savable = $derived(!isOnRepeat && !isStoreList && !isLiked && !editable && !inAccount);
 	const savedHere = $derived(isSaved(id));
 	// YouTube's header count includes rows that never make it into the list (unavailable or
 	// region-blocked tracks), so it reads high. Once every page is in, we know the real number, so
@@ -311,11 +350,11 @@
 	// A playlist on this machine is always all here, so its count is just the rows, in the UI's words.
 	const subtitle = $derived(
 		pl && isLocalList
-			? pl.items.length === 1
+			? rows.length === 1
 				? t('library.songs_count_one')
-				: t('library.songs_count', { count: pl.items.length })
+				: t('library.songs_count', { count: rows.length })
 			: pl && !pl.continuation && pl.items.length
-				? withSubtitleCount(pl.subtitle ?? '', pl.items.length)
+				? withSubtitleCount(pl.subtitle ?? '', rows.length)
 				: pl?.subtitle
 	);
 	// --- sorting (`$lib/sort`) ---------------------------------------------------------------
@@ -347,7 +386,7 @@
 	const keepsSort = $derived(!!pl?.sortMenu && (storable || isLiked));
 
 	const sortedItems = $derived.by(() => {
-		const items = pl?.items ?? [];
+		const items = rows;
 		// The rows already arrived in order, reversed ones included. The single order YouTube has
 		// no params for is a reversed *manual* order, so that one reverse stays here.
 		if (serverSorted) return sort === 'default' && desc ? items.slice().reverse() : items;
@@ -362,7 +401,7 @@
 		() => `${auth.epoch}:${id}`, () => !pl?.continuation,
 		// A filter's matches are only the loaded ones, and typing one walks the list anyway, so the
 		// header count would be the wrong number to offer there.
-		() => (filtering ? undefined : headerCount), loadAll);
+		() => (filtering || rows.length !== pl?.items.length ? undefined : headerCount), loadAll);
 	const filtering = $derived(!!applied.trim());
 	// Requires default manual order, no reverse, no filter, and no selection active, otherwise
 	// the rendered row indexes would not match `pl.items`. Not gated on `moving`: the rows stay
@@ -374,15 +413,21 @@
 	// An upper bound, not a count: it includes rows that never arrive (unavailable, region-blocked).
 	// With no number to read, Select all falls back to the rows it has.
 	const headerCount = $derived(subtitleCount(pl?.subtitle));
+	// Under the songs: whose they are, and the listener's other playlists.
+	onMount(() => void loadLibrary());
+	const artists = $derived(topArtists(rows).slice(0, 4));
+	const others = $derived(
+		seen(library.items).filter((i) => i.kind === 'playlist' && i.id !== id).slice(0, 6)
+	);
+
 
 	// The track list's optional columns (`TrackColumns`): what this list can fill, and of that, what
 	// the user has chosen. Not Date added on a collaborative playlist: the value it reads is what
 	// "Top voted" sorts by, and it was only ever checked to be the add time where nobody votes.
-	const availCols = $derived(
-		availableColumns(pl?.items ?? []).filter((c) => c !== 'added' || !pl?.collaborative)
-	);
-	let listPx = $state(0);
-	const cols = $derived(fitColumns(availCols.filter((c) => chosen.list.includes(c)), listPx));
+	const list = new ListColumns(() => rows);
+	const datable = (c: TrackColumn) => c !== 'added' || !pl?.collaborative;
+	const availCols = $derived(list.available.filter(datable));
+	const cols = $derived(list.shown.filter(datable));
 
 	// A sort has to cover the whole playlist, not the pages scrolled so far, so pull the rest in.
 	// Stops on a failed page (`moreError`), on navigation, and on any pass that made no progress.
@@ -456,7 +501,7 @@
 			const all = JSON.parse(localStorage.getItem(SORT_STORE) ?? '{}');
 			if (keptByYouTube) delete all[pid];
 			else all[pid] = { sort, desc } satisfies SavedSort;
-			localStorage.setItem(SORT_STORE, JSON.stringify(all));
+			setWebPref(SORT_STORE, JSON.stringify(all));
 		} catch {
 			/* a disabled or full store just means this one sort isn't remembered */
 		}
@@ -562,19 +607,43 @@
 		if (hit) {
 			pl = hit;
 			if (!saved) sort = hit.sortMenu?.selected ?? 'default';
-			bgImage = pickCover(hit.items);
+			bgImage = pickCover(seen(hit.items));
 			loading = false;
 		} else {
-			loading = true;
-			pl = null;
+			const card = openedFrom(pid);
+			loading = !card;
+			pl = card && {
+				title: card.title,
+				subtitle: card.subtitle,
+				thumbnail: card.thumbnail,
+				items: [],
+				owned: false,
+				collaborative: false,
+				contributor: false
+			};
 			bgImage = null;
 		}
+		arriving = !hit && !!pl;
+		let shown = !!hit;
+		// Rows past the first page are still the list's when that page is: a list kept on disk has
+		// them only when it was read whole, not long ago.
+		let whole = !!hit;
 		error = null;
 		const [askedSort, askedDesc] = [sort, desc];
 		try {
 			// Nothing saved means asking for no order at all: what comes back is the order the
 			// account already has this list in, which is the one YouTube Music would show.
-			const fresh = await api.getPlaylist(pid, saved ? fetchSort(sort) : undefined, desc);
+			const ask = () => api.getPlaylist(pid, saved ? fetchSort(sort) : undefined, desc);
+			const asked = saved ? ask() : take(key, ask);
+			const kept = hit ? null : await keptUntil(key, asked);
+			if (kept && pid === id && sort === askedSort && desc === askedDesc) {
+				pl = kept.data;
+				bgImage = pickCover(seen(kept.data.items));
+				loading = arriving = false;
+				shown = true;
+				whole = !kept.part && Date.now() - kept.at < WHOLE_FOR_MS;
+			}
+			const fresh = await asked;
 			// Superseded by navigation, or by a sort picked off the cached rows while this was in
 			// the air — either way `fetchSorted` owns the page now, so drop this response.
 			if (pid !== id || sort !== askedSort || desc !== askedDesc) return;
@@ -584,18 +653,19 @@
 			// ponytail: an edit made elsewhere that leaves page 1 and the count alone (one track
 			// swapped for another deep in the list) shows only once the cache entry expires.
 			const next =
-				pl && sameRows(pl, fresh)
+				pl && whole && sameRows(pl, fresh) && pl.items.length >= fresh.items.length
 					? { ...fresh, items: pl.items, continuation: pl.continuation }
 					: fresh;
 			pl = next;
 			if (!saved) sort = fresh.sortMenu?.selected ?? 'default';
-			bgImage = pickCover(fresh.items);
+			// The backdrop on screen stays: it is picked at random.
+			if (!shown || !bgImage) bgImage = pickCover(seen(fresh.items));
 			putCached(key, next);
 		} catch (e) {
 			if (pid !== id) return;
-			if (!hit) error = String(e);
+			if (!shown) error = String(e);
 		} finally {
-			if (pid === id) loading = false;
+			if (pid === id) loading = arriving = false;
 		}
 	}
 
@@ -606,6 +676,26 @@
 	$effect(() => {
 		const pid = id;
 		if (pid) untrack(() => load(pid));
+	});
+
+	// Opened from an artist's page as the whole list of their songs: once every page is in, add the
+	// ones YouTube Music leaves out of it. `asked` is the last page read, so each list is asked once.
+	const artist = $derived(page.url.searchParams.get('artist'));
+	let asked: PlaylistPage | null = null;
+	$effect(() => {
+		const [who, list, pid] = [artist, pl, id];
+		if (!who || !list?.items.length || list.continuation || loading || inflight) return;
+		if (untrack(() => asked) === list) return;
+		asked = list;
+		api
+			.missingSongs(who, list.items)
+			.then((extra) => {
+				// Another order or another list by now: that one asks for itself.
+				if (pid !== id || pl !== list || !extra.length) return;
+				asked = pl = { ...list, items: [...list.items, ...extra] };
+				cacheCurrent();
+			})
+			.catch(() => {}); // the list stays as YouTube Music has it
 	});
 
 	// Songs added to THIS playlist via the picker (e.g. from the queue) appear immediately.
@@ -736,7 +826,7 @@
 	// Keep the page cache in step with optimistic mutations so a revisit within the TTL never
 	// resurrects pre-mutation data (the optimistic-UI contract). context: plans/007.
 	function cacheCurrent() {
-		if (pl && loadedKey) putCached(loadedKey, pl);
+		if (pl && loadedKey && !arriving) putCached(loadedKey, pl);
 	}
 
 	// Same, for a write that removed rows: the entries for every *other* order this playlist was
@@ -972,7 +1062,7 @@
 			asItem(),
 			items,
 			at >= 0 ? at : null,
-			isOnRepeat ? undefined : id,
+			isOnRepeat || isStoreList ? undefined : id,
 			undefined,
 			sorting ? undefined : pl.continuation
 		);
@@ -1043,7 +1133,35 @@
 		// restore the true playlist order and every re-shuffle is fresh. It also mixes each page
 		// it walks into the unplayed tail, so this stays a shuffle of the whole playlist rather
 		// than of the pages that happen to be loaded.
-		playFrom(asItem(), pl.items, null, isOnRepeat ? undefined : id, true, pl.continuation);
+		playFrom(asItem(), rows, null, isOnRepeat || isStoreList ? undefined : id, true, pl.continuation);
+	}
+
+	let mixing = $state(false);
+	/** The smart mix picks from the songs of the whole list, so all of them have to be here. */
+	async function smartMix() {
+		if (mixing || !pl?.items.length) return;
+		mixing = true;
+		try {
+			const pid = id;
+			await loadAll();
+			if (pl && pid === id) await playSmartMix(asItem(), rows, id);
+		} finally {
+			mixing = false;
+		}
+	}
+
+	let aiEditing = $state(false);
+	/** Every song, each with what it takes to remove it. */
+	async function wholeList(): Promise<SongItem[]> {
+		if (!(await loadAll())) throw t('toasts.could_not_load_playlist');
+		return rows;
+	}
+	/** Removes first: that is one write, and when it fails nothing has changed. */
+	async function applyAiEdit(remove: SongItem[], add: SongItem[]): Promise<boolean> {
+		const target = asItem();
+		if (remove.length && !(await removeRows(remove))) return false;
+		if (add.length) await addSongsToPlaylist(target, add);
+		return true;
 	}
 
 	function openMenu(e: MouseEvent) {
@@ -1061,11 +1179,14 @@
 		title?: string;
 		description?: string;
 		privacy?: string;
+		collaborative?: boolean;
 		cover?: string;
 		thumbnail?: string;
 	}) {
 		if (!pl) return;
-		pl = { ...pl, ...patch };
+		// Pinned while it's known: turning collaboration off would otherwise drop `editable`, and
+		// with it the dialog this patch came from.
+		pl = { ...pl, ...patch, ...(editable ? { owned: true } : {}) };
 		cacheCurrent();
 		if ('title' in patch || 'cover' in patch || 'thumbnail' in patch) {
 			// A row has to keep a name: a page whose header never gave us a title would otherwise
@@ -1074,6 +1195,25 @@
 				...(pl.title ? { title: pl.title } : {}),
 				thumbnail: pl.cover ?? pl.thumbnail
 			});
+		}
+		if ('collaborative' in patch) void rereadRows();
+	}
+
+	// Collaboration changes what the rows themselves carry (who added each one, which ones this
+	// account may remove), and only YouTube knows that, so page 1 is read again. Not `load`: that
+	// closes the dialog the switch sits in, and keeps the rows on screen when page 1 looks the same.
+	async function rereadRows() {
+		const [pid, askedSort, askedDesc, key] = [id, sort, desc, loadedKey];
+		try {
+			const fresh = await api.getPlaylist(pid, readSort(pid) ? fetchSort(sort) : undefined, desc);
+			// A sort picked meanwhile has put its own rows up (`fetchSorted`); these are the old order.
+			if (pid !== id || sort !== askedSort || desc !== askedDesc || loadedKey !== key || !pl) return;
+			pl = { ...fresh, ...(editable ? { owned: true } : {}) };
+			// Every other order cached for it still holds the old rows.
+			invalidateCachedPrefix(`playlist:${pid}`);
+			cacheCurrent();
+		} catch {
+			// The switch itself went through; the rows catch up on the next visit.
 		}
 	}
 
@@ -1112,9 +1252,13 @@
 	/** The bulk bar's Remove. One request for a normal playlist; Liked Music has only per-song
 	 *  unrate, so that one loops and keeps whichever rows failed. */
 	async function removeSelected(tracks: SongItem[]) {
-		if (!pl) return;
+		await removeRows(tracks);
+	}
+	/** Answers whether they are gone. */
+	async function removeRows(tracks: SongItem[]): Promise<boolean> {
+		if (!pl) return false;
 		const targets = tracks.filter((t) => isLiked || t.set_video_id);
-		if (!targets.length) return;
+		if (!targets.length) return false;
 		const prev = pl.items;
 		const idOf = (row: SongItem) => (isLiked ? row.video_id : row.set_video_id) ?? '';
 		const gone = new Set(targets.map(idOf));
@@ -1148,10 +1292,12 @@
 				pl = { ...pl, items: prev.filter((row) => !gone.has(idOf(row)) || failed.has(idOf(row))) };
 			cacheAfterRemoval();
 			selection.clear();
+			return true;
 		} catch (e) {
 			pl = { ...pl, items: prev }; // revert
 			cacheCurrent();
 			toast.error(String(e));
+			return false;
 		}
 	}
 
@@ -1195,11 +1341,13 @@
 		     the list it covers no row (#380 on the queue). -->
 		<div
 			bind:this={scrollerEl}
-			class="content-in min-h-0 flex-1 overflow-y-auto pb-12"
+			data-page-scroller
+			class="content-in min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-12"
 			{@attach sc.attach}
 			{@attach (node) => dragScroll(node, PLAYLIST_ROW_MIME)}
 		>
-			<div class="relative flex min-h-[38vh] shrink-0 items-end gap-6 overflow-hidden p-6">
+			<div class="top-mark" {@attach topMark}></div>
+			<div class="page-hero relative flex min-h-[38vh] shrink-0 [--pad:1.5rem] flex-wrap items-end gap-6 overflow-hidden p-6 xl:flex-nowrap">
 				<!-- The backdrop and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->
 				<div class="art-wash pointer-events-none absolute inset-0 overflow-hidden">
 					{#if backdrop}
@@ -1218,17 +1366,9 @@
 					></div>
 					<div class="absolute inset-0 bg-gradient-to-r from-background via-background/50 to-transparent"></div>
 				</div>
-				{#if isOnRepeat}
-					<div
-						class="relative flex h-40 w-40 items-center justify-center rounded-xl bg-primary/10 text-primary shadow-lg"
-					>
-						<HugeiconsIcon icon={ListRestartIcon} class="h-20 w-20" />
-					</div>
-				{:else if art}
-					<img src={art} alt="" class="relative h-40 w-40 rounded-xl object-cover shadow-lg" />
-				{:else}
-					<div class="relative h-40 w-40 rounded-xl bg-muted"></div>
-				{/if}
+				<div class="relative h-44 w-44 shrink-0 rounded-xl shadow-2xl">
+					<PlaylistCover item={asItem()} px={176} />
+				</div>
 				<div class="relative min-w-0 flex-1">
 					<div class="flex items-center gap-2 text-xs font-medium uppercase text-muted-foreground">
 						{t('common.playlist_singular')}
@@ -1264,6 +1404,15 @@
 						{pl.title ?? t('common.playlist_singular')}
 					</h1>
 					{#if subtitle}<p class="mt-2 text-sm text-muted-foreground">{subtitle}</p>{/if}
+					{#if !isOnRepeat && (!pl.continuation || headerCount)}
+						<div class="mt-1.5">
+							<ShuffleCount
+								sourceId={id}
+								items={rows}
+								total={pl.continuation ? headerCount : undefined}
+							/>
+						</div>
+					{/if}
 					{#if pl.description}
 						<!-- Two lines, then More/Less, same as the album page. -->
 						<div class="mt-2 max-w-2xl">
@@ -1280,44 +1429,63 @@
 							{/if}
 						</div>
 					{/if}
-					<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-						<div class="flex items-center gap-2">
-							<Button
-								class="gap-2"
+					<div class="mt-4 flex flex-wrap items-center justify-between gap-2" inert={arriving}>
+						<!-- The album page's own controls. -->
+						<div class="flex flex-wrap items-center gap-3">
+							<button
+								class="flex cursor-pointer items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-foreground transition hover:opacity-90 disabled:opacity-50"
 								onclick={() => playAll(null)}
-								disabled={!pl.items.length || preparing || resorting}
+								disabled={!rows.length || preparing || resorting}
 							>
 								<HugeiconsIcon icon={PlayIcon} class="h-4 w-4" />
 								{preparing || resorting ? t('common.sorting') : t('player.play')}
-							</Button>
-							<!-- #416. Not held by a sort like Play: the backend shuffles the real order. The
-							     icons sit edge to edge as one group, set apart from Play by the row's gap. -->
-							<Button
-								variant="ghost"
-								size="icon"
-								class={shuffling
-									? 'bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary dark:hover:bg-primary/25'
-									: 'text-muted-foreground'}
-								aria-label={t('player.shuffle_play')}
+							</button>
+							<!-- #416. Not held by a sort like Play: the backend shuffles the real order. -->
+							<button
+								class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:opacity-50"
+								class:border-primary={shuffling}
+								class:text-primary={shuffling}
 								title={t('player.shuffle_play')}
 								onclick={shufflePlay}
-								disabled={!pl.items.length}
+								disabled={!rows.length}
 							>
-								<HugeiconsIcon icon={ShuffleIcon} class="h-5 w-5" />
-							</Button>
-							<Button
-								variant="ghost"
-								size="icon"
-								class="-ml-2 text-muted-foreground"
+								<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" />
+								{t('common.shuffle')}
+							</button>
+							{#if !isOnRepeat}
+								<button
+									class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
+									aria-label={t('discover.mix.name')}
+									title="{t('discover.mix.name')}: {t('discover.mix.desc')}"
+									onclick={smartMix}
+									disabled={!rows.length || mixing}
+								>
+									<HugeiconsIcon
+										icon={SparklesIcon}
+										class="h-4 w-4 {mixing ? 'animate-pulse' : ''}"
+									/>
+								</button>
+								<button
+									class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
+									aria-label={t('downloads.action')}
+									title={t('downloads.action')}
+									onclick={() => downloadItem(asItem())}
+									disabled={!rows.length}
+								>
+									<HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
+								</button>
+							{/if}
+							<TrackSelectButton
+								{selection}
+								class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border transition hover:bg-accent/10 hover:text-foreground"
+							/>
+							<button
+								class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
 								aria-label={t('a11y.playlist_options')}
 								onclick={openMenu}
 							>
 								<HugeiconsIcon icon={MoreVerticalIcon} class="h-5 w-5" />
-							</Button>
-							<TrackSelectButton
-								{selection}
-								class="-ml-2 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition hover:bg-muted hover:text-foreground"
-							/>
+							</button>
 						</div>
 						<!-- Pushed to the far end of the header, away from the play controls. At the narrowest window a
 						     long sort label (another language, "Newest first") would clip it, so the row wraps and
@@ -1328,7 +1496,7 @@
 								size="sm"
 								class="gap-2 {sort === 'default' ? 'text-muted-foreground' : ''}"
 								onclick={openSort}
-								disabled={!pl.items.length}
+								disabled={!rows.length}
 							>
 								<HugeiconsIcon icon={Sorting01Icon} class="h-4 w-4" />
 								{sortLabel}
@@ -1339,7 +1507,7 @@
 								class={desc ? '' : 'text-muted-foreground'}
 								aria-label={t('sort.direction', { dir: desc ? t('sort.descending') : t('sort.ascending') })}
 								onclick={toggleDesc}
-								disabled={!pl.items.length}
+								disabled={!rows.length}
 							>
 								<HugeiconsIcon icon={ArrowUpDownIcon} class="h-4 w-4" />
 							</Button>
@@ -1350,7 +1518,7 @@
 								aria-label={t('player.scroll_to_end')}
 								title={t('player.scroll_to_end')}
 								onclick={scrollToEnd}
-								disabled={scrollingToEnd || !pl.items.length}
+								disabled={scrollingToEnd || !rows.length}
 							>
 								<HugeiconsIcon
 									icon={ArrowDownBigIcon}
@@ -1360,12 +1528,18 @@
 						</div>
 					</div>
 				</div>
-				<div class="absolute right-6 top-6">
-					<TrackFilter
-						bind:value={query}
-						placeholder={t('common.search_this_playlist')}
-						onfocus={() => (searchOpened = true)}
-					/>
+				<!-- The search box, and what is known of the playlist under it. -->
+				<div class="flex basis-full flex-col gap-4 xl:relative xl:w-[28.5rem] xl:shrink-0 xl:basis-auto xl:self-start">
+					<div class="absolute right-6 top-[calc(1.5rem+var(--chrome-top,0px))] xl:static xl:self-end">
+						<TrackFilter
+							bind:value={query}
+							placeholder={t('common.search_this_playlist')}
+							onfocus={() => (searchOpened = true)}
+						/>
+					</div>
+					{#if !arriving && rows.length}
+						<PlaylistFacts {id} items={rows} whole={!pl.continuation} total={headerCount} />
+					{/if}
 				</div>
 			</div>
 			<TrackSelectionBar
@@ -1373,13 +1547,12 @@
 				from={pl.title}
 				onRemove={isLiked || editable ? removeSelected : undefined}
 			/>
-			<div
-				class="p-4 transition-opacity {resorting ? 'opacity-50' : ''}"
-				aria-busy={resorting}
-			>
+			<div class="flex flex-col gap-8 p-6 pt-4">
+			<div class="min-w-0">
+			<div class="transition-opacity {resorting ? 'opacity-50' : ''}" aria-busy={resorting}>
 				{#if shown.length}
 					<!-- Its width decides which columns fit (`fitColumns`). -->
-					<div bind:clientWidth={listPx}>
+					<div bind:clientWidth={list.px}>
 						<TrackColumns available={availCols} columns={cols} selecting={selection.active} />
 						<!-- The padding stands in for the rows outside the window, so the scrollbar is the
 						     length of the whole playlist even though only ~30 rows exist.
@@ -1422,6 +1595,10 @@
 								</div>
 							{/each}
 						</div>
+					</div>
+				{:else if arriving}
+					<div class="space-y-1" aria-busy="true">
+						{#each Array(8) as _, i (i)}<TrackRowSkeleton />{/each}
 					</div>
 				{:else if filtering}
 					<p class="p-4 text-sm text-muted-foreground">
@@ -1475,6 +1652,12 @@
 					/>
 				{/key}
 			{/if}
+			</div>
+			<!-- After the last row, so only once every page is in. -->
+			{#if !arriving && !pl.continuation && rows.length && (artists.length || others.length)}
+				<PlaylistPanel {artists} {others} />
+			{/if}
+			</div>
 		</div>
 		<!-- Not while selecting: the selection bar sits in the same spot. -->
 		{#if away && !selection.active && appearance.nowPlayingPill}
@@ -1492,6 +1675,7 @@
 	<div
 		class="fixed z-50 min-w-44 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={sortAnchor.style}
+		data-glass="menu"
 		{@attach fitMenu(sortAnchor)}
 	>
 		<RadioGroup.Root
@@ -1524,25 +1708,26 @@
 	<div
 		class="fixed z-50 min-w-52 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
+		data-glass="menu"
 		{@attach fitMenu(anchor)}
 	>
 		<button
 			class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 			onclick={() => run(() => queue(true))}
-			disabled={!pl?.items.length}
+			disabled={!rows.length}
 		>
 			<HugeiconsIcon icon={ArrowUpNarrowWideIcon} class="h-4 w-4" /> {t('player.play_next')}
 		</button>
 		<button
 			class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 			onclick={() => run(() => queue(false))}
-			disabled={!pl?.items.length}
+			disabled={!rows.length}
 		>
 			<HugeiconsIcon icon={ArrowDownWideNarrowIcon} class="h-4 w-4" /> {t('player.add_to_queue')}
 		</button>
 		<!-- On Repeat is built from local play counts, and a playlist on this machine is no YouTube
 		     playlist either: neither has a radio to seed. -->
-		{#if !isOnRepeat && !isLocalList}
+		{#if !isOnRepeat && !isLocalList && !isStoreList}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={() => run(() => startRadio('playlist', id, pl?.title))}
@@ -1556,7 +1741,7 @@
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10 disabled:opacity-50"
 				onclick={saveToPlaylist}
-				disabled={copying || !pl?.items.length}
+				disabled={copying || !rows.length}
 			>
 				<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" /> {t('player.save_to_playlist')}
 			</button>
@@ -1567,7 +1752,7 @@
 		>
 			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" /> {t('player.add_to_shortcuts')}
 		</button>
-		{#if !isOnRepeat && !isLocalList}
+		{#if !isOnRepeat && !isLocalList && !isStoreList}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={() => run(() => openShare(asItem()))}
@@ -1619,6 +1804,13 @@
 				<HugeiconsIcon icon={PencilEdit02Icon} class="h-4 w-4" /> {t('player.edit_playlist')}
 			</button>
 			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10 disabled:opacity-50"
+				disabled={!rows.length}
+				onclick={() => run(() => (aiEditing = true))}
+			>
+				<HugeiconsIcon icon={AiMagicIcon} class="h-4 w-4" /> {t('discover.ai.name')}
+			</button>
+			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-destructive hover:bg-destructive/10"
 				onclick={() => run(() => (confirmingDelete = true))}
 			>
@@ -1635,10 +1827,12 @@
 		title={pl?.title}
 		description={pl?.description}
 		privacy={pl?.privacy}
+		collaborative={pl?.collaborative}
 		cover={pl?.cover}
 		fallback={pl?.thumbnail}
 		onchange={applyEdit}
 	/>
+	<AiEditDialog bind:open={aiEditing} songs={wholeList} apply={applyAiEdit} />
 {/if}
 
 {#if editable}

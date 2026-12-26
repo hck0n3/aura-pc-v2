@@ -12,10 +12,12 @@
 	import { releaseNotes, openExternal } from '$lib/api';
 	import { t } from '$lib/i18n.svelte';
 	import { friendlyNetError } from '$lib/neterr';
+	import { isPrerelease } from '$lib/version';
 
 	let { current }: { current: string } = $props();
 
-	const load = releaseNotes();
+	// Betas only for somebody running one: to everybody else they are versions they can't get.
+	const load = releaseNotes().then((all) => all.filter((r) => !r.prerelease || isPrerelease(current)));
 
 	type Span = { t: 'text' | 'b' | 'code' | 'link'; s: string; href?: string };
 	type Block =

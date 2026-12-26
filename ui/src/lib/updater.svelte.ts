@@ -7,32 +7,53 @@ import { relaunch } from '@tauri-apps/plugin-process';
 import { toast } from './player.svelte';
 import { t } from './i18n.svelte';
 import { friendlyNetError } from './neterr';
-import { canSelfUpdate, checkBetaUpdate, getSettings, openExternal, releaseNotes } from './api';
-import { isNewer, isPrerelease } from './version';
+import { logUi } from './errlog';
+import {
+	canSelfUpdate,
+	checkBetaUpdate,
+	getSettings,
+	notifyUpdate,
+	openExternal,
+	releaseNotes
+} from './api';
+import { newsItems, type NewsItem } from './newsitems';
+import { followsBeta, isNewer, isPrerelease, quietCheckDue } from './version';
 import { getVersion } from '@tauri-apps/api/app';
 import { updatesConfigured } from './updatekey';
 
 const RELEASES_URL = 'https://github.com/hck0n3/aura-pc-v2/releases/latest';
 
-/** How often the quiet check repeats while the app stays open. */
-export const QUIET_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/** How often the quiet check repeats while the app stays open. It is one small file. */
+const QUIET_INTERVAL_MS = 15 * 60 * 1000;
+/** How long a banner closed with ✕ stays away. */
+const DISMISSED_MS = 24 * 60 * 60 * 1000;
+
+/** `news` is what the version brings; empty for a rollback, whose notes are old. */
+type Available = { version: string; rollback: boolean; news: NewsItem[] };
 
 export const updateState = $state({
 	// Set when Latest differs from this build. `rollback` is true when Latest is OLDER than this
 	// build, which is what a pulled release looks like from the inside (see `look()`).
-	available: null as { version: string; rollback: boolean } | null,
+	available: null as Available | null,
 	canInstall: true, // false on packaged Linux builds; always resolved before `available` is set
 	checking: false, // Settings "Check for updates" is in flight
-	installing: false // downloading/installing the update
+	installing: false, // downloading/installing the update
+	percent: null as number | null // how much of it is downloaded; null until the size is known
 });
 
 // The resolved handle to download; kept out of reactive state (it's not serializable/renderable).
 let pending: Update | null = null;
 
+const offer = (version: string, rollback: boolean, body = ''): Available => ({
+	version,
+	rollback,
+	news: rollback ? [] : newsItems(body)
+});
+
 async function look(): Promise<boolean> {
 	let u: Update | null;
-	const beta = (await getSettings()).update_channel === 'beta';
 	const current = await getVersion();
+	const beta = followsBeta((await getSettings()).update_channel);
 	try {
 		if (beta) {
 			// The beta pointer, through the same plugin: see `check_beta_update` in commands.rs.
@@ -76,15 +97,16 @@ async function look(): Promise<boolean> {
 		// Any difference counts, like the main path above: `isNewer` here would refuse a rollback on
 		// exactly the platforms whose manifest is broken. Note the releases API lists by creation
 		// date, not by the Latest flag, so this only follows a rollback when the pulled release is
-		// also demoted to a prerelease (which `release_notes` filters out). It lists no prereleases
+		// also demoted to a prerelease (which the `find` skips). It takes no prereleases
 		// either, so an RC build only hears about a release that has passed it, the same rule as
 		// `allowDowngrades` above.
-		console.error('update manifest unusable, falling back to the releases API', e);
-		const latest = (await releaseNotes())[0]?.version;
+		logUi('warn', `update manifest unusable, asking the releases API: ${String(e)}`);
+		const release = (await releaseNotes()).find((r) => !r.prerelease);
+		const latest = release?.version;
 		if (!latest || latest === current) return false;
 		if (isPrerelease(current) && !isNewer(latest, current)) return false;
 		updateState.canInstall = false;
-		updateState.available = { version: latest, rollback: isNewer(current, latest) };
+		updateState.available = offer(latest, isNewer(current, latest), release.body);
 		return true;
 	}
 	if (u) {
@@ -93,7 +115,7 @@ async function look(): Promise<boolean> {
 		// (unlikely) IPC failure, fall back to the download link: it works everywhere, while
 		// "Update now" on a packaged build does not.
 		updateState.canInstall = await canSelfUpdate().catch(() => false);
-		updateState.available = { version: u.version, rollback: isNewer(u.currentVersion, u.version) };
+		updateState.available = offer(u.version, isNewer(u.currentVersion, u.version), u.body);
 		return true;
 	}
 	return false;
@@ -107,26 +129,77 @@ export function availableMessage(a: { version: string; rollback: boolean }): str
 	});
 }
 
-/** On app open, and every `QUIET_INTERVAL_MS` after: show the update banner if one exists, stay
- *  silent otherwise. Repeating matters because ✕ hides to tray by default, so the webview mounts
- *  once and can stay up for days: a mount-only check never sees a release published while the app
- *  is running. With `update_banner` off the check is skipped entirely (no banner, no request),
- *  leaving Settings > About > Check for updates as the only way to find one. */
+let quietAt = 0; // when the last quiet check began
+let quietBusy = false;
+let announced = ''; // the version the system notification was shown for
+let dismissed = { version: '', at: 0 }; // what ✕ on the banner put away
+
+/** Look for an update and show the banner if there is one, stay silent otherwise. With
+ *  `update_banner` off the check is skipped entirely (no banner, no request), leaving Settings >
+ *  About > Check for updates as the only way to find one. */
 export async function checkForUpdatesQuiet() {
+	if (quietBusy) return;
+	quietBusy = true;
+	quietAt = Date.now();
 	try {
 		if (!updatesConfigured()) return; // no signing key in this build yet: nothing to ask
 		if (updateState.available) return; // one is already on screen; don't re-fetch behind it
 		if ((await getSettings()).update_banner === 'false') return;
-		await look();
+		if (!(await look())) return;
+		// Assigned by `look`, which TypeScript's narrowing above can't see.
+		const found = updateState.available as Available | null;
+		if (!found) return;
+		if (found.version === dismissed.version && Date.now() - dismissed.at < DISMISSED_MS) {
+			updateState.available = null;
+			return;
+		}
+		if (announced === found.version) return;
+		announced = found.version;
+		logUi('info', `update found: ${found.version}`);
+		// The banner is no use to somebody whose Aura is playing from the tray.
+		await notifyUpdate(availableMessage(found), t('settings.about.update_notice')).catch(() => {});
 	} catch (e) {
-		console.error('update check failed', e); // no endpoint / offline — don't nag on launch
+		// Offline, or no endpoint: don't nag, the next check is minutes away. In the log, or an
+		// install that never hears of an update leaves no trace of why.
+		logUi('warn', `update check failed: ${String(e)}`);
+	} finally {
+		quietBusy = false;
 	}
+}
+
+/** The banner's ✕. Without this the next check would bring it back within minutes. */
+export function dismissUpdate() {
+	if (updateState.available) dismissed = { version: updateState.available.version, at: Date.now() };
+	updateState.available = null;
+}
+
+/** Check now and then for as long as the app is open, which can be days: ✕ hides to tray by default.
+ *  It used to be every 6 hours, so a version published in between was only found by hand. The timer
+ *  alone is not enough either, since a computer that slept through it wakes with the network still
+ *  down, so coming back to the window or to the internet asks as well. */
+export function startUpdateChecks(): () => void {
+	const back = () => {
+		if (document.visibilityState === 'visible' && quietCheckDue(quietAt, Date.now())) checkForUpdatesQuiet();
+	};
+	const online = () => checkForUpdatesQuiet();
+	checkForUpdatesQuiet();
+	const timer = setInterval(checkForUpdatesQuiet, QUIET_INTERVAL_MS);
+	window.addEventListener('focus', back);
+	window.addEventListener('online', online);
+	document.addEventListener('visibilitychange', back);
+	return () => {
+		clearInterval(timer);
+		window.removeEventListener('focus', back);
+		window.removeEventListener('online', online);
+		document.removeEventListener('visibilitychange', back);
+	};
 }
 
 /** After the update channel changes: drop what the old channel offered and ask the new one. */
 export async function recheckForUpdates() {
 	pending = null;
 	updateState.available = null;
+	dismissed = { version: '', at: 0 };
 	await checkForUpdatesQuiet();
 }
 
@@ -148,6 +221,14 @@ export async function checkForUpdatesInteractive(): Promise<{ message: string; e
 	}
 }
 
+/** The install button's label. The Windows installer is over 300 MB, so it counts. */
+export function installLabel(): string {
+	if (!updateState.installing) return t('settings.about.install_update');
+	if (updateState.percent === null) return t('common.loading');
+	if (updateState.percent >= 100) return t('settings.about.installing_update');
+	return t('settings.about.downloading_update', { percent: String(updateState.percent) });
+}
+
 /** Send a packaged build to the releases page. Their package manager does the actual updating; all
  *  the app can do is say a new version exists and get out of the way. */
 export function openDownloadPage() {
@@ -158,6 +239,7 @@ export function openDownloadPage() {
 export async function installUpdate() {
 	if (!pending) return;
 	updateState.installing = true;
+	updateState.percent = null;
 	try {
 		// Re-read the manifest first. A banner can sit on screen for hours, and an installer replaced
 		// in place since then no longer matches the signature it was offered with, so the plugin
@@ -173,7 +255,14 @@ export async function installUpdate() {
 			updateState.installing = false;
 			return;
 		}
-		await pending.downloadAndInstall();
+		let total = 0;
+		let got = 0;
+		await pending.downloadAndInstall((e) => {
+			if (e.event === 'Started') total = e.data.contentLength ?? 0;
+			else if (e.event === 'Progress') got += e.data.chunkLength;
+			else got = total;
+			if (total) updateState.percent = Math.min(100, Math.floor((got * 100) / total));
+		});
 		await relaunch();
 	} catch (e) {
 		toast.error(t('toasts.update_failed', { error: String(e) }));

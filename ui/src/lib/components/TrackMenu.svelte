@@ -15,6 +15,7 @@
 		BookmarkMinus02Icon,
 		BookPlusIcon,
 		ArrowUpNarrowWideIcon,
+		ArrowDown01Icon,
 		ArrowDownWideNarrowIcon,
 		Radio02Icon,
 		ThumbsUpIcon,
@@ -24,8 +25,10 @@
 		Vynil02Icon,
 		DashboardSquare02Icon,
 		Share08Icon,
+		Download04Icon,
 		PreferenceVerticalIcon,
-		PencilEdit02Icon
+		PencilEdit02Icon,
+		PodcastIcon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
@@ -33,13 +36,13 @@
 	import { removableFromPlaylist } from '$lib/queue';
 	import {
 		addPick,
-		blockArtist,
 		bumpLibraryTrackCount,
 		enqueue,
 		inSongLibrary,
 		lookUpSongLibrary,
 		songLibraryPending,
 		songLibraryToken,
+		openAddToPlaylist,
 		openShare,
 		notePlaylistRemove,
 		noteUnsavedFrom,
@@ -55,13 +58,17 @@
 		toggleSongLibrary,
 		ui
 	} from '$lib/player.svelte';
+	import { openDownload } from '$lib/downloads.svelte';
 	import { lastfm } from '$lib/lastfm.svelte';
 	import { listenbrainz } from '$lib/listenbrainz.svelte';
+	import { artistOf, askHideArtist, isHidden, lessOf, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { artistHref, isEpisodeId, isPodcastId } from '$lib/podcasts';
+	import { copyText } from '$lib/clipboard';
 	import { invalidateCachedPrefix } from '$lib/pagecache';
 
 	let {
-		song,
+		song: row,
 		triggerClass = '',
 		onAdd,
 		onRemove,
@@ -101,11 +108,28 @@
 		inLibraryList?: boolean;
 	} = $props();
 
+	// A file of the user's own is the song it is on YouTube Music, once that is known: liked, shared
+	// and followed to its artist and album as any other, and played from the file all the same.
+	let onWeb = $state.raw<{ id: string; song: SongItem } | null>(null);
+	const song = $derived(onWeb?.id === row.video_id ? onWeb.song : row);
+	function findOnWeb() {
+		const id = row.video_id;
+		if (!id.startsWith(api.LOCAL_SONG_PREFIX) || onWeb?.id === id) return;
+		api.localSongOnWeb(id)
+			.then((web) => {
+				if (web) onWeb = { id, song: { ...web, thumbnail: web.thumbnail ?? row.thumbnail } };
+			})
+			.catch(() => {}); // the menu is that of a file
+	}
+	// The host's own "Add to playlist" would add the file.
+	const add = $derived(onAdd && song !== row ? () => openAddToPlaylist(song) : onAdd);
+
 	// Already on the home grid: the menu offers the way out rather than a second copy.
 	const isPick = $derived(personal.picks.some((p) => p.id === song.video_id));
 
 	let menuOpen = $state(false);
 	let anchor = $state(NO_ANCHOR);
+	let menuTrigger: HTMLButtonElement;
 
 	// Click on the ⋯ opens under the button; right-click on the host row opens at the pointer.
 	function openMenu(e: MouseEvent) {
@@ -113,6 +137,7 @@
 		e.stopPropagation();
 		anchor = anchorMenu(e, { align: 'right' });
 		menuOpen = true;
+		findOnWeb();
 		if (!inLibraryList) lookUpSongLibrary(song);
 		holdLibrary = songLibraryPending(song);
 	}
@@ -120,8 +145,13 @@
 	// play target), so its click must not reach the row's onplay (e.g. replacing the queue with the
 	// playlist). The popup itself now lives at <body> and no longer bubbles into the row, but these
 	// stay: they cost nothing and the trigger still needs them.
-	function run(e: MouseEvent, action?: () => void) {
+	function run(e: MouseEvent, action?: () => void, refocus = true) {
 		e.stopPropagation();
+		// Refocus the ⋯ trigger before the menu comes down: focus leaves the menu item as it's
+		// removed, and TempoPitchDialog captures `document.activeElement` on open so Escape/Done
+		// can send focus back here rather than to document.body. Share hands focus to its own
+		// dialog instead, so it opts out (pass `refocus: false`).
+		if (refocus) menuTrigger?.focus({ preventScroll: true });
 		menuOpen = false;
 		action?.();
 	}
@@ -134,6 +164,8 @@
 	}
 
 	const rated = $derived(ratingOf(song));
+	const artist = $derived(artistOf(song));
+	const artistHidden = $derived(!!artist && isHidden('artist', artist.id, artist.name));
 	// Library ▸ Songs, which is a different list from Liked Music and a different write. Only rows
 	// YouTube sent a menu with carry the tokens for it, so the row is absent on the ones this app
 	// builds itself (local files, On Repeat, a mirrored guest queue) rather than dead.
@@ -159,10 +191,10 @@
 		const q = playback.queue;
 		// Checked again by id: the index is from when the menu opened, and an autoplay trim since
 		// then shifts every row.
-		const row = queueIndex !== undefined ? q.items[queueIndex] : undefined;
+		const queued = queueIndex !== undefined ? q.items[queueIndex] : undefined;
 		const upcoming =
-			row?.video_id === song.video_id && queueIndex! > q.currentIndex;
-		if (upcoming && !row.queued && !row.queued_end) {
+			queued?.video_id === row.video_id && queueIndex! > q.currentIndex;
+		if (upcoming && !queued.queued && !queued.queued_end) {
 			try {
 				await api.removeFromQueue(queueIndex!);
 			} catch (e) {
@@ -171,6 +203,15 @@
 			}
 		}
 		enqueue([song], true);
+	}
+
+	async function copyEpisodeLink() {
+		try {
+			await copyText(song.video_id);
+			toast.success(t('podcasts.link_copied'));
+		} catch (e) {
+			toast.error(String(e));
+		}
 	}
 
 	async function removeFromPlaylist() {
@@ -210,8 +251,9 @@
 <!-- type="button": SearchSuggest keeps a hidden trigger inside the search <form>, and a default
      submit button there is what Enter clicks, opening this menu at the top left (#334). -->
 <button
+	bind:this={menuTrigger}
 	type="button"
-	class="{triggerClass} {menuOpen ? 'shown!' : ''}"
+	class="{triggerClass} {menuOpen ? 'visible! shown!' : ''}"
 	onclick={openMenu}
 	aria-label={t('a11y.track_options')}
 	{@attach ctxHost(openMenu)}
@@ -244,6 +286,7 @@
 		class="pointer-events-auto fixed z-[70] min-w-44 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
 		{@attach toBody}
+		data-glass="menu"
 		{@attach fitMenu(anchor)}
 	>
 		{#if !linksOnly}
@@ -296,6 +339,13 @@
 				/>
 				{rated === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
 			</button>
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				title={t('hidden.less_desc')}
+				onclick={(e) => run(e, () => lessOf(song))}
+			>
+				<HugeiconsIcon icon={ArrowDown01Icon} class="h-4 w-4" /> {t('hidden.less')}
+			</button>
 		{/if}
 		{#if (libraryToken || holdLibrary) && !inLibraryList}
 			<button
@@ -316,27 +366,30 @@
 		{#if song.artist_id}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, () => goto(`/artist/${encodeURIComponent(song.artist_id!)}`))}
+				onclick={(e) => run(e, () => goto(artistHref(song.artist_id!)))}
 			>
-				<HugeiconsIcon icon={UserListIcon} class="h-4 w-4" /> {t('player.go_to_artist')}
+				<!-- An episode's "artist" is its show. -->
+				<HugeiconsIcon
+					icon={UserListIcon}
+					altIcon={PodcastIcon}
+					showAlt={isPodcastId(song.artist_id)}
+					class="h-4 w-4"
+				/>
+				{isPodcastId(song.artist_id) ? t('podcasts.go_to_podcast') : t('player.go_to_artist')}
 			</button>
 		{/if}
 		<!-- Not gated on `artist_id`: a row whose byline links nothing is exactly the case this
 		     exists for, and the name is a key in its own right. -->
-		{#if !isLocal && song.artists?.trim()}
+		{#if !isLocal && artist}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={(e) =>
-					run(e, () => {
-						// The first run when the byline has any, id and text together: pairing run[0]'s
-						// text with `artist_id` would block the wrong channel on "Unlinked & Linked".
-						const first = song.artist_runs?.[0];
-						return first
-							? blockArtist(first.id, first.text)
-							: blockArtist(song.artist_id, song.artists);
-					})}
+					run(e, () =>
+						artistHidden ? unhide('artist', artist!.id ?? artist!.name) : askHideArtist(artist!)
+					)}
 			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
+				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" />
+				{artistHidden ? t('hidden.recommend_again') : t('hidden.not_interested')}
 			</button>
 		{/if}
 		<!-- Local files carry no album_id (local.rs). Checked here too: a queue restored from before
@@ -370,6 +423,12 @@
 		{#if !isLocal}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => openDownload([song], song.title))}
+			>
+				<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" /> {t('downloads.action')}
+			</button>
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={(e) =>
 					run(e, () =>
 						openShare({
@@ -378,10 +437,20 @@
 							title: song.title,
 							subtitle: song.artists,
 							thumbnail: song.thumbnail
-						})
+						}),
+						false
 					)}
 			>
 				<HugeiconsIcon icon={Share08Icon} class="h-4 w-4" /> {t('player.share')}
+			</button>
+		{/if}
+		{#if isEpisodeId(song.video_id)}
+			<!-- An episode has no page on YouTube: what there is to share is its own address. -->
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, copyEpisodeLink)}
+			>
+				<HugeiconsIcon icon={Share08Icon} class="h-4 w-4" /> {t('podcasts.copy_link')}
 			</button>
 		{/if}
 		<!-- #404: fix how this track scrobbles, for good. Opens the Scrobbling tab on it, where the
@@ -410,10 +479,10 @@
 		{/if}
 		<!-- Always here, including the player bar at full width where the + button is right there:
 		     people look for this in the menu and miss the icon. -->
-		{#if onAdd}
+		{#if add}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, onAdd)}
+				onclick={(e) => run(e, add)}
 			>
 				<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" /> {t('player.save_to_playlist')}
 			</button>

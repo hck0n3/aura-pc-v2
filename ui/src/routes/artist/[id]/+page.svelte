@@ -12,23 +12,24 @@
 		Share08Icon,
 		UserBlock01Icon,
 		BookmarkAdd02Icon,
-		BookmarkCheck02Icon,
-		ArrowRight01Icon
+		BookmarkCheck02Icon
 	} from '@hugeicons/core-free-icons';
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
-	import TrackRow from '$lib/components/TrackRow.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
+	import ArtistMotion from '$lib/components/ArtistMotion.svelte';
+	import ArtistBio from '$lib/components/ArtistBio.svelte';
+	import ArtistPinned from '$lib/components/ArtistPinned.svelte';
+	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
+	import Shelves from '$lib/components/Shelves.svelte';
+	import type { ShelfRow } from '$lib/shelfrows';
 	import * as api from '$lib/api';
-	import type { ArtistPage, BrowseItem, PlaylistPage } from '$lib/api';
+	import type { ArtistPage, BrowseItem, Completion, Discography, PlaylistPage, SongItem } from '$lib/api';
 	import {
 		addPick,
-		blockArtist,
 		openShare,
 		auth,
 		isSaved,
-		playback,
-		openAddToPlaylist,
 		playFrom,
 		startRadio,
 		toast,
@@ -36,20 +37,63 @@
 		toggleSaved
 	} from '$lib/player.svelte';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptUntil } from '$lib/pagekeep';
+	import { take } from '$lib/ahead';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
-	import { t } from '$lib/i18n.svelte';
+	import { askHideArtist, hiddenArtist, isHidden, seen, unhide } from '$lib/hidden.svelte';
+	import { currentLocale, t } from '$lib/i18n.svelte';
 
 	let artist = $state<ArtistPage | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
-	let expanded = $state(false);
 	let subscribed = $state(false);
 	let subBusy = $state(false);
 	let shuffleBusy = $state(false);
 	let appearsOn = $state<BrowseItem[]>([]);
+	/** Their own list of songs, of which YouTube Music's page shows the first five. */
+	let popular = $state<SongItem[] | null>(null);
+	/** Their own page is whole, hidden or not; anyone else hidden isn't on it. */
+	const allowed = <T extends SongItem | BrowseItem>(items: T[]): T[] =>
+		hiddenArtist(id, artist?.name) ? items : seen(items);
+	let likedAll = $state<SongItem[]>([]);
+	const liked = $derived(allowed(likedAll));
+	// What the other stores list and YouTube Music doesn't show, once found.
+	let found = $state<Discography | null>(null);
+	let foundAll = $state(false);
+	const guests = $derived.by(() => {
+		const have = new Set(appearsOn.map((i) => i.id));
+		return [...appearsOn, ...(found?.appearsOn ?? []).filter((i) => !have.has(i.id))];
+	});
+	const sections = $derived(found?.sections ?? artist?.sections ?? []);
+	const tail = $derived(found?.tail ?? sections.length);
+	const topSongs = $derived.by(() => {
+		// An order kept from before the whole list was read has only the first of them.
+		const ordered = found?.topSongs ?? [];
+		const all = popular ?? artist?.topSongs ?? [];
+		return allowed(ordered.length >= all.length ? ordered : all);
+	});
+	// After the records and the videos. Until the shelves are in their final order, nowhere.
+	const library = $derived(found?.library ?? (foundAll ? sections.length : -1));
+	const spotifyListeners = $derived(
+		found?.spotifyListeners &&
+			new Intl.NumberFormat(currentLocale.id.replace('_', '-'), {
+				notation: 'compact',
+				maximumFractionDigits: 1
+			}).format(found.spotifyListeners)
+	);
+	const figures = $derived(
+		[
+			artist?.subscribers,
+			artist?.monthlyListeners,
+			spotifyListeners && t('artist.spotify_listeners', { count: spotifyListeners })
+		].filter((f) => !!f)
+	);
+	let completions: Completion[] = [];
 
 	const id = $derived(page.params.id ?? '');
-	const nowId = $derived(playback.now?.videoId);
+	// The whole list of their songs, which the playlist page then completes.
+	const songsHref = $derived(`/playlist/${artist?.topSongsId}?artist=${id}`);
+	const hiddenHere = $derived(isHidden('artist', id));
 	// Saved to the library on this machine (the signed-out counterpart of subscribing).
 	const savedHere = $derived(isSaved(id));
 
@@ -65,18 +109,34 @@
 			artist = null;
 		}
 		error = null;
-		expanded = false;
-		appearsOn = getCached<BrowseItem[]>(`appears:${cid}`) ?? [];
+		const shown = getCached<Awaited<ReturnType<typeof api.getArtistAppearsOn>>>(`appears:${cid}`);
+		appearsOn = shown?.appearsOn ?? [];
+		popular = shown?.songs ?? null;
+		likedAll = [];
+		found = getCached<Discography>(`discography:${cid}`);
+		foundAll = false;
+		let old = !!hit;
 		try {
-			const fresh = await api.getArtist(cid);
+			const asked = take(key, () => api.getArtist(cid));
+			const kept = hit ? null : await keptUntil(key, asked);
+			if (kept && cid === id) {
+				artist = kept.data;
+				subscribed = kept.data.subscribed;
+				loading = false;
+				old = true;
+			}
+			const fresh = await asked;
 			if (cid !== id) return; // superseded by navigation — drop the stale response
 			artist = fresh;
 			subscribed = fresh.subscribed;
 			putCached(key, fresh);
-			if (!appearsOn.length) loadAppearsOn(cid, fresh);
+			loading = false;
+			loadLiked(cid, fresh);
+			if (!shown) await loadAppearsOn(cid, fresh);
+			if (cid === id && !left) complete(cid);
 		} catch (e) {
 			if (cid !== id) return;
-			if (!hit) error = String(e);
+			if (!old) error = String(e);
 		} finally {
 			if (cid === id) loading = false;
 		}
@@ -88,15 +148,74 @@
 		if (!a.topSongsId) return;
 		try {
 			const own = new Set(a.sections.flatMap((s) => s.items.map((i) => i.id)));
-			const items = await api.getArtistAppearsOn(cid, a.topSongsId);
+			const got = await api.getArtistAppearsOn(cid, a.topSongsId);
 			if (cid !== id) return;
-			appearsOn = items.filter((i) => !own.has(i.id));
-			putCached(`appears:${cid}`, appearsOn);
+			appearsOn = got.appearsOn.filter((i) => !own.has(i.id));
+			popular = got.songs;
+			putCached(`appears:${cid}`, { ...got, appearsOn });
 		} catch {}
 	}
 
+	// On this machine, so nothing waits for it; without it the shelf stays off.
+	async function loadLiked(cid: string, a: ArtistPage) {
+		if (!a.name) return;
+		const songs = await api.artistLikedSongs(cid, a.name).catch(() => []);
+		if (cid === id) likedAll = songs;
+	}
+
+	// Add what YouTube Music leaves out of the discography, as it is found. Last, because it asks
+	// several stores: the page is whole and usable before it starts, and leaving the page ends it.
+	async function complete(cid: string) {
+		const labels = {
+			albums: t('artist.shelf_albums'),
+			singles: t('artist.shelf_singles'),
+			live: t('artist.shelf_live'),
+			compilations: t('artist.shelf_compilations'),
+			playlists: t('artist.shelf_playlists'),
+			videos: t('artist.shelf_videos'),
+			similar: t('artist.shelf_similar')
+		};
+		const run = api.completeArtist(cid, $state.snapshot(appearsOn), labels, (d) => {
+			if (cid !== id) return;
+			found = d;
+			putCached(`discography:${cid}`, d);
+		});
+		completions.push(run);
+		// A failure leaves the page as YouTube Music has it.
+		await run.done.catch(() => {});
+		if (cid !== id || left) return;
+		foundAll = true;
+		// Last, so nothing on the page waits for it: the first songs of the stores' lists, to open at once.
+		const lists = sections.flatMap((s) => s.items.map((i) => i.id)).filter(api.isStoreList);
+		if (!lists.length) return;
+		const preparing = api.prepareLists([...new Set(lists)]);
+		completions.push(preparing);
+		preparing.done.catch(() => {});
+	}
+
+	function moreGuests() {
+		const cid = id;
+		if (!found) return;
+		found = { ...found, moreGuests: false };
+		const run = api.completeGuests(cid, (items) => {
+			if (cid !== id || !found) return;
+			found = { ...found, appearsOn: [...found.appearsOn, ...items] };
+		});
+		completions.push(run);
+		run.done.catch(() => {});
+	}
+
+	// The page can be gone by the time its first requests answer.
+	let left = false;
 	$effect(() => {
 		if (id) load(id);
+		return () => {
+			for (const c of completions) c.stop();
+			completions = [];
+		};
+	});
+	$effect(() => () => {
+		left = true;
 	});
 
 	// ⋯ options menu, positioned `fixed` at the button so it isn't clipped (matches the album page).
@@ -143,7 +262,7 @@
 				shuffleBusy = false;
 			}
 		}
-		if (artist.topSongs.length) playFrom(asItem(), artist.topSongs, null, undefined, true);
+		if (topSongs.length) playFrom(asItem(), topSongs, null, undefined, true);
 	}
 
 	async function toggleSub() {
@@ -157,7 +276,7 @@
 		subBusy = true;
 		subscribed = next; // optimistic
 		try {
-			await api.subscribe(who.channelId, next);
+			await api.subscribe(who.channelId, next, who.name);
 			putCached(`artist:${cid}`, { ...who, subscribed: next }); // keep the cache truthful
 			if (cid === id) subscribed = next; // left and came back: `load` repainted the old answer
 			noteLibrary(item, next); // so every card's menu agrees the artist is in the library
@@ -173,10 +292,25 @@
 	}
 
 	function showMore(section: { title: string; moreBrowseId?: string; moreParams?: string }) {
-		const q = new URLSearchParams({ id: section.moreBrowseId!, title: section.title });
+		const q = new URLSearchParams({ id: section.moreBrowseId!, title: section.title, artist: id });
 		if (section.moreParams) q.set('params', section.moreParams);
 		goto(`/list?${q.toString()}`);
 	}
+
+	const shelves = $derived.by<ShelfRow[]>(() => {
+		const own: ShelfRow[] = sections.map((s) => ({
+			...s,
+			items: allowed(s.items),
+			onMore: s.moreBrowseId ? () => showMore(s) : undefined
+		}));
+		if (!guests.length) return own;
+		return own.toSpliced(tail, 0, {
+			title: t('artist.appears_on'),
+			items: allowed(guests),
+			onMore: foundAll && found?.moreGuests ? moreGuests : undefined
+		});
+	});
+	const mine = $derived(liked.length ? library : -1);
 </script>
 
 {#if loading}
@@ -185,48 +319,37 @@
 	<div class="p-6"><ErrorState message={error} onRetry={() => load(id)} /></div>
 {:else if artist}
 	<!-- Hero -->
-	<div class="content-in relative flex min-h-[45vh] flex-col justify-end overflow-hidden">
+	<div class="page-hero content-in relative flex min-h-[45vh] flex-col justify-end overflow-hidden">
 		{#if artist.thumbnail}
-			<img src={artist.thumbnail} alt="" class="absolute inset-0 h-full w-full object-cover" />
+			<img src={artist.thumbnail} alt="" class="absolute inset-0 h-full w-full object-cover object-[center_25%]" />
 		{/if}
+		<ArtistMotion artist={found?.appleArtist} />
 		<div
 			class="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-background/10"
 		></div>
 		<div class="relative max-w-3xl p-8">
 			<h1 class="font-heading text-5xl font-bold tracking-tight drop-shadow-lg">{artist.name}</h1>
-			{#if artist.subscribers || artist.monthlyListeners}
-				<p class="mt-2 text-sm text-muted-foreground">
-					{#if artist.subscribers}{artist.subscribers}{/if}
-					{#if artist.subscribers && artist.monthlyListeners}<br />{/if}
-					{#if artist.monthlyListeners}{artist.monthlyListeners}{/if}
+			{#if figures.length}
+				<p class="mt-2 flex flex-wrap gap-x-2 text-sm text-muted-foreground">
+					{#each figures as figure, i (i)}
+						<span>{#if i}<span class="mr-2" aria-hidden="true">•</span>{/if}{figure}</span>
+					{/each}
 				</p>
 			{/if}
-			{#if artist.description}
-				<p class="mt-3 max-w-2xl text-sm text-foreground/80 {expanded ? '' : 'line-clamp-2'}">
-					{artist.description}
-				</p>
+			<div class="mt-5 flex flex-wrap items-center gap-3">
+				<!-- YouTube's own endless mix of the artist; Shuffle is the finite list of their songs. -->
 				<button
-					class="mt-1 text-xs font-semibold uppercase text-muted-foreground hover:text-foreground"
-					onclick={() => (expanded = !expanded)}
-				>
-					{expanded ? t('common.less') : t('common.more')}
-				</button>
-			{/if}
-			<div class="mt-5 flex items-center gap-3">
-				<button
-					class="flex items-center gap-2 rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background transition hover:opacity-90 disabled:opacity-50"
-					onclick={shuffle}
-					disabled={!artist.topSongs.length || shuffleBusy}
-				>
-					<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t('common.shuffle')}
-				</button>
-				<!-- The deep counterpart to Shuffle above: that one is the finite top-songs playlist,
-				     this one asks YouTube for the artist's own endless mix. -->
-				<button
-					class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10"
+					class="flex cursor-pointer items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90"
 					onclick={() => startRadio('artist', id, artist?.name)}
 				>
 					<HugeiconsIcon icon={Radio02Icon} class="h-4 w-4" /> {t('common.radio')}
+				</button>
+				<button
+					class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:cursor-default disabled:opacity-50"
+					onclick={shuffle}
+					disabled={!topSongs.length || shuffleBusy}
+				>
+					<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t('common.shuffle')}
 				</button>
 				<!-- Subscribing is a YouTube write action. Signed out, the same slot saves the artist to
 				     the local library instead of offering a button that can only fail. -->
@@ -260,6 +383,20 @@
 						{savedHere ? t('library.in_library') : t('library.save_to_library')}
 					</button>
 				{/if}
+				{#if artist.name}
+					<button
+						class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 {hiddenHere
+							? 'border-primary text-primary'
+							: ''}"
+						onclick={() => {
+							if (hiddenHere) unhide('artist', id);
+							else askHideArtist({ id, name: artist!.name! });
+						}}
+					>
+						<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" />
+						{t(hiddenHere ? 'hidden.recommend_again' : 'hidden.not_interested')}
+					</button>
+				{/if}
 				<button
 					class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
 					onclick={openMenu}
@@ -272,52 +409,55 @@
 	</div>
 
 	<div class="content-in flex flex-col gap-8 p-6">
-		{#if artist.topSongs.length}
+		{#if topSongs.length}
+			<Shelf
+				title={t('artist.top_songs')}
+				tracks={topSongs}
+				onplay={(start) => playFrom(asItem(), topSongs, start)}
+				onMore={artist.topSongsId ? () => goto(songsHref) : undefined}
+			/>
+		{/if}
+
+		{#if found?.latest && allowed([found.latest]).length}
 			<section>
-				<!-- Same header shape as Shelf: title and "See all" both navigate. -->
-				<div class="mb-3 flex items-baseline justify-between gap-3">
-					{#if artist.topSongsId}
-						<button
-							class="min-w-0 cursor-pointer text-left hover:underline"
-							onclick={() => goto(`/playlist/${artist!.topSongsId}`)}
-							title={t('common.see_all')}
-						>
-							<h2 class="truncate font-heading text-xl font-bold">{t('artist.top_songs')}</h2>
-						</button>
-						<button
-							class="flex shrink-0 cursor-pointer items-center gap-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-							onclick={() => goto(`/playlist/${artist!.topSongsId}`)}
-						>
-							{t('common.see_all')}
-							<HugeiconsIcon icon={ArrowRight01Icon} class="h-3.5 w-3.5" />
-						</button>
-					{:else}
-						<h2 class="truncate font-heading text-xl font-bold">{t('artist.top_songs')}</h2>
-					{/if}
-				</div>
-				{#each artist.topSongs as song, i (song.video_id + i)}
-					<TrackRow
-						{song}
-						showPlayCount
-						active={song.video_id === nowId}
-						onplay={() => playFrom(asItem(), artist!.topSongs, i)}
-						onAdd={() => openAddToPlaylist(song)}
-					/>
-				{/each}
+				<SectionHeading title={t('artist.latest_release')} />
+				<ArtistPinned item={found.latest} above={found.latest.subtitle} />
 			</section>
 		{/if}
 
-		{#each artist.sections as section, i (i + ':' + section.title)}
-			<Shelf
-				title={section.title}
-				items={section.items}
-				onMore={section.moreBrowseId ? () => showMore(section) : undefined}
-			/>
-		{/each}
-
-		{#if appearsOn.length}
-			<Shelf title={t('artist.appears_on')} items={appearsOn} />
+		{#if found?.essentials.length}
+			<section>
+				<SectionHeading title={t('artist.essential_albums')} />
+				<!-- Two to a line where three would leave one alone. -->
+				<div
+					class="grid gap-3 md:grid-cols-2 {found.essentials.length % 3 === 1
+						? ''
+						: 'xl:grid-cols-3'}"
+				>
+					{#each found.essentials as { item, note } (item.id)}
+						<ArtistPinned {item} below={note} />
+					{/each}
+				</div>
+			</section>
 		{/if}
+
+		{#if mine >= 0}
+			<Shelves sections={shelves.slice(0, mine)} />
+			<Shelf
+				title={t('artist.your_library')}
+				tracks={liked}
+				onplay={(start) => playFrom(asItem(), liked, start)}
+			/>
+		{/if}
+		<Shelves sections={shelves.slice(Math.max(mine, 0))} />
+
+		<ArtistBio
+			name={artist.name}
+			own={artist.description}
+			bio={found?.bio}
+			settled={foundAll && (found?.bioSettled ?? false)}
+			songs={topSongs}
+		/>
 	</div>
 {/if}
 
@@ -334,6 +474,7 @@
 	<div
 		class="fixed z-50 min-w-52 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
+		data-glass="menu"
 		{@attach fitMenu(anchor)}
 	>
 		<button
@@ -354,16 +495,5 @@
 		>
 			<HugeiconsIcon icon={Share08Icon} class="h-4 w-4" /> {t('player.share')}
 		</button>
-		{#if artist?.name}
-			<button
-				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={() => {
-					menuOpen = false;
-					blockArtist(id, artist!.name!);
-				}}
-			>
-				<HugeiconsIcon icon={UserBlock01Icon} class="h-4 w-4" /> {t('player.block_artist')}
-			</button>
-		{/if}
 	</div>
 {/if}

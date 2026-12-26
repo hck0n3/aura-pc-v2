@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// An artist as a poster, not a circle. A circular avatar crops the photo to a face and then sets
 	// the name in 12px underneath it, which is how every music app draws an artist and why none of
 	// them are memorable. A tall frame keeps the photograph, and the name goes on it, big, where the
@@ -6,13 +7,12 @@
 	//
 	// object-position sits above centre: press photos are shot with headroom, and a square-ish crop
 	// of the middle lands on a chest.
-	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { UserIcon } from '@hugeicons/core-free-icons';
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
-	import { openItem } from '$lib/browse';
+	import { openItem, opens } from '$lib/browse';
 	import PlaylistMenu from './PlaylistMenu.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 
 	let { item }: { item: BrowseItem } = $props();
 
@@ -34,6 +34,7 @@
 		tabindex="0"
 		draggable="true"
 		ondragstart={(e) => setDragItem(e, item)}
+		data-open={opens(item)}
 		onclick={() => openItem(item)}
 		onkeydown={(e) => {
 			if (e.target !== e.currentTarget) return;
@@ -54,9 +55,7 @@
 				onerror={imgFailed}
 			/>
 		{:else}
-			<div class="flex h-full w-full items-center justify-center text-muted-foreground/40">
-				<HugeiconsIcon icon={UserIcon} class="h-10 w-10" />
-			</div>
+			<CoverFallback />
 		{/if}
 		<!-- Two stops, weighted to the bottom third: enough to hold small white text without
 		     graying out the face above it. -->
@@ -64,7 +63,10 @@
 			class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent"
 		></div>
 		<div class="pointer-events-none absolute inset-x-0 bottom-0 p-3">
-			<div class="line-clamp-2 font-heading text-sm font-semibold leading-tight text-white">
+			<div
+				class="font-heading text-sm font-semibold leading-tight text-white [overflow-wrap:anywhere]"
+				{@attach fitName(item.title, 2)}
+			>
 				{item.title}
 			</div>
 			{#if item.subtitle}
@@ -75,6 +77,6 @@
 	<PlaylistMenu
 		{item}
 		showPin={false}
-		triggerClass="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white opacity-0 transition hover:bg-black/70 focus-visible:shown group-hover:shown cursor-pointer"
+		triggerClass="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white on-hover hover:bg-black/70 group-hover:visible cursor-pointer"
 	/>
 </div>

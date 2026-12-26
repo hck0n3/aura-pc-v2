@@ -8,14 +8,17 @@
 		PlayListAddIcon,
 		PlayListRemoveIcon,
 		RepeatIcon,
+		Download04Icon,
 		Cancel01Icon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from './ui/button';
 	import { enqueue, openAddManyToPlaylist, openPlayer, toast, ui } from '$lib/player.svelte';
+	import { downloadable, openDownload } from '$lib/downloads.svelte';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { t } from '$lib/i18n.svelte';
 	import type { TrackSelection } from '$lib/selection.svelte';
+	import { liquid } from '$lib/liquid';
 
 	// `onRemove` is only given where the list is one the user can edit (a playlist page they own);
 	// everywhere else there is nothing to remove from and the button is absent.
@@ -68,8 +71,8 @@
 		try {
 			await api.setRepeat('all');
 			await api.clearQueued();
-			await api.playPlaylist(items, 0, undefined, from);
 			openPlayer();
+			await api.playPlaylist(items, 0, undefined, from);
 			selection.exit(); // done with these rows; the player view is what matters now
 		} catch (e) {
 			toast.error(String(e));
@@ -92,16 +95,18 @@
 
 <!-- Floating, like the update banner and the toast above it, rather than a strip wedged between the
      header and row 1: the actions belong to the selection, not to a slot in the page, and a list
-     that reflows the moment you tick a box is the thing you were aiming at moving. bottom-24 clears
+     that reflows the moment you tick a box is the thing you were aiming at moving. --above-bar clears
      the player bar. Only in select mode; the header button is what turns that on. Centred by a
      flex row, not -translate-x-1/2: a half-pixel offset blurs the text on WebKitGTK (#75). -->
 {#if selection.active}
 	<div
 		transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
-		class="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center"
+		class="pointer-events-none fixed inset-x-0 bottom-(--above-bar) z-40 flex justify-center"
 	>
 		<div
-			class="pointer-events-auto flex max-w-[min(44rem,calc(100vw-2rem))] flex-col gap-1 rounded-2xl border bg-card px-2 py-2 shadow-lg"
+			data-glass
+			{@attach liquid}
+			class="pointer-events-auto flex max-w-[min(52rem,calc(100vw-2rem))] flex-col gap-1 rounded-2xl border bg-card px-2 py-2 shadow-lg"
 			data-track-selection
 		>
 			<div class="flex flex-wrap items-center justify-center gap-1" role="group" aria-label={t('selection.actions')}>
@@ -133,6 +138,14 @@
 							title={t('player.add_to_playlist')} aria-label={t('player.add_to_playlist')}
 							onclick={() => openAddManyToPlaylist([...selection.songs])}>
 							<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" />
+						</Button>
+					{/if}
+					{#if selection.songs.some(downloadable)}
+						<Button variant="ghost" size="icon" disabled={blocked} onkeydown={onKey}
+							title={t('downloads.action')} aria-label={t('downloads.action')}
+							onclick={() => openDownload([...selection.songs],
+								from ?? t('selection.count', { count: selection.count }))}>
+							<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" />
 						</Button>
 					{/if}
 					{#if onRemove}

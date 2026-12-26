@@ -112,6 +112,31 @@ jobs:
             fi
           fi
 
+      # A beta is published with `scripts/publish-beta.sh`, which creates the release and leaves the
+      # manifest to the builds. Done here, long before the merge at the end, so that the merge never
+      # has to tell a manifest that is missing from one the other job is replacing. The two jobs can
+      # race: the loser's upload is refused because the name is taken, which is just as good.
+      - name: Make sure the release has an updater manifest
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          set -euo pipefail
+          has_manifest() {
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              --jq '[.assets[] | select(.name == "latest.json")] | length')" != 0 ]
+          }
+          if ! has_manifest; then
+            mkdir -p seed
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              | jq --arg v "$VERSION" '{version: $v, notes: (.body // ""), pub_date: .published_at, platforms: {}}' \
+              > seed/latest.json
+            gh release upload "$TAG" seed/latest.json --repo "$GITHUB_REPOSITORY" || { sleep 10; has_manifest; }
+            rm -rf seed
+          fi
+
       # Bake a snapshot of the community player-cipher registry into src-tauri/cipher_configs.json,
       # which is `include_str!`d into the binary. Nothing needing a deciphered stream URL plays
       # without a config for the current player.js, and the tracked file is deliberately empty —
@@ -364,13 +389,19 @@ jobs:
         shell: pwsh
         run: ./scripts/check-windows-imports.ps1 -Exe target/release/aura-app.exe
 
+      # GPL-3.0 §6: whoever gets the binaries gets the source they were built from, in the same place.
+      # On a release the Linux leg attaches it.
+      - name: Pack the source to go with the download
+        if: ${{ inputs.dry_run }}
+        shell: bash
+        run: scripts/source-archive.sh target/release/bundle/source
+
       - name: Dry run — built and signed, attaching nothing
         if: ${{ inputs.dry_run }}
         shell: bash
         run: echo "dry_run - build and signing succeeded; release assets left untouched."
 
-      # Nothing in this job ever launches the app, so a dry run can prove the build succeeded and
-      # not that the result starts. Hand the installer over as a workflow artifact instead: a
+      # The launch check below only proves the app starts, not that it works. Hand the installer over as a workflow artifact instead: a
       # toolchain change (the linker above, the mpv import lib) can then be installed and clicked
       # before it goes anywhere near a real release. Artifacts are not release assets, so no user
       # sees this, and latest.json is untouched.
@@ -382,8 +413,40 @@ jobs:
           path: |
             target/release/bundle/nsis/*-setup.exe
             target/release/bundle/nsis/*.sig
+            target/release/bundle/source/*.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+      # After the upload on purpose: a build that fails here is still worth downloading to debug.
+      # Installs the setup silently and starts what it installed.
+      - name: Dry run, install and start the app
+        if: ${{ inputs.dry_run }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP "aura-smoke"
+          # /D= must be last and unquoted, that is how NSIS reads it.
+          $p = Start-Process $setup.FullName -ArgumentList "/S", "/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the installer exited with $($p.ExitCode)" }
+          $exe = Join-Path $dir "aura-app.exe"
+          if (-not (Test-Path $exe)) { Get-ChildItem $dir; throw "nothing installed at $exe" }
+          # The shortcuts must draw the icon file, not the exe (see src-tauri/installer-hooks.nsh).
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($folder in "Desktop", "Programs") {
+            $lnk = Join-Path $shell.SpecialFolders.Item($folder) "aura.lnk"
+            if (-not (Test-Path $lnk)) { throw "no shortcut at $lnk" }
+            $icon = $shell.CreateShortcut($lnk).IconLocation
+            if ($icon -ne "$dir\aura-rings.ico,0" -or -not (Test-Path "$dir\aura-rings.ico")) { throw "$lnk draws $icon" }
+            Write-Host "$lnk draws $icon"
+          }
+          $app = Start-Process $exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP\smoke.log"
+          Start-Sleep -Seconds 30
+          Get-Content "$env:RUNNER_TEMP\smoke.log" -Tail 60
+          if ($app.HasExited) { throw "the app exited within 30 seconds of starting (code $($app.ExitCode))" }
+          Stop-Process -Id $app.Id -Force
+          Write-Host "the app installed, started and was still running after 30 seconds"
 
       - name: Attach installers + teach latest.json about Windows
         if: ${{ !inputs.dry_run }}
@@ -512,7 +575,7 @@ jobs:
           #
           # The updater resolves through /releases/latest/download/latest.json, so whatever is
           # Latest is what every installed client reads. This block runs identically at the end of
-          # all three release workflows, and only the leg that finds all three keys present flips
+          # all three release workflows, and only the leg that finds every required key present flips
           # the flag. Which leg that is depends on who finishes last, and it does not matter.
           #
           # Linux used to own this flip and checked only for its own key, which promoted incomplete
@@ -542,10 +605,14 @@ jobs:
           # signature: after 1.2.0's Windows installer was swapped (#436), the stale copy failed every
           # beta install's signature check. The pointer never moves backwards here, so a re-dispatch
           # against an old tag cannot roll the beta channel back; that is done by hand (RELEASING.md §8).
-          REQUIRED_PLATFORMS='["darwin-aarch64","linux-x86_64","windows-x86_64"]'
+          #
+          # macOS is published too, but nobody waits for it: GitHub is often short of Mac runners, and
+          # Windows and Linux should not be held back by that. Its leg joins the manifest, and moves
+          # the beta pointer again, whenever it finishes.
+          REQUIRED_PLATFORMS='["linux-x86_64","windows-x86_64"]'
           retry 3 fetch_manifest final
           HAVE="$(jq -c '.platforms | keys' final/latest.json)"
-          if [ "$HAVE" != "$REQUIRED_PLATFORMS" ]; then
+          if ! jq -ne --argjson have "$HAVE" --argjson need "$REQUIRED_PLATFORMS" '$need - $have == []' > /dev/null; then
             echo "::notice::not promoting yet, latest.json carries $HAVE and needs $REQUIRED_PLATFORMS"
             exit 0
           fi
@@ -553,7 +620,7 @@ jobs:
             echo "$TAG is a release candidate: never Latest, beta channel only"
           else
             retry 3 gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
-            echo "All three platforms present, marked $TAG as Latest: $HAVE"
+            echo "Every platform present, marked $TAG as Latest: $HAVE"
           fi
 
           # semver_gt A B: A ranks above B. x.y.z numerically, then a release above its own

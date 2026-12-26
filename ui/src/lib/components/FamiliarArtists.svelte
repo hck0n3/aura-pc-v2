@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The artists you actually play, ranked by the plays the stats page counts (#497).
 	//
 	// What makes this section worth a slot is the one number no YouTube shelf has, your own play
@@ -10,8 +11,9 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { UserLove02Icon, UserIcon, UserStar01Icon } from '@hugeicons/core-free-icons';
+	import { UserLove02Icon, UserStar01Icon } from '@hugeicons/core-free-icons';
 	import SectionHeading from './SectionHeading.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import PlaylistMenu from './PlaylistMenu.svelte';
 	import * as api from '$lib/api';
@@ -19,6 +21,7 @@
 	import { thumb } from '$lib/thumb';
 	import { putCached } from '$lib/pagecache';
 	import { artistPage } from '$lib/browse';
+	import { hiddenArtist } from '$lib/hidden.svelte';
 	import { toast } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 
@@ -46,7 +49,8 @@
 	 */
 	type Familiar = ArtistPage & { plays: number; browseId: string };
 
-	let artists = $state<Familiar[]>([]);
+	let found = $state<Familiar[]>([]);
+	const artists = $derived(found.filter((a) => !hiddenArtist(a.browseId, a.name)));
 	let loading = $state(true);
 	/** Channel ids by plays, most first; empty until the history has been read. */
 	let ids = $state<string[]>([]);
@@ -68,6 +72,7 @@
 
 	onMount(async () => {
 		const top = (await api.topArtists(TOP).catch(() => []))
+			.filter((a) => !hiddenArtist(a.id, a.name))
 			.flatMap(({ id, plays }) => (id?.startsWith('UC') ? [{ id, plays }] : []))
 			.slice(0, COUNT + SLACK);
 		ids = top.map((a) => a.id);
@@ -90,7 +95,7 @@
 			.slice(0, COUNT);
 		// Set once, in play-count order: filling the list artist by artist would reflow the feed
 		// under the reader as each request lands.
-		artists = pages;
+		found = pages;
 		subs = Object.fromEntries(pages.map((p) => [p.channelId, p.subscribed]));
 		loading = false;
 	});
@@ -112,7 +117,7 @@
 		subBusy = a.channelId;
 		subs = { ...subs, [a.channelId]: next };
 		try {
-			await api.subscribe(a.channelId, next);
+			await api.subscribe(a.channelId, next, a.name);
 			putCached(`artist:${a.browseId}`, { ...a, subscribed: next }); // keep the cache truthful
 			toast.success(next ? t('artist.subscribed') : t('artist.subscribe'));
 		} catch (e) {
@@ -126,7 +131,7 @@
 
 {#snippet subButton(a: Familiar)}
 	<button
-		class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black/40 backdrop-blur-sm transition-colors hover:bg-black/60 {subs[
+		class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black/40 transition-colors hover:bg-black/60 {subs[
 			a.channelId
 		]
 			? 'text-primary'
@@ -144,7 +149,7 @@
 	</button>
 {/snippet}
 
-{#snippet avatar(a: ArtistPage, iconClass: string)}
+{#snippet avatar(a: ArtistPage)}
 	{#if hasArt(a)}
 		<img
 			src={src(a)}
@@ -155,9 +160,7 @@
 			onerror={() => imgFailed(a)}
 		/>
 	{:else}
-		<div class="flex h-full w-full items-center justify-center text-muted-foreground/40">
-			<HugeiconsIcon icon={UserIcon} class={iconClass} />
-		</div>
+		<CoverFallback />
 	{/if}
 {/snippet}
 
@@ -189,7 +192,7 @@
 							<div
 								class="h-full w-full"
 							>
-								{@render avatar(a, 'h-10 w-10')}
+								{@render avatar(a)}
 							</div>
 							<div
 								class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent"
@@ -199,7 +202,8 @@
 									{rank(i)}
 								</div>
 								<div
-									class="mt-0.5 line-clamp-2 font-heading text-base font-bold leading-tight text-white"
+									class="mt-0.5 font-heading text-base font-bold leading-tight text-white [overflow-wrap:anywhere]"
+									{@attach fitName(a.name ?? t('common.unknown_artist'), 2)}
 								>
 									{a.name ?? t('common.unknown_artist')}
 								</div>
@@ -211,7 +215,7 @@
 						<!-- On hover or focus only: six posters each carrying two buttons at rest is a
 						     dozen dark discs over the faces. -->
 						<div
-							class="absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-opacity focus-within:shown group-hover:shown"
+							class="absolute right-2 top-2 flex items-center gap-1 on-hover group-hover:visible"
 						>
 							{@render subButton(a)}
 							<PlaylistMenu
@@ -219,7 +223,7 @@
 								showPin={false}
 								vertical
 								iconClass="h-5 w-5"
-								triggerClass="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white/70 backdrop-blur-sm transition hover:bg-black/60 hover:text-white"
+								triggerClass="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white/70 transition hover:bg-black/60 hover:text-white"
 							/>
 						</div>
 					</div>

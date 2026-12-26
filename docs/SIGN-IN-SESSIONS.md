@@ -43,6 +43,20 @@ The active account is projected into these keys so the startup bootstrap in `lib
 Databases from before multi-account are migrated once on open (`Db::open`): the legacy
 `session_cookie` row becomes an `accounts` row and `active_account` is set.
 
+### One library per account: `accounts/`
+
+Each Google account has its own library (`src-tauri/src/profiles.rs`): listens, likes, playlists,
+queue, clouds, paired devices, everything in `aura.sqlite` and in the page's localStorage. The
+first account keeps the data dir itself; every other one has `accounts/<id>/` with the same files.
+`accounts/profiles.json` says which one is in use and by which names each account is recognised.
+Signing in or switching to an account whose library is another one starts the app again in it, with
+the same preferences and nothing personal. No library is deleted, not even when its account is
+removed from the menu. Saved accounts are the same in all of them; the license is read from the
+first one's database.
+
+The automatic device sync room of a license also carries the account, so two people sharing a
+license never receive each other's library. A code typed by hand still joins whoever types it.
+
 ## 2. Webview cookie store: the login window's own Google session
 
 The sign-in webview (`src-tauri/src/session.rs`) is persistent (non-incognito) on purpose. Its
@@ -62,7 +76,8 @@ google.com/youtube.com cookie from the store first (webview-side only, the SQLit
 untouched) so the fresh sign-in lands on the account the user actually entered. Two consequences:
 a later plain "Sign in with Google" returns to whichever account the store now holds (the one
 just added), so use Add account when you want a different one, and the automatic session healing
-below can only re-mint that same account.
+below can only re-mint that same account. Removing an account whose session the store holds clears
+it too, so the next sign-in asks which account to use.
 
 On Linux and macOS the webview identifies itself as **Safari on a Mac** (`session.rs::LOGIN_UA`),
 because Google refuses sign-ins from embedded browsers it doesn't recognise and WebKitGTK is the
@@ -97,7 +112,7 @@ ever sees display fields plus opaque selectors (`id`, `selectionKey`).
   stops with a `login-error` rather than signing in as the account already there.
 - **Switch account** (`switch_google_account`): stored cookie validated with `account_menu` first,
   then projections and `active_account` swap atomically, playlist index forgotten, `auth-changed`
-  emitted. A row saved mid multi-channel sign-in reopens the required channel picker.
+  emitted. An account with a library of its own is handed over to it instead (`account-elsewhere`). A row saved mid multi-channel sign-in reopens the required channel picker.
 - **Sign out** (`sign_out`): drops to guest. The account stays in the saved list, one click from
   coming back.
 - **Remove account** (`remove_google_account`): deletes the account's row, and drops to guest if it

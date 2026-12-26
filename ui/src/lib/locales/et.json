@@ -200,7 +200,6 @@
 		"add_to_playlist": "Lisa esitusloendisse",
 		"pin_to_top": "Kinnita üles",
 		"unpin": "Eemalda kinnitus",
-		"comments": "Kommentaarid",
 		"up_next": "Järgmisena esitamisel",
 		"fullscreen_video": "Täisekraanivaates video",
 		"exit_fullscreen_video": "Välju täisekraanivaates videost",
@@ -346,9 +345,6 @@
 		"scanning": "Kausta skannimine...",
 		"rescan": "Skanni uuesti",
 		"nothing_matches_device": "Selles seadmes ei vasta päringule „{query}“ midagi.",
-		"albums_count": "Albumid ({count})",
-		"artists_count": "Esitajad ({count})",
-		"songs_count": "Lood ({count})",
 		"add_folder": "Lisa kaust",
 		"pick_folder_dialog": "Lisa muusikakaust",
 		"folders": "Kaustad",
@@ -730,7 +726,7 @@
 			"zoom_in": "Suumi sisse",
 			"zoom_out": "Suumi välja",
 			"reset_zoom": "Lähtesta suum",
-			"quit_app": "Sulge Aura",
+			"quit_app": "Sulge Aura Hi-Res",
 			"show_this_list": "Näita seda loendit"
 		},
 		"tempo_pitch": {
@@ -740,9 +736,6 @@
 			"pitch": "Helikõrgus (helistik)"
 		},
 		"link": {
-			"title": "Ava link",
-			"desc": "Kleebi YouTube Musicu või Spotify link loole, esitusloendile, albumile või esitajale.",
-			"open": "Ava",
 			"invalid_link": "See pole YouTube Musicu ega Spotify link"
 		},
 		"new_playlist": {
@@ -808,8 +801,7 @@
 		"expand_sidebar": "Laienda külgriba",
 		"collapse_sidebar": "Ahenda külgriba",
 		"show_artwork": "Näita kaanepilti",
-		"show_video": "Näita videot",
-		"close_comments": "Sulge kommentaarid"
+		"show_video": "Näita videot"
 	},
 	"lyrics": {
 		"title": "Laulusõnad",
@@ -852,7 +844,6 @@
 		"translation": "Tõlge",
 		"translation_hint": "Näita tõlget, mille mõned allikad iga rea alla lisavad",
 		"about": {
-			"boidu": "Better Lyricsi andmebaas. Sõnahaaval lugudele, mida keegi on varem otsinud.",
 			"lyricsplus": "Apple Musicu laulusõnad, sõnahaaval, Apple'i enda latiniseeringuga.",
 			"lrclib": "Avatud sünkroonitud laulusõnade kogu. Kõige laiem katvus.",
 			"youtube": "YouTube Musicu enda laulusõnad, kus need on litsentsitud.",
@@ -945,16 +936,7 @@
 		"subscribed": "Tellitud: {name}",
 		"unsubscribed": "Tellimus tühistatud",
 		"signed_in_as": "Sisse logitud kasutajana {name}",
-		"switched_to": "Vahetatud: {name}",
-		"could_not_load_comments": "Kommentaaride laadimine ebaõnnestus",
-		"comment_action_rejected": "YouTube ei võtnud seda vastu. Sinu häält ei muudetud.",
-		"comment_action_failed": "Hääle uuendamine ebaõnnestus. Proovi uuesti.",
-		"comment_write_rejected": "YouTube ei võtnud seda vastu. Sinu tekst on endiselt alles.",
-		"comment_write_failed": "Saatmine ebaõnnestus. Sinu tekst on endiselt alles.",
-		"comment_write_unconfirmed": "Kommentaari postitamist ei õnnestunud kinnitada. Kontrolli enne uuesti saatmist.",
-		"comment_posted": "Postitatud. See ilmub kommentaaride järgmisel laadimisel.",
-		"comment_delete_failed": "Kustutamine ebaõnnestus. Kontrolli ühendust ja proovi uuesti.",
-		"comment_gone": "Seda kommentaari pole enam olemas."
+		"switched_to": "Vahetatud: {name}"
 	},
 	"import": {
 		"button": "Impordi",
@@ -1060,52 +1042,6 @@
 		},
 		"paste_link_hint": "Ainult YouTube'is videona? Kleebi selle link."
 	},
-	"comments": {
-		"title": "Kommentaarid",
-		"sort_top": "Parimad",
-		"sort_newest": "Uusimad",
-		"count": "{count} kommentaari",
-		"count_one": "1 kommentaar",
-		"replies": "{count} vastust",
-		"replies_one": "1 vastus",
-		"show_replies": "Vaata vastuseid",
-		"hide_replies": "Peida vastused",
-		"show_more_replies": "Näita rohkem vastuseid",
-		"load_more": "Laadi rohkem",
-		"disabled": "Kommentaarid on selle loo jaoks välja lülitatud või pole saadaval.",
-		"empty": "Kommentaare veel pole.",
-		"load_failed": "Kommentaaride laadimine ebaõnnestus.",
-		"retry": "Proovi uuesti",
-		"pinned": "Kinnitatud",
-		"hearted": "Autori südamega märgitud",
-		"verified": "Kinnitatud",
-		"creator": "Looja",
-		"artist": "Esitaja",
-		"show_more": "Näita rohkem",
-		"show_less": "Näita vähem",
-		"vote": "Sinu hääl",
-		"like": "Meeldib",
-		"remove_like": "Eemalda meeldimine",
-		"dislike": "Ei meeldi",
-		"remove_dislike": "Eemalda mittemeeldimine",
-		"reload_needed": "Need kommentaarid on aegunud. Jätkamiseks laadi need uuesti.",
-		"reload": "Laadi uuesti",
-		"composer_label": "Kirjuta kommentaar",
-		"add_placeholder": "Lisa kommentaar...",
-		"reply_placeholder": "Lisa vastus...",
-		"edit_label": "Muuda oma kommentaari",
-		"reply": "Vasta",
-		"edit": "Muuda",
-		"delete": "Kustuta",
-		"post": "Kommenteeri",
-		"post_reply": "Vasta",
-		"save": "Salvesta",
-		"sending": "Saatmine...",
-		"delete_title": "Kas kustutada see kommentaar?",
-		"delete_desc": "Seda ei saa tagasi võtta. Kustutatakse ka kõik selle vastused.",
-		"held": "Loo „{title}“ kommentaarid",
-		"follow_current": "Näita praegust lugu"
-	},
 	"stats": {
 		"title": "Kuulamise statistika",
 		"ranges": {
@@ -1176,5 +1112,21 @@
 		"plays": "Mängimist",
 		"mine": "Sinu mängimised",
 		"duration": "Kestus"
+	},
+	"own": {
+		"genres": "Žanrid",
+		"years": "Aastad",
+		"quality": "Kvaliteet",
+		"size": "Suurus",
+		"filter": "Filtreeri",
+		"search_in": "Otsi {count} loo seast",
+		"search_cloud": "Otsi oma pilvest",
+		"hires_share": "{percent}% Hi-Res-kvaliteediga",
+		"lasts": "{time} muusikat",
+		"unplugged": "Ketas pole ühendatud. Selle lood tulevad ühendamisel ise tagasi.",
+		"drive_unplugged": "Ketas, millel see lugu on, pole ühendatud.",
+		"cloud_kicker": "Sinu muusika pilves",
+		"cloud_line": "{count} lugu, mis mängivad ilma su ketast täitmata",
+		"up_to_date": "Ajakohane"
 	}
 }

@@ -1,48 +1,93 @@
 //! Aura Tauri app. Wires transport + player + db + orchestrator behind the command boundary.
 
+mod account_push;
+mod ai_music;
 mod appicon;
 mod audioproxy;
 mod autopause;
+mod backup;
 mod blocked;
+mod canvas;
 mod cipher;
+mod cloud;
 mod commands;
+mod covers;
 mod db;
+mod devicesync;
 mod diagnostics;
+mod dictation;
+mod discography;
+mod discover;
+mod download_shelves;
+mod downloads;
+mod guest;
+mod home_taste;
 mod hotkeys;
 mod http;
 mod import;
 #[cfg(target_os = "linux")]
 mod inhibit;
+#[cfg(windows)]
+#[path = "inhibit_windows.rs"]
+mod inhibit;
 mod karaoke;
 mod karaoke_model;
 mod karaoke_runtime;
 mod lastfm;
+mod license;
+mod liked_genres;
 mod listenbrainz;
+mod listenbrainz_taste;
 mod local;
+mod local_scan;
+mod local_web;
+mod lookup;
 mod lyrics;
 mod matugen;
 mod media;
 mod mini;
+mod music_facts;
 #[cfg(target_os = "linux")]
 mod nativevideo;
 #[cfg(windows)]
 #[path = "nativevideo_windows.rs"]
 mod nativevideo;
 mod notify;
+mod open_files;
 mod orchestrator;
+mod own;
+mod podcast;
 mod potoken;
+mod preview;
+mod profiles;
+mod request;
 mod romanize;
+mod search_memory;
 mod session;
+mod sleep;
+mod small_covers;
+mod smart_home;
+mod smart_queue;
+mod song_facts;
+mod song_tags;
+mod sources;
+mod sponsorblock;
 mod spotify;
 mod state;
 mod stats;
+mod suggestion_memory;
 #[cfg(target_os = "windows")]
 mod taskbar;
+mod taste;
+mod translate;
 mod tray;
+mod typed;
 mod videoproxy;
 mod watchtime;
+mod webhealth;
 mod webview;
 mod windowtitle;
+mod wrapped;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -90,17 +135,16 @@ fn spawn_heap_trimmer() {
 /// keeps whole previous documents alive; this is a SvelteKit SPA doing client-side routing, so it
 /// never gets a back/forward navigation to restore and that memory is pure waste.
 ///
-/// **Subsystems.** Audio is libmpv's job and the UI has no `<audio>`, `AudioContext`,
-/// `getUserMedia` or WebGL anywhere in it (only 2D canvas, in `theme.svelte.ts`), yet every web
+/// **Subsystems.** Audio is libmpv's job and the UI has no `<audio>` or WebGL anywhere in it (only 2D canvas, in `theme.svelte.ts`), yet every web
 /// process boots the media and 3D stacks regardless: GStreamer, libLLVM and Mesa's gallium are all
 /// mapped into it. Measured A/B in `cargo tauri dev`, same build otherwise, home feed loaded:
 /// **259 MiB → 247 MiB** PSS at T+180s (236 → 223 at T+60s).
 ///
 /// `media` is the one exception, and only the main window passes `true`: the player view draws a
-/// `<video>` for music videos (plan 031). That is a plain `<video src>`, so `mediasource`,
-/// `media_stream`, `media_capabilities`, `encrypted_media`, `webaudio`, `webrtc` and `webgl` all
-/// stay off. The mini player has no video surface, so it keeps the whole media stack off. WebGL
-/// comes back on in the main window only while the ambient light is on ([`set_webgl`]).
+/// `<video>` for music videos (plan 031), and listens to the microphone (`media_stream` and
+/// `webaudio`). The video is a plain `<video src>`, so `mediasource`, `media_capabilities`,
+/// `encrypted_media`, `webrtc` and `webgl` all stay off. The mini player has no video surface, so it
+/// keeps the whole media stack off. WebGL comes back on in the main window only while the ambient light is on ([`set_webgl`]).
 ///
 /// Applies to one webview, because WebKit settings are per-view: the main window and the mini
 /// player each cost their own web process, so each has to be told. The hidden cipher/PoToken
@@ -134,10 +178,12 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
             settings.set_enable_page_cache(false);
             settings.set_enable_media(media);
             settings.set_enable_mediasource(false);
-            settings.set_enable_media_stream(false);
+            // The microphone, for asking for music by voice and naming the song playing in the room:
+            // only the main window asks.
+            settings.set_enable_media_stream(media);
             settings.set_enable_media_capabilities(false);
             settings.set_enable_encrypted_media(false);
-            settings.set_enable_webaudio(false);
+            settings.set_enable_webaudio(media);
             settings.set_enable_webrtc(false);
             settings.set_enable_webgl(false);
             settings.set_enable_html5_database(false); // WebSQL. localStorage is a separate switch.
@@ -158,6 +204,9 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
             // live, so it needs no restart.
             features_off(&settings, &[b"SpeculationRulesPrefetch"]);
         }
+        if media {
+            allow_microphone(&webview);
+        }
         heal_lost_release(&webview);
     });
     match res {
@@ -166,6 +215,28 @@ fn tune_webview(win: &tauri::WebviewWindow, media: bool) {
         }
         Err(e) => tracing::warn!(label, error = %e, "webkit tuning failed (continuing)"),
     }
+    // Once per webview, like the tuning: a dead or hung web process is logged and the page given
+    // back (#807).
+    webhealth::watch(win);
+}
+
+/// WebKitGTK refuses the microphone unless the app answers for the user; Windows and macOS ask them
+/// on their own. The page only opens it from a button, and never the camera.
+#[cfg(target_os = "linux")]
+fn allow_microphone(webview: &webkit2gtk::WebView) {
+    use webkit2gtk::glib::prelude::Cast;
+    use webkit2gtk::{
+        PermissionRequestExt, UserMediaPermissionRequest, UserMediaPermissionRequestExt, WebViewExt,
+    };
+    webview.connect_permission_request(|_, request| {
+        match request.downcast_ref::<UserMediaPermissionRequest>() {
+            Some(media) if media.is_for_audio_device() && !media.is_for_video_device() => {
+                request.allow();
+                true
+            }
+            _ => false,
+        }
+    });
 }
 
 /// Turns WebKit runtime features off by identifier. Returns whether any was on.
@@ -369,7 +440,10 @@ fn gtk_has_gl() -> bool {
 fn relaunch_on_x11(env: Vec<(std::ffi::OsString, std::ffi::OsString)>) {
     use std::os::unix::process::CommandExt;
 
-    let Ok(exe) = std::env::current_exe() else { return };
+    // On an older distro this process is the bundled loader running us, and starting that again
+    // without its arguments starts nothing (scripts/bundle-compat-libs.sh). AppRun knows how.
+    let apprun = std::env::var_os("AURA_APPRUN").map(std::path::PathBuf::from);
+    let Some(exe) = apprun.or_else(|| std::env::current_exe().ok()) else { return };
     let mut args = std::env::args_os();
     eprintln!("aura: GTK has no GL on Wayland, starting again on XWayland (#728)");
     let err = std::process::Command::new(exe)
@@ -386,20 +460,30 @@ fn relaunch_on_x11(env: Vec<(std::ffi::OsString, std::ffi::OsString)>) {
 /// effect. wry starts that load inside `build()`, before tauri hands the webview over, so the
 /// process is killed and the same URL loaded again. `reload()` would not do: the first load has
 /// usually not committed yet, and a reload of nothing paints nothing. A later crash is not ours to
-/// answer, hence the reason check.
+/// answer, hence the reason check, and the handler goes after its one load: a later kill is
+/// `webhealth`'s (#807), which reloads by itself, and two loads would race.
 #[cfg(target_os = "linux")]
 fn restart_web_process(view: &webkit2gtk::WebView) {
+    use gtk::glib::{prelude::ObjectExt, SignalHandlerId};
+    use std::{cell::RefCell, rc::Rc};
     use webkit2gtk::{WebProcessTerminationReason, WebViewExt};
 
     let Some(uri) = view.uri() else {
         tracing::warn!("webkit: no GL in GTK and no URI to rebuild the page with (#728)");
         return;
     };
-    view.connect_web_process_terminated(move |view, reason| {
+    let handler: Rc<RefCell<Option<SignalHandlerId>>> = Rc::default();
+    let own = handler.clone();
+    let id = view.connect_web_process_terminated(move |view, reason| {
         if reason == WebProcessTerminationReason::TerminatedByApi {
             view.load_uri(&uri);
+            let id = own.borrow_mut().take();
+            if let Some(id) = id {
+                view.disconnect(id);
+            }
         }
     });
+    *handler.borrow_mut() = Some(id);
     view.terminate_web_process();
     tracing::info!("webkit: no GL in GTK, opaque background, page rebuilt (#728)");
 }
@@ -458,20 +542,50 @@ fn release_on_destroy(webview: &tauri::Webview) {
 /// places the window there, so the bug cannot happen.
 fn keep_on_screen(w: &tauri::WebviewWindow) {
     let (Ok(p), Ok(size)) = (w.outer_position(), w.outer_size()) else { return };
-    if mini::on_a_display(w, p, size) {
+    if !mini::on_a_display(w, p, size) {
+        tracing::info!(x = p.x, y = p.y, "main window restored off-screen, centering it");
+        // A maximized window has to come back to its normal size to move: maximizing again then
+        // fills the display it was centered on.
+        let maximized = w.is_maximized().unwrap_or(false);
+        if maximized {
+            let _ = w.unmaximize();
+        }
+        let _ = w.center();
+        if maximized {
+            let _ = w.maximize();
+        }
+    }
+    fit_on_display(w);
+}
+
+/// Shrink the main window onto its display if the window-state plugin restored it bigger than
+/// that display (#984). The plugin puts the saved size back without checking it against any
+/// monitor, and the middle-of-the-window test above passes a window stretched across two
+/// displays, so it opened that way on every launch until the user snapped it. A maximized window
+/// is left alone: maximizing already fits it to one display.
+fn fit_on_display(w: &tauri::WebviewWindow) {
+    if w.is_maximized().unwrap_or(false) {
         return;
     }
-    tracing::info!(x = p.x, y = p.y, "main window restored off-screen, centering it");
-    // A maximized window has to come back to its normal size to move: maximizing again then fills
-    // the display it was centered on.
-    let maximized = w.is_maximized().unwrap_or(false);
-    if maximized {
-        let _ = w.unmaximize();
-    }
-    let _ = w.center();
-    if maximized {
-        let _ = w.maximize();
-    }
+    let (Ok(outer), Ok(inner), Ok(Some(m))) = (w.outer_size(), w.inner_size(), w.current_monitor())
+    else {
+        return;
+    };
+    let area = m.work_area();
+    let Some((at, fit)) = mini::fit_into(outer, *m.size(), area.position, area.size) else {
+        return;
+    };
+    tracing::info!(
+        width = outer.width,
+        height = outer.height,
+        "main window restored bigger than its display, shrinking it"
+    );
+    // set_size takes the inner size; the outer one can carry a frame or shadow on top.
+    let _ = w.set_size(tauri::PhysicalSize::new(
+        fit.width.saturating_sub(outer.width.saturating_sub(inner.width)),
+        fit.height.saturating_sub(outer.height.saturating_sub(inner.height)),
+    ));
+    let _ = w.set_position(at);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -666,6 +780,65 @@ fn fatal(what: &str, detail: &str) -> ! {
     std::process::exit(1)
 }
 
+/// The main window's WebView2 did not start (#933: a Windows reset can leave the runtime
+/// registered with its files gone, and creating it fails with 0x80070002). Tauri only logs that
+/// and `build` still returns Ok, so without this the process lives on with no window, holds the
+/// single-instance name, and every later launch hands off to it and does nothing.
+/// `MessageBoxW` runs its own modal loop, so it is the dialog path `fatal` says is missing.
+/// English only: the translations live in the webview that just failed.
+#[cfg(windows)]
+fn webview2_failed() -> ! {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let text = HSTRING::from(
+        "Aura could not open its window because Microsoft Edge WebView2 failed to start. \
+         Its install may be damaged, which can happen after a Windows reset.\n\n\
+         To repair it: open Settings > Apps > Installed apps, find \"Microsoft Edge WebView2 \
+         Runtime\", choose Modify, then Repair. Then start Aura again.",
+    );
+    unsafe { MessageBoxW(None, &text, &HSTRING::from("Aura Hi-Res"), MB_OK | MB_ICONERROR) };
+    fatal("the main window's WebView2 did not start", "see the WebView2 error above")
+}
+
+/// The webview's own question, "http://tauri.localhost wants to use your microphones", is in the
+/// language of Windows, and answering "Block" once is for ever: there is nowhere in the app to take
+/// it back. The page only opens the microphone when its button is pressed, and Windows' privacy
+/// settings still rule over it.
+#[cfg(windows)]
+fn allow_microphone(win: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Profile4, ICoreWebView2_13, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+    };
+    use webview2_com::SetPermissionStateCompletedHandler;
+    use windows::core::{Interface, HSTRING};
+    let Some(origin) = win.url().ok().map(|u| u.origin().ascii_serialization()) else { return };
+    let set = move |wv: tauri::webview::PlatformWebview| -> windows::core::Result<()> {
+        let done = SetPermissionStateCompletedHandler::create(Box::new(|result| {
+            if let Err(e) = result {
+                tracing::warn!(error = %e, "could not allow the microphone");
+            }
+            Ok(())
+        }));
+        // SAFETY: COM calls on the webview's own thread, where `with_webview` runs this.
+        unsafe {
+            let profile = wv.controller().CoreWebView2()?.cast::<ICoreWebView2_13>()?.Profile()?;
+            profile.cast::<ICoreWebView2Profile4>()?.SetPermissionState(
+                COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+                &HSTRING::from(origin),
+                COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                &done,
+            )
+        }
+    };
+    // An older WebView2 goes on asking.
+    let _ = win.with_webview(move |wv| {
+        if let Err(e) = set(wv) {
+            tracing::warn!(error = %e, "the webview will ask for the microphone");
+        }
+    });
+}
+
 /// Whether the OS launched us at login, through the autostart entry's `--autostart`.
 ///
 /// Not the argument alone: Tauri restarts (the update banner's relaunch, the tray's Restart) hand
@@ -674,18 +847,51 @@ fn fatal(what: &str, detail: &str) -> ! {
 /// which `run` sets once it has read this. Windows keeps it too: the updater starts the per-user
 /// NSIS installer with a plain ShellExecute, and the installer starts the new version the same way.
 static AUTOSTARTED: AtomicBool = AtomicBool::new(false);
-const RESTARTED_ENV: &str = "AURA_RESTARTED";
+pub(crate) const RESTARTED_ENV: &str = "AURA_RESTARTED";
 
-/// What a cold launch was given, so `aura-app 'https://music.youtube.com/watch?v=…'` opens the
-/// link once the SPA has mounted (#348). Taken once by `take_launch_args`. A launch while we are
-/// already running reaches the single-instance callback instead, which emits `open-link`. Raw
-/// strings either way: `parseYtLink` in the UI decides what is a link, so there is one parser.
-pub(crate) static LAUNCH_ARGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// What a cold launch was given, so `aura-app 'https://music.youtube.com/watch?v=…'` or a music
+/// file opened with Aura (open_files.rs) opens once the SPA has mounted (#348). Taken once by
+/// `take_launch_args`, which flips this to `None`; any link arriving after that is emitted
+/// directly as `open-link`. Raw strings either way: the UI decides what is a link, so there is
+/// one parser.
+pub(crate) static LAUNCH_ARGS: std::sync::Mutex<Option<Vec<String>>> =
+    std::sync::Mutex::new(Some(Vec::new()));
+
+/// Hand external launch arguments to the UI: queued in [`LAUNCH_ARGS`] until the SPA
+/// has taken its launch args, emitted as `open-link` after. Only the second case shows the window:
+/// before the SPA mounts, `show_main` would show it blank.
+fn dispatch_open_links(app: &tauri::AppHandle, args: Vec<String>) {
+    if args.is_empty() {
+        return;
+    }
+    let emit = {
+        let mut pending = LAUNCH_ARGS.lock().unwrap();
+        if let Some(buf) = pending.as_mut() {
+            buf.extend(args);
+            None
+        } else {
+            Some(args)
+        }
+    };
+    if let Some(args) = emit {
+        tray::show_main(app);
+        let _ = app.emit_to("main", "open-link", &args);
+    }
+}
 
 /// Raised by `show_main` once the SPA has mounted, whether it shows the window or stays in the
 /// tray. `play_on_start` waits for it: started off the setup timeline, the music began while the
 /// window was still coming up.
 pub(crate) static UI_MOUNTED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// When `run` started, for the uptime in `webhealth`'s lines and for whether a diagnostics report
+/// should carry the previous run's log too (#807).
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// How long this process has run. `None` before `run` (in tests).
+pub(crate) fn uptime() -> Option<Duration> {
+    STARTED.get().map(|t| t.elapsed())
+}
 
 /// Stay in the tray instead of showing the window: launched at login with "Start minimized to
 /// tray" on, and a tray icon to come back from. Asked by the startup safety net and by
@@ -696,10 +902,31 @@ fn should_start_minimized(db: &Db) -> bool {
         && tray::available()
 }
 
+/// Whether the login entry is gone although nobody turned it off (#789). Running a new setup.exe
+/// over an installed copy first runs the old uninstaller (the setup's default, "Uninstall before
+/// installing"), and that deletes our `Run` value but keeps the app data, so the switch still reads
+/// on. The in-app update passes `/UPDATE`, which skips the uninstaller. A Task Manager disable
+/// keeps the `Run` value and marks the name in `StartupApproved\Run` instead, and that mark
+/// survives the uninstaller, so a disabled entry is never counted as lost. The disabled test is
+/// the one `auto-launch` uses for `is_enabled`: the last eight bytes are not all zero.
+#[cfg(windows)]
+fn autostart_entry_lost(name: &str) -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let value = |key: &str| hkcu.open_subkey(key).and_then(|k| k.get_raw_value(name)).ok();
+    if value(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run").is_some() {
+        return false;
+    }
+    let disabled = value(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run")
+        .is_some_and(|v| v.bytes.len() >= 8 && v.bytes.iter().rev().take(8).any(|b| *b != 0));
+    !disabled
+}
+
 /// Tauri entry point. Applies the platform boot fixes (open-fd limit, NVIDIA/WebKit env), restores
 /// the persisted session, wires every command and plugin, and runs the event loop. context/01
 /// §startup.
 pub fn run() {
+    let _ = STARTED.set(std::time::Instant::now());
     // Must happen before any webview exists: the limit is inherited by the web processes WebKit
     // forks, and cannot be raised for them afterwards.
     #[cfg(target_os = "linux")]
@@ -717,8 +944,15 @@ pub fn run() {
     // Not on a restart either: the relaunch replays argv, so the linked song would start over after
     // every update. `args_os`, because `args` panics on an argument that is not UTF-8.
     if std::env::var_os(RESTARTED_ENV).is_none() {
-        *LAUNCH_ARGS.lock().unwrap() =
+        let args: Vec<String> =
             std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+        // A desktop-bound hotkey that found Aura closed just opens it: its action is no link.
+        if hotkeys::action_from_args(&args).is_none() {
+            let cwd = std::env::current_dir().unwrap_or_default();
+            let args = open_files::absolute(args, &cwd);
+            open_files::note_launch(&args);
+            *LAUNCH_ARGS.lock().unwrap() = Some(args);
+        }
     }
     std::env::set_var(RESTARTED_ENV, "1");
 
@@ -746,9 +980,9 @@ pub fn run() {
         }
         // On XWayland the proprietary driver cannot back the DMABUF renderer at all: "Failed to
         // create GBM buffer of size WxH: Invalid argument", zero frames, the window never paints.
-        // Any build lands there on an X11 session or with `AURA_GDK_BACKEND=x11`, except where
-        // WebKit has switched acceleration off by itself (the AppImage's does on X11, see
-        // WEBKIT_FORCE_DMABUF_RENDERER below), which makes this a no-op.
+        // Any build lands there on an X11 session or with `AURA_GDK_BACKEND=x11`. It was a
+        // no-op there at first, because the AppImage's WebKitGTK switched acceleration off by
+        // itself; WEBKIT_FORCE_DMABUF_RENDERER below turns it back on there too (#936).
         // `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` keeps the renderer, and the GPU, while
         // bypassing GBM. It costs about half the CPU of software rendering: 10% vs 18% on one
         // composited animation in `ui/perf/renderprobe.py`. A/B under `GDK_BACKEND=x11` on
@@ -808,12 +1042,21 @@ pub fn run() {
         // 20 ms, the lyrics sweep 6% -> 2%, all within 2 points and 3 ms of `cargo tauri dev`
         // (docs/UI-PERF-COMPLAINTS.md, 2026-11-15).
         //
-        // Not on X11, where forcing it lands on the SHM path above: that fixes the transitions
-        // too, but every steady animation then costs 25 points of a core more than the software
-        // path it replaces (hovering a shelf 31% -> 57%). On Wayland it is the DMABUF path that
-        // Fedora and Arch users on NVIDIA already run. With Intel drawing on a hybrid laptop the
-        // patch sees Mesa and stands down by itself, so this changes nothing there.
-        if !on_x11 && nvidia_draws && std::env::var_os("WEBKIT_FORCE_DMABUF_RENDERER").is_none() {
+        // X11 gets it too (#936). Painted in software there, the music video flickers wherever the
+        // page repaints over its hole (the command palette, a hover, any overlay): the mpv surface
+        // under the webview (nativevideo.rs) and the page are no longer presented together. Why
+        // exactly is not pinned down; forced, the flicker is gone (RTX 4090, 595.112.07, Zorin
+        // X11, 1.5.0). It lands on the SHM path above, which Fedora and Arch users on X11 and
+        // NVIDIA already run. The price is every steady animation: 25 points of a core more than
+        // software painting (hovering a shelf 31% -> 57%), measured through XWayland, where 12-15
+        // of those points are Xwayland's own; on Xorg it is unmeasured. Transitions get the
+        // Wayland gain in the same move (navigation p95 40 -> 38 ms, opening the player 14% -> 6%
+        // of frames over 20 ms). On Wayland it is the DMABUF path that Fedora and Arch users on
+        // NVIDIA already run. With Intel drawing on a hybrid laptop the patch sees Mesa and stands
+        // down by itself, so this changes nothing there.
+        //
+        // ponytail: buy back the X11 points the day the driver backs GBM there.
+        if nvidia_draws && std::env::var_os("WEBKIT_FORCE_DMABUF_RENDERER").is_none() {
             std::env::set_var("WEBKIT_FORCE_DMABUF_RENDERER", "1");
         }
 
@@ -868,11 +1111,17 @@ pub fn run() {
     //
     //     AURA_MULTI=1 XDG_DATA_HOME=/tmp/aura-b ./target/debug/aura-app
     if std::env::var_os("AURA_MULTI").is_none() {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            // A hotkey bound in the desktop's own settings: run it, leave the window where it is.
+            if let Some(action) = hotkeys::action_from_args(&args) {
+                hotkeys::execute_action(app, action);
+                return;
+            }
             tray::show_main(app);
-            // `aura-app <link>` against this instance (#348). argv[0] leads on every platform.
+            // `aura-app <link or file>` against this instance (#348). argv[0] leads on every platform.
             if args.len() > 1 {
-                let _ = app.emit_to("main", "open-link", &args[1..]);
+                let args = open_files::absolute(args[1..].to_vec(), std::path::Path::new(&cwd));
+                dispatch_open_links(app, args);
             }
         }));
     }
@@ -900,6 +1149,8 @@ pub fn run() {
                 .body(webview::HARNESS_HTML.as_bytes())
                 .expect("static harness response")
         })
+        // Covers of the user's own music, at the size a grid draws them (small_covers.rs).
+        .register_asynchronous_uri_scheme_protocol(small_covers::SCHEME, small_covers::answer)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         // Folder picker for the local-music library (local.rs).
@@ -951,18 +1202,35 @@ pub fn run() {
             let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir());
             std::fs::create_dir_all(&data_dir).ok();
             init_logging(&data_dir);
+            // Last.fm's API key and secret, read once here: the environment, then
+            // `<config dir>/lastfm.keys`, then whatever this build baked in. A distro package
+            // cannot ship a secret, so the same binary has to find one on the machine (see
+            // `lastfm::init_keys`, and `AURA_PROXY` below for the same env-first shape).
+            lastfm::init_keys(&app.path().app_config_dir().unwrap_or_else(|_| data_dir.clone()));
             // Which display GDK actually opened: a Wayland connection that fails falls back to X11
             // without a word, and a report's log tail should say which one it was.
             #[cfg(target_os = "linux")]
             if let Some(d) = gtk::gdk::Display::default() {
                 tracing::info!(display = %gtk::glib::prelude::ObjectExt::type_(&d).name(), "gdk");
             }
+            #[cfg(target_os = "linux")]
+            webhealth::log_fd_limit();
+            // Every platform, so `take_web_recovery` always has its state; only Linux fills it.
+            app.manage(webhealth::RecoverySlot::default());
+            app.manage(preview::Preview::default());
             let cache_dir = data_dir.join("audio-cache");
             std::fs::create_dir_all(&cache_dir).ok();
 
             // Shared: the PoToken generator persists its session token through the same file,
             // and it is built before AppState takes ownership of everything else.
-            let (db, quarantined) = match Db::open_or_quarantine(&data_dir.join("aura.sqlite")) {
+            // The guest profile, when it is on, has its own database and folder (guest.rs).
+            // And each Google account its own library (profiles.rs).
+            let (home, license_db) = profiles::init(&data_dir);
+            let owner_db = guest::init(&home);
+            let owner_db = license_db.or(owner_db);
+            let profile_dir = guest::dir(&home);
+            std::fs::create_dir_all(&profile_dir).ok();
+            let (db, quarantined) = match Db::open_or_quarantine(&profile_dir.join("aura.sqlite")) {
                 Ok(v) => v,
                 Err(e) => fatal(
                     "Aura could not open or create its database",
@@ -1007,7 +1275,16 @@ pub fn run() {
             if let Some(config) = app.config().app.windows.first() {
                 let w =
                     http::proxied(tauri::WebviewWindowBuilder::from_config(&handle, config)?)
+                        .initialization_script(guest::page_script(&home))
                         .build()?;
+                // On the main thread a failed window is handled synchronously and only logged,
+                // so a getter on a window the runtime never kept errors right away.
+                #[cfg(windows)]
+                if w.hwnd().is_err() {
+                    webview2_failed();
+                }
+                #[cfg(windows)]
+                allow_microphone(&w);
                 keep_on_screen(&w);
             }
             let cookie = db.get_setting("session_cookie").filter(|s| !s.is_empty());
@@ -1045,7 +1322,7 @@ pub fn run() {
             // the setup that could fail is out of the way.
             #[cfg_attr(target_os = "macos", allow(unused_variables))]
             let system_titlebar = db.get_setting("system_titlebar").as_deref() == Some("true");
-            it.set_blocked(blocked::block_list(&db));
+            it.set_blocked(taste::hidden_from_home(&db));
             let clients = Clients::bundled();
 
             let mut player = match Player::new(&cache_dir.to_string_lossy()) {
@@ -1071,14 +1348,9 @@ pub fn run() {
                 hotkeys::LAST_NONZERO_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
             }
             player.set_crossfade(state::saved_crossfade(&db));
-            // A device saved and since unplugged falls back to the system default.
-            if let Err(e) = player.set_audio_device(&db.get_setting("audio_device").unwrap_or_default()) {
-                tracing::warn!(error = %e, "saved output device not applied");
-            }
-            // The listener's DSP, before the first track. A refusal (a filter this libmpv lacks)
-            // only costs the DSP: the app plays without it.
-            if let Err(e) = player.set_dsp(state::saved_dsp(&db)) {
-                tracing::warn!(error = %e, "saved DSP not applied");
+            player.set_dj(state::saved_dj(&db));
+            if let Some(memory) = db.get_setting(state::DJ_MEMORY) {
+                player.restore_dj_memory(&memory);
             }
             let events = match player.take_events() {
                 Some(ev) => ev,
@@ -1122,6 +1394,15 @@ pub fn run() {
                 lastfm::ScrobbleConfig::load(&db),
             );
 
+            // Decided from what is stored before anything can play; the server is asked below.
+            let license = license::License::new(
+                owner_db.map_or_else(|| db.clone(), Arc::new),
+                handle.clone(),
+            );
+            app.manage(license.clone());
+
+            let (engine, engine_events) = tokio::sync::mpsc::unbounded_channel();
+            let smart = smart_queue::SmartQueue::new(db.clone(), it.clone(), clients.clone(), engine);
             let app_state = Arc::new(AppState::new(
                 it,
                 clients,
@@ -1132,8 +1413,17 @@ pub fn run() {
                 cache_dir.clone(),
                 media,
                 lastfm,
+                license.clone(),
+                smart,
             ));
             app.manage(app_state.clone());
+            license.spawn();
+
+            // The user's other Aura devices: what they play, and control both ways.
+            devicesync::spawn(app_state.clone());
+
+            tauri::async_runtime::spawn(app_state.clone().follow_engine(engine_events));
+            tauri::async_runtime::spawn(app_state.clone().push_to_account());
 
             app_state.set_auto_pause_enabled(
                 app_state.db.get_setting("auto_pause_other_audio").as_deref() == Some("true"),
@@ -1151,6 +1441,12 @@ pub fn run() {
             // several MB/s on the same URL. audioproxy.rs has the measurements.
             audioproxy::start();
 
+            cloud::init(&handle);
+            cloud::spawn_auto_sync(app_state.clone());
+            local_web::spawn_links(app_state.clone());
+            own::spawn_news(app_state.clone());
+            local_scan::spawn_at_launch(app_state.clone());
+
             // Local music artwork reaches the webview over the asset protocol, whose configured
             // scope is empty — the folders it may read are the ones the user picked (local.rs).
             local::allow_music_paths(&handle, &app_state.db);
@@ -1160,11 +1456,20 @@ pub fn run() {
             // window, "Could not connect to localhost". An AppImage moved after enabling leaves it
             // pointing at nothing. So an installed build repoints an existing entry at itself.
             // Only an existing one: `is_enabled` is false after a Task Manager disable on Windows,
-            // and that choice is the user's.
+            // and that choice is the user's. The one exception is an entry the installer deleted
+            // while the switch stayed on (`autostart_entry_lost`).
             if !tauri::is_dev() {
                 use tauri_plugin_autostart::ManagerExt;
                 let al = app.autolaunch();
-                if al.is_enabled().unwrap_or(false) {
+                #[cfg(windows)]
+                let lost = app_state.db.get_setting("autostart").as_deref() == Some("true")
+                    && autostart_entry_lost(&app.package_info().name);
+                #[cfg(not(windows))]
+                let lost = false;
+                if lost {
+                    tracing::info!("autostart is on but its login entry was gone, registering it again");
+                }
+                if lost || al.is_enabled().unwrap_or(false) {
                     if let Err(e) = al.enable() {
                         tracing::warn!(error = %e, "could not repoint the autostart entry");
                     }
@@ -1195,6 +1500,8 @@ pub fn run() {
             app.manage(karaoke_engine);
             app_state.spawn_karaoke_listener();
 
+            downloads::start(app_state.clone(), &profile_dir);
+
             // A custom app icon (#173) has to be pushed at each surface every launch, since only
             // the .exe/.desktop icon is baked in and that one we can't touch. Guarded, rather than
             // unconditional: with no custom icon there is nothing to restore, and on Windows
@@ -1209,8 +1516,16 @@ pub fn run() {
                 let st = app_state.clone();
                 tauri::async_runtime::spawn(async move {
                     st.restore_queue().await;
-                    st.play_on_start().await;
+                    if !open_files::launched_with_files() {
+                        st.play_on_start().await;
+                    }
                 });
+            }
+
+            // It ends in a notice, and the guest will be gone by the next one.
+            if !guest::active() {
+                tauri::async_runtime::spawn(discover::radar::watch(app_state.clone()));
+                tauri::async_runtime::spawn(listenbrainz_taste::watch(app_state.clone()));
             }
 
             // First-run visitorData bootstrap, off the startup path. `set_visitor_data` writes
@@ -1369,6 +1684,7 @@ pub fn run() {
                     nativevideo::install(&w, video_state);
                 }
                 spawn_heap_trimmer();
+                webhealth::spawn(app.handle().clone());
             }
             #[cfg(windows)]
             {
@@ -1379,12 +1695,44 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(only_ui(tauri::generate_handler![
+            commands::license_status,
+            commands::license_check,
+            commands::license_start_demo,
+            commands::license_activate,
+            commands::license_copied_key,
+            commands::license_link_start,
+            commands::license_link_stop,
+            commands::music_request,
+            commands::ask_for_music,
+            commands::cancel_music_request,
+            commands::other_music_request,
+            commands::save_music_request,
+            commands::leave_out_of_music_request,
+            commands::dismiss_music_request,
+            commands::forget_music_request,
+            commands::suggest_for_music_request,
+            commands::dictation_model,
+            commands::dictation_download,
+            commands::dictation_cancel_download,
+            commands::dictation_start,
+            commands::dictation_feed,
+            commands::dictation_finish,
+            commands::dictation_stop,
             commands::search,
             commands::search_all,
             commands::search_suggestions,
             commands::search_cards,
             commands::get_live_now,
             commands::search_videos,
+            commands::fetch_cover,
+            commands::podcast_state,
+            commands::podcast_search,
+            commands::podcast_top,
+            commands::podcast_episodes,
+            commands::podcast_toggle_pin,
+            commands::podcast_set_region,
+            commands::podcast_play,
+            commands::podcast_resume,
             commands::song,
             commands::play,
             commands::play_index,
@@ -1402,16 +1750,30 @@ pub fn run() {
             commands::toggle_pause,
             commands::seek,
             commands::playback_clock,
+            sleep::sleep_timer,
+            sleep::set_sleep_timer,
+            translate::translate_lyrics,
+            covers::cover_is_small,
+            canvas::animated_cover,
+            canvas::animated_artist,
             commands::set_volume,
             commands::set_playback_params,
-            commands::get_dsp,
-            commands::audio_devices,
-            commands::set_dsp,
             commands::set_karaoke,
             commands::get_queue,
             commands::get_playback,
+            downloads::downloads_list,
+            downloads::downloads_add,
+            downloads::downloads_remove,
+            downloads::downloads_retry,
+            downloads::download_folder,
+            downloads::open_download_folder,
+            downloads::open_download,
+            downloads::download_liked,
+            downloads::auto_download_playlists,
+            downloads::set_auto_download_playlist,
             commands::video_stream,
             commands::forget_video_stream,
+            commands::video_qualities,
             commands::native_video_rect,
             commands::ambient_frame,
             commands::get_matugen_theme,
@@ -1433,6 +1795,8 @@ pub fn run() {
             commands::switch_account,
             commands::sign_out,
             commands::login_webview,
+            guest::switch_guest_mode,
+            profiles::open_account_profile,
             commands::get_google_accounts,
             commands::switch_google_account,
             commands::remove_google_account,
@@ -1454,17 +1818,11 @@ pub fn run() {
             commands::karaoke_cache_limit_mb,
             commands::karaoke_set_cache_limit_mb,
             commands::take_launch_args,
+            commands::open_files,
+            commands::take_web_recovery,
             commands::get_home,
             commands::network_reachable,
             commands::get_home_more,
-            commands::get_comments,
-            commands::get_comments_more,
-            commands::get_comment_replies,
-            commands::comment_action,
-            commands::comment_create,
-            commands::comment_reply,
-            commands::comment_edit,
-            commands::comment_delete,
             commands::get_library,
             commands::get_library_albums,
             commands::get_library_artists,
@@ -1478,18 +1836,83 @@ pub fn run() {
             commands::sync_playlist_index,
             commands::play_counts,
             commands::listening_stats,
+            commands::wrapped,
+            commands::listen_log,
+            commands::recap_hour_songs,
+            commands::recap_song_days,
+            commands::save_recap_card,
+            commands::copy_recap_card,
+            preview::preview_play,
+            preview::preview_stop,
+            preview::preview_volume,
             commands::top_artists,
+            home_taste::home_taste,
+            home_taste::get_mood_shelves,
+            home_taste::artist_radio,
+            home_taste::discovery_station,
+            search_memory::search_made,
+            search_memory::search_predictions,
+            typed::search_completions,
+            typed::suggestion_picture,
+            search_memory::search_opened,
+            search_memory::search_forgotten,
+            search_memory::search_seed,
+            suggestion_memory::suggestion_rejected,
+            suggestion_memory::suggestion_forgiven,
+            suggestion_memory::suggestions_seen,
+            liked_genres::liked_genres,
+            liked_genres::set_liked_genres,
+            liked_genres::artists_of_genres,
+            liked_genres::follow_for_taste,
+            listenbrainz_taste::listenbrainz_taste,
+            listenbrainz_taste::set_listenbrainz_taste,
+            smart_home::home_shelves,
+            smart_home::home_ranked,
+            smart_home::home_shown,
+            smart_home::home_tapped,
+            smart_home::lists::taste_mix,
             commands::clear_listening_history,
             commands::get_album,
-            commands::get_blocked_artists,
+            local_web::complete_local,
+            local_web::local_song_on_web,
+            song_facts::artist_genres,
+            song_facts::album_years,
+            song_facts::album_facts,
+            commands::hidden_items,
+            commands::hide_item,
+            commands::unhide_item,
+            commands::less_of_song,
+            commands::likes_of_artist,
+            commands::note_soft_like,
+            commands::queue_reasons,
+            commands::set_mood,
+            commands::queue_steering,
+            commands::queue_chips,
+            commands::turn_queue,
+            commands::set_queue_style,
+            commands::set_queue_faith,
+            commands::set_queue_moment,
             commands::block_artist,
-            commands::unblock_artist,
-            commands::get_local_library,
-            commands::add_local_folder,
-            commands::remove_local_folder,
+            local_scan::local_status,
+            local_scan::local_scan,
+            local_scan::local_add_folder,
+            local_scan::local_remove_folder,
+            own::own_find,
+            own::own_rows,
+            own::own_play,
+            own::own_overview,
+            own::own_missing,
             commands::allow_font_file,
             commands::get_artist,
+            discography::complete_artist,
+            discography::complete_guests,
+            discography::complete_list,
+            discography::prepare_lists,
+            discography::missing_songs,
+            discography::stop_completing,
+            discography::translate_about,
             commands::get_artist_appears_on,
+            commands::artist_liked_songs,
             commands::get_browse_grid,
             commands::get_moods,
             commands::get_mood_art,
@@ -1507,12 +1930,16 @@ pub fn run() {
             commands::move_in_playlist,
             commands::create_playlist,
             commands::edit_playlist_details,
+            commands::set_playlist_collaboration,
+            commands::playlist_invite_link,
+            commands::join_playlist_collaboration,
             commands::set_playlist_cover,
             commands::set_playlist_sort,
             commands::delete_playlist,
             commands::subscribe,
             commands::import_read,
             commands::import_read_file,
+            commands::import_sign_in,
             commands::import_start,
             commands::import_status,
             commands::import_rows,
@@ -1540,14 +1967,68 @@ pub fn run() {
             commands::release_notes,
             commands::can_self_update,
             commands::check_beta_update,
+            commands::notify_update,
             commands::open_external,
+            commands::source_url,
+            commands::link_qr,
             commands::quit_app,
             commands::diagnostics,
             commands::diagnostics_summary,
             commands::save_diagnostics,
             commands::log_ui,
+            commands::cloud_status,
+            commands::cloud_connect,
+            commands::cloud_cancel,
+            commands::cloud_disconnect,
+            commands::cloud_browse,
+            commands::cloud_set_folders,
+            commands::cloud_sync,
+            commands::backup_save,
+            commands::backup_contents,
+            commands::backup_inspect,
+            commands::backup_restore,
+            commands::backup_status,
+            commands::backup_set_auto,
+            commands::backup_auto,
+            commands::device_sync_status,
+            commands::device_sync_set_code,
+            commands::device_sync_new_code,
+            commands::device_sync_configure,
+            commands::device_sync_control,
+            commands::device_sync_resolve,
+            commands::device_sync_take,
+            commands::device_sync_send,
+            discover::shuffle_heard,
+            discover::restart_shuffle,
+            discover::play_smart_mix,
+            discover::remove_suggestions,
+            discover::keep_suggestion,
+            discover::get_radar,
+            discover::refresh_radar,
+            discover::follow_in_radar,
+            discover::kept_stations,
+            discover::browse_stations,
+            discover::search_stations,
+            discover::station_countries,
+            discover::play_station,
+            discover::favorite_station,
+            discover::recognize_song,
+            discover::find_song,
+            discover::recognized_songs,
+            discover::forget_recognized,
+            discover::plan_playlist_edit,
+            discover::my_taste,
+            discover::correct_taste,
         ]))
         .on_window_event(|window, event| {
+            // Windows/Linux do not tell the page about minimize/restore.
+            match event {
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
+                    tray::sync_main_visible(window);
+                }
+                _ => {}
+            }
+
             // Close-to-tray: ✕ hides the main window and playback keeps running; real quit is
             // the tray's Quit item (or the "close_to_tray=false" setting). Label-gated: the
             // hidden cipher/PoToken webviews are windows too and must close normally.
@@ -1586,6 +2067,14 @@ pub fn run() {
                 tray::show_main(handle);
             }
 
+            // macOS: files opened with Aura, which arrive here and not in the arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                let urls: Vec<String> = urls.iter().map(ToString::to_string).collect();
+                open_files::note_launch(&urls);
+                dispatch_open_links(handle, urls);
+            }
+
             // The hidden cipher/PoToken webviews are windows too, so closing the main window no
             // longer auto-exits the app. Quit when the main window is destroyed.
             if let tauri::RunEvent::WindowEvent {
@@ -1606,6 +2095,8 @@ pub fn run() {
                     state.flush_position();
                 }
                 mini::save_position(handle);
+                local_scan::shutdown();
+                cloud::shutdown();
             }
         });
 }
@@ -1724,15 +2215,29 @@ fn spawn_event_pump(
                         let _ = app.emit("playback-error", serde_json::json!({ "message": msg }));
                     }
                 }
-                PlayerEvent::AudioDeviceLost => {
-                    tracing::warn!("audio device unavailable, holding the queue where it is");
-                    state.on_audio_device_lost().await;
-                    let _ = app.emit(
-                        "playback-error",
-                        serde_json::json!({
-                            "message": "Your audio device is unavailable. Press play once it's back."
-                        }),
+                PlayerEvent::AudioDeviceLost { refused_format } => {
+                    tracing::warn!(
+                        refused_format,
+                        "audio device unavailable, holding the queue where it is"
                     );
+                    match state.on_audio_device_lost().await {
+                        state::DeviceLoss::Waiting { say: false } => {}
+                        state::DeviceLoss::Waiting { say: true } => {
+                            let _ = app.emit(
+                                "playback-notice",
+                                serde_json::json!({ "message": "Waiting for your audio device." }),
+                            );
+                        }
+                        state::DeviceLoss::Held => {
+                            let message = if refused_format {
+                                "Windows can't open this audio device in its current format."
+                            } else {
+                                "Your audio device is unavailable. Press play once it's back."
+                            };
+                            let _ = app
+                                .emit("playback-error", serde_json::json!({ "message": message }));
+                        }
+                    }
                 }
                 PlayerEvent::LookaheadFailed(msg) => {
                     // No toast: the user is still hearing the current track and nothing they can
@@ -1740,7 +2245,13 @@ fn spawn_event_pump(
                     tracing::warn!(error = %msg, "lookahead preload failed");
                     state.on_lookahead_failed().await;
                 }
+                PlayerEvent::LookaheadDropped => state.on_lookahead_dropped().await,
+                PlayerEvent::VideoAttached { audio, width, height } => {
+                    state.on_video_attached(&audio, width, height)
+                }
                 PlayerEvent::VideoFailed(audio) => state.on_video_failed(&audio).await,
+                PlayerEvent::Starving(path) => state.on_starving(&path).await,
+                PlayerEvent::DjMemory(m) => state.db.set_setting(state::DJ_MEMORY, &m),
                 PlayerEvent::Error(msg) => {
                     tracing::error!(error = %msg, "player error");
                     let _ = app.emit("playback-error", serde_json::json!({ "message": msg }));

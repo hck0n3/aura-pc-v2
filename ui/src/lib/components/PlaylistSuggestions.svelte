@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { setWebPref } from '$lib/webprefs';
 	import { onMount, untrack } from 'svelte';
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { fade, scale, slide } from 'svelte/transition';
@@ -6,6 +7,7 @@
 	import {
 		ArrowDown01Icon,
 		ArrowUp01Icon,
+		Cancel01Icon,
 		LayerAddIcon,
 		PlusSignIcon,
 		Refresh01Icon,
@@ -18,9 +20,11 @@
 	import TrackRowSkeleton from './TrackRowSkeleton.svelte';
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
-	import { openAddToPlaylist, playback, toast } from '$lib/player.svelte';
+	import { expectVideo, openAddToPlaylist, playback, toast } from '$lib/player.svelte';
+	import { seen as withoutHidden } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
+	import { liquid } from '$lib/liquid';
 
 	// Suggestions under a playlist you own (#395): YouTube Music's own shelf, or the playlist's
 	// radio where YouTube has none (past 100 tracks). Inline at the foot of the list rather than in
@@ -59,6 +63,7 @@
 
 	// Raw: every write reassigns, and the rows go to TrackRow and `onadd` as plain objects.
 	let items = $state.raw<SongItem[]>([]);
+	const shown = $derived(withoutHidden(items));
 	// Fetched and not shown yet, so Refresh deals out the rest of a radio window before it asks
 	// YouTube for another.
 	let pool: SongItem[] = [];
@@ -99,7 +104,7 @@
 		// flashes up for the frame before the observer answers.
 		shelfInView = inline;
 		try {
-			localStorage.setItem(HIDDEN_KEY, v ? '1' : '0');
+			setWebPref(HIDDEN_KEY, v ? '1' : '0');
 		} catch {
 			// Not stored: it still holds for this visit.
 		}
@@ -180,9 +185,37 @@
 		if (!items.includes(song)) items = [...items.slice(0, at), song, ...items.slice(at)];
 	}
 
+	// Turned down for this list, and kept so on this computer. Undo puts it back where it was.
+	function reject(song: SongItem) {
+		const at = items.indexOf(song);
+		items = items.filter((s) => s !== song);
+		const next = pool.shift();
+		if (next) items = [...items, next];
+		const told = api.suggestionRejected(playlistId, song.video_id).catch(() => {});
+		toast.info(t('library.suggestion_rejected'), {
+			label: t('hidden.undo'),
+			run: () => {
+				told.then(() => api.suggestionForgiven(playlistId, song.video_id)).catch(() => {});
+				if (!items.includes(song)) items = [...items.slice(0, at), song, ...items.slice(at)];
+			}
+		});
+		if (!items.length) load();
+	}
+
+	// What was really on screen, not what was only fetched: another day it goes after the rest.
+	const told = new Set<string>();
+	$effect(() => {
+		if (hidden || !(open || (inline && shelfInView))) return;
+		const fresh = items.map((s) => s.video_id).filter((id) => !told.has(id));
+		if (!fresh.length) return;
+		for (const id of fresh) told.add(id);
+		api.suggestionsSeen(playlistId, fresh).catch(() => {});
+	});
+
 	// A batch plays as a queue of its own, so you can listen down the shelf and pick as you go.
 	function play(i: number) {
-		api.playPlaylist(items, i, undefined, t('library.suggestions')).catch((e) => toast.error(String(e)));
+		expectVideo();
+		api.playPlaylist(shown, i, undefined, t('library.suggestions')).catch((e) => toast.error(String(e)));
 	}
 </script>
 
@@ -195,7 +228,7 @@
 				<HugeiconsIcon icon={LayerAddIcon} strokeWidth={2} class="h-4 w-4" />
 			</span>
 			<div class="min-w-0">
-				<h2 class="truncate font-heading text-xl font-bold tracking-tight">
+				<h2 class="wrap-anywhere font-heading text-xl font-bold tracking-tight">
 					{t('library.suggestions')}
 				</h2>
 				<p class="truncate text-xs text-muted-foreground">{t('library.suggestions_hint')}</p>
@@ -250,11 +283,11 @@
 {/snippet}
 
 {#snippet body(docked: boolean)}
-	{#if items.length}
+	{#if shown.length}
 		<!-- The old batch stays put, dimmed, until the new one is here to replace it. -->
 		<div class="transition-opacity {loading ? 'opacity-50' : ''}">
 			{#key batch}
-				{#each items as song, i (song.video_id)}
+				{#each shown as song, i (song.video_id)}
 					{@const added = picked.has(song.video_id)}
 					<div
 						in:fade|global={{ duration: ms(220), delay: ms(i * 35) }}
@@ -297,6 +330,18 @@
 										{added ? t('library.suggestion_added') : t('common.add')}
 									</span>
 								</button>
+								<button
+									class="ml-1 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+									title={t('library.suggestion_reject', { title: song.title })}
+									aria-label={t('library.suggestion_reject', { title: song.title })}
+									disabled={added}
+									onclick={(e) => {
+										e.stopPropagation();
+										reject(song);
+									}}
+								>
+									<HugeiconsIcon icon={Cancel01Icon} class="h-3.5 w-3.5" />
+								</button>
 							{/snippet}
 						</TrackRow>
 					</div>
@@ -336,7 +381,9 @@
      until the window was resized. Plain fade and one scale on a single element: nothing repeats. -->
 {#if dockable && open}
 	<div
-		class="fixed right-6 z-10 flex max-h-[min(36rem,calc(100vh-12rem))] w-[min(30rem,calc(100vw-3rem))] origin-bottom-right {playback.now ? 'bottom-24' : 'bottom-6'} flex-col rounded-2xl border bg-card p-2 pt-3 shadow-xl outline-none"
+		data-glass
+		{@attach liquid}
+		class="fixed right-6 z-10 flex max-h-[min(36rem,calc(100vh-12rem))] w-[min(30rem,calc(100vw-3rem))] origin-bottom-right {playback.now ? 'bottom-(--above-bar)' : 'bottom-6'} flex-col rounded-2xl border bg-card p-2 pt-3 shadow-xl outline-none"
 		role="dialog"
 		aria-label={t('library.suggestions')}
 		aria-busy={loading}
@@ -356,16 +403,18 @@
 	<!-- The shelf's own badge until the batch is in, then the next picks' covers: it reads as the
 	     same shelf, pocketed. -->
 	<button
-		class="fixed right-6 z-10 flex h-11 {playback.now ? 'bottom-24' : 'bottom-6'} cursor-pointer items-center gap-2.5 rounded-full border bg-card pl-1.5 pr-4 text-sm font-medium shadow-lg transition-colors hover:bg-muted"
+		data-glass
+		{@attach liquid}
+		class="fixed right-6 z-10 flex h-11 {playback.now ? 'bottom-(--above-bar)' : 'bottom-6'} cursor-pointer items-center gap-2.5 rounded-full border bg-card pl-1.5 pr-4 text-sm font-medium shadow-lg transition-colors hover:bg-muted"
 		aria-expanded="false"
 		onclick={() => (open = true)}
 		transition:fade={{ duration: ms(150) }}
 	>
-		{#if items.length}
+		{#if shown.length}
 			<span class="flex -space-x-3">
 				<!-- |global so they also deal in when the batch lands and when a pick brings the next
 				     cover up, not only when the pill itself appears. -->
-				{#each items.slice(0, 3) as song, i (song.video_id)}
+				{#each shown.slice(0, 3) as song, i (song.video_id)}
 					<img
 						src={thumb(song.thumbnail, 96)}
 						alt=""

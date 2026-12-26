@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The home grid the user curates (was "Quick Picks" — renamed: YouTube Music has a shelf by that
 	// name and it isn't this one). It holds what was put in it, in the order it was dragged into, plus
 	// On Repeat once that has enough songs (the only tile the app suggests, and removing it is
@@ -22,26 +23,34 @@
 		Cancel01Icon,
 		Add01Icon,
 		DashboardSquare02Icon,
-		PlayIcon,
-		ListRestartIcon
+		PlayIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import SectionHeading from './SectionHeading.svelte';
 	import ShortcutPicker from './ShortcutPicker.svelte';
 	import { ON_REPEAT_ID } from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
-	import { openItem, playItem } from '$lib/browse';
+	import { openItem, opens, playItem } from '$lib/browse';
 	import { library, personal, placePick, removePick } from '$lib/player.svelte';
 	import { freshen, MAX_PICKS } from '$lib/personal';
+	import { seen } from '$lib/hidden.svelte';
 	import { getDragItem, isDragItem, setDragItem } from '$lib/dnd';
 	import { t } from '$lib/i18n.svelte';
 	import ItemMenu from './ItemMenu.svelte';
 
 	// Tiles are stored as a snapshot of the card, so a playlist that has gained tracks since it was
 	// pinned would keep showing the old count; `freshen` overlays the live library row (#67).
-	const picks = $derived(personal.picks.map((p) => freshen(p, library.items)));
+	const picks = $derived(
+		seen(personal.picks).map((p) =>
+			// Ours, not YouTube's: its words follow the app's language, whatever it was saved with.
+			p.id === ON_REPEAT_ID
+				? { ...p, title: t('library.on_repeat'), subtitle: t('library.on_repeat_tile') }
+				: freshen(p, library.items)
+		)
+	);
 	let picking = $state(false);
 	// Where a drop would land: the id of the tile it goes in front of, `null` for the end of the grid,
 	// `undefined` when no drag of ours is over the section at all.
@@ -154,7 +163,6 @@
 			<div data-grid class="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">
 				{#each picks as item (item.id)}
 					{@const round = item.kind === 'artist'}
-					{@const onRepeat = item.id === ON_REPEAT_ID}
 					<!-- group/pick, not `group`: nested unnamed groups would fire each other's hovers. -->
 					<div class="group/pick relative" data-ctx data-pick={item.id} animate:flip={{ duration: 200 }}>
 						<!-- Where the drop lands: a bar down the leading edge of the tile it goes in front of. -->
@@ -162,12 +170,13 @@
 							<div class="absolute -left-1 bottom-0 top-0 z-20 w-0.5 rounded-full bg-primary"></div>
 						{/if}
 						<div
-							class="flex h-16 cursor-pointer items-center gap-3 overflow-hidden rounded-xl bg-foreground/5 text-left transition-colors hover:bg-foreground/10"
+							class="flex h-16 cursor-pointer items-center gap-3 overflow-hidden rounded-xl bg-foreground/5 text-left hover:bg-foreground/10"
 							data-pick-tile
 							role="button"
 							tabindex="0"
 							draggable="true"
 							ondragstart={(e) => setDragItem(e, item)}
+							data-open={opens(item)}
 							onclick={() => openItem(item)}
 							onkeydown={(e) => {
 								if (e.target !== e.currentTarget) return;
@@ -186,7 +195,9 @@
 									? 'my-2 ml-2 h-12 w-12 rounded-full'
 									: 'h-16 w-16'}"
 							>
-								{#if item.thumbnail && !failed[item.thumbnail] && !onRepeat}
+								{#if item.kind === 'playlist'}
+									<PlaylistCover {item} px={64} />
+								{:else if item.thumbnail && !failed[item.thumbnail]}
 									<img
 										src={thumb(item.thumbnail, 400)}
 										alt=""
@@ -196,21 +207,11 @@
 										onerror={() => (failed = { ...failed, [item.thumbnail!]: true })}
 									/>
 								{:else}
-									<div
-										class="flex h-full w-full items-center justify-center {onRepeat
-											? 'bg-primary/10 text-primary'
-											: 'text-muted-foreground/20'}"
-									>
-										{#if onRepeat}
-											<HugeiconsIcon icon={ListRestartIcon} class="h-7 w-7" />
-										{:else}
-											<LogoMark class="size-3/4" />
-										{/if}
-									</div>
+									<CoverFallback />
 								{/if}
 								{#if !round}
 									<button
-										class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/50 text-white opacity-0 transition-opacity hover:bg-black/60 focus-visible:shown group-hover/pick:shown {busy === item.id ? 'shown!' : ''}"
+										class="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/50 text-white on-hover hover:bg-black/60 group-hover/pick:visible {busy === item.id ? 'visible! shown!' : ''}"
 										disabled={busy === item.id}
 										aria-label={t('a11y.play_item', { title: item.title })}
 										onclick={(e) => {
@@ -228,7 +229,7 @@
 							</div>
 							<!-- pr-14 keeps the title clear of the ⋯ and remove buttons in the corner. -->
 							<div class="min-w-0 flex-1 pr-14">
-								<div class="truncate text-sm font-medium">{item.title}</div>
+								<div class="text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(item.title)}>{item.title}</div>
 								{#if item.subtitle}
 									<div class="truncate text-xs text-muted-foreground">{item.subtitle}</div>
 								{/if}
@@ -236,13 +237,13 @@
 						</div>
 						<ItemMenu
 							{item}
-							triggerClass="absolute right-7 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus-visible:shown focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:shown"
+							triggerClass="absolute right-7 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground on-hover hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:visible"
 						/>
 						<button
 							onclick={() => removePick(item.id)}
 							title={t('home.remove_shortcut')}
 							aria-label={t('home.remove_shortcut')}
-							class="absolute right-1 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus-visible:shown focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:shown"
+							class="absolute right-1 top-1 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground on-hover hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/pick:visible"
 						>
 							<HugeiconsIcon icon={Cancel01Icon} class="h-3 w-3" />
 						</button>
