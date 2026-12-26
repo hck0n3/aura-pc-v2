@@ -19,6 +19,9 @@ mod registers;
 #[cfg(test)]
 mod room_tests;
 
+pub use host::travels;
+pub use library::new_playlist_id;
+
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;

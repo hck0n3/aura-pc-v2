@@ -196,7 +196,7 @@ pub struct HiddenName {
     pub thumbnail: Option<String>,
 }
 
-fn name_row(kind: Kind, id: &str) -> String {
+pub fn name_row(kind: Kind, id: &str) -> String {
     // A song or an artist is called the same, softened or hidden.
     let kind = match kind {
         Kind::Song | Kind::SoftSong => "song",

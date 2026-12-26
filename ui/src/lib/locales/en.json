@@ -1174,7 +1174,7 @@
 			"save_hint": "Choose what to keep: your playlists, likes, history, lyrics, settings and more, in one file. Sign-ins and the license are never in it, and the playlists of your YouTube account already live there.",
 			"save_button": "Save copy",
 			"restore": "Restore a copy",
-			"restore_hint": "A whole copy replaces what is here. One with only some parts is added, and deletes nothing. What you have now is saved first, just in case.",
+			"restore_hint": "From Aura on PC or on Android. A whole PC copy replaces what is here. One from Android, or with only some parts, is added and deletes nothing. What you have now is saved first, just in case.",
 			"restore_button": "Choose copy",
 			"auto": "Automatic copy",
 			"auto_hint": "Saves a copy on its own while Aura is open and keeps the last five.",
@@ -1205,7 +1205,8 @@
 				"unreadable": "That file couldn’t be read.",
 				"write_failed": "The copy couldn’t be written there. Try another folder.",
 				"database": "Something went wrong. Nothing was changed.",
-				"nothing_chosen": "Choose at least one part."
+				"nothing_chosen": "Choose at least one part.",
+				"nothing_inside": "This Android copy holds nothing that can be added here."
 			},
 			"choose_title": "What do you want to save?",
 			"choose_desc": "Your sign-ins and the license are never saved.",
@@ -1222,13 +1223,14 @@
 			"some_of": "{count} of {total}",
 			"no_playlists": "You have no playlists saved on this computer.",
 			"show_playlists": "Choose playlists",
-			"whole_note": "Whole copy: restoring it replaces what you have.",
-			"part_note": "Restoring it adds to what you have and deletes nothing.",
+			"whole_note": "Whole copy: Aura for Android can restore it too. Restoring it replaces what is there.",
+			"part_note": "Only for Aura on PC. Restoring it adds to what you have and deletes nothing.",
 			"part_file": "Aura {date} (part)",
 			"saved_part": "Copy saved with what you chose",
 			"confirm_part_title": "Add this copy?",
 			"confirm_part_desc": "It is from {date} and holds: {parts}. It is added to what you have here and deletes nothing; if it holds settings, the copy’s are used. Aura restarts.",
-			"confirm_part": "Add and restart"
+			"confirm_part": "Add and restart",
+			"confirm_android_desc": "It is from Aura for Android, from {date}, and holds: {parts}. It is added to what you have here and deletes nothing. The equalizer and the music kept only on the phone do not come over. Aura restarts."
 		},
 		"devices": {
 			"status": "Connection",

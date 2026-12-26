@@ -903,7 +903,7 @@
 			"save_hint": "Elige qué guardar: tus playlists, me gusta, historial, letras, configuración y más, en un solo archivo. Nunca incluye tus inicios de sesión ni la licencia, y las playlists de tu cuenta de YouTube ya están guardadas allí.",
 			"save_button": "Guardar copia",
 			"restore": "Restaurar una copia",
-			"restore_hint": "Una copia completa reemplaza lo que hay aquí. Una con solo algunas partes se añade sin borrar nada. Lo que tienes ahora se guarda antes, por si acaso.",
+			"restore_hint": "De Aura de PC o de Aura de Android. Una copia completa de PC reemplaza lo que hay aquí. Una de Android, o con solo algunas partes, se añade sin borrar nada. Lo que tienes ahora se guarda antes, por si acaso.",
 			"restore_button": "Elegir copia",
 			"auto": "Copia automática",
 			"auto_hint": "Guarda una copia sola mientras Aura está abierta y conserva las últimas cinco.",
@@ -934,7 +934,8 @@
 				"unreadable": "No se pudo leer ese archivo.",
 				"write_failed": "No se pudo escribir la copia ahí. Prueba otra carpeta.",
 				"database": "Algo salió mal. No se cambió nada.",
-				"nothing_chosen": "Elige al menos una parte."
+				"nothing_chosen": "Elige al menos una parte.",
+				"nothing_inside": "Esta copia de Android no trae nada que se pueda añadir aquí."
 			},
 			"choose_title": "¿Qué quieres guardar?",
 			"choose_desc": "Tus inicios de sesión y la licencia nunca se guardan.",
@@ -951,13 +952,14 @@
 			"some_of": "{count} de {total}",
 			"no_playlists": "No tienes playlists guardadas en esta computadora.",
 			"show_playlists": "Elegir playlists",
-			"whole_note": "Copia completa: al restaurarla, reemplaza lo que tengas.",
-			"part_note": "Al restaurarla, se añade a lo que tengas sin borrar nada.",
+			"whole_note": "Copia completa: también se puede restaurar en Aura de Android. Al restaurarla, reemplaza lo que haya.",
+			"part_note": "Solo para Aura de PC. Al restaurarla, se añade a lo que tengas sin borrar nada.",
 			"part_file": "Aura {date} (parte)",
 			"saved_part": "Copia guardada con lo que elegiste",
 			"confirm_part_title": "¿Añadir esta copia?",
 			"confirm_part_desc": "Es del {date} y tiene: {parts}. Se añade a lo que tienes aquí sin borrar nada; si trae configuración, se usa la de la copia. Aura se reinicia.",
-			"confirm_part": "Añadir y reiniciar"
+			"confirm_part": "Añadir y reiniciar",
+			"confirm_android_desc": "Es de Aura de Android, del {date}, y trae: {parts}. Se añade a lo que tienes aquí sin borrar nada. El ecualizador y la música guardada solo en el teléfono no pasan. Aura se reinicia."
 		},
 		"devices": {
 			"status": "Conexión",
