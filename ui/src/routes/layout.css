@@ -1608,8 +1608,13 @@ html.art-tint.theme-aura {
 	   shorter when the item has no subtitle. So any row straddling the skip boundary changed height
 	   as you scrolled, and since a hover is what forces the layout pass that reconciles it, hovering
 	   near that boundary reflowed the grid, moved the scroll position, and changed which cards were
-	   skipped. Same number for both and the loop can't start. */
-	grid-auto-rows: 12.75rem;
+	   skipped. Same number for both and the loop can't start.
+	   A long name needs more: `fitName` sets that card's min-height, skipped or not, before the
+	   first paint, so its row is taller from the start and still never changes. */
+	grid-auto-rows: minmax(12.75rem, auto);
+	/* Not stretched: a card would remember its taller neighbour's height, and keep its next row
+	   that tall after a resize moves it. */
+	align-items: start;
 	gap: 1rem;
 }
 .card-grid > * {

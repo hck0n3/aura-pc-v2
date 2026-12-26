@@ -12,12 +12,16 @@ interface Fit {
 	width: number;
 	/** A card's title: the lines it is given. */
 	card?: number;
+	/** The cell of a `.card-grid` it is in: it watches that, and gives it the height it needs. */
+	cell?: HTMLElement | null;
 }
 
 // The canvas and the page round a word differently, and by more at another size of the same font.
 const SLACK = 0.97;
 /** The smallest a big title gets, px. */
 const MIN_BIG = 16;
+/** A `.card-grid` card (layout.css): its own height, its title's line and its side paddings, px. */
+const CELL = { height: 204, line: 20, padding: 16 };
 
 const fits = new Map<Element, Set<Fit>>();
 let observer: ResizeObserver | undefined;
@@ -50,13 +54,16 @@ function apply(todo: Fit[]) {
 	for (const { card, node } of todo) if (card && node.style.fontSize) node.style.fontSize = '';
 	const writes = todo.map((fit) => {
 		const { list, size, spacing } = measured(fit);
-		const width = fit.width * SLACK;
+		const width = (fit.width - (fit.cell ? CELL.padding : 0)) * SLACK;
 		if (fit.card) {
 			const f = cardFit(list, width, size, fit.card);
 			const { style } = fit.node;
 			return () => {
 				style.fontSize = f.size === size ? '' : `${f.size / 16}rem`;
 				style.lineHeight = f.lines > 1 && size < 20 ? '1.25' : '';
+				if (!fit.cell) return;
+				const extra = f.lines > 1 ? Math.ceil(f.lines * f.size * 1.25) - CELL.line : 0;
+				fit.cell.style.minHeight = extra > 0 ? `${(CELL.height + extra) / 16}rem` : '';
 			};
 		}
 		if (fit.row) {
@@ -116,13 +123,19 @@ export const fitRow = (text: string) => (node: HTMLElement) =>
 	watch(node, { text, node, row: node.closest<HTMLElement>('[data-title-box]')!, width: 0 });
 
 /** The name on a card, a tile or a page's heading, in the `lines` the design gives it. The element
- *  has to be as wide as the room it has, not as its text: a block, or `flex-1`. */
+ *  has to be as wide as the room it has, not as its text: a block, or `flex-1`.
+ *
+ *  In a `.card-grid` the cell is watched instead. An off-screen card's inside is skipped, so its
+ *  title would only be measured on the way in, and the grid would grow under the scroll. The cell
+ *  always has its width, so every card has its final height before the first paint. */
 export const fitName =
 	(text: string, lines = 1) =>
 	(node: HTMLElement) => {
-		const off = watch(node, { text, node, row: null, width: 0, card: lines });
+		const cell = node.closest<HTMLElement>('.card-grid > *');
+		const off = watch(cell ?? node, { text, node, row: null, width: 0, card: lines, cell });
 		return () => {
 			off();
+			if (cell) cell.style.minHeight = '';
 			node.style.fontSize = node.style.lineHeight = '';
 		};
 	};
