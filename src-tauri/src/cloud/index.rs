@@ -8,7 +8,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use lofty::config::ParseOptions;
@@ -16,8 +17,9 @@ use lofty::file::TaggedFile;
 use lofty::probe::Probe;
 use serde::Serialize;
 use serde_json::{json, Value};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
-use super::rclone::{direct, Lease, RcError, Rclone, Serve};
+use super::rclone::{direct, Lease, RcError, Rclone, Serve, Use};
 use super::{song_id, Accounts};
 use crate::db::{CloudTrack, Db};
 
@@ -30,7 +32,9 @@ const COVERS: [&str; 6] = ["cover", "folder", "front", "album", "albumart", "alb
 const MAX_FOLDERS: usize = 200_000;
 const MAX_FILES: usize = 1_000_000;
 const MAX_DEPTH: usize = 12;
-const PARALLEL: usize = 4;
+const PARALLEL: usize = 8;
+/// Songs read before they are stored, and in a row without an answer before the cloud is taken to
+/// be out of reach.
 const BATCH: usize = 24;
 /// Songs found before they are stored.
 const STORE: usize = 500;
@@ -121,10 +125,42 @@ fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
+/// What a run is asked to do.
+#[derive(Debug, Clone, Copy)]
+pub struct Plan {
+    /// Look through the folders for what is new and what is gone.
+    pub walk: bool,
+    /// How many songs to read the tags of.
+    pub limit: usize,
+}
+
+impl Plan {
+    pub const ALL: Plan = Plan { walk: true, limit: usize::MAX };
+}
+
+/// How many cloud files are read at once. While a cloud song is being fetched to be heard, reading
+/// one takes several places.
+static PLACES: Semaphore = Semaphore::const_new(PARALLEL);
+static HEARD: Mutex<Option<Instant>> = Mutex::new(None);
+const HEARING: Duration = Duration::from_secs(10);
+
+/// A cloud song is being fetched to be heard: it goes before the tags of the others.
+pub fn make_way() {
+    *HEARD.lock().unwrap() = Some(Instant::now());
+}
+
+async fn place() -> Option<SemaphorePermit<'static>> {
+    let hearing = HEARD.lock().unwrap().is_some_and(|at| at.elapsed() < HEARING);
+    PLACES.acquire_many(if hearing { PARALLEL as u32 / 2 } else { 1 }).await.ok()
+}
+
+/// The picture in each folder, by cloud and folder. `None`: it has none.
+type Pictures = Mutex<HashMap<(String, String), Option<Entry>>>;
+
 struct Walked {
     files: Vec<Entry>,
-    /// By folder.
-    covers: HashMap<String, Entry>,
+    /// By folder, of all that were listed.
+    covers: HashMap<String, Option<Entry>>,
     failed: Option<RcError>,
 }
 
@@ -153,9 +189,7 @@ async fn walk(
                     continue;
                 }
             };
-            if let Some(c) = cover_of(&entries) {
-                w.covers.insert(dir.clone(), c.clone());
-            }
+            w.covers.insert(dir.clone(), cover_of(&entries).cloned());
             for e in entries {
                 if e.dir {
                     if *depth < MAX_DEPTH {
@@ -175,20 +209,51 @@ async fn walk(
     w
 }
 
-/// Bring the library up to date. At most `limit` songs have their tags read; the rest wait for the
-/// next run under their file names. Answers the first failure's code, after doing all it could.
+/// Bring the library up to date: read the songs left from the last run, walk the folders if asked
+/// to, and read what was found. Answers whether every folder was walked, and the first failure's
+/// code, after doing all it could.
 pub async fn run(
     db: &Db,
     rclone: &Rclone,
     accounts: &Accounts,
     covers_dir: &Path,
-    limit: usize,
+    plan: Plan,
     progress: impl Fn(Progress),
-) -> Result<(), &'static str> {
-    let lease = rclone.lease().await.map_err(|e| super::login::classify(&e))?;
-    let mut failed = None;
+) -> (bool, Result<(), &'static str>) {
+    let lease = match rclone.lease().await {
+        Ok(lease) => lease,
+        Err(e) => return (false, Err(super::login::classify(&e))),
+    };
     let mut p = Progress::default();
-    let mut covers: HashMap<(String, String), Entry> = HashMap::new();
+    let pictures = Pictures::default();
+    // The songs somebody already sees by their file names come before looking for more.
+    let mut read = Ok(());
+    if !plan.walk || db.count_cloud_tracks().1 > 0 {
+        read = read_all(db, rclone, &lease, &pictures, covers_dir, plan.limit, &mut p, &progress)
+            .await;
+    }
+    if !plan.walk {
+        return (false, read);
+    }
+    let walked = walk_all(db, &lease, accounts, &pictures, covers_dir, &mut p, &progress).await;
+    if read.is_ok() {
+        read = read_all(db, rclone, &lease, &pictures, covers_dir, plan.limit, &mut p, &progress)
+            .await;
+    }
+    (walked.is_ok(), walked.and(read))
+}
+
+async fn walk_all(
+    db: &Db,
+    lease: &Lease,
+    accounts: &Accounts,
+    pictures: &Pictures,
+    covers_dir: &Path,
+    p: &mut Progress,
+    progress: &impl Fn(Progress),
+) -> Result<(), &'static str> {
+    let mut failed = None;
+    (p.read, p.to_read) = (0, 0);
     for (remote, account) in accounts {
         let chosen = outermost(&account.folders);
         let known: HashMap<String, (String, String)> =
@@ -228,7 +293,7 @@ pub async fn run(
                 }
             };
             let mut waiting = 0;
-            let w = walk(&lease, remote, folder, |folders, files| {
+            let w = walk(lease, remote, folder, |folders, files| {
                 p.folders = before.0 + folders;
                 p.songs = before.1 + files.len();
                 progress(p.clone());
@@ -239,7 +304,8 @@ pub async fn run(
             })
             .await;
             store(&w.files);
-            covers.extend(w.covers.into_iter().map(|(dir, e)| ((remote.clone(), dir), e)));
+            let found = w.covers.into_iter().map(|(dir, e)| ((remote.clone(), dir), e));
+            pictures.lock().unwrap().extend(found);
             match w.failed {
                 Some(e) => failed = failed.or(Some(super::login::classify(&e))),
                 None => gone.extend(
@@ -253,48 +319,115 @@ pub async fn run(
         db.delete_cloud_tracks(&gone.into_iter().map(str::to_owned).collect::<Vec<_>>());
     }
 
-    let mut pending = db.untagged_cloud_tracks(crate::local::SCAN_VERSION);
+    failed.map_or(Ok(()), Err)
+}
+
+/// One song of each folder first, so that every album has its picture soon; then the rest as they
+/// are laid out.
+fn folders_first(pending: Vec<CloudTrack>) -> Vec<CloudTrack> {
+    let mut met = HashSet::new();
+    let (mut first, rest): (Vec<_>, Vec<_>) = pending
+        .into_iter()
+        .partition(|t| !t.tagged && met.insert((t.remote.clone(), parent(&t.file).to_owned())));
+    first.extend(rest);
+    first
+}
+
+/// Read the tags of what is known by its file name alone, at most `limit` songs. What doesn't
+/// answer waits for the next run.
+#[allow(clippy::too_many_arguments)]
+async fn read_all(
+    db: &Db,
+    rclone: &Rclone,
+    lease: &Lease,
+    pictures: &Pictures,
+    covers_dir: &Path,
+    limit: usize,
+    p: &mut Progress,
+    progress: &impl Fn(Progress),
+) -> Result<(), &'static str> {
+    let mut pending = folders_first(db.untagged_cloud_tracks(crate::local::SCAN_VERSION));
     pending.truncate(limit);
-    p.to_read = pending.len();
+    (p.read, p.to_read) = (0, pending.len());
     progress(p.clone());
-    let covers = &covers;
-    for batch in pending.chunks(BATCH) {
-        let mut serves: HashMap<&str, Serve> = HashMap::new();
-        for t in batch {
-            if !serves.contains_key(t.remote.as_str()) {
-                match rclone.serve(&lease, &t.remote).await {
-                    Ok(s) => serves.insert(&t.remote, s),
-                    Err(e) => return Err(super::login::classify(&e)),
-                };
+    let mut serves: HashMap<String, Serve> = HashMap::new();
+    for t in &pending {
+        if !serves.contains_key(&t.remote) {
+            let serve = rclone.serve(lease, &t.remote, Use::Tags).await.map_err(|e| {
+                tracing::warn!("cloud: the file server did not start");
+                super::login::classify(&e)
+            })?;
+            serves.insert(t.remote.clone(), serve);
+        }
+    }
+    let jobs = pending.into_iter().map(|t| {
+        let (serve, old) = (serves[&t.remote].clone(), t.track.album_key.clone());
+        async move { (old, read_one(t, serve, lease, pictures, covers_dir.to_owned()).await) }
+    });
+    let mut reading = futures_util::stream::iter(jobs).buffer_unordered(PARALLEL);
+    let mut done: Vec<(String, CloudTrack)> = Vec::new();
+    let (mut unanswered, mut in_a_row) = (0, 0);
+    let keep = |done: &mut Vec<(String, CloudTrack)>| {
+        let done = std::mem::take(done);
+        let tracks: Vec<CloudTrack> = done.iter().map(|(_, t)| t.clone()).collect();
+        if !tracks.is_empty() {
+            db.put_cloud_tracks(&tracks);
+        }
+        for (old, t) in done.iter().filter(|(_, t)| names_folder(t)) {
+            db.cloud_album_known(old, &t.track);
+        }
+    };
+    let mut kept = Instant::now();
+    while let Some((old, read)) = reading.next().await {
+        match read {
+            Some(t) => {
+                in_a_row = 0;
+                done.push((old, t));
+            }
+            None => {
+                unanswered += 1;
+                in_a_row += 1;
             }
         }
-        let mut jobs = Vec::new();
-        for t in batch {
-            let serve = serves[t.remote.as_str()].clone();
-            let cover = covers.get(&(t.remote.clone(), parent(&t.file).to_owned())).cloned();
-            jobs.push(read_one(t.clone(), serve, cover, covers_dir.to_owned()));
-        }
-        let read: Vec<Option<CloudTrack>> =
-            futures_util::stream::iter(jobs).buffer_unordered(PARALLEL).collect().await;
-        let done: Vec<_> = read.into_iter().flatten().collect();
-        // A whole batch without an answer is the connection, not twenty-four broken files.
-        if done.is_empty() {
-            return Err(failed.unwrap_or("offline"));
-        }
-        db.put_cloud_tracks(&done);
-        p.read += batch.len();
+        p.read += 1;
         progress(p.clone());
+        if done.len() >= BATCH || kept.elapsed() > Duration::from_secs(3) {
+            keep(&mut done);
+            kept = Instant::now();
+        }
+        // That many are the connection, not broken files.
+        if in_a_row >= BATCH {
+            break;
+        }
     }
-    failed.map_or(Ok(()), Err)
+    keep(&mut done);
+    if unanswered > 0 {
+        tracing::info!(unanswered, of = p.read, "cloud: songs that could not be read");
+    }
+    if in_a_row > 0 && in_a_row >= BATCH.min(p.to_read) {
+        return Err("offline");
+    }
+    Ok(())
+}
+
+/// Whether the folder this song is in is its album's: "1997 - OK Computer" for "OK Computer". Its
+/// neighbours are then of that album too, before anyone has read them.
+fn names_folder(t: &CloudTrack) -> bool {
+    let dir = parent(&t.file);
+    let folder = crate::own::fold(dir.rsplit('/').next().unwrap_or_default());
+    let album = crate::own::fold(&t.track.album);
+    t.track.cover.is_some() && album.len() > 2 && folder.contains(&album)
 }
 
 /// One song with its tags, or `None` when it couldn't be read this time.
 async fn read_one(
     t: CloudTrack,
     serve: Serve,
-    cover: Option<Entry>,
+    lease: &Lease,
+    pictures: &Pictures,
     covers_dir: PathBuf,
 ) -> Option<CloudTrack> {
+    let _place = place().await;
     let (url, auth, size) = (serve.url(&t.file), serve.authorization(), t.size);
     let runtime = tokio::runtime::Handle::current();
     let mut done = t;
@@ -308,10 +441,24 @@ async fn read_one(
     })
     .await
     .ok()??;
-    if let (None, Some(cover)) = (&done.track.cover, cover) {
-        done.track.cover = folder_cover(&serve, &cover, &done.track.album_key, &covers_dir).await;
+    if done.track.cover.is_none() {
+        if let Some(cover) = picture_beside(&done, lease, pictures).await {
+            let key = &done.track.album_key;
+            done.track.cover = folder_cover(&serve, &cover, key, &covers_dir).await;
+        }
     }
     Some(done)
+}
+
+/// The picture in the song's folder, which is listed for it when this run didn't walk it.
+async fn picture_beside(t: &CloudTrack, lease: &Lease, pictures: &Pictures) -> Option<Entry> {
+    let at = (t.remote.clone(), parent(&t.file).to_owned());
+    if let Some(known) = pictures.lock().unwrap().get(&at) {
+        return known.clone();
+    }
+    let found = cover_of(&list(lease, &at.0, &at.1).await.ok()?).cloned();
+    pictures.lock().unwrap().insert(at, found.clone());
+    found
 }
 
 async fn folder_cover(serve: &Serve, cover: &Entry, key: &str, dir: &Path) -> Option<String> {
@@ -377,6 +524,8 @@ struct RangeReader {
 }
 
 const BLOCK: u64 = 64 * 1024;
+/// Blocks in the first ask.
+const HEAD: u64 = 4;
 
 impl RangeReader {
     fn new(runtime: tokio::runtime::Handle, url: &str, auth: &str, size: i64) -> Self {
@@ -395,8 +544,22 @@ impl RangeReader {
         }
     }
 
+    /// An MP3 that begins with its tags is also looked at from its end, for the ones of the
+    /// nineties: half the waiting for nothing new.
+    fn old_tags_only(&self, block: u64) -> bool {
+        let head = self.blocks.get(&0);
+        block == (self.size - 1) / BLOCK
+            && block != self.next
+            && head.is_some_and(|b| b.starts_with(b"ID3"))
+    }
+
     fn fetch(&mut self, block: u64) -> io::Result<()> {
-        self.run = if block == self.next && block != 0 { (self.run * 2).min(8) } else { 1 };
+        // Every ask is a wait: the first brings the whole header, and often the picture in it.
+        self.run = match block {
+            0 => HEAD,
+            _ if block == self.next => (self.run * 2).min(16),
+            _ => 1,
+        };
         let start = block * BLOCK;
         let end = (start + self.run * BLOCK).min(self.size);
         if self.fetched + (end - start) > TAG_BUDGET {
@@ -435,6 +598,12 @@ impl Read for RangeReader {
         }
         let block = self.at / BLOCK;
         if !self.blocks.contains_key(&block) {
+            if self.old_tags_only(block) {
+                let n = buf.len().min((self.size - self.at) as usize);
+                buf[..n].fill(0);
+                self.at += n as u64;
+                return Ok(n);
+            }
             self.fetch(block)?;
         }
         let piece = &self.blocks[&block][(self.at % BLOCK) as usize..];
@@ -480,5 +649,54 @@ mod tests {
         let all = [entry("back.jpg", 9), entry("Front.png", 9), entry("cover.jpg", 9)];
         assert_eq!(cover_of(&all).unwrap().name, "cover.jpg");
         assert!(cover_of(&[entry("cover.jpg", 9_000_000)]).is_none());
+    }
+
+    fn song(file: &str, album: &str, cover: Option<&str>, tagged: bool) -> CloudTrack {
+        let mut track = crate::local::track_of(None, Path::new(file), file, 0, Path::new(""));
+        track.album = album.into();
+        track.cover = cover.map(str::to_owned);
+        CloudTrack {
+            remote: "r".into(),
+            file: file.into(),
+            size: 1,
+            fingerprint: String::new(),
+            tagged,
+            track,
+        }
+    }
+
+    #[test]
+    fn every_folder_has_one_song_read_before_any_has_two() {
+        let song = |f: &str, tagged| song(f, "", None, tagged);
+        let all =
+            vec![song("a/1", false), song("a/2", false), song("b/1", false), song("c/1", true)];
+        let order: Vec<_> = folders_first(all).into_iter().map(|t| t.file).collect();
+        assert_eq!(order, ["a/1", "b/1", "a/2", "c/1"]);
+    }
+
+    #[test]
+    fn only_a_folder_named_after_the_album_lends_its_picture() {
+        let lends = |file, album, cover| names_folder(&song(file, album, cover, true));
+        assert!(lends("Música/1997 - OK Computer/1.mp3", "Ok computer", Some("c")));
+        assert!(!lends("Música/1997 - OK Computer/1.mp3", "Ok computer", None));
+        assert!(!lends("Música/1.mp3", "OK Computer", Some("c")));
+    }
+
+    #[test]
+    fn a_song_waiting_for_its_tags_takes_the_album_of_its_folder() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let (one, two) = (song("A/1.mp3", "A", None, false), song("A/2.mp3", "A", None, false));
+        db.put_cloud_tracks(&[one.clone(), two.clone()]);
+        let mut read = one;
+        read.tagged = true;
+        read.track.album = "Abbey Road".into();
+        read.track.album_key = "real".into();
+        read.track.cover = Some("c.jpg".into());
+        db.put_cloud_tracks(&[read.clone()]);
+        db.cloud_album_known(&two.track.album_key, &read.track);
+        let songs = db.cloud_tracks(Some("real"));
+        assert_eq!(songs.len(), 2);
+        assert!(songs.iter().all(|t| t.cover.as_deref() == Some("c.jpg")));
+        assert_eq!(db.count_cloud_tracks(), (2, 1), "still to be read itself");
     }
 }

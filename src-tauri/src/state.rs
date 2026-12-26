@@ -1199,12 +1199,22 @@ impl AppState {
         }
     }
 
-    /// Sign out: drop to guest. The saved row stays, so the account is still listed and one click
-    /// from coming back. Deleting the credentials is `remove_google_account`, which the menu offers
-    /// as its own action behind a confirm.
-    pub async fn sign_out(&self) {
+    /// Signing out is for real (the owner, 2026-12-26): the account's saved row goes too, or the
+    /// sign-in screen would open it again with one click and no password. Its library stays, and is
+    /// there when it signs back in (profiles.rs). The other saved accounts stay listed. Hands back the row's id, for
+    /// `session::forget_google`.
+    pub async fn sign_out(&self) -> Option<String> {
         let _turn = self.auth.lock().await;
-        self.clear_session();
+        let id = self
+            .it
+            .cookie()
+            .and_then(|cookie| crate::db::account_key(&cookie))
+            .or_else(|| self.db.get_setting("active_account"));
+        match &id {
+            Some(id) => self.forget_account(id),
+            None => self.clear_session(),
+        }
+        id
     }
 
     /// Saved Google accounts for the account menu. Display fields only: cookies, delegated ids and

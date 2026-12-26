@@ -34,7 +34,7 @@ Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 **Tu biblioteca**
 
 - Inicia sesión, con varias cuentas a la vez
-- Playlists, me gusta, álbumes y artistas guardados, subidas
+- Playlists, me gusta, álbumes y artistas guardados
 - Crear, editar y reordenar playlists
 - Historial con los mismos días que YouTube Music
 - Estadísticas de escucha, calculadas en tu equipo

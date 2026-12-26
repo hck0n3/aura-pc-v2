@@ -7,12 +7,12 @@
 	import RingsBackdrop from './RingsBackdrop.svelte';
 	import * as api from '$lib/api';
 	import { license, newLinkCode } from '$lib/license.svelte';
-	import { toast } from '$lib/player.svelte';
+	import { auth, toast } from '$lib/player.svelte';
 	import { friendlyNetError } from '$lib/neterr';
 	import { thumb } from '$lib/thumb';
 	import { t } from '$lib/i18n.svelte';
 
-	/** The accounts signed out of here, one click from coming back. */
+	/** The other accounts saved here, one click away. The one signed out of is not among them. */
 	let accounts = $state<api.SavedAccount[]>([]);
 	let busy = $state(false);
 	let opened = $state(false);
@@ -33,6 +33,7 @@
 		return () => {
 			license.link = null;
 			license.phoneWithoutAccount = false;
+			auth.signedOut = false;
 			api.licenseLinkStop().catch(() => {});
 		};
 	});
@@ -108,6 +109,8 @@
 					{t('signin.phone_without')}
 				{:else if opened}
 					{t('signin.window_hint')}
+				{:else if auth.signedOut}
+					{t('signin.signed_out')}
 				{/if}
 			</p>
 		</header>

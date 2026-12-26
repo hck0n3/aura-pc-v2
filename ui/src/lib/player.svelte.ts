@@ -444,6 +444,8 @@ export function playSong(song: SongItem) {
 
 export const auth = $state({
 	account: null as Account | null,
+	/** Signed out by the user just now, for the sign-in screen to say so. */
+	signedOut: false,
 	// Bumped on every sign-in/out. The root layout keys the page on it, so the current route
 	// remounts and refetches — home/browse data is per-account and otherwise stays stale until
 	// the user navigates away and back.
@@ -466,12 +468,7 @@ export const library = $state({
 	subscriptions: [] as BrowseItem[],
 	extrasLoaded: false,
 	extrasLoading: false,
-	extrasError: null as string | null,
-	// Uploads ▸ Albums. Loaded only when that tab is opened, since most accounts have none.
-	uploadAlbums: [] as BrowseItem[],
-	uploadAlbumsLoaded: false,
-	uploadAlbumsLoading: false,
-	uploadAlbumsError: null as string | null
+	extrasError: null as string | null
 });
 
 // Account switches can happen while a library request is still in flight. A generation lets the
@@ -492,10 +489,6 @@ function resetLibraryForAccount() {
 	library.extrasLoaded = false;
 	library.extrasLoading = false;
 	library.extrasError = null;
-	library.uploadAlbums = [];
-	library.uploadAlbumsLoaded = false;
-	library.uploadAlbumsLoading = false;
-	library.uploadAlbumsError = null;
 }
 
 /** Fetch the library once (or force a refresh). No-op while a load is in flight. */
@@ -546,24 +539,6 @@ export async function loadLibraryExtras(force = false) {
 			whenBackOnline(() => generation === libraryGeneration && loadLibraryExtras());
 	} finally {
 		if (generation === libraryGeneration) library.extrasLoading = false;
-	}
-}
-
-/** The user's own uploaded albums, same caching rules as `loadLibrary`. */
-export async function loadUploadAlbums(force = false) {
-	if (library.uploadAlbumsLoading || (library.uploadAlbumsLoaded && !force)) return;
-	const generation = libraryGeneration;
-	library.uploadAlbumsLoading = true;
-	library.uploadAlbumsError = null;
-	try {
-		const albums = await api.getUploadAlbums();
-		if (generation !== libraryGeneration) return;
-		library.uploadAlbums = albums;
-		library.uploadAlbumsLoaded = true;
-	} catch (e) {
-		if (generation === libraryGeneration) library.uploadAlbumsError = String(e);
-	} finally {
-		if (generation === libraryGeneration) library.uploadAlbumsLoading = false;
 	}
 }
 
@@ -1667,7 +1642,6 @@ export function refreshLanguage() {
 	refreshView();
 	loadLibrary(true);
 	if (library.extrasLoaded) loadLibraryExtras(true);
-	if (library.uploadAlbumsLoaded) loadUploadAlbums(true);
 }
 
 export function openChannelPicker(required = false) {

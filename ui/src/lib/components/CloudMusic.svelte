@@ -90,8 +90,8 @@
 		const p = status?.indexing;
 		if (!p) return '';
 		return p.toRead
-			? t('cloud.reading', { done: p.read, total: p.toRead })
-			: t('cloud.listing', { songs: p.songs, folders: p.folders });
+			? t('cloud.reading', { done: many(p.read), total: many(p.toRead) })
+			: t('cloud.listing', { songs: many(p.songs), folders: many(p.folders) });
 	});
 
 	async function connect(a: api.CloudAccount) {
@@ -314,9 +314,9 @@
 		<AuraLoader class="h-4 w-4" />
 		{progress}
 	</p>
-{:else if status?.pending}
+{:else if status?.pending && usable}
 	<p class="mt-3 px-2 text-xs text-muted-foreground">
-		{t('cloud.pending', { count: status.pending })}
+		{t('cloud.pending', { count: many(status.pending) })}
 	</p>
 {/if}
 

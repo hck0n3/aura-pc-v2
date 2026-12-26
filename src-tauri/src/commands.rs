@@ -1047,7 +1047,9 @@ pub async fn switch_account(
 #[tauri::command]
 pub async fn sign_out(state: St<'_>) -> Result<(), String> {
     let state = state.inner().clone();
-    state.sign_out().await;
+    if let Some(id) = state.sign_out().await {
+        crate::session::forget_google(&state.app, &id).await;
+    }
     Ok(())
 }
 
@@ -1315,16 +1317,6 @@ pub async fn get_library_albums(state: St<'_>) -> Result<Vec<BrowseItem>, String
     }
     let client = metadata_client(&state)?;
     state.it.library_albums(client).await.map_err(|e| e.to_string())
-}
-
-/// The user's own uploaded albums (Library ▸ Uploads ▸ Albums).
-#[tauri::command]
-pub async fn get_upload_albums(state: St<'_>) -> Result<Vec<BrowseItem>, String> {
-    if !state.it.is_logged_in() {
-        return Ok(Vec::new());
-    }
-    let client = metadata_client(&state)?;
-    state.it.upload_albums(client).await.map_err(|e| e.to_string())
 }
 
 /// The account's YouTube Music play history, grouped by day. Empty when signed out, same as the
@@ -3088,7 +3080,12 @@ pub async fn cloud_connect(
     provider: crate::cloud::Provider,
     page: crate::cloud::login::ReturnPage,
 ) -> Result<crate::cloud::Status, String> {
-    crate::cloud::connect(&state.db, provider, page).await
+    let now = crate::cloud::connect(&state.db, provider, page).await?;
+    // Signed in again: on with what was left.
+    if now.chosen(provider) {
+        crate::cloud::sync(state.inner().clone(), crate::cloud::index::Plan::ALL);
+    }
+    Ok(now)
 }
 
 #[tauri::command]
@@ -3127,7 +3124,7 @@ pub async fn cloud_set_folders(
 
 #[tauri::command]
 pub async fn cloud_sync(state: St<'_>) -> Result<(), String> {
-    crate::cloud::sync(state.inner().clone(), usize::MAX);
+    crate::cloud::sync(state.inner().clone(), crate::cloud::index::Plan::ALL);
     Ok(())
 }
 
