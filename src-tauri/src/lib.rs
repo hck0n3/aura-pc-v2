@@ -435,7 +435,10 @@ fn gtk_has_gl() -> bool {
 fn relaunch_on_x11(env: Vec<(std::ffi::OsString, std::ffi::OsString)>) {
     use std::os::unix::process::CommandExt;
 
-    let Ok(exe) = std::env::current_exe() else { return };
+    // On an older distro this process is the bundled loader running us, and starting that again
+    // without its arguments starts nothing (scripts/bundle-compat-libs.sh). AppRun knows how.
+    let apprun = std::env::var_os("AURA_APPRUN").map(std::path::PathBuf::from);
+    let Some(exe) = apprun.or_else(|| std::env::current_exe().ok()) else { return };
     let mut args = std::env::args_os();
     eprintln!("aura: GTK has no GL on Wayland, starting again on XWayland (#728)");
     let err = std::process::Command::new(exe)

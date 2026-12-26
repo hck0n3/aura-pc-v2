@@ -451,6 +451,9 @@ if grep -q 'GDK_BACKEND' "$HOOK"; then
   exit 1
 fi
 
+# 2d. Older distros: carry glibc along and use it only there.
+scripts/bundle-compat-libs.sh "$APPDIR"
+
 # 3. Repack with the packer Tauri already downloaded for the original bundle.
 # Globbed, not hardcoded: the exact filename is Tauri's business and CI runs a different CLI version.
 PACKER="$(ls "$HOME"/.cache/tauri/linuxdeploy-plugin-appimage*.AppImage 2>/dev/null | head -1 || true)"
