@@ -1047,7 +1047,8 @@ mod tests {
         }
 
         fn song(&self, at: &str) -> String {
-            let path = self.0.join(at);
+            // Part by part, so that on Windows it is spelled as a scan finds it.
+            let path = at.split('/').fold(self.0.clone(), |path, part| path.join(part));
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"no tags in here").unwrap();
             path.to_string_lossy().into_owned()
