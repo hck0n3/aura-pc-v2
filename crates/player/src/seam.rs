@@ -167,14 +167,14 @@ pub(crate) fn align(decks: &Arc<Decks>, from: usize, map: &Map, armed: u64, gen:
             (None, None) => return stands(),
         };
         if let Some(to) = still {
-            go_to(incoming, to, Duration::from_secs(5), &stands);
+            go_to(decks, incoming, to, Duration::from_secs(5), &stands);
             return stands();
         }
         let Some(pos) = position(out) else { return stands() };
         let meet = pos + lead * speed;
         let to = map(meet);
         // In time, or this lead was too short.
-        if !go_to(incoming, to, Duration::from_secs_f64(lead), &steady) {
+        if !go_to(decks, incoming, to, Duration::from_secs_f64(lead), &steady) {
             continue;
         }
         let deadline = Instant::now() + Duration::from_secs_f64(lead + 0.5);
@@ -224,7 +224,7 @@ fn await_picture(decks: &Decks, incoming: &Mpv, steady: &dyn Fn() -> bool) {
 }
 
 /// Seek a paused deck and wait until it can go on from there. False when it takes over `limit`.
-fn go_to(mpv: &Mpv, to: f64, limit: Duration, stands: &dyn Fn() -> bool) -> bool {
+fn go_to(decks: &Decks, mpv: &Mpv, to: f64, limit: Duration, stands: &dyn Fn() -> bool) -> bool {
     let to = to.max(0.0);
     if mpv.command("seek", &[&to.to_string(), "absolute+exact"]).is_err() {
         return false;
@@ -232,7 +232,9 @@ fn go_to(mpv: &Mpv, to: f64, limit: Duration, stands: &dyn Fn() -> bool) -> bool
     let deadline = Instant::now() + limit;
     while Instant::now() < deadline && stands() {
         // Not to the frame: what waits in the output counts as not played yet.
-        let there = mpv.get_property::<f64>("time-pos").is_ok_and(|p| (p - to).abs() < 0.3);
+        let there = mpv
+            .get_property::<f64>("time-pos")
+            .is_ok_and(|p| (p - to).abs() < decks.buffered() + 0.1);
         if there && !mpv.get_property::<bool>("seeking").unwrap_or(true) {
             return true;
         }
@@ -275,6 +277,12 @@ fn together(
         // Paused or not, but not if the deck has gone to another song by now.
         let af = decks.af.lock().unwrap();
         let _ = incoming.set_property("speed", af.speed);
+        drop(af);
+        // Until the hurried part has gone by.
+        let deadline = Instant::now() + Duration::from_secs_f64(decks.buffered());
+        while stands() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         if !stands() {
             return false;
         }
