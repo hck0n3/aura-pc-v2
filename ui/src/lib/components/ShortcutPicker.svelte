@@ -11,6 +11,7 @@
 	import { coverMissed } from '$lib/cover';
 	import { addPick, library, loadLibrary, personal } from '$lib/player.svelte';
 	import { mergeSaved } from '$lib/personal';
+	import { seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { windowCorners } from '$lib/win.svelte';
 	import PlaylistCover from './PlaylistCover.svelte';
@@ -22,7 +23,7 @@
 	let filter = $state('');
 	// Playlists saved on this machine count as library too: signed out they're all there is.
 	const matches = $derived(
-		mergeSaved(personal, library.items, 'playlist').filter((i) =>
+		seen(mergeSaved(personal, library.items, 'playlist')).filter((i) =>
 			i.title.toLowerCase().includes(filter.trim().toLowerCase())
 		)
 	);

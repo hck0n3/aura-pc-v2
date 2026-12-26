@@ -6,6 +6,7 @@
 	import { Cancel01Icon, PlayIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import { coverMissed } from '$lib/cover';
+	import { seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
 	import { hasEnough, homeYear, rangeOf } from '$lib/wrapped';
@@ -14,7 +15,8 @@
 	const year = homeYear();
 	let recap = $state.raw<api.Recap | null>(null);
 	const covers = $derived(
-		recap?.topSongs.flatMap((s) => s.song.thumbnail ?? []).slice(0, 10) ?? []
+		seen(recap?.topSongs.map((s) => s.song) ?? [])
+			.flatMap((s) => s.thumbnail ?? []).slice(0, 10) ?? []
 	);
 
 	onMount(() => {

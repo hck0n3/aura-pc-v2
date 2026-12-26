@@ -29,6 +29,7 @@
 	import TrackFilter, { filterTracks } from '$lib/components/TrackFilter.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
 	import { downloads, failureReason, removeDownloads } from '$lib/downloads.svelte';
+	import { seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { openAddToPlaylist, openPlayer, playback, toast } from '$lib/player.svelte';
 
@@ -38,7 +39,7 @@
 		lastTab = tab;
 	});
 
-	const done = $derived(downloads.rows.filter((d) => d.status === 'done'));
+	const done = $derived(downloads.rows.filter((d) => d.status === 'done' && seen([d.song]).length));
 	const of = (kind: DownloadKind) => done.filter((d) => d.kind === kind);
 	const counts = $derived({
 		offline: of('offline').length,
@@ -80,11 +81,11 @@
 		untrack(() => (shown = PAGE));
 	});
 	function sentinel(el: HTMLElement) {
-		const seen = new IntersectionObserver((e) => {
+		const io = new IntersectionObserver((e) => {
 			if (e.some((x) => x.isIntersecting)) shown += PAGE;
 		});
-		seen.observe(el);
-		return () => seen.disconnect();
+		io.observe(el);
+		return () => io.disconnect();
 	}
 
 	/** An MP3 plays from its file, so it is that file that is heard, connection or not. */

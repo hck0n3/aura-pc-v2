@@ -71,6 +71,7 @@
 	import { rowWindow } from '$lib/rows';
 	import { rowScroller } from '$lib/rows.svelte';
 	import { restoreTo } from '$lib/scrollrestore';
+	import { isHidden, seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { imp, updateFromSpotify } from '$lib/import.svelte';
 
@@ -165,7 +166,10 @@
 
 	function onDrop() {
 		if (dragFrom !== null && dropAt !== null) {
-			moveTrack(dragFrom, dropAt);
+			// Between the rows on screen there can be hidden ones.
+			const at = (n: number) =>
+				n < shown.length ? pl!.items.indexOf(shown[n]) : pl!.items.indexOf(shown[n - 1]) + 1;
+			moveTrack(at(dragFrom), at(dropAt));
 		}
 		dragFrom = null;
 		dropAt = null;
@@ -331,6 +335,13 @@
 	const inAccount = $derived(
 		!!auth.account?.signedIn && (isSynced(id) || library.items.some((i) => i.id === id))
 	);
+	/** What the page shows, plays and copies: `pl.items` without what is hidden, which stays in the
+	 *  playlist. The songs of a hidden artist, opened from their own page, are whole. */
+	const rows = $derived(
+		isHidden('artist', page.url.searchParams.get('artist') ?? undefined)
+			? (pl?.items ?? [])
+			: seen(pl?.items ?? [])
+	);
 	const savable = $derived(!isOnRepeat && !isStoreList && !isLiked && !editable && !inAccount);
 	const savedHere = $derived(isSaved(id));
 	// YouTube's header count includes rows that never make it into the list (unavailable or
@@ -339,11 +350,11 @@
 	// A playlist on this machine is always all here, so its count is just the rows, in the UI's words.
 	const subtitle = $derived(
 		pl && isLocalList
-			? pl.items.length === 1
+			? rows.length === 1
 				? t('library.songs_count_one')
-				: t('library.songs_count', { count: pl.items.length })
+				: t('library.songs_count', { count: rows.length })
 			: pl && !pl.continuation && pl.items.length
-				? withSubtitleCount(pl.subtitle ?? '', pl.items.length)
+				? withSubtitleCount(pl.subtitle ?? '', rows.length)
 				: pl?.subtitle
 	);
 	// --- sorting (`$lib/sort`) ---------------------------------------------------------------
@@ -375,7 +386,7 @@
 	const keepsSort = $derived(!!pl?.sortMenu && (storable || isLiked));
 
 	const sortedItems = $derived.by(() => {
-		const items = pl?.items ?? [];
+		const items = rows;
 		// The rows already arrived in order, reversed ones included. The single order YouTube has
 		// no params for is a reversed *manual* order, so that one reverse stays here.
 		if (serverSorted) return sort === 'default' && desc ? items.slice().reverse() : items;
@@ -390,7 +401,7 @@
 		() => `${auth.epoch}:${id}`, () => !pl?.continuation,
 		// A filter's matches are only the loaded ones, and typing one walks the list anyway, so the
 		// header count would be the wrong number to offer there.
-		() => (filtering ? undefined : headerCount), loadAll);
+		() => (filtering || rows.length !== pl?.items.length ? undefined : headerCount), loadAll);
 	const filtering = $derived(!!applied.trim());
 	// Requires default manual order, no reverse, no filter, and no selection active, otherwise
 	// the rendered row indexes would not match `pl.items`. Not gated on `moving`: the rows stay
@@ -404,16 +415,16 @@
 	const headerCount = $derived(subtitleCount(pl?.subtitle));
 	// Under the songs: whose they are, and the listener's other playlists.
 	onMount(() => void loadLibrary());
-	const artists = $derived(topArtists(pl?.items ?? []).slice(0, 4));
+	const artists = $derived(topArtists(rows).slice(0, 4));
 	const others = $derived(
-		library.items.filter((i) => i.kind === 'playlist' && i.id !== id).slice(0, 6)
+		seen(library.items).filter((i) => i.kind === 'playlist' && i.id !== id).slice(0, 6)
 	);
 
 
 	// The track list's optional columns (`TrackColumns`): what this list can fill, and of that, what
 	// the user has chosen. Not Date added on a collaborative playlist: the value it reads is what
 	// "Top voted" sorts by, and it was only ever checked to be the add time where nobody votes.
-	const list = new ListColumns(() => pl?.items ?? []);
+	const list = new ListColumns(() => rows);
 	const datable = (c: TrackColumn) => c !== 'added' || !pl?.collaborative;
 	const availCols = $derived(list.available.filter(datable));
 	const cols = $derived(list.shown.filter(datable));
@@ -596,7 +607,7 @@
 		if (hit) {
 			pl = hit;
 			if (!saved) sort = hit.sortMenu?.selected ?? 'default';
-			bgImage = pickCover(hit.items);
+			bgImage = pickCover(seen(hit.items));
 			loading = false;
 		} else {
 			const card = openedFrom(pid);
@@ -627,7 +638,7 @@
 			const kept = hit ? null : await keptUntil(key, asked);
 			if (kept && pid === id && sort === askedSort && desc === askedDesc) {
 				pl = kept.data;
-				bgImage = pickCover(kept.data.items);
+				bgImage = pickCover(seen(kept.data.items));
 				loading = arriving = false;
 				shown = true;
 				whole = !kept.part && Date.now() - kept.at < WHOLE_FOR_MS;
@@ -648,7 +659,7 @@
 			pl = next;
 			if (!saved) sort = fresh.sortMenu?.selected ?? 'default';
 			// The backdrop on screen stays: it is picked at random.
-			if (!shown || !bgImage) bgImage = pickCover(fresh.items);
+			if (!shown || !bgImage) bgImage = pickCover(seen(fresh.items));
 			putCached(key, next);
 		} catch (e) {
 			if (pid !== id) return;
@@ -1122,7 +1133,7 @@
 		// restore the true playlist order and every re-shuffle is fresh. It also mixes each page
 		// it walks into the unplayed tail, so this stays a shuffle of the whole playlist rather
 		// than of the pages that happen to be loaded.
-		playFrom(asItem(), pl.items, null, isOnRepeat || isStoreList ? undefined : id, true, pl.continuation);
+		playFrom(asItem(), rows, null, isOnRepeat || isStoreList ? undefined : id, true, pl.continuation);
 	}
 
 	let mixing = $state(false);
@@ -1133,7 +1144,7 @@
 		try {
 			const pid = id;
 			await loadAll();
-			if (pl && pid === id) await playSmartMix(asItem(), pl.items, id);
+			if (pl && pid === id) await playSmartMix(asItem(), rows, id);
 		} finally {
 			mixing = false;
 		}
@@ -1143,7 +1154,7 @@
 	/** Every song, each with what it takes to remove it. */
 	async function wholeList(): Promise<SongItem[]> {
 		if (!(await loadAll())) throw t('toasts.could_not_load_playlist');
-		return pl?.items ?? [];
+		return rows;
 	}
 	/** Removes first: that is one write, and when it fails nothing has changed. */
 	async function applyAiEdit(remove: SongItem[], add: SongItem[]): Promise<boolean> {
@@ -1397,7 +1408,7 @@
 						<div class="mt-1.5">
 							<ShuffleCount
 								sourceId={id}
-								items={pl.items}
+								items={rows}
 								total={pl.continuation ? headerCount : undefined}
 							/>
 						</div>
@@ -1424,7 +1435,7 @@
 							<button
 								class="flex cursor-pointer items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-foreground transition hover:opacity-90 disabled:opacity-50"
 								onclick={() => playAll(null)}
-								disabled={!pl.items.length || preparing || resorting}
+								disabled={!rows.length || preparing || resorting}
 							>
 								<HugeiconsIcon icon={PlayIcon} class="h-4 w-4" />
 								{preparing || resorting ? t('common.sorting') : t('player.play')}
@@ -1436,7 +1447,7 @@
 								class:text-primary={shuffling}
 								title={t('player.shuffle_play')}
 								onclick={shufflePlay}
-								disabled={!pl.items.length}
+								disabled={!rows.length}
 							>
 								<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" />
 								{t('common.shuffle')}
@@ -1447,7 +1458,7 @@
 									aria-label={t('discover.mix.name')}
 									title="{t('discover.mix.name')}: {t('discover.mix.desc')}"
 									onclick={smartMix}
-									disabled={!pl.items.length || mixing}
+									disabled={!rows.length || mixing}
 								>
 									<HugeiconsIcon
 										icon={SparklesIcon}
@@ -1459,7 +1470,7 @@
 									aria-label={t('downloads.action')}
 									title={t('downloads.action')}
 									onclick={() => downloadItem(asItem())}
-									disabled={!pl.items.length}
+									disabled={!rows.length}
 								>
 									<HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
 								</button>
@@ -1485,7 +1496,7 @@
 								size="sm"
 								class="gap-2 {sort === 'default' ? 'text-muted-foreground' : ''}"
 								onclick={openSort}
-								disabled={!pl.items.length}
+								disabled={!rows.length}
 							>
 								<HugeiconsIcon icon={Sorting01Icon} class="h-4 w-4" />
 								{sortLabel}
@@ -1496,7 +1507,7 @@
 								class={desc ? '' : 'text-muted-foreground'}
 								aria-label={t('sort.direction', { dir: desc ? t('sort.descending') : t('sort.ascending') })}
 								onclick={toggleDesc}
-								disabled={!pl.items.length}
+								disabled={!rows.length}
 							>
 								<HugeiconsIcon icon={ArrowUpDownIcon} class="h-4 w-4" />
 							</Button>
@@ -1507,7 +1518,7 @@
 								aria-label={t('player.scroll_to_end')}
 								title={t('player.scroll_to_end')}
 								onclick={scrollToEnd}
-								disabled={scrollingToEnd || !pl.items.length}
+								disabled={scrollingToEnd || !rows.length}
 							>
 								<HugeiconsIcon
 									icon={ArrowDownBigIcon}
@@ -1526,8 +1537,8 @@
 							onfocus={() => (searchOpened = true)}
 						/>
 					</div>
-					{#if !arriving && pl.items.length}
-						<PlaylistFacts {id} items={pl.items} whole={!pl.continuation} total={headerCount} />
+					{#if !arriving && rows.length}
+						<PlaylistFacts {id} items={rows} whole={!pl.continuation} total={headerCount} />
 					{/if}
 				</div>
 			</div>
@@ -1643,7 +1654,7 @@
 			{/if}
 			</div>
 			<!-- After the last row, so only once every page is in. -->
-			{#if !arriving && !pl.continuation && pl.items.length && (artists.length || others.length)}
+			{#if !arriving && !pl.continuation && rows.length && (artists.length || others.length)}
 				<PlaylistPanel {artists} {others} />
 			{/if}
 			</div>
@@ -1703,14 +1714,14 @@
 		<button
 			class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 			onclick={() => run(() => queue(true))}
-			disabled={!pl?.items.length}
+			disabled={!rows.length}
 		>
 			<HugeiconsIcon icon={ArrowUpNarrowWideIcon} class="h-4 w-4" /> {t('player.play_next')}
 		</button>
 		<button
 			class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 			onclick={() => run(() => queue(false))}
-			disabled={!pl?.items.length}
+			disabled={!rows.length}
 		>
 			<HugeiconsIcon icon={ArrowDownWideNarrowIcon} class="h-4 w-4" /> {t('player.add_to_queue')}
 		</button>
@@ -1730,7 +1741,7 @@
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10 disabled:opacity-50"
 				onclick={saveToPlaylist}
-				disabled={copying || !pl?.items.length}
+				disabled={copying || !rows.length}
 			>
 				<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" /> {t('player.save_to_playlist')}
 			</button>
@@ -1794,7 +1805,7 @@
 			</button>
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10 disabled:opacity-50"
-				disabled={!pl?.items.length}
+				disabled={!rows.length}
 				onclick={() => run(() => (aiEditing = true))}
 			>
 				<HugeiconsIcon icon={AiMagicIcon} class="h-4 w-4" /> {t('discover.ai.name')}

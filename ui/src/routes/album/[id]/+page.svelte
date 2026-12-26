@@ -43,7 +43,7 @@
     import ArtistLine from "$lib/components/ArtistLine.svelte";
     import ExplicitIcon from "$lib/components/ExplicitIcon.svelte";
     import * as api from "$lib/api";
-    import type { AlbumPage, ArtistPage, BrowseItem } from "$lib/api";
+    import type { AlbumPage, ArtistPage, BrowseItem, SongItem } from "$lib/api";
     import {
         addPick,
         openShare,
@@ -66,6 +66,7 @@
     import { thumb } from "$lib/thumb";
     import { coverMissed } from "$lib/cover";
     import { anchorMenu, fitMenu, NO_ANCHOR, toBody } from "$lib/menu";
+    import { hiddenArtist, isHidden, seen } from "$lib/hidden.svelte";
     import { t } from "$lib/i18n.svelte";
 
     let album = $state<AlbumPage | null>(null);
@@ -92,8 +93,22 @@
     // connection it is only theirs, which play from their files.
     let online = $state(navigator.onLine);
     const own = $derived(new Set(album?.own));
+    /** A hidden album or a hidden artist's, opened on purpose, is whole. */
+    const whole = $derived(
+        !!album &&
+            (isLocalArtist
+                ? hiddenArtist(id, album.title)
+                : isHidden("album", id) ||
+                  hiddenArtist(album.artistId, album.artist) ||
+                  !!album.artistRuns?.some((r) => hiddenArtist(r.id, r.text))),
+    );
+    const allowed = <T extends SongItem | BrowseItem>(list: T[]): T[] => (whole ? list : seen(list));
     const items = $derived(
-        isLocal && !online ? (album?.items.filter((s) => own.has(s.video_id)) ?? []) : (album?.items ?? []),
+        allowed(
+            isLocal && !online
+                ? (album?.items.filter((s) => own.has(s.video_id)) ?? [])
+                : (album?.items ?? []),
+        ),
     );
     const missing = $derived(items.filter((s) => !own.has(s.video_id)));
     // The rows actually on screen. Identical to `items` with no query typed.
@@ -143,24 +158,27 @@
         return () => (gone = true);
     });
     const others = $derived.by(() => {
-        const seen = new Set([id, album?.webId]);
+        const known = new Set([id, album?.webId]);
         const out: BrowseItem[] = [];
         for (const item of artist?.sections.flatMap((s) => s.items) ?? []) {
-            if (item.kind !== "album" || seen.has(item.id) || item.title === album?.title) continue;
-            seen.add(item.id);
+            if (item.kind !== "album" || known.has(item.id) || item.title === album?.title) continue;
+            known.add(item.id);
             out.push(item);
         }
-        return out.slice(0, 6);
+        return allowed(out).slice(0, 6);
     });
     const shelves = $derived<ShelfRow[]>(
         ((isLocalArtist ? artist?.sections : album?.sections) ?? []).map((s) => ({
             ...s,
+            items: allowed(s.items),
             onMore: s.moreBrowseId ? () => showMore(s) : undefined,
         })),
     );
     // Their songs the user doesn't have, under the ones they do.
     const popular = $derived(
-        isLocalArtist && online ? (artist?.topSongs ?? []).filter((s) => !own.has(s.video_id)) : [],
+        isLocalArtist && online
+            ? allowed(artist?.topSongs ?? []).filter((s) => !own.has(s.video_id))
+            : [],
     );
     const popularList = new ListColumns(() => popular);
     // The same album or artist on YouTube Music, which a local page opens, saves and shares. While it
@@ -272,6 +290,7 @@
         id,
         title: album?.title ?? "Album",
         subtitle: album?.artist,
+        artistRuns: album?.artistRuns,
         thumbnail: album?.thumbnail,
         // Recently played keeps this object as the card it draws, so without the flag an album
         // played from its own page would lose the mark it has everywhere else.
@@ -495,14 +514,14 @@
                     <button
                         class="flex cursor-pointer items-center gap-2 rounded-full text-foreground bg-primary px-6 py-2.5 text-sm font-semibold transition hover:opacity-90 disabled:opacity-50"
                         onclick={() => playAll(null)}
-                        disabled={!album.items.length}
+                        disabled={!items.length}
                     >
                         <HugeiconsIcon icon={PlayIcon} class="h-4 w-4" /> {t("player.play")}
                     </button>
                     <button
                         class="flex cursor-pointer items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-semibold transition hover:bg-accent/10 disabled:opacity-50"
                         onclick={shuffle}
-                        disabled={!album.items.length}
+                        disabled={!items.length}
                     >
                         <HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t("common.shuffle")}
                     </button>
@@ -510,7 +529,7 @@
                         <button
                             class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
                             onclick={smartMix}
-                            disabled={!album.items.length || !album.playlistId || mixing}
+                            disabled={!items.length || !album.playlistId || mixing}
                             aria-label={t("discover.mix.name")}
                             title="{t('discover.mix.name')}: {t('discover.mix.desc')}"
                         >
@@ -580,7 +599,7 @@
                     >
                         <HugeiconsIcon icon={MoreVerticalIcon} class="h-5 w-5" />
                     </button>
-                    <ShuffleCount sourceId={album.playlistId} items={album.items} />
+                    <ShuffleCount sourceId={album.playlistId} items={items} />
 
                     {#if menuOpen}
                         <!-- Moved to <body>: the header clips its overflow, and a menu opened from the

@@ -10,11 +10,12 @@
 	import TrackRow from './TrackRow.svelte';
 	import TrackColumns, { ListColumns } from './TrackColumns.svelte';
 	import * as api from '$lib/api';
+	import { seen } from '$lib/hidden.svelte';
 	import { indexCards, indexSongs, match } from '$lib/localsearch';
 	import { t } from '$lib/i18n.svelte';
 	import { openAddToPlaylist, openPlayer, playback } from '$lib/player.svelte';
 
-	const all: {
+	const given: {
 		songs: api.SongItem[];
 		albums: api.BrowseItem[];
 		artists: api.BrowseItem[];
@@ -23,6 +24,12 @@
 		/** What to say when nothing matches the filter. */
 		nothing: (query: string) => string;
 	} = $props();
+
+	const all = $derived({
+		songs: seen(given.songs),
+		albums: seen(given.albums),
+		artists: seen(given.artists)
+	});
 
 	let view = $state('albums');
 	// A local collection can be thousands of files, and WebKitGTK does not enjoy thousands of rows.
@@ -71,7 +78,7 @@
 	function playAll(shuffle: boolean) {
 		if (!songs.length) return;
 		openPlayer();
-		api.playPlaylist(songs, null, undefined, all.source, shuffle);
+		api.playPlaylist(songs, null, undefined, given.source, shuffle);
 	}
 
 	const cols = new ListColumns(() => songs);
@@ -108,7 +115,7 @@
 		<TrackFilter bind:value={query} placeholder={t('common.search_your_music')} />
 	</div>
 	{#if q && !songs.length && !albums.length && !artists.length}
-		<p class="text-sm text-muted-foreground">{all.nothing(q)}</p>
+		<p class="text-sm text-muted-foreground">{given.nothing(q)}</p>
 	{/if}
 	<!-- Gated on `view`: bits-ui hides an inactive panel rather than unmounting it, so all three
 	     views of the same collection would be built on every visit. -->
@@ -143,7 +150,7 @@
 						active={song.video_id === nowId}
 						onplay={() => {
 							openPlayer();
-							api.playPlaylist(songs, i, undefined, all.source);
+							api.playPlaylist(songs, i, undefined, given.source);
 						}}
 						onAdd={() => openAddToPlaylist(song)}
 					/>

@@ -21,6 +21,7 @@
 	import { thumb } from '$lib/thumb';
 	import { putCached } from '$lib/pagecache';
 	import { artistPage } from '$lib/browse';
+	import { hiddenArtist } from '$lib/hidden.svelte';
 	import { toast } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 
@@ -48,7 +49,8 @@
 	 */
 	type Familiar = ArtistPage & { plays: number; browseId: string };
 
-	let artists = $state<Familiar[]>([]);
+	let found = $state<Familiar[]>([]);
+	const artists = $derived(found.filter((a) => !hiddenArtist(a.browseId, a.name)));
 	let loading = $state(true);
 	/** Channel ids by plays, most first; empty until the history has been read. */
 	let ids = $state<string[]>([]);
@@ -70,6 +72,7 @@
 
 	onMount(async () => {
 		const top = (await api.topArtists(TOP).catch(() => []))
+			.filter((a) => !hiddenArtist(a.id, a.name))
 			.flatMap(({ id, plays }) => (id?.startsWith('UC') ? [{ id, plays }] : []))
 			.slice(0, COUNT + SLACK);
 		ids = top.map((a) => a.id);
@@ -92,7 +95,7 @@
 			.slice(0, COUNT);
 		// Set once, in play-count order: filling the list artist by artist would reflow the feed
 		// under the reader as each request lands.
-		artists = pages;
+		found = pages;
 		subs = Object.fromEntries(pages.map((p) => [p.channelId, p.subscribed]));
 		loading = false;
 	});

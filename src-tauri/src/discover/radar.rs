@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use innertube::BrowseItem;
+use innertube::{BrowseItem, SongItem};
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
@@ -222,6 +222,16 @@ pub fn followed(db: &Db) -> Vec<Followed> {
     db.get_setting(FOLLOWED).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
+/// The release as one of its songs, which is what the list of the hidden knows how to judge.
+fn as_song(r: &Release) -> SongItem {
+    SongItem {
+        artists: r.artist.clone(),
+        artist_id: Some(r.artist_id.clone()),
+        album_id: r.album_id.clone(),
+        ..Default::default()
+    }
+}
+
 pub fn read(db: &Db) -> Radar {
     let today = day(&db.local_now().0).unwrap_or(0);
     let follows: HashSet<String> = followed(db).into_iter().map(|f| f.id).collect();
@@ -230,6 +240,8 @@ pub fn read(db: &Db) -> Radar {
     all.retain(|r| {
         follows.contains(&r.artist_id) && !r.album_id.as_ref().is_some_and(|id| played.contains(id))
     });
+    let hidden = crate::taste::hidden_from_home(db);
+    all.retain(|r| !hidden.leaves_out(&as_song(r)));
     let days = |r: &Release| r.date.as_deref().and_then(day);
     let (mut upcoming, out): (Vec<_>, Vec<_>) =
         all.into_iter().partition(|r| days(r).is_some_and(|d| d > today));

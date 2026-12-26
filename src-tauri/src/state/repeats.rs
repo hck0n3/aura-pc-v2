@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use aura_reco::no_repeat_key;
 use aura_reco::ranking::Focus;
-use innertube::SongItem;
+use innertube::{BlockList, SongItem};
 
 use super::is_mix;
 
@@ -88,6 +88,26 @@ impl Present {
     }
 }
 
+/// Leave out what is marked «Not interested», but the row to start on. A list of nothing else was
+/// opened on purpose and stays as it is. Returns where the start is now.
+pub(super) fn without_hidden(
+    items: &mut Vec<SongItem>,
+    start: Option<usize>,
+    hidden: &BlockList,
+) -> Option<usize> {
+    if items.iter().all(|song| hidden.leaves_out(song)) {
+        return start;
+    }
+    let gone = |(at, song): (usize, &SongItem)| start != Some(at) && hidden.leaves_out(song);
+    let before = items.iter().enumerate().take(start.unwrap_or(0)).filter(|r| gone(*r)).count();
+    let mut at = 0;
+    items.retain(|song| {
+        at += 1;
+        !gone((at - 1, song))
+    });
+    start.map(|s| s - before)
+}
+
 /// Leave each song once: the row to start on, or else its first row. What the listener added by
 /// hand stays. Returns where the start is now.
 pub(super) fn once_each(items: &mut Vec<SongItem>, start: Option<usize>, same: Same) -> usize {
@@ -123,6 +143,24 @@ mod tests {
 
     fn ids(items: &[SongItem]) -> Vec<&str> {
         items.iter().map(|i| i.video_id.as_str()).collect()
+    }
+
+    #[test]
+    fn what_is_hidden_stays_out_unless_it_is_all_there_is() {
+        let hidden = BlockList::new([(None, "Ana".to_owned())]);
+        let list = || {
+            vec![song("a", "Uno", "Ana"), song("b", "Dos", "Leo"), song("c", "Tres", "Leo y Ana")]
+        };
+        let mut from_leo = list();
+        assert_eq!(without_hidden(&mut from_leo, Some(1), &hidden), Some(0));
+        assert_eq!(ids(&from_leo), ["b"]);
+        // Chosen by hand: the queue itself says why it doesn't play.
+        let mut from_ana = list();
+        assert_eq!(without_hidden(&mut from_ana, Some(2), &hidden), Some(1));
+        assert_eq!(ids(&from_ana), ["b", "c"]);
+        let mut hers = vec![song("a", "Uno", "Ana"), song("d", "Seis", "Ana")];
+        assert_eq!(without_hidden(&mut hers, None, &hidden), None);
+        assert_eq!(hers.len(), 2);
     }
 
     #[test]
