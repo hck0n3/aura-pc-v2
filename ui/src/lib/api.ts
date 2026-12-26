@@ -2129,6 +2129,8 @@ export interface LicenseSnapshot {
 	keyHint: string | null;
 	/** A master key: works on any number of devices, and pairs them only by a typed code. */
 	master: boolean;
+	/** Blocked because two people share the license, each on one device. */
+	shared: boolean;
 }
 /** What the server said about an activation. */
 export type LicenseStatus =
@@ -2136,6 +2138,7 @@ export type LicenseStatus =
 	| 'ended'
 	| 'invalid_key'
 	| 'device_mismatch'
+	| 'device_shared'
 	| 'email_mismatch'
 	| 'network_error';
 export interface LicenseLinkCode {

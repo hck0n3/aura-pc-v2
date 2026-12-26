@@ -227,6 +227,13 @@ pub fn place(app: &AppHandle, names: &[String]) -> Result<Place, String> {
     Ok(place)
 }
 
+/// Everything the account in use is known by.
+pub fn active_names(app: &AppHandle) -> Vec<String> {
+    let Ok(data_dir) = app.path().app_data_dir() else { return Vec::new() };
+    let _turn = INDEX_LOCK.lock().unwrap();
+    std::mem::take(&mut Index::load(&data_dir).active().names)
+}
+
 /// Prepare the profile `moved` belongs to and make it the one the app starts with.
 fn enter(
     data_dir: &Path,
