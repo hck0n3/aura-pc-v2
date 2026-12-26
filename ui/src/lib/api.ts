@@ -466,6 +466,18 @@ export const animatedCover = (args: { title: string; artists: string; album?: st
 /** The artist's moving picture as an mp4, empty when they have none (Rust `canvas.rs`). */
 export const animatedArtist = (artist: string) =>
 	invoke<ArrayBuffer>('animated_artist', { artist });
+/** What moves behind "Tu sonido de hoy", asked for in one go (Rust `canvas.rs`, `animated_day`). */
+export type DayMotion = {
+	/** The day's artist's `UC…`, when the photo is theirs. */
+	channel?: string;
+	artist: string;
+	/** What their page lists, to tell them from a namesake. */
+	titles: string[];
+	/** The song that opens the mix: its album's cover moves when the artist has nothing. */
+	lead?: { title: string; artists: string; album?: string };
+};
+/** That picture as an mp4, empty when there is none. */
+export const animatedDay = (day: DayMotion) => invoke<ArrayBuffer>('animated_day', day);
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume });
 export const setKaraoke = (enabled: boolean) => invoke<void>('set_karaoke', { enabled });
 /** Microsoft's permalink for the latest x64 VC++ runtime (karaoke's ONNX Runtime needs >= 14.44). */
