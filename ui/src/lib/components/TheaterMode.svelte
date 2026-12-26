@@ -19,6 +19,7 @@
 	//   - nothing full-screen animates. A moving viewport-sized layer damages the whole viewport
 	//     every frame and drags every other repaint with it.
 	// Depth comes from radial gradients, which are painted fills and cost nothing.
+	import { fitBig } from '$lib/fittitle.svelte';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -309,19 +310,16 @@
 	// and its title is set larger, so it budgets more for it.
 	// ponytail: 8rem / 6.5rem are the title blocks at their largest, measured, not computed. Raise
 	// them if the block under the picture grows.
-	// A title too long for one line gets a second instead of an ellipsis (the "feat." credits are
-	// what the ellipsis used to eat), and only then does the picture give up a line's height for it:
-	// 2.25rem / 3rem at leading 1.15. Measured at one line (does it overflow?) or at two (did it
-	// wrap?), so the answer can't flip back and forth: the room it takes only narrows the line.
+	// A title too long for one line wraps, and gets smaller past two lines' height (`fitBig`), so it
+	// always shows whole. Only then does the picture give up a line's height for it: 2.25rem / 3rem
+	// at leading 1.15.
 	let titleEl: HTMLElement | undefined = $state();
 	let twoLines = $state(false);
 	$effect(() => {
 		const el = titleEl;
 		if (!el) return;
 		const ro = new ResizeObserver(() => {
-			twoLines = twoLines
-				? el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 1.5
-				: el.scrollWidth > el.clientWidth + 1;
+			twoLines = el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) * 1.1;
 		});
 		ro.observe(el);
 		return () => ro.disconnect();
@@ -513,7 +511,7 @@
 					{playback.queue.sourceName ? t('player.playing_from') : t('player.now_playing')}
 				</p>
 				{#if playback.queue.sourceName}
-					<p class="mt-1 truncate text-sm font-medium">{playback.queue.sourceName}</p>
+					<p class="mt-1 text-sm font-medium [overflow-wrap:anywhere]">{playback.queue.sourceName}</p>
 				{/if}
 			{/if}
 		</div>
@@ -651,15 +649,15 @@
 						>
 							<h1
 								bind:this={titleEl}
-								class="font-heading leading-[1.15] font-bold tracking-tight {twoLines
-									? 'line-clamp-2 [overflow-wrap:anywhere]'
-									: 'truncate'}"
+								class="font-heading leading-[1.15] font-bold tracking-tight [overflow-wrap:anywhere]"
 								style="font-size:clamp(1.5rem, var(--side) * {columns ? 0.065 : 0.07}, {columns
 									? '2.25rem'
 									: '3rem'})"
 								title={playback.now?.title}
 							>
-								{playback.now?.title ?? t('player.not_playing')}
+								<span class="block text-balance" {@attach fitBig(playback.now?.title ?? '')}>
+									{playback.now?.title ?? t('player.not_playing')}
+								</span>
 							</h1>
 							<p
 								class="mt-2 flex min-w-0 items-baseline gap-2 {columns
@@ -758,7 +756,7 @@
 						<p class="text-[10px] font-semibold uppercase tracking-[0.2em] text-primary">
 							{t('player.up_next')}
 						</p>
-						<p class="truncate text-sm font-semibold">{upNext.title}</p>
+						<p class="text-sm leading-tight font-semibold [overflow-wrap:anywhere]">{upNext.title}</p>
 						<p class="truncate text-xs text-muted-foreground">{upNext.artists}</p>
 					</div>
 				</button>

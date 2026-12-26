@@ -13,6 +13,7 @@
 		Mail01Icon,
 		TelegramIcon,
 		Tick02Icon,
+		Tv02Icon,
 		WhatsappIcon,
 		WindowsNewIcon
 	} from '@hugeicons/core-free-icons';
@@ -26,8 +27,11 @@
 	import { t } from '$lib/i18n.svelte';
 
 	const PAGE = 'https://hck0n3.github.io/aura-pc-v2/';
+	// Two Android files: most phones take the small 64-bit one; TVs and older devices are often 32-bit
+	// and take the one with every architecture.
 	const SYSTEMS = [
 		{ id: 'android', name: 'Android', icon: AndroidIcon },
+		{ id: 'tv', name: 'Android TV', icon: Tv02Icon },
 		{ id: 'windows', name: 'Windows', icon: WindowsNewIcon },
 		{ id: 'mac', name: 'Mac', icon: AppleIcon },
 		{ id: 'linux', name: 'Linux', icon: null }
@@ -35,8 +39,9 @@
 
 	let only = $state<(typeof SYSTEMS)[number] | null>(null);
 	const url = $derived(only ? `${PAGE}#${only.id}` : PAGE);
+	const onlyName = $derived(only?.id === 'tv' ? t('share_aura.tv_name') : only?.name);
 	const message = $derived(
-		only ? t('share_aura.message_one', { system: only.name }) : t('share_aura.message')
+		onlyName ? t('share_aura.message_one', { system: onlyName }) : t('share_aura.message')
 	);
 
 	let qr = $state<[string, number] | null>(null);
@@ -154,7 +159,7 @@
 
 				<div class="glass flex w-80 flex-col items-center rounded-[2rem] border p-6 text-center lg:mr-10">
 					<h2 class="text-lg font-bold">
-						{only ? t('share_aura.for_system', { system: only.name }) : t('share_aura.everyone')}
+						{onlyName ? t('share_aura.for_system', { system: onlyName }) : t('share_aura.everyone')}
 					</h2>
 					<p class="mt-1 text-sm text-muted-foreground">{t('share_aura.scan')}</p>
 					<!-- White in every theme: a dark QR on a dark page does not scan. -->
@@ -176,13 +181,14 @@
 
 			<div>
 				<h2 class="mb-3 text-sm font-semibold text-muted-foreground">{t('share_aura.only_one')}</h2>
-				<div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-					{#each SYSTEMS as s (s.id)}
+				<!-- Two and three cards on a narrow window, five in a row on a wide one: never a hole. -->
+				<div class="grid grid-cols-6 gap-4 lg:grid-cols-5">
+					{#each SYSTEMS as s, i (s.id)}
 						<button
 							type="button"
 							aria-pressed={only?.id === s.id}
 							onclick={() => (only = only?.id === s.id ? null : s)}
-							class="glass flex min-h-36 cursor-pointer flex-col justify-between rounded-3xl border p-5 text-left transition-colors hover:border-primary/60 aria-pressed:border-primary aria-pressed:bg-primary/15"
+							class="glass {i < 2 ? 'col-span-3' : 'col-span-2'} flex min-h-36 cursor-pointer flex-col gap-7 rounded-3xl border p-5 text-left transition-colors hover:border-primary/60 aria-pressed:border-primary aria-pressed:bg-primary/15 lg:col-span-1"
 						>
 							{#if s.icon}
 								<HugeiconsIcon icon={s.icon} class="size-10" />

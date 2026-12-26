@@ -17,6 +17,7 @@
 	import type { SongItem } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
+	import { fitRow } from '$lib/fittitle.svelte';
 	import { goto } from '$app/navigation';
 	import { anySaved, isLiked, openAddManyToPlaylist, playback, ratingOf, savedPlaylists, toast, toggleRating } from '$lib/player.svelte';
 	import { addedLabel, addedTitle, CELL, END, END_FAV, TITLE, type TrackColumn } from '$lib/trackcolumns';
@@ -356,12 +357,18 @@
 				{/if}
 			{/if}
 		</div>
-		<div class="min-w-0 flex-1">
-			<div class="flex min-w-0 items-center gap-2">
+		<div class="min-w-0 flex-1" data-title-box>
+			<div class="flex min-w-0 items-center gap-2 text-sm">
 				{#if columns?.includes('artists') && song.explicit}
 					<ExplicitIcon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 				{/if}
-				<span class="min-w-0 truncate text-sm font-medium {active ? 'text-primary' : ''}">
+				<!-- Never cut: a long one gets smaller and takes more lines, in a row of the same height. -->
+				<span
+					class="min-w-0 flex-1 overflow-hidden font-medium whitespace-nowrap [overflow-wrap:anywhere] {active
+						? 'text-primary'
+						: ''}"
+					{@attach fitRow(song.title)}
+				>
 					{song.title}
 				</span>
 			</div>

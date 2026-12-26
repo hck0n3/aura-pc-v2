@@ -53,6 +53,7 @@
 	import VideoQuality from './VideoQuality.svelte';
 	import CanvasCover from './CanvasCover.svelte';
 	import { liquid } from '$lib/liquid';
+	import { fitBig } from '$lib/fittitle.svelte';
 
 	// Off in settings, this view drops its tabs and the queue/lyrics panels stay in charge of both
 	// (see +layout): they paint above this (z-30 over z-20), so all this needs is to hand back the
@@ -462,24 +463,28 @@
 			>
 				{#if albumId}
 					<!-- There is no page per song, so the title goes to its album. Local
-					     files have none to go to. The clamp is on the span: a button
-					     inside a clamped h1 would count as one line however many it
-					     wraps to. -->
+					     files have none to go to. Never cut: a long title gets smaller and
+					     takes more lines (`fitBig`). -->
 					<button
 						type="button"
 						onclick={() => goto(`/album/${encodeURIComponent(albumId)}`)}
 						class="group block max-w-full cursor-pointer text-left"
 					>
-						<span class="line-clamp-2 decoration-2 underline-offset-4 group-hover:underline">
+						<span
+							class="block text-balance decoration-2 underline-offset-4 group-hover:underline"
+							{@attach fitBig(playback.now?.title ?? '')}
+						>
 							{playback.now?.title}
 						</span>
 					</button>
 				{:else}
-					<span class="line-clamp-2">{playback.now?.title ?? t('player.not_playing')}</span>
+					<span class="block text-balance" {@attach fitBig(playback.now?.title ?? '')}>
+						{playback.now?.title ?? t('player.not_playing')}
+					</span>
 				{/if}
 			</h1>
 			<!-- Artists, then the album and its year (#664, `playerAlbum`), as theater shows them. -->
-			<p class="flex min-w-0 items-baseline gap-2 {cine ? 'mt-2.5 text-lg' : 'mt-0.5 text-base'}">
+			<p class="flex min-w-0 flex-wrap items-baseline gap-x-2 {cine ? 'mt-2.5 text-lg' : 'mt-0.5 text-base'}">
 				<ArtistLine
 					runs={playback.now?.artistRuns}
 					text={playback.now?.artists ?? ''}
@@ -491,12 +496,12 @@
 						<button
 							type="button"
 							onclick={() => goto(`/album/${encodeURIComponent(albumId)}`)}
-							class="min-w-0 cursor-pointer truncate text-muted-foreground transition-colors hover:text-foreground hover:underline"
+							class="min-w-0 cursor-pointer text-left text-muted-foreground transition-colors [overflow-wrap:anywhere] hover:text-foreground hover:underline"
 						>
 							{album}
 						</button>
 					{:else}
-						<span class="min-w-0 truncate text-muted-foreground">{album}</span>
+						<span class="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{album}</span>
 					{/if}
 					{#if year}
 						<span class="shrink-0 text-muted-foreground/60" aria-hidden="true">•</span>
@@ -605,6 +610,7 @@
 				class="relative z-0 min-w-0 flex-1 flex-col px-6 pt-4 pb-6 lg:px-10 {tabbed
 					? 'hidden md:flex'
 					: 'flex'} {cine ? 'pointer-events-none' : ''}"
+				data-fit-box={cine ? '' : undefined}
 			>
 				<!-- The user's choice, not what is on screen: "Video" stays picked while the
 				     picture is still loading, and the artwork stands in until it arrives. -->
@@ -623,7 +629,7 @@
 
 				{#if cine}
 					<div
-						class="pointer-events-auto mt-auto max-w-full self-start pr-4"
+						class="pointer-events-auto mt-auto max-w-full self-start"
 						style="--side:44rem"
 						data-np-keep
 						data-ctx

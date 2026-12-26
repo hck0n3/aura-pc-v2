@@ -358,7 +358,7 @@
 		<div class="min-w-0 flex-1">
 			{#if playback.queue.sourceName}
 				<p class="text-xs text-muted-foreground">{t('player.playing_from')}</p>
-				<p class="truncate text-sm font-semibold" title={playback.queue.sourceName}>
+				<p class="text-sm font-semibold [overflow-wrap:anywhere]">
 					{playback.queue.sourceName}
 				</p>
 			{/if}
@@ -384,14 +384,14 @@
 				<Button
 					variant="ghost"
 					size="xs"
-					class="h-7 min-w-0 shrink cursor-pointer gap-1.5 rounded-md px-2 text-muted-foreground hover:text-foreground"
+					class="h-auto min-h-7 min-w-0 shrink cursor-pointer gap-1.5 rounded-md px-2 py-1 text-left whitespace-normal text-muted-foreground hover:text-foreground"
 					onkeydown={(event) => {
 						if (event.key === ' ') event.stopPropagation();
 					}}
 					onclick={() => api.backToPrevious()}
 				>
 					<HugeiconsIcon icon={ArrowTurnBackwardIcon} class="size-3.5 shrink-0" />
-					<span class="truncate">{t('player.back_to', { title: playback.queue.prevTrack })}</span>
+					<span class="min-w-0 [overflow-wrap:anywhere]">{t('player.back_to', { title: playback.queue.prevTrack })}</span>
 				</Button>
 			{/if}
 			{#if suggestions}
