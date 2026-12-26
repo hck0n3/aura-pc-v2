@@ -55,6 +55,7 @@
 	import CanvasCover from './CanvasCover.svelte';
 	import { liquid } from '$lib/liquid';
 	import { fitBig } from '$lib/fittitle.svelte';
+	import { songLinks } from '$lib/songlinks.svelte';
 
 	// Off in settings, this view drops its tabs and the queue/lyrics panels stay in charge of both
 	// (see +layout): they paint above this (z-30 over z-20), so all this needs is to hand back the
@@ -195,6 +196,7 @@
 	});
 	const local = $derived(!!playback.now && api.isLocalId(playback.now.videoId));
 	const albumId = $derived(!local ? currentSong?.album_id : undefined);
+	const links = songLinks();
 	const album = $derived(playback.now?.album ?? currentSong?.album);
 	const year = $derived(currentSong?.year);
 
@@ -462,13 +464,12 @@
 				style="font-size:{cine ? 'clamp(2rem, 4.8cqw, 4.5rem)' : 'clamp(1.25rem, var(--side) * 0.06, 2rem)'}"
 				title={playback.now?.title}
 			>
-				{#if albumId}
-					<!-- There is no page per song, so the title goes to its album. Local
-					     files have none to go to. Never cut: a long title gets smaller and
+				{#if links.song}
+					<!-- There is no page per song, so the title goes to its album. Never cut: a long title gets smaller and
 					     takes more lines (`fitBig`). -->
 					<button
 						type="button"
-						onclick={() => goto(`/album/${encodeURIComponent(albumId)}`)}
+						onclick={links.openAlbum}
 						class="group block max-w-full cursor-pointer text-left"
 					>
 						<span
@@ -487,7 +488,8 @@
 			<!-- Artists, then the album and its year (#664, `playerAlbum`), as theater shows them. -->
 			<p class="flex min-w-0 flex-wrap items-baseline gap-x-2 {cine ? 'mt-2.5 text-lg' : 'mt-0.5 text-base'}">
 				<ArtistLine
-					runs={playback.now?.artistRuns}
+					runs={links.runs}
+					onopen={playback.now?.live ? undefined : links.openArtists}
 					text={playback.now?.artists ?? ''}
 					class="text-muted-foreground"
 				/>

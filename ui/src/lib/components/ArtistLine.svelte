@@ -8,6 +8,7 @@
 		runs,
 		text,
 		marquee = false,
+		onopen,
 		class: cls = ''
 	}: {
 		/** Per-run artist links; when empty the line renders as plain `text`. */
@@ -16,6 +17,8 @@
 		text: string;
 		/** Scroll the line instead of truncating it, when it doesn't fit (player bar only). */
 		marquee?: boolean;
+		/** What the line does as a whole when no name in it carries a link. */
+		onopen?: () => void;
 		class?: string;
 	} = $props();
 
@@ -39,6 +42,10 @@
 				{run.text}
 			{/if}
 		{/each}
+	{:else if onopen && text}
+		<button class="cursor-pointer text-left hover:text-foreground hover:underline" onclick={onopen}>
+			{text}
+		</button>
 	{:else}
 		{text}
 	{/if}

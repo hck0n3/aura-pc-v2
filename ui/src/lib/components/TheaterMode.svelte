@@ -20,6 +20,7 @@
 	//     every frame and drags every other repaint with it.
 	// Depth comes from radial gradients, which are painted fills and cost nothing.
 	import { fitBig } from '$lib/fittitle.svelte';
+	import { songLinks } from '$lib/songlinks.svelte';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -239,6 +240,7 @@
 	});
 	const album = $derived(playback.now?.album ?? currentSong?.album);
 	const albumId = $derived(!local ? currentSong?.album_id : undefined);
+	const links = songLinks();
 	const year = $derived(currentSong?.year);
 
 	// Lyrics and queue, each a sticky switch (lyrics on by default). Below lg there is no room for
@@ -656,9 +658,24 @@
 									: '3rem'})"
 								title={playback.now?.title}
 							>
-								<span class="block text-balance" {@attach fitBig(playback.now?.title ?? '')}>
-									{playback.now?.title ?? t('player.not_playing')}
-								</span>
+								{#if links.song}
+									<button
+										type="button"
+										onclick={links.openAlbum}
+										class="group block w-full cursor-pointer {columns ? 'text-left' : 'text-center'}"
+									>
+										<span
+											class="block text-balance decoration-2 underline-offset-4 group-hover:underline"
+											{@attach fitBig(playback.now?.title ?? '')}
+										>
+											{playback.now?.title}
+										</span>
+									</button>
+								{:else}
+									<span class="block text-balance" {@attach fitBig(playback.now?.title ?? '')}>
+										{playback.now?.title ?? t('player.not_playing')}
+									</span>
+								{/if}
 							</h1>
 							<p
 								class="mt-2 flex min-w-0 items-baseline gap-2 {columns
@@ -666,7 +683,8 @@
 									: 'justify-center text-lg'}"
 							>
 								<ArtistLine
-									runs={playback.now?.artistRuns}
+									runs={links.runs}
+									onopen={playback.now?.live ? undefined : links.openArtists}
 									text={playback.now?.artists ?? ''}
 									class="text-foreground/75"
 								/>
