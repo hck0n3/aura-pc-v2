@@ -444,6 +444,8 @@ export function playSong(song: SongItem) {
 
 export const auth = $state({
 	account: null as Account | null,
+	/** Signed out by the user just now, for the sign-in screen to say so. */
+	signedOut: false,
 	// Bumped on every sign-in/out. The root layout keys the page on it, so the current route
 	// remounts and refetches — home/browse data is per-account and otherwise stays stale until
 	// the user navigates away and back.

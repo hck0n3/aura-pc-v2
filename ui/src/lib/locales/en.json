@@ -1982,6 +1982,7 @@
 		"explore": "Find music"
 	},
 	"signin": {
+		"signed_out": "You signed out of Google. Your music and settings are still saved on this computer.",
 		"title": "Sign in with your Google account",
 		"body": "That is how Aura brings your playlists, artists and likes, and recommends music you will like.",
 		"phone_title": "Sign in with my phone",

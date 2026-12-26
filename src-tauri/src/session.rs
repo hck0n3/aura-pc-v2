@@ -316,7 +316,7 @@ fn clear_google_webview_cookies(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Sign the webview out of Google when what it holds is the session of `account` (a saved row's id),
-/// which was just removed: the next sign-in would go straight back into it without asking.
+/// which was just removed or signed out: the next sign-in would go straight back into it without asking.
 pub async fn forget_google(app: &AppHandle, account: &str) {
     let held = read_login_cookies(app, "main").await;
     if crate::db::account_key(&held).as_deref() != Some(account) {

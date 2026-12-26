@@ -59,7 +59,13 @@
 	// the library and remounts the page — nothing to assign here.
 	async function doSignOut() {
 		menuOpen = false;
-		await api.signOut();
+		auth.signedOut = true;
+		try {
+			await api.signOut();
+		} catch (e) {
+			auth.signedOut = false;
+			toast.error(String(e));
+		}
 	}
 
 	function signInGoogle() {
