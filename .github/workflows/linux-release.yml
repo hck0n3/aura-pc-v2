@@ -328,7 +328,14 @@ jobs:
           # frontend packages (ui/, website/) pnpm picks is up to the filesystem: Windows resolved
           # it to ui, Linux to website, whose deps this job never installs. It only works locally
           # because you run it from ui/.
-          tauri build --bundles appimage --config '{"build":{"beforeBuildCommand":""}}'
+          # Again when it fails: the bundler downloads its tools from GitHub, which now and then answers
+          # 503 (rc.12, rc.19), and by then everything is compiled, so another go is cheap.
+          for i in 1 2 3; do
+            tauri build --bundles appimage --config '{"build":{"beforeBuildCommand":""}}' && break
+            [ "$i" -lt 3 ] || exit 1
+            echo "::warning::the AppImage build failed, attempt $i of 3"
+            sleep 30
+          done
           # Strip the bundled TLS trust stack + gio modules out of the AppDir and repack: they are
           # coupled to the build host's config and leave the webview with no TLS backend anywhere
           # else. Repacking invalidates the bundler's signature, so the script re-signs — which is
