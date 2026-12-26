@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// An artist as a poster, not a circle. A circular avatar crops the photo to a face and then sets
 	// the name in 12px underneath it, which is how every music app draws an artist and why none of
 	// them are memorable. A tall frame keeps the photograph, and the name goes on it, big, where the
@@ -62,7 +63,10 @@
 			class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent"
 		></div>
 		<div class="pointer-events-none absolute inset-x-0 bottom-0 p-3">
-			<div class="line-clamp-2 font-heading text-sm font-semibold leading-tight text-white">
+			<div
+				class="font-heading text-sm font-semibold leading-tight text-white [overflow-wrap:anywhere]"
+				{@attach fitName(item.title, 2)}
+			>
 				{item.title}
 			</div>
 			{#if item.subtitle}

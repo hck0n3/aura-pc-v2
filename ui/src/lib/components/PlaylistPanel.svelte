@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// Under a playlist's tracks, as `AlbumPanel` is under an album's: whose songs it holds, and the
 	// listener's other playlists. A card with nothing to say isn't there.
 	import * as api from '$lib/api';
@@ -60,8 +61,8 @@
 								<CoverFallback late />
 							{/if}
 						</div>
-						<div class="min-w-0">
-							<div class="truncate text-sm font-medium group-hover:underline">{artist.name}</div>
+						<div class="min-w-0 flex-1">
+							<div class="text-sm font-medium group-hover:underline [overflow-wrap:anywhere]" {@attach fitName(artist.name)}>{artist.name}</div>
 							<div class="text-xs text-muted-foreground">
 								{artist.songs === 1
 									? t('library.songs_count_one')
@@ -83,7 +84,7 @@
 						<div class="aspect-square overflow-hidden rounded-lg">
 							<PlaylistCover {item} px={200} />
 						</div>
-						<div class="mt-1.5 truncate text-xs font-medium group-hover:underline">{item.title}</div>
+						<div class="mt-1.5 text-xs font-medium group-hover:underline [overflow-wrap:anywhere]" {@attach fitName(item.title)}>{item.title}</div>
 					</a>
 				{/each}
 			</div>

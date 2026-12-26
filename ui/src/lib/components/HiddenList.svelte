@@ -31,7 +31,7 @@
 					{#each open[kind] ? rows : rows.slice(0, PREVIEW) as row (row.id)}
 						<div class="flex items-center justify-between gap-2 rounded-lg bg-muted/60 py-1.5 pr-1.5 pl-3">
 							<div class="min-w-0">
-								<p class="truncate text-xs">{row.title ?? row.id}</p>
+								<p class="text-xs [overflow-wrap:anywhere]">{row.title ?? row.id}</p>
 								{#if row.subtitle}
 									<p class="truncate text-xs text-muted-foreground">{row.subtitle}</p>
 								{/if}

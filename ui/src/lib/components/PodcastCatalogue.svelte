@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
@@ -194,7 +195,7 @@
 								>
 									<PodcastCover url={p.artworkUrl} class="w-14 rounded-md" />
 									<span class="min-w-0 flex-1">
-										<span class="block truncate text-sm font-medium">{p.title}</span>
+										<span class="block text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(p.title)}>{p.title}</span>
 										<span class="block truncate text-xs text-muted-foreground">
 											▶ {t('podcasts.at_minute', { n: minuteOf(p.positionMs) })} · {p.showTitle}
 										</span>

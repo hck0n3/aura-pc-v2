@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// One show: its cover and heart, and every episode by season with how far it was heard.
 	import { onMount, tick } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -99,8 +100,8 @@
 <div class="px-6 pb-10 pt-10">
 	<header class="flex items-end gap-6">
 		<PodcastCover url={show.artworkUrl} class="w-44 rounded-xl" />
-		<div class="min-w-0">
-			<h1 class="line-clamp-3 font-heading text-3xl font-bold tracking-tight">{show.title}</h1>
+		<div class="min-w-0 flex-1">
+			<h1 class="font-heading text-3xl font-bold tracking-tight [overflow-wrap:anywhere]" {@attach fitName(show.title, 3)}>{show.title}</h1>
 			<p class="mt-1 truncate text-sm text-muted-foreground">{show.author}</p>
 			<div class="mt-4 flex gap-2">
 				<Button class="gap-2" disabled={!loaded?.episodes.length} onclick={() => play(0)}>
@@ -170,7 +171,10 @@
 						>
 							<PodcastCover url={episode.artworkUrl || show.artworkUrl} class="w-11 rounded-md" />
 							<span class="min-w-0 flex-1">
-								<span class="block truncate text-sm font-medium {active ? 'text-primary' : ''}">
+								<span
+									class="block text-sm font-medium [overflow-wrap:anywhere] {active ? 'text-primary' : ''}"
+									{@attach fitName(episode.title)}
+								>
 									{episode.title}
 								</span>
 								<span class="block truncate text-xs text-muted-foreground">{details(episode)}</span>

@@ -3,7 +3,7 @@
 //     node --experimental-strip-types ui/src/lib/fittitle.check.ts
 //
 // Prints "ok" and exits 0, or throws on the first broken invariant. Not imported by the app.
-import { bigScale, linesIn, pieces, rowFit } from './fittitle.ts';
+import { bigScale, cardFit, linesIn, pieces, rowFit } from './fittitle.ts';
 
 function ok(cond: boolean, what: string): void {
 	if (!cond) throw new Error(`FAIL: ${what}`);
@@ -42,5 +42,10 @@ for (const n of [1, 5, 10, 20, 30]) {
 	const { lines, height } = rowFit(words(n), 200);
 	ok(lines * height <= 40, `${n} words stay inside the row`);
 }
+
+ok(cardFit(words(3), 200, 14, 1).size === 14, 'a name that fits its card');
+ok(cardFit(words(6), 200, 14, 1).lines === 2, 'a long one takes another line');
+ok(cardFit(words(40), 200, 14, 1).size > 12, 'and never gets tiny: the card grows');
+ok(cardFit(words(12), 200, 48, 2).size < 48, 'a heading gets smaller first');
 
 console.log('ok');

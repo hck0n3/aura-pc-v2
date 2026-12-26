@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// What the search field opens while a search is typed: the best match as a photo the height of the
 	// panel, the completions as pills, and the artist's songs, albums and playlists with their covers.
 	// While there are only words (YouTube Music did not answer) the first one that has a photo stands
@@ -147,7 +148,8 @@
 						{@render cover(item, 120)}
 					</div>
 					<div
-						class="mt-1.5 truncate text-[0.8125rem] font-semibold {item.kind === 'artist'
+						{@attach fitName(item.title)}
+						class="mt-1.5 [overflow-wrap:anywhere] text-[0.8125rem] font-semibold {item.kind === 'artist'
 							? 'text-center'
 							: ''}"
 					>
@@ -212,7 +214,8 @@
 						</p>
 					{/if}
 					<h2
-						class="line-clamp-3 text-balance break-words font-heading font-extrabold leading-[1.05] tracking-[-0.04em] {size} {stage &&
+						{@attach fitName(lead.title, 3)}
+						class="text-balance break-words font-heading font-extrabold leading-[1.05] tracking-[-0.04em] {size} {stage &&
 						active === 0
 							? 'text-primary'
 							: ''}"
@@ -330,7 +333,7 @@
 									</div>
 								</div>
 								<div class="min-w-0 flex-1">
-									<div class="truncate text-sm font-semibold">{item.title}</div>
+									<div class="text-sm font-semibold [overflow-wrap:anywhere]" {@attach fitName(item.title)}>{item.title}</div>
 									<div class="flex items-center gap-1 text-xs text-muted-foreground">
 										{#if item.explicit}<ExplicitIcon class="h-3 w-3 shrink-0" />{/if}
 										<span class="truncate">{item.subtitle}</span>

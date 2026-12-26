@@ -19,7 +19,7 @@
 		class="h-5 w-5 shrink-0 {working ? 'animate-spin' : ''}"
 	/>
 	<span class="min-w-0">
-		<span class="block truncate text-sm font-bold">{t('request.label')}</span>
+		<span class="block text-sm font-bold [overflow-wrap:anywhere]">{t('request.label')}</span>
 		<span class="block truncate text-xs opacity-85">{t('request.card_subtitle')}</span>
 	</span>
 </a>

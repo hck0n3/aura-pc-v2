@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// A "From the community" playlist card: cover, title, a peek at the first three tracks, and
 	// play / add-to-playlist. Wider than a MediaCard, so the shelf stretches these instead of
 	// packing more of them per row (see Shelf's `community` prop).
@@ -144,7 +145,7 @@
 		>
 			<PlaylistCover item={avatar && covers.length ? { ...item, thumbnail: covers[0] } : item} />
 		</div>
-		<div class="mt-2 truncate text-center text-sm font-medium">{item.title}</div>
+		<div class="mt-2 text-center text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(item.title)}>{item.title}</div>
 		{#if item.subtitle}
 			<div class="truncate text-center text-xs text-muted-foreground">{item.subtitle}</div>
 		{/if}
@@ -176,7 +177,7 @@
 					     content's width and a long title pushes the row wide instead of ellipsing. The
 					     skeleton rows below always had this; the real ones did not. -->
 					<span class="min-w-0 flex-1">
-						<span class="block truncate text-xs font-medium">{t.title}</span>
+						<span class="block text-xs font-medium [overflow-wrap:anywhere]" {@attach fitName(t.title)}>{t.title}</span>
 						<span class="block truncate text-[0.6875rem] text-muted-foreground">{t.artists}</span>
 					</span>
 				</button>

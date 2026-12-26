@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// A show, wherever shows are listed: opens its page, and the heart saves it.
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { FavouriteIcon } from '@hugeicons/core-free-icons';
@@ -22,7 +23,7 @@
 	>
 		<PodcastCover url={show.artworkUrl} class="w-full rounded-lg" />
 		<div class="min-w-0">
-			<div class="truncate text-sm font-medium">{show.title}</div>
+			<div class="text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(show.title)}>{show.title}</div>
 			<div class="truncate text-xs text-muted-foreground">{show.author}</div>
 		</div>
 	</a>

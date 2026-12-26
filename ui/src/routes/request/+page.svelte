@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// "Ask for music": a sentence, and it starts playing. The page is a stage: the photo behind it is the
 	// idea pointed at, then what is asked for. What it does is Aura Android's (`AuraMusicRequest.kt`).
 	import { onMount } from 'svelte';
@@ -189,7 +190,8 @@
 	{#if phase.kind === 'working'}
 		{@render kicker(t('request.searching'))}
 		<h1
-			class="mt-3 line-clamp-3 max-w-[14em] pb-[0.12em] first-letter:uppercase text-balance font-heading text-5xl font-black leading-[1.02] tracking-[-0.035em] xl:text-7xl 2xl:text-8xl"
+			{@attach fitName(request.last || t('request.working'), 3)}
+			class="mt-3 max-w-[14em] pb-[0.12em] first-letter:uppercase text-balance font-heading text-5xl font-black leading-[1.02] tracking-[-0.035em] xl:text-7xl 2xl:text-8xl"
 		>
 			{request.last || t('request.working')}
 		</h1>
@@ -237,7 +239,7 @@
 								/>
 							{/if}
 						</div>
-						<p class="mt-2.5 h-5 truncate text-sm font-bold">{song?.title}</p>
+						<p class="mt-2.5 min-h-5 text-sm font-bold [overflow-wrap:anywhere]" {@attach fitName(song?.title ?? '')}>{song?.title}</p>
 						<p class="h-4.5 truncate text-xs text-foreground/70">{song?.artists}</p>
 					</div>
 				{/each}

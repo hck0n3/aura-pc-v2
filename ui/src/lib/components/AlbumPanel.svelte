@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// Under an album's tracks: who made it, and their other records. The page is whole without either.
 	import type { AlbumPage, ArtistPage, BrowseItem } from '$lib/api';
 	import { t } from '$lib/i18n.svelte';
@@ -78,7 +79,7 @@
 								<CoverFallback />
 							{/if}
 						</div>
-						<div class="mt-1.5 truncate text-xs font-medium group-hover:underline">{item.title}</div>
+						<div class="mt-1.5 text-xs font-medium group-hover:underline [overflow-wrap:anywhere]" {@attach fitName(item.title)}>{item.title}</div>
 						{#if item.subtitle}
 							<div class="truncate text-[11px] text-muted-foreground">{item.subtitle}</div>
 						{/if}

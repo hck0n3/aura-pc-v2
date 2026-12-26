@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon } from '@hugeicons/core-free-icons';
 	import CoverFallback from './CoverFallback.svelte';
@@ -147,7 +148,7 @@
 			</div>
 		</div>
 		<div class="min-w-0 {round ? 'text-center' : ''}">
-			<div class="truncate font-medium {compact ? 'text-xs' : 'text-sm'}">{item.title}</div>
+			<div class="font-medium {compact ? 'text-xs' : 'text-sm'} [overflow-wrap:anywhere]" {@attach fitName(item.title)}>{item.title}</div>
 			{#if subtitle || item.explicit}
 				<div
 					class="flex items-center gap-1 text-muted-foreground {round

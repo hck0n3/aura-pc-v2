@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The Library page's Local tab: the music that lives on this machine, sorted into albums, EPs,
 	// singles and playlists. What Aura downloaded is always here (Rust `download_shelves.rs`), next to
 	// the music of the folders the user adds (`local.rs`). Works signed out and offline.
@@ -339,8 +340,8 @@
 				onclick={() => show(tile.view)}
 			>
 				<HugeiconsIcon icon={tile.icon} class="h-6 w-6 shrink-0" />
-				<span class="min-w-0">
-					<span class="block truncate text-base font-bold">{t(tile.title)}</span>
+				<span class="min-w-0 flex-1">
+					<span class="block text-base font-bold [overflow-wrap:anywhere]" {@attach fitName(t(tile.title))}>{t(tile.title)}</span>
 					<span class="block truncate text-xs text-white/85">
 						{t('local.in_total', { count: found[tile.view].length })}
 					</span>

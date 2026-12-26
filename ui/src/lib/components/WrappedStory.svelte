@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// "Your year in Aura" and "Your month", told card by card over the whole app below the titlebar:
 	// Aura for Android's stories (`AuraWrappedStories.kt`), a flat strong colour each with its figure in
 	// giant type, and the songs of that card playing under it. Opened from the period's page.
@@ -424,7 +425,7 @@
 											</span>
 										{/if}
 									</span>
-									<span class="mt-6 block truncate text-xl font-extrabold">{song.title}</span>
+									<span class="mt-6 block text-xl font-extrabold [overflow-wrap:anywhere]" {@attach fitName(song.title)}>{song.title}</span>
 									<span class="block truncate font-semibold opacity-80">{song.artists}</span>
 								</button>
 							{/each}
@@ -460,7 +461,7 @@
 									<li class="rise flex items-center gap-5 border-t-4 border-(--ink) py-2.5" style="--d:{3 + i}">
 										<b class="w-9 text-4xl font-black tabular-nums">{i + 2}</b>
 										<span class="size-13 shrink-0 overflow-hidden rounded-full">{@render pic(a.cover, 120)}</span>
-										<b class="min-w-0 flex-1 truncate text-xl font-extrabold @5xl:text-2xl">{a.title}</b>
+										<b class="min-w-0 flex-1 text-xl font-extrabold @5xl:text-2xl [overflow-wrap:anywhere]" {@attach fitName(a.title)}>{a.title}</b>
 										<b class="whitespace-nowrap text-lg">{a.detail}</b>
 									</li>
 								{/each}
@@ -478,7 +479,7 @@
 												<b class="w-12 shrink-0 text-center text-5xl font-black tabular-nums {i ? '' : 'text-(--pop)'}">{i + 1}</b>
 												{#if i}<span class="size-12 shrink-0 overflow-hidden">{@render pic(s.cover, 120)}</span>{/if}
 												<span class="min-w-0 flex-1">
-													<b class="block truncate font-black leading-tight {i ? 'text-xl' : 'text-4xl'}">{s.title}</b>
+													<b class="block font-black leading-tight {i ? 'text-xl' : 'text-4xl'} [overflow-wrap:anywhere]" {@attach fitName(s.title)}>{s.title}</b>
 													<span class="block truncate font-semibold opacity-80">{s.detail}</span>
 												</span>
 											</div>
@@ -503,7 +504,7 @@
 										{#each rest as a, i (i)}
 											<li class="slap min-w-0" style="--d:{3 + i}">
 												<div class="aspect-square overflow-hidden border-4 border-(--ink)">{@render pic(a.cover, 400)}</div>
-												<b class="mt-2 block truncate font-extrabold">{i + 2}. {a.title}</b>
+												<b class="mt-2 block font-extrabold [overflow-wrap:anywhere]" {@attach fitName(`${i + 2}. ${a.title}`)}>{i + 2}. {a.title}</b>
 											</li>
 										{/each}
 									</ol>
