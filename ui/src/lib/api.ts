@@ -1640,6 +1640,8 @@ export interface BackupStatus {
 export const backupSave = (path: string, web: Web, choice: BackupChoice | null) =>
 	invoke<BackupSummary>('backup_save', { path, web, choice });
 export const backupContents = () => invoke<BackupContents>('backup_contents');
+/** Start again in the library of the account that just signed in (Rust `profiles.rs`). */
+export const openAccountProfile = (web: Web) => invoke<void>('open_account_profile', { web });
 /** `web`: all of localStorage, set aside for when the owner comes back. */
 export const switchGuestMode = (guest: boolean, web: Web) =>
 	invoke<void>('switch_guest_mode', { guest, web });
@@ -1900,6 +1902,8 @@ export const onImportReading = (
 	listen<{ done: number; total: number }>('import-reading', (e) => cb(e.payload));
 export const onAuthChanged = (cb: (a: Account) => void): Promise<UnlistenFn> =>
 	listen<Account>('auth-changed', (e) => cb(e.payload));
+export const onAccountElsewhere = (cb: () => void): Promise<UnlistenFn> =>
+	listen('account-elsewhere', () => cb());
 export const onAccountSelectionRequired = (cb: () => void): Promise<UnlistenFn> =>
 	listen('account-selection-required', () => cb());
 export interface PlaylistToggleEvent {

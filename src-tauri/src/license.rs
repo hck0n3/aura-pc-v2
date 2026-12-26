@@ -147,17 +147,19 @@ pub fn sync_identity(db: &Db) -> Option<(String, String)> {
 }
 
 /// The phone's pairing, in the settings device sync reads.
-fn save_pairing(db: &Db, pairing: &Pairing) {
+fn pairing_settings(pairing: &Pairing) -> Vec<(String, String)> {
+    let mut out = Vec::new();
     let (code, server) = match pairing {
-        Pairing::None => return,
+        Pairing::None => return out,
         Pairing::Code { code, server } => (code.as_str(), server),
         Pairing::License { server } => {
-            db.set_setting("device_sync_auto", "true");
+            out.push(("device_sync_auto".to_owned(), "true".to_owned()));
             ("", server)
         }
     };
-    db.set_setting("device_sync_code", code);
-    db.set_setting("device_sync_server", server);
+    out.push(("device_sync_code".to_owned(), code.to_owned()));
+    out.push(("device_sync_server".to_owned(), server.clone()));
+    out
 }
 
 impl License {
@@ -396,17 +398,19 @@ impl License {
         self.import(&shown, session).await;
     }
 
-    /// Apply what the phone sent, in the order a TV does: pairing, license, Google session.
+    /// The key and email of the computer's license, for [`sync_identity`].
+    pub fn sync_identity(&self) -> Option<(String, String)> {
+        sync_identity(&self.db)
+    }
+
+    /// Apply what the phone sent: license, Google session, and then the pairing, which belongs to the
+    /// library of the account that came with it.
     async fn import(&self, code: &str, session: Session) {
         let from = Some(session.from.as_str());
         let _ =
             self.app.emit("license-link", LinkEvent { from, ..LinkEvent::step(code, "received") });
         // The license is the computer's, but a guest never gets the phone's pairing or account.
         let guest = crate::guest::active();
-        if !guest && session.pairing != Pairing::None {
-            save_pairing(&self.db, &session.pairing);
-            let _ = self.app.emit("device-sync-refresh", ());
-        }
         let mut license = None;
         if !session.license_key.is_empty() {
             let status = self.activate(&session.license_key, &session.license_email).await;
@@ -418,14 +422,18 @@ impl License {
             license = Some(status);
         }
         let mut signed_in = None;
-        if !guest && !session.cookie.is_empty() {
-            if let Some(state) = self.app.try_state::<Arc<AppState>>().map(|s| s.inner().clone()) {
+        let state = self.app.try_state::<Arc<AppState>>().map(|s| s.inner().clone());
+        if let Some(state) = state.filter(|_| !guest) {
+            state.hold_pairing(pairing_settings(&session.pairing));
+            if !session.cookie.is_empty() {
                 let result = state.sign_in(session.cookie, None).await;
                 if let Err(e) = &result {
                     tracing::warn!(error = %e, "license: the phone's session did not sign in");
                 }
                 signed_in = Some(result.is_ok());
             }
+            state.settle_pairing(signed_in != Some(false));
+            let _ = self.app.emit("device-sync-refresh", ());
         }
         let done = LinkEvent { from, license, signed_in, ..LinkEvent::step(code, "done") };
         let _ = self.app.emit("license-link", done);
@@ -618,6 +626,11 @@ mod tests {
     fn the_phone_pairing_lands_where_sync_reads_it() {
         let db = db();
         let get = |k: &str| db.get_setting(k);
+        let save_pairing = |db: &Db, pairing: &Pairing| {
+            for (key, value) in pairing_settings(pairing) {
+                db.set_setting(&key, &value);
+            }
+        };
         save_pairing(&db, &Pairing::None);
         assert_eq!(get("device_sync_code"), None);
         save_pairing(&db, &Pairing::Code { code: "ABC".into(), server: "wss://x".into() });

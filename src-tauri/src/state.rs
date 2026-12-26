@@ -35,6 +35,7 @@ use crate::account_push::{is_video_id, AccountPush};
 use crate::db::{now_secs, Db, StoredAccount};
 use crate::media::MediaHandle;
 use crate::orchestrator::{Orchestrator, PlaybackData, PlaybackPing, ResolveError};
+use crate::profiles::Place;
 use crate::request::targets;
 use crate::smart_queue::SmartQueue;
 use crate::watchtime::{Target, Watch};
@@ -111,7 +112,7 @@ pub struct AppState {
     /// credential is set (session key via the titlebar button, user token via Scrobbling settings).
     pub lastfm: crate::lastfm::LastfmHandle,
     /// Nothing starts playing without it (license.rs), whichever surface asked.
-    license: Arc<crate::license::License>,
+    pub license: Arc<crate::license::License>,
     /// Chooses what plays once the listener's own choice runs out.
     pub smart: Arc<SmartQueue>,
     /// The user's own music, as the page browses it.
@@ -224,6 +225,10 @@ pub struct AppState {
     pub sleep: crate::sleep::SleepTimer,
     /// What to skip in the video playing. See [`crate::sponsorblock`].
     pub sponsorblock: crate::sponsorblock::SponsorBlock,
+    /// The account that just signed in and has a library of its own, until the app opens it.
+    moving: std::sync::Mutex<Option<crate::profiles::Move>>,
+    /// The device sync settings a phone sent, waiting to know whose library they are for.
+    pairing: std::sync::Mutex<Vec<(String, String)>>,
 }
 
 /// Repeat mode for the queue. Serialized lowercase for the UI + `queue_json`.
@@ -271,6 +276,8 @@ struct SelectedIdentity {
 pub enum SignInOutcome {
     Complete,
     SelectionRequired,
+    /// The account's library is another one: the app is about to start again in it (profiles.rs).
+    Elsewhere,
 }
 
 impl SelectedIdentity {
@@ -328,6 +335,21 @@ impl SelectedIdentity {
             is_selected: false,
         })
     }
+}
+
+fn profile_names(cookie: &str, active: &AccountInfo) -> Vec<String> {
+    let account = serde_json::json!({
+        "email": active.email, "handle": active.handle, "channelId": active.channel_id,
+        "name": active.name,
+    });
+    crate::profiles::names(cookie, &account, active.data_sync_id.as_deref())
+}
+
+fn channel_names(channel: &AccountIdentity) -> Vec<String> {
+    let account = serde_json::json!({
+        "email": channel.email, "handle": channel.handle, "channelId": channel.channel_id,
+    });
+    crate::profiles::names("", &account, Some(&channel.data_sync_id))
 }
 
 fn selected_identity_from_db(db: &Db) -> Option<SelectedIdentity> {
@@ -688,6 +710,8 @@ impl AppState {
         smart: Arc<SmartQueue>,
     ) -> Self {
         AppState {
+            moving: std::sync::Mutex::new(None),
+            pairing: std::sync::Mutex::new(Vec::new()),
             sponsorblock: crate::sponsorblock::SponsorBlock::new(
                 db.get_setting("sponsorblock").as_deref() != Some("false"),
             ),
@@ -884,6 +908,49 @@ impl AppState {
             }
         };
         self.it.set_visitor_data(previous_visitor_data);
+
+        // Another person's account never opens on this one's library (profiles.rs). The account as
+        // Google answers for it first; its channels only when that says nothing.
+        let mut names = profile_names(&cookie, &active);
+        let mut place = crate::profiles::place(&self.app, &names)?;
+        if place == Place::Nowhere {
+            let channels: Vec<String> = identities.iter().flat_map(channel_names).collect();
+            place = crate::profiles::place(&self.app, &channels)?;
+            if place != Place::Nowhere {
+                names.extend(channels);
+                place = crate::profiles::place(&self.app, &names)?;
+            }
+        }
+        if place != Place::Here {
+            // With several channels, which one is asked once the app is there.
+            let selected = (identities.len() <= 1)
+                .then(|| SelectedIdentity::from_account_info(active, false))
+                .flatten()
+                .map(|mut selected| {
+                    if let Some(only) = identities.first() {
+                        if selected.data_sync_id.as_deref() == Some(only.data_sync_id.as_str()) {
+                            selected.page_id = only.page_id.clone();
+                        }
+                    }
+                    selected
+                });
+            self.restore_session_cookie_setting(previous_cookie.as_deref());
+            self.restore_auth_transport(previous_cookie, previous_data_sync_id);
+            let account = StoredAccount {
+                id: crate::db::account_key(&cookie).ok_or("Sign-in didn't complete.")?,
+                session_cookie: cookie,
+                data_sync_id: selected.as_ref().and_then(|s| s.data_sync_id.clone()),
+                account_json: selected.as_ref().map(|s| s.account_json(true).to_string()),
+                selected_identity_json: selected
+                    .map(|s| serde_json::to_string(&s))
+                    .transpose()
+                    .map_err(|e| e.to_string())?,
+                visitor_data: active_visitor_data,
+                added_at: now_secs(),
+            };
+            self.move_to(account, names);
+            return Ok(SignInOutcome::Elsewhere);
+        }
 
         let chosen = persisted_id
             .as_deref()
@@ -1189,6 +1256,12 @@ impl AppState {
         let previous_cookie = self.it.cookie();
         let previous_data_sync_id = self.it.data_sync_id();
         let previous_visitor = self.it.visitor_data();
+        let names = crate::profiles::names_of(&account);
+        let elsewhere = crate::profiles::place(&self.app, &names)? != Place::Here;
+        if elsewhere && account.selected_identity_json.is_none() {
+            self.move_to(account, names);
+            return Ok(self.account_snapshot());
+        }
 
         self.it.set_cookie(Some(account.session_cookie.clone()));
         self.it.set_data_sync_id(account.data_sync_id.clone());
@@ -1231,6 +1304,19 @@ impl AppState {
             }
         };
 
+        if elsewhere {
+            let account = StoredAccount {
+                session_cookie: self.it.cookie().unwrap_or(account.session_cookie),
+                visitor_data: refreshed_visitor.or(account.visitor_data),
+                ..account
+            };
+            self.restore_session_cookie_setting(previous_cookie.as_deref());
+            self.restore_auth_transport(previous_cookie, previous_data_sync_id);
+            self.it.set_visitor_data(previous_visitor);
+            self.move_to(account, names);
+            return Ok(self.account_snapshot());
+        }
+
         self.db.restore_account(&account).map_err(|e| format!("Couldn't switch accounts: {e}"))?;
         // After the switch held, so a rolled-back one keeps the previous channel's page id.
         self.it.set_page_id(persisted_page_id(&self.db));
@@ -1243,6 +1329,43 @@ impl AppState {
         let snapshot = self.account_snapshot();
         let _ = self.app.emit("auth-changed", &snapshot);
         Ok(snapshot)
+    }
+
+    /// Hand a signed-in account over to its own profile. The page answers with its localStorage
+    /// (`profiles::open_account_profile`), and the app starts again there.
+    fn move_to(&self, account: StoredAccount, names: Vec<String>) {
+        let settings = std::mem::take(&mut *self.pairing.lock().unwrap());
+        *self.moving.lock().unwrap() = Some(crate::profiles::Move { account, names, settings });
+        let _ = self.app.emit("account-elsewhere", ());
+    }
+
+    /// What device sync tells this account by, in the room of a license ([`crate::devicesync`]).
+    pub fn sync_account(&self) -> Option<String> {
+        let selected = selected_identity_from_db(&self.db).filter(|_| self.it.is_logged_in())?;
+        [selected.handle, selected.email, selected.name]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.is_empty())
+    }
+
+    /// The phone's pairing belongs to the library of the account that comes with it: held here while
+    /// that account signs in, which takes it along if its library is another one ([`Self::move_to`]).
+    pub fn hold_pairing(&self, settings: Vec<(String, String)>) {
+        *self.pairing.lock().unwrap() = settings;
+    }
+
+    /// The account is in. What was held is for this library, unless it did not get in: then whose
+    /// it is can't be told.
+    pub fn settle_pairing(&self, signed_in: bool) {
+        for (key, value) in std::mem::take(&mut *self.pairing.lock().unwrap()) {
+            if signed_in {
+                self.db.set_setting(&key, &value);
+            }
+        }
+    }
+
+    pub fn take_move(&self) -> Option<crate::profiles::Move> {
+        self.moving.lock().unwrap().take()
     }
 
     /// Remove a saved Google account from the menu. Removing the active one signs out too.

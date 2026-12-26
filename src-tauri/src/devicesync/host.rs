@@ -198,7 +198,8 @@ impl Host for AppHost {
             library: on(&self.0, LIBRARY),
             name: name.chars().take(40).collect(),
             device_id: text(DEVICE_ID),
-            licence: if guest { None } else { crate::license::sync_identity(db) },
+            licence: if guest { None } else { self.0.license.sync_identity() },
+            account: if guest { None } else { self.0.sync_account() },
         }
     }
 

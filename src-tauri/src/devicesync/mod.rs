@@ -101,6 +101,8 @@ pub struct Config {
     pub device_id: String,
     /// The licence's key and purchase email.
     pub licence: Option<(String, String)>,
+    /// The Google account signed in here. A licence can be shared by a family; a library can't.
+    pub account: Option<String>,
 }
 
 impl Config {
@@ -110,7 +112,8 @@ impl Config {
             return Some((code::group_id(&c), "code"));
         }
         let (key, email) = self.licence.as_ref().filter(|_| self.auto)?;
-        Some((code::auto_group_id(key, email)?, "license"))
+        let account = self.account.as_deref()?;
+        Some((code::auto_group_id(key, email, account)?, "license"))
     }
 
     fn url(&self) -> Option<(String, &'static str)> {
@@ -317,6 +320,8 @@ pub fn spawn(state: std::sync::Arc<crate::state::AppState>) {
     // The license (license.rs) says so when a phone paired this computer or the key changed.
     use tauri::Listener;
     app.listen_any("device-sync-refresh", |_| refresh());
+    // The room of a license is also the account's.
+    app.listen_any("auth-changed", |_| refresh());
 }
 
 fn spawn_library(

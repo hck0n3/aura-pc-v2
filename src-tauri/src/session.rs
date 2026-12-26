@@ -79,6 +79,8 @@ pub fn open_login(app: AppHandle, state: Arc<AppState>, add_account: bool) {
                             Ok(SignInOutcome::Complete) => {
                                 let _ = app.emit("login-done", ());
                             }
+                            // The app starts again in that account's profile (profiles.rs).
+                            Ok(SignInOutcome::Elsewhere) => {}
                             // The authenticated cookie is saved, but the account remains
                             // deliberately unfinished until the main-window picker selects a
                             // server-issued delegated identity.
@@ -311,6 +313,21 @@ fn clear_google_webview_cookies(app: &AppHandle) -> Result<(), String> {
     }
     tracing::info!(cleared, "cleared the webview's Google session for add-account sign-in");
     Ok(())
+}
+
+/// Sign the webview out of Google when what it holds is the session of `account` (a saved row's id),
+/// which was just removed: the next sign-in would go straight back into it without asking.
+pub async fn forget_google(app: &AppHandle, account: &str) {
+    let held = read_login_cookies(app, "main").await;
+    if crate::db::account_key(&held).as_deref() != Some(account) {
+        return;
+    }
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Err(e) = clear_google_webview_cookies(&app2) {
+            tracing::warn!(error = %e, "could not sign the webview out of Google");
+        }
+    });
 }
 
 /// Merge the youtube-domain cookies into a `Cookie` header string. Reads the platform cookie store
