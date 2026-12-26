@@ -2050,6 +2050,8 @@ export interface LicenseSnapshot {
 	demoDaysLeft: number;
 	/** Last four characters of the key this computer holds. The key itself never leaves Rust. */
 	keyHint: string | null;
+	/** A master key: works on any number of devices, and pairs them only by a typed code. */
+	master: boolean;
 }
 /** What the server said about an activation. */
 export type LicenseStatus =
