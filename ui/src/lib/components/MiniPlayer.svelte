@@ -450,7 +450,7 @@
 								<CoverFallback />
 							</div>
 						{/if}
-						<span class="truncate text-xs">{item.title}</span>
+						<span class="min-w-0 text-left text-xs [overflow-wrap:anywhere]">{item.title}</span>
 					</button>
 				{:else}
 					<p class="px-1.5 py-0.5 text-xs text-muted-foreground">{t('player.empty_queue')}</p>
