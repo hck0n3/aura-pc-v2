@@ -290,7 +290,7 @@ pub fn on_disk(db: &Db, video_id: &str) -> bool {
 // --- the same thing or not ---------------------------------------------------------------------------
 
 /// A title without what every store writes its own way. Live versions and remixes keep their mark.
-fn title_key(title: &str, artist: &str) -> String {
+pub(crate) fn title_key(title: &str, artist: &str) -> String {
     let key = version_of(title, Some(artist));
     let key = key.split('|').next().unwrap_or_default().trim();
     if key.is_empty() {
@@ -321,7 +321,7 @@ fn same_track(t: &LocalTrack, s: &SongItem) -> bool {
 
 /// Whether `names` credits `artist`. The whole line counts too: a duo is one name in a file's tag
 /// and two on the web.
-fn credits(artist: &str, line: &str, runs: &[ArtistRun]) -> bool {
+pub(crate) fn credits(artist: &str, line: &str, runs: &[ArtistRun]) -> bool {
     // "The Jackson 5" in one place is "Jackson 5" in the other.
     let name = |raw: &str| {
         let name = normalize_artist(raw);
@@ -887,6 +887,30 @@ pub async fn song_of(
     let Ok(song) = Finder::new(state)?.song(track).await else { return Ok(None) };
     state.db.put_twins(&[(track.path.clone(), song.clone())]);
     Ok(song)
+}
+
+/// YouTube Music's own song of these names and this length, for one that is not a file.
+pub(crate) async fn find_song(
+    state: &Arc<AppState>,
+    title: &str,
+    artist: &str,
+    secs: u32,
+) -> Option<SongItem> {
+    let track = LocalTrack {
+        path: String::new(),
+        title: title.to_owned(),
+        artist: artist.to_owned(),
+        album: String::new(),
+        album_key: String::new(),
+        album_artist: None,
+        track_no: 0,
+        disc_no: 0,
+        duration_secs: secs.into(),
+        cover: None,
+        mtime: 0,
+        facts: Default::default(),
+    };
+    Finder::new(state).ok()?.song(&track).await.ok()?
 }
 
 /// Get to know the whole collection a little at a time, so that it is complete before it is opened.

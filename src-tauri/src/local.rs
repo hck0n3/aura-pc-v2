@@ -686,10 +686,10 @@ fn embedded_cover(key: &str, tag: Option<&lofty::tag::Tag>, covers_dir: &Path) -
         Some(lofty::picture::MimeType::Png) => "png",
         _ => "jpg",
     };
-    let small = crate::covers::shrunk(pic.data());
+    let small = crate::small_covers::shrunk(pic.data());
     let (ext, data) = small.as_deref().map_or((ext, pic.data()), |s| ("jpg", s));
     let out = covers_dir.join(format!("{key}.{ext}"));
-    crate::covers::write(&out, data).map(|_| out.to_string_lossy().to_string())
+    crate::small_covers::write(&out, data).map(|_| out.to_string_lossy().to_string())
 }
 
 // --- shaping into the app's models ----------------------------------------------------------

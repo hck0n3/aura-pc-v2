@@ -57,6 +57,7 @@
 		recentItems
 	} from '$lib/personal';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { hiddenArtist, seen } from '$lib/hidden.svelte';
 	import { keptUntil } from '$lib/pagekeep';
 	import { podcasts, watchPodcasts } from '$lib/podcasts.svelte';
 	import { forYou, loadForYou, noteFeed } from '$lib/foryou.svelte';
@@ -90,7 +91,7 @@
 	// Same snapshot problem as the Shortcuts tiles: the stored card is what it looked like when it
 	// was last played from, so the live library row wins where there is one (#67).
 	const recent = $derived(
-		recentItems(personal, 100)
+		seen(recentItems(personal, 100))
 			.filter((r) => !pinned.has(r.id))
 			.slice(0, 9)
 			.map((r) => freshen(r, library.items))
@@ -126,7 +127,12 @@
 	// the rest when signed in, which also dropped every known shelf whose title the table lacks (a
 	// language added since the capture, or YouTube renaming one) while Edit home said it was on (#741).
 	const homeKinds = new Set<string>(HOME_KINDS);
-	const feed = $derived(home?.sections.filter((s) => !isForgotten(s)) ?? []);
+	const feed = $derived(
+		(home?.sections ?? [])
+			.filter((s) => !isForgotten(s))
+			.map((s) => ({ ...s, items: seen(s.items) }))
+			.filter((s) => s.items.length)
+	);
 
 	// --- the arrangement the user set in Edit home (personal.ts) --------------------------------
 	// The sections the app builds itself get reserved keys (a YouTube shelf title can't start with
@@ -423,7 +429,9 @@
 	async function cater(page: HomePage, params: string | null) {
 		if (params) return; // a mood-filtered feed is the chip's, not the user's
 		if (!page.sections.some((s) => s.kind === 'community')) return;
-		const artists = (await api.topArtists(3).catch(() => [])).map((a) => a.name);
+		const artists = (await api.topArtists(3).catch(() => []))
+			.filter((a) => !hiddenArtist(a.id, a.name))
+			.map((a) => a.name);
 		if (!artists.length) return;
 		const key = `community:${artists.join('|')}`;
 		let items = getCached<BrowseItem[]>(key);
@@ -450,12 +458,19 @@
 
 	onMount(() => load(null));
 	onMount(watchPodcasts);
-	onMount(loadForYou);
 	onMount(() => loadSmartHome(hidden));
 	// Hidden or no longer hidden from any menu: the shelves are read again without it.
 	onMount(() => {
-		const off = api.onHiddenChanged(() => loadSmartHome(hidden));
-		return () => off.then((stop) => stop());
+		let stopForYou = loadForYou();
+		const off = api.onHiddenChanged(() => {
+			loadSmartHome(hidden);
+			stopForYou();
+			stopForYou = loadForYou();
+		});
+		return () => {
+			stopForYou();
+			off.then((stop) => stop());
+		};
 	});
 	$effect(() => {
 		if (forYou.quick.length && !hidden.has(PICKS)) untrack(noteShown);

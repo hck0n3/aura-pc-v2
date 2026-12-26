@@ -23,6 +23,7 @@
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { getCached, putCached, LIBRARY_SONGS_KEY } from '$lib/pagecache';
+	import { seen } from '$lib/hidden.svelte';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
 	import {
@@ -53,7 +54,8 @@
 
 	// `$state.raw`, same reason as the playlist page: a deep proxy puts every read of every row
 	// through a trap, and this list is as long as someone's library.
-	let songs = $state.raw<SongItem[]>([]);
+	let loaded = $state.raw<SongItem[]>([]);
+	const songs = $derived(seen(loaded));
 	let token = $state<string | undefined>(undefined);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
@@ -116,7 +118,7 @@
 	onMount(() => {
 		const cached = getCached<Cached>(KEY);
 		if (cached) {
-			songs = cached.items;
+			loaded = cached.items;
 			token = cached.continuation;
 			loading = false;
 			return;
@@ -125,7 +127,7 @@
 	});
 
 	function cache() {
-		putCached(KEY, { items: songs, continuation: token } satisfies Cached);
+		putCached(KEY, { items: loaded, continuation: token } satisfies Cached);
 	}
 
 	async function load() {
@@ -134,7 +136,7 @@
 		moreError = false;
 		try {
 			const page = await api.getPlaylist(BROWSE_ID);
-			songs = page.items;
+			loaded = page.items;
 			token = page.continuation;
 			cache();
 		} catch (e) {
@@ -160,7 +162,7 @@
 		try {
 			const more = await api.getPlaylistMore(t!);
 			if (token !== t) return; // reloaded under us
-			songs = [...songs, ...more.items];
+			loaded = [...loaded, ...more.items];
 			// An empty page would leave the sentinel in view with nothing left to show: that's the end.
 			token = more.items.length ? more.continuation : undefined;
 			cache();
@@ -182,9 +184,9 @@
 		walking = true;
 		(async () => {
 			while (token && !moreError) {
-				const before = songs.length;
+				const before = loaded.length;
 				await loadMore();
-				if (songs.length === before) break; // no progress, and nothing left to try
+				if (loaded.length === before) break; // no progress, and nothing left to try
 			}
 			walking = false;
 		})();
@@ -219,7 +221,7 @@
 	// back to the tab paints from there, and a row that is gone from YouTube must not reappear.
 	async function remove(song: SongItem) {
 		if (!(await removeSongFromLibrary(song))) return;
-		songs = songs.filter((s) => s !== song);
+		loaded = loaded.filter((s) => s !== song);
 		cache();
 	}
 

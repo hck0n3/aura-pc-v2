@@ -78,7 +78,9 @@ fn sql_value(v: &serde_json::Value) -> rusqlite::types::Value {
 }
 
 /// Add a copy's playlists: each one's number in the copy, to its number here and whether it is new.
-/// The one it was copied from, or an earlier restore of it, only gets the songs it lacks.
+/// The one it was copied from, or an earlier restore of it, only gets the songs it lacks. A copy
+/// from a phone also says what a playlist is called on the user's other devices, and that name tells
+/// which one here it is.
 fn merge_playlists(
     tx: &Connection,
     data: &crate::backup::Data,
@@ -96,10 +98,14 @@ fn merge_playlists(
         else {
             continue;
         };
+        let (sync, browse) = (get("sync_id").as_str(), get("browse_id").as_str());
         let here: Option<i64> = tx
             .query_row(
-                "SELECT id FROM local_playlists WHERE title = ?1 AND created_at = ?2",
-                rusqlite::params![title, created],
+                "SELECT p.id FROM local_playlists p
+                 LEFT JOIN devsync_playlists s ON s.local_id = p.id
+                 WHERE s.sync_id = ?3 OR s.browse_id = ?4 OR (p.title = ?1 AND p.created_at = ?2)
+                 ORDER BY s.sync_id IS ?3 DESC, s.browse_id IS ?4 DESC LIMIT 1",
+                rusqlite::params![title, created, sync, browse],
                 |r| r.get(0),
             )
             .optional()?;
@@ -119,6 +125,15 @@ fn merge_playlists(
                 tx.last_insert_rowid()
             }
         };
+        if here.is_none() && (sync.is_some() || browse.is_some()) {
+            let name = sync.map_or_else(crate::devicesync::new_playlist_id, str::to_owned);
+            // The name may be left over from a playlist that was deleted here.
+            tx.execute(
+                "INSERT OR REPLACE INTO devsync_playlists(local_id, sync_id, browse_id)
+                 VALUES(?1, ?2, ?3)",
+                rusqlite::params![id, name, browse],
+            )?;
+        }
         out.insert(old, (id, here.is_none()));
     }
     let mut rows: Vec<_> = tracks.rows.iter().collect();
@@ -140,6 +155,29 @@ fn merge_playlists(
         add.execute(rusqlite::params![id, video, song, get("added_at").as_i64().unwrap_or(0)])?;
     }
     Ok(out)
+}
+
+/// A copy's memory that is one text, joined to the one that is already here.
+fn join_memory(
+    tx: &Connection,
+    from: &crate::backup::Rows,
+    row: &[serde_json::Value],
+) -> rusqlite::Result<()> {
+    let [Some(name), Some(key), Some(theirs)] =
+        ["name", "key", "value"].map(|c| from.get(row, c).as_str())
+    else {
+        return Ok(());
+    };
+    let mine: String = tx.query_row(
+        "SELECT value FROM reco_store WHERE name = ?1 AND key = ?2",
+        [name, key],
+        |r| r.get(0),
+    )?;
+    if let Some(all) = crate::backup::join_memory(name, key, &mine, theirs) {
+        let sql = "UPDATE reco_store SET value = ?3 WHERE name = ?1 AND key = ?2";
+        tx.execute(sql, [name, key, &all])?;
+    }
+    Ok(())
 }
 
 /// A table's columns, empty when it doesn't exist.
@@ -2154,7 +2192,11 @@ impl Db {
             }
             let mut stmt = tx.prepare(&sql)?;
             for row in &from.rows {
-                stmt.execute(rusqlite::params_from_iter(at.iter().map(|&i| sql_value(&row[i]))))?;
+                let added = stmt
+                    .execute(rusqlite::params_from_iter(at.iter().map(|&i| sql_value(&row[i]))))?;
+                if added == 0 && *table == "reco_store" {
+                    join_memory(&tx, from, row)?;
+                }
             }
         }
         for (key, theirs) in &data.settings {

@@ -15,6 +15,8 @@
 //!    (`timedLyricsData`), else the plain text with YouTube's attribution.
 //! 6. **Netease / QQ / Kugou**: synced LRC, plus translations from Netease. Search hits are matched
 //!    on length (`best_by_duration`); these catalogues rank remixes next to originals.
+//! 7. **Better Lyrics / PaxSenix**: the backups Aura for Android also has, asked last. Better Lyrics
+//!    only answers from its cache; PaxSenix refuses some networks.
 //!
 //! Synced beats plain: the first synced answer down the list wins, and only when none is synced
 //! does the first plain one. Each provider returns its own best (synced if it has it), so the
@@ -40,7 +42,7 @@ const MISS_TTL_SECS: i64 = 24 * 3600;
 
 /// How far apart `fetch` starts the providers. A first answer takes ~0.4-0.7s (timed 2026-10-16),
 /// so a hit at the top of the list usually sends one or two requests below it, and a miss
-/// everywhere costs about the slowest provider plus 7 × this instead of all of them added up.
+/// everywhere costs about the slowest provider plus 9 × this instead of all of them added up.
 const STAGGER: Duration = Duration::from_millis(300);
 
 /// The most one provider may take in `fetch`, all of its requests together. Reading in order means
@@ -51,8 +53,18 @@ const LRCLIB_ROOT: &str = "https://lrclib.net/api";
 
 /// Every provider, in the order a fresh install asks them. The user's order lives in the
 /// `lyrics_providers` setting; this is the default and the list of what exists.
-pub const PROVIDERS: [&str; 8] =
-    ["unison", "lyricsplus", "lrcred", "lrclib", "youtube", "netease", "qq", "kugou"];
+pub const PROVIDERS: [&str; 10] = [
+    "unison",
+    "lyricsplus",
+    "lrcred",
+    "lrclib",
+    "youtube",
+    "netease",
+    "qq",
+    "kugou",
+    "betterlyrics",
+    "paxsenix",
+];
 
 /// The attribution a provider's lyrics carry (`Lyrics::source`), also its name in Settings.
 pub fn provider_name(id: &str) -> &'static str {
@@ -66,6 +78,8 @@ pub fn provider_name(id: &str) -> &'static str {
         "netease" => "Netease Cloud Music",
         "qq" => "QQ Music",
         "kugou" => "Kugou",
+        "betterlyrics" => "Better Lyrics",
+        "paxsenix" => "PaxSenix",
         _ => "",
     }
 }
@@ -344,6 +358,8 @@ async fn ask(
         "netease" => netease_get(req).await.map_err(e),
         "qq" => qqmusic_get(req).await.map_err(e),
         "kugou" => kugou_get(req).await.map_err(e),
+        "betterlyrics" => betterlyrics_get(req).await.map_err(e),
+        "paxsenix" => paxsenix_get(req).await.map_err(e),
         _ => Ok(None),
     }?;
     Ok(hit.map(|l| Lyrics { provider: id.to_owned(), ..unsync_flat(l) }))
@@ -844,6 +860,51 @@ fn from_parsed(source: &str, lines: Vec<LyricLine>) -> Option<Lyrics> {
     })
 }
 
+/// Lyrics from a copy of Aura for Android, which keeps them as text: LRC with or without word
+/// timing (and its marks for who sings), or plain.
+pub fn from_text(text: &str, source: &str) -> Option<Lyrics> {
+    let text = text.trim();
+    if text.is_empty() || text == "LYRICS_NOT_FOUND" {
+        return None;
+    }
+    let mut lines = parse_elrc(text);
+    if lines.is_empty() {
+        return plain_from_text(Some(text), source);
+    }
+    for line in &mut lines {
+        let Some(rest) = line.text.strip_prefix("{agent:") else { continue };
+        let Some((agent, rest)) = rest.split_once('}') else { continue };
+        let (agent, rest) = (agent.to_owned(), rest.trim_start().to_owned());
+        if let Some(words) = &mut line.words {
+            // The mark stands before the first word, where it read as one.
+            words[0].text = words[0].text.replace(&format!("{{agent:{agent}}}"), "");
+            words.retain(|w| !w.text.trim().is_empty());
+        }
+        line.agent = Some(agent);
+        line.text = rest;
+    }
+    from_parsed(source, lines)
+}
+
+/// [`from_text`] the other way, with the song's own nudge worked into the times.
+pub fn to_text(l: &Lyrics) -> String {
+    let stamp = |ms: u64| {
+        let cs = ms.saturating_add_signed(l.offset_ms) / 10;
+        format!("{:02}:{:02}.{:02}", cs / 6000, cs / 100 % 60, cs % 100)
+    };
+    let line = |line: &LyricLine| match (line.time_ms, &line.words) {
+        (Some(at), Some(words)) if !words.is_empty() => {
+            let agent = line.agent.as_ref().map(|a| format!("{{agent:{a}}}")).unwrap_or_default();
+            let words: String =
+                words.iter().map(|w| format!("<{}>{}", stamp(w.start_ms), w.text)).collect();
+            format!("[{}]{agent}{words}", stamp(at))
+        }
+        (Some(at), _) => format!("[{}]{}", stamp(at), line.text),
+        (None, _) => line.text.clone(),
+    };
+    l.lines.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
 // --- LRC parsing ----------------------------------------------------------------------------
 
 /// Parse LRC text (`[mm:ss.xx] line`) into sorted lines. Handles multiple timestamps per line
@@ -1297,6 +1358,88 @@ async fn kugou_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error
         }
     }
     Ok(None)
+}
+
+/// Better Lyrics' API: Apple's TTML, word-timed. It only hands out what its cache holds and 401s the
+/// rest, which is a miss here. The cache key is title, artist, album and length, so with no length
+/// it never hits, and a song may be filed with its album or without one.
+async fn betterlyrics_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error> {
+    let Some(d) = req.duration.filter(|d| *d > 0.0) else {
+        return Ok(None);
+    };
+    let base = [
+        ("s", req.title.clone()),
+        ("a", req.artists.clone()),
+        ("d", format!("{}", d.round() as i64)),
+    ];
+    let with_album = req.album.iter().map(|al| Some(("al", al.clone())));
+    for album in with_album.chain([None]) {
+        let q: Vec<_> = base.iter().cloned().chain(album).collect();
+        let resp = crate::http::client()
+            .get("https://lyrics-api.boidu.dev/getLyrics")
+            .query(&q)
+            .header("User-Agent", LRCLIB_UA)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await?;
+        if matches!(resp.status().as_u16(), 401 | 404) {
+            continue;
+        }
+        let answer: serde_json::Value = resp.error_for_status()?.json().await?;
+        let ttml = answer.get("ttml").and_then(|v| v.as_str()).unwrap_or_default();
+        return Ok(from_parsed("Better Lyrics", parse_lrc_or_ttml(ttml)));
+    }
+    Ok(None)
+}
+
+const PAXSENIX_ROOT: &str = "https://lyrics.paxsenix.org/apple-music";
+
+/// PaxSenix: Apple Music's catalogue by name, then the lyric by Apple's id.
+async fn paxsenix_get(req: &LyricsRequest) -> Result<Option<Lyrics>, reqwest::Error> {
+    let ask = |path: &str, q: (&str, &str)| {
+        get_json(
+            crate::http::client()
+                .get(format!("{PAXSENIX_ROOT}/{path}"))
+                .query(&[q])
+                .header("User-Agent", LRCLIB_UA),
+        )
+    };
+    let title = search_title(&req.title);
+    let title = if title.is_empty() { &req.title } else { &title };
+    let found = ask("search", ("q", &format!("{title} {}", req.artists))).await?;
+    let Some(id) = paxsenix_match(&found, title, req.duration) else {
+        return Ok(None);
+    };
+    Ok(paxsenix_to_lyrics(&ask("lyrics", ("id", &id)).await?))
+}
+
+/// The hit closest in length among those that share our title: the search strays to other songs.
+fn paxsenix_match(found: &serde_json::Value, title: &str, ours: Option<f64>) -> Option<String> {
+    let key = |s: &str| -> String {
+        s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    };
+    let ours_key = key(title);
+    let hits: Vec<_> = found
+        .as_array()?
+        .iter()
+        .filter(|h| {
+            let name = ["trackName", "songName"].iter().find_map(|k| h.get(k)?.as_str());
+            let theirs = key(&search_title(name.unwrap_or_default()));
+            !theirs.is_empty() && (theirs.contains(&ours_key) || ours_key.contains(&theirs))
+        })
+        .collect();
+    // Milliseconds, like Apple's own.
+    let hit = best_by_duration(ours, &hits, |h| Some(h.get("duration")?.as_f64()? / 1000.0))?;
+    Some(hit.get("id")?.as_str()?.to_owned())
+}
+
+/// The best form it has of the lyric: Apple's TTML, then enhanced LRC, then plain text.
+fn paxsenix_to_lyrics(v: &serde_json::Value) -> Option<Lyrics> {
+    let field = |k: &str| v.get(k).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
+    ["ttmlContent", "elrc"]
+        .iter()
+        .find_map(|k| from_parsed("PaxSenix", parse_lrc_or_ttml(field(k)?)))
+        .or_else(|| plain_from_text(field("plain"), "PaxSenix"))
 }
 
 // --- TTML / AAML / eLRC Parsing & LRCMux ----------------------------------------------------
@@ -2049,12 +2192,12 @@ mod tests {
         // Unknown and repeated ids are dropped; the ones it doesn't name follow, switched on.
         assert_eq!(
             ids(provider_order(Some("lrclib, -unison,boidu,gone,lrclib"))),
-            "lrclib,-unison,lyricsplus,lrcred,youtube,netease,qq,kugou"
+            "lrclib,-unison,lyricsplus,lrcred,youtube,netease,qq,kugou,betterlyrics,paxsenix"
         );
         // Every source off stays every source off when a release adds one.
         assert_eq!(
             ids(provider_order(Some("-unison,-lyricsplus,-lrclib,-youtube,-netease,-qq,-kugou"))),
-            "-unison,-lyricsplus,-lrclib,-youtube,-netease,-qq,-kugou,-lrcred"
+            "-unison,-lyricsplus,-lrclib,-youtube,-netease,-qq,-kugou,-lrcred,-betterlyrics,-paxsenix"
         );
     }
 
@@ -2067,6 +2210,25 @@ mod tests {
         assert_eq!(order[0], ("lrclib", true));
         assert_eq!(order[1], ("unison", false));
         assert_eq!(order.len(), PROVIDERS.len());
+    }
+
+    #[test]
+    fn paxsenix_picks_our_song_and_its_best_form() {
+        let found = serde_json::json!([
+            {"id": "1", "trackName": "Perfect", "duration": 233000},
+            {"id": "2", "trackName": "Shape of You (Remix)", "duration": 231000},
+            {"id": "3", "songName": "Shape of You", "duration": 233700}
+        ]);
+        assert_eq!(paxsenix_match(&found, "Shape of You", Some(233.0)).as_deref(), Some("3"));
+        assert_eq!(paxsenix_match(&found, "Shape of You", Some(300.0)), None);
+        assert_eq!(paxsenix_match(&serde_json::json!({"error": "x"}), "a", None), None);
+
+        let ttml = r#"<tt><body><p begin="1.0" end="2.0"><span begin="1.0" end="2.0">Hi</span></p></body></tt>"#;
+        let l = paxsenix_to_lyrics(&serde_json::json!({"ttmlContent": ttml, "plain": "Hi"}));
+        assert!(word_timed(&l.unwrap()));
+        let l = paxsenix_to_lyrics(&serde_json::json!({"ttmlContent": "", "plain": "Hi"}));
+        assert!(!l.unwrap().synced);
+        assert!(paxsenix_to_lyrics(&serde_json::json!({"content": []})).is_none());
     }
 
     /// `agent` and `bg` came later than the lyrics cache: what is stored without them still reads,
@@ -2260,6 +2422,8 @@ mod tests {
             ("Netease Cloud Music", netease_get(&req).await),
             ("QQ Music", qqmusic_get(&req).await),
             ("Kugou", kugou_get(&req).await),
+            ("Better Lyrics", betterlyrics_get(&req).await),
+            ("PaxSenix", paxsenix_get(&req).await),
         ] {
             match hit {
                 Ok(Some(l)) => {

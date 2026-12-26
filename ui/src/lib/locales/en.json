@@ -809,6 +809,7 @@
 			"stream_clients_hint": "Turn a client off to skip it when resolving streams. Overridden by the {var} env var.",
 			"license": "Aura license",
 			"license_active": "Active. Key ending in {hint}.",
+			"license_master": "Aura Master active. It works on all your devices, with no limit.",
 			"license_demo": "Free trial: {days} days left.",
 			"license_demo_one": "Free trial: 1 day left.",
 			"license_manage": "Activate or change",
@@ -1166,7 +1167,7 @@
 			"save_hint": "Choose what to keep: your playlists, likes, history, lyrics, settings and more, in one file. Sign-ins and the license are never in it, and the playlists of your YouTube account already live there.",
 			"save_button": "Save copy",
 			"restore": "Restore a copy",
-			"restore_hint": "A whole copy replaces what is here. One with only some parts is added, and deletes nothing. What you have now is saved first, just in case.",
+			"restore_hint": "From Aura on PC or on Android. A whole PC copy replaces what is here. One from Android, or with only some parts, is added and deletes nothing. What you have now is saved first, just in case.",
 			"restore_button": "Choose copy",
 			"auto": "Automatic copy",
 			"auto_hint": "Saves a copy on its own while Aura is open and keeps the last five.",
@@ -1197,7 +1198,8 @@
 				"unreadable": "That file couldn’t be read.",
 				"write_failed": "The copy couldn’t be written there. Try another folder.",
 				"database": "Something went wrong. Nothing was changed.",
-				"nothing_chosen": "Choose at least one part."
+				"nothing_chosen": "Choose at least one part.",
+				"nothing_inside": "This Android copy holds nothing that can be added here."
 			},
 			"choose_title": "What do you want to save?",
 			"choose_desc": "Your sign-ins and the license are never saved.",
@@ -1214,13 +1216,14 @@
 			"some_of": "{count} of {total}",
 			"no_playlists": "You have no playlists saved on this computer.",
 			"show_playlists": "Choose playlists",
-			"whole_note": "Whole copy: restoring it replaces what you have.",
-			"part_note": "Restoring it adds to what you have and deletes nothing.",
+			"whole_note": "Whole copy: Aura for Android can restore it too. Restoring it replaces what is there.",
+			"part_note": "Only for Aura on PC. Restoring it adds to what you have and deletes nothing.",
 			"part_file": "Aura {date} (part)",
 			"saved_part": "Copy saved with what you chose",
 			"confirm_part_title": "Add this copy?",
 			"confirm_part_desc": "It is from {date} and holds: {parts}. It is added to what you have here and deletes nothing; if it holds settings, the copy’s are used. Aura restarts.",
-			"confirm_part": "Add and restart"
+			"confirm_part": "Add and restart",
+			"confirm_android_desc": "It is from Aura for Android, from {date}, and holds: {parts}. It is added to what you have here and deletes nothing. The equalizer and the music kept only on the phone do not come over. Aura restarts."
 		},
 		"devices": {
 			"status": "Connection",
@@ -1230,6 +1233,7 @@
 			"connected_code": "Linked with a code.",
 			"auto": "Link with my license",
 			"auto_hint": "Every device with your license joins on its own, with no code.",
+			"auto_master": "With Aura Master, devices do not join on their own: use a pairing code.",
 			"handoff": "Control and continue between devices",
 			"handoff_hint": "Shows what your other devices play so you can control it from here, and lets them control this computer.",
 			"library": "Same likes, playlists and history",
@@ -1249,6 +1253,7 @@
 			"code": "Pairing code",
 			"code_hint": "Scan it with Aura on another device, or type it there under Sync devices.",
 			"code_none": "Only needed to link devices that don't use your license.",
+			"code_none_master": "Create one to join your devices: with Aura Master a code is needed.",
 			"code_join": "Join with a code",
 			"code_join_hint": "Type the code another device shows.",
 			"code_create": "Create a code",
@@ -1519,7 +1524,9 @@
 			"youtube": "YouTube Music's own lyrics, where they're licensed.",
 			"netease": "Large Chinese catalogue. Adds Chinese translations under many songs.",
 			"qq": "Chinese catalogue, strong on Mandopop and Cantopop.",
-			"kugou": "Chinese catalogue, for the rarer tracks."
+			"kugou": "Chinese catalogue, for the rarer tracks.",
+			"betterlyrics": "Apple Music lyrics, word by word, for the songs Better Lyrics has saved.",
+			"paxsenix": "Apple Music lyrics through PaxSenix. A last resort: it refuses some connections."
 		}
 	},
 	"queue": {

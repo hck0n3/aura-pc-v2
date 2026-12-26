@@ -1602,6 +1602,8 @@ export interface BackupSummary {
 	likes: number;
 	/** What was picked for it; empty when it holds everything. */
 	parts: BackupPart[];
+	/** Made by Aura for Android: `parts` is what of it has a place here, and is added. */
+	android: boolean;
 }
 export const BACKUP_PARTS = [
 	'playlists',
@@ -1780,6 +1782,15 @@ export const onTrackOpening = (cb: (n: OpeningTrack | null) => void): Promise<Un
 	listen<OpeningTrack | null>('track-opening', (e) => cb(e.payload));
 export const onNowPlaying = (cb: (n: NowPlaying) => void): Promise<UnlistenFn> =>
 	listen<NowPlaying>('now-playing', (e) => cb(e.payload));
+/** A larger cover of a song turned up (Rust `covers.rs`). */
+export const onCoverFound = (
+	cb: (videoId: string, thumbnail: string) => void
+): Promise<UnlistenFn> =>
+	listen<{ videoId: string; thumbnail: string }>('cover-found', (e) =>
+		cb(e.payload.videoId, e.payload.thumbnail)
+	);
+/** The playing song's cover came out small: look for a larger one. */
+export const coverIsSmall = (videoId: string) => invoke<void>('cover_is_small', { videoId });
 /**
  * The backend asked YouTube what a track's rating really is and got a different answer than the
  * row we were handed (issue #93). Fires only on a change, at most once per track start.
@@ -2112,6 +2123,8 @@ export interface LicenseSnapshot {
 	demoDaysLeft: number;
 	/** Last four characters of the key this computer holds. The key itself never leaves Rust. */
 	keyHint: string | null;
+	/** A master key: works on any number of devices, and pairs them only by a typed code. */
+	master: boolean;
 }
 /** What the server said about an activation. */
 export type LicenseStatus =

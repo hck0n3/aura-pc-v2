@@ -39,7 +39,7 @@ use crate::request::targets;
 use crate::smart_queue::SmartQueue;
 use crate::watchtime::{Target, Watch};
 use endless::{Leaving, Need, SongRadio};
-use repeats::{once_each, Present, Same};
+use repeats::{once_each, without_hidden, Present, Same};
 
 /// Synthetic browseId for the On Repeat playlist. Not a YouTube id: `get_playlist` intercepts it
 /// and builds the page from local play counts, so it must never collide with a real browseId
@@ -1680,6 +1680,7 @@ impl AppState {
         if items.is_empty() {
             return;
         }
+        start = without_hidden(&mut items, start, &crate::taste::hidden_from_home(&self.db));
         let at = once_each(&mut items, start, Same::in_queue_of(source_id.as_deref()));
         start = start.map(|_| at);
         if crate::devicesync::remote_in_charge() {
@@ -2235,6 +2236,8 @@ impl AppState {
                 break; // an empty page is the end, token or not
             }
             let mut items = page.items;
+            let hidden = crate::taste::hidden_from_home(&self.db);
+            items.retain(|song| !hidden.leaves_out(song));
             // The rest of an added playlist belongs to the same block: same markers, same heading,
             // and its order left alone (shuffle is about the playlist that's playing).
             if let Fill::Queued(from) = &fill {
@@ -2553,6 +2556,7 @@ impl AppState {
         }
         if let Some(item) = self.current_item().await {
             self.emit_now_playing(&item, "gapless", false);
+            crate::covers::seek(self, &item, false);
             // Same as `start_current`: an autoplay-appended track carries no rating of its own.
             self.refresh_from_next(&item.video_id, gen);
         }
@@ -2839,7 +2843,7 @@ impl AppState {
                 "title": item.title,
                 "artists": item.artists,
                 "artistRuns": item.artist_runs,
-                "thumbnail": item.thumbnail,
+                "thumbnail": crate::covers::shown(&self.db, item),
             }),
         );
     }
@@ -2874,6 +2878,8 @@ impl AppState {
             }
             let Some(item) = self.current_item().await else { return false };
             self.emit_opening(&item);
+            // Asked at the press, so the large cover is there by the time the song sounds.
+            crate::covers::seek(self, &item, false);
             let resolved = self
                 .resolve(
                     &item.video_id,
@@ -3124,6 +3130,9 @@ impl AppState {
             }
         }
         self.emit_now_playing(&item, &data.stream_client, data.live);
+        if !data.live {
+            crate::covers::seek(self, &item, false);
+        }
         // The rating just emitted is whatever the row was parsed with, which for a search result
         // or a radio track is nothing at all (issue #93). Ask.
         self.refresh_from_next(&item.video_id, gen);
@@ -3387,6 +3396,7 @@ impl AppState {
             self.dj_handed(qi, &url, &req_for_dj, data.loudness_db);
             // Resolved now, minutes early, so the picture is there the moment the track starts.
             self.attach_video(&qi.video_id, qi.is_video, &url);
+            crate::covers::seek(self, qi, false);
         }
         tracing::debug!(index = next_idx, "gapless lookahead primed");
     }
@@ -3995,7 +4005,8 @@ impl AppState {
             "artistId": item.artist_id,
             // Per-artist links, so a collab in the player bar navigates like it does in a row.
             "artistRuns": item.artist_runs,
-            "thumbnail": item.thumbnail,
+            // A larger cover than the row's own, when one was found (covers.rs).
+            "thumbnail": crate::covers::shown(&self.db, item),
             "duration": item.duration,
             // The lyrics fetch needs it on a gapless advance, where the queue event that would
             // carry it lands after this one.
@@ -4224,15 +4235,28 @@ impl AppState {
         self.last_media_push.store(0, Ordering::Relaxed);
     }
 
+    /// A larger cover turned up for `video_id`: show it wherever the playing song is shown.
+    pub(crate) async fn cover_found(&self, video_id: &str) {
+        let Some(item) = self.current_item().await.filter(|i| i.video_id == video_id) else {
+            return;
+        };
+        let thumbnail = crate::covers::shown(&self.db, &item);
+        let _ = self.app.emit(
+            "cover-found",
+            serde_json::json!({ "videoId": video_id, "thumbnail": thumbnail }),
+        );
+        self.media_show(&item);
+    }
+
     /// The OS media widget's track (context/16).
     fn media_show(&self, item: &SongItem) {
         if let Some(m) = &self.media {
             // MPRIS/SMTC want a URL; a local track's artwork is a path, so hand it a file:// one.
             // Scheme, not leading slash: a Windows cover path is `C:\...`, and SMTC drops the whole
             // metadata update (cover included) when the thumbnail URI won't parse.
-            let cover = item.thumbnail.as_ref().map(|t| {
+            let cover = crate::covers::shown(&self.db, item).map(|t| {
                 if t.contains("://") {
-                    crate::media::cover_url(t)
+                    crate::media::cover_url(&t)
                 } else {
                     format!("file://{t}")
                 }
@@ -5031,6 +5055,9 @@ impl AppState {
             // up for a song nobody started).
             self.media_set_playing(false);
             self.emit_now_playing(&item, "restored", live);
+            if !live {
+                crate::covers::seek(self, &item, false);
+            }
             // The stored rating is as old as the database: a like made on another device since
             // has never been seen here (issue #93).
             self.refresh_from_next(&item.video_id, self.generation.load(Ordering::SeqCst));
@@ -5448,7 +5475,7 @@ impl AppState {
     /// Shared body of "Play next" / "Add to queue".
     async fn enqueue(
         self: &std::sync::Arc<Self>,
-        items: Vec<SongItem>,
+        mut items: Vec<SongItem>,
         next: bool,
         from: Option<String>,
         continuation: Option<String>,
@@ -5456,6 +5483,7 @@ impl AppState {
         if items.is_empty() {
             return;
         }
+        without_hidden(&mut items, None, &crate::taste::hidden_from_home(&self.db));
         self.insert_queued(items, next, from.clone()).await;
         if let Some(token) = continuation {
             // After `insert_queued`: an add to an empty queue starts playback, which bumps the
@@ -5625,18 +5653,15 @@ impl AppState {
     /// `lookahead_loaded`, the mpv gapless entry) is written correctly. Write a
     /// bulk version only if a real queue makes this visibly slow.
     pub async fn purge_blocked(self: &std::sync::Arc<Self>, bl: &BlockList) -> usize {
-        if bl.is_empty() {
-            return 0;
-        }
         let (upcoming, playing_blocked) = {
             let q = self.queue.lock().await;
             let upcoming: Vec<usize> = q.items[q.current.min(q.items.len())..]
                 .iter()
                 .enumerate()
-                .filter(|(off, item)| *off > 0 && bl.blocks_song(item))
+                .filter(|(off, item)| *off > 0 && bl.leaves_out(item))
                 .map(|(off, _)| q.current + off)
                 .collect();
-            (upcoming, q.items.get(q.current).is_some_and(|i| bl.blocks_song(i)))
+            (upcoming, q.items.get(q.current).is_some_and(|i| bl.leaves_out(i)))
         };
         // Descending: every removal shifts everything after it.
         for i in upcoming.iter().rev() {
@@ -5651,7 +5676,7 @@ impl AppState {
             // honest end of a queue that now holds nobody the user still wants to hear.
             let stuck = {
                 let q = self.queue.lock().await;
-                q.items.get(q.current).is_some_and(|i| bl.blocks_song(i))
+                q.items.get(q.current).is_some_and(|i| bl.leaves_out(i))
             };
             if stuck {
                 let _ = self.player.pause();

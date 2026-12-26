@@ -50,6 +50,8 @@ pub struct Snapshot {
     /// The last four characters of the stored key, or of the one a phone sent that is still waiting
     /// for its purchase email.
     key_hint: Option<String>,
+    /// A master key: works on any number of devices, and pairs them only by a typed code.
+    master: bool,
 }
 
 /// A code on screen.
@@ -215,6 +217,7 @@ impl License {
                 let chars: Vec<char> = k.chars().collect();
                 chars[chars.len().saturating_sub(4)..].iter().collect()
             }),
+            master: record(&self.db).master,
         }
     }
 

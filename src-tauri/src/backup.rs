@@ -12,6 +12,9 @@
 //! The file is a zip of `manifest.json` (what is inside, and a checksum) and `data.json`. Rows are
 //! dumped by column name, so a copy from an older version restores into a newer table.
 //!
+//! Aura for Android's copies are read too, and a whole copy made here also carries the library the
+//! way Android keeps it ([`android`]), so either app restores what the other saved.
+//!
 //! The appearance lives in the window's localStorage, which only the page can read: it hands the
 //! entries over with every request, and gets them back from a restore. That is also why the
 //! schedule is driven from the page ([`auto`] decides whether a copy is due).
@@ -25,6 +28,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::db::Db;
+
+mod android;
 
 const FORMAT: &str = "aura-pc-backup";
 /// A copy with only some parts says 2: a build that knows only whole copies would take what is
@@ -244,8 +249,11 @@ fn setting_part(key: &str) -> Part {
     }
 }
 
+/// The window's own list of what is saved in the library, shortcuts and pins.
+const PERSONAL: &str = "aura:personal";
+
 /// The window's entries that name playlists by an id only this computer knows.
-const WEB_BY_ID: &[&str] = &["aura:personal", "playlist_sort", "playlist_suggestions_hidden"];
+const WEB_BY_ID: &[&str] = &[PERSONAL, "playlist_sort", "playlist_suggestions_hidden"];
 
 /// The playlist a `spotify_source:` setting is for, when it is one of ours.
 pub fn source_of(key: &str) -> Option<(&str, i64)> {
@@ -329,6 +337,40 @@ fn join_lists(mine: &str, theirs: &str) -> String {
     }
 }
 
+/// The library's cards in `theirs` added after the ones in `mine`, two values of [`PERSONAL`].
+fn join_saved(mine: &str, theirs: &str) -> String {
+    let read = |s: &str| serde_json::from_str::<Value>(s).ok().filter(Value::is_object);
+    let mut mine = read(mine).unwrap_or_else(|| serde_json::json!({}));
+    let mut saved = mine["saved"].as_array().cloned().unwrap_or_default();
+    for card in read(theirs).and_then(|t| t["saved"].as_array().cloned()).unwrap_or_default() {
+        if !saved.iter().any(|c| c["id"] == card["id"]) {
+            saved.push(card);
+        }
+    }
+    mine["saved"] = saved.into();
+    mine.to_string()
+}
+
+/// `theirs` added to `mine`, two values of a memory (`reco_store`) that is one text; `None` for the
+/// memories of many rows, where the one here stays.
+pub fn join_memory(name: &str, key: &str, mine: &str, theirs: &str) -> Option<String> {
+    use aura_reco::dislikes::Disliked;
+    if key != android::WHOLE {
+        return None;
+    }
+    if name == "dislikes" {
+        let mut all = Disliked::parse(Some(mine));
+        all.merge(&Disliked::parse(Some(theirs)));
+        return Some(all.to_json());
+    }
+    // A line for each thing that happened, the newest last.
+    android::LOGS.contains(&name).then(|| {
+        let here: std::collections::HashSet<&str> = mine.lines().collect();
+        let theirs = theirs.lines().filter(|l| !l.trim().is_empty() && !here.contains(l));
+        theirs.chain(mine.lines()).collect::<Vec<_>>().join("\n")
+    })
+}
+
 /// What there is to pick from, for the question asked before saving.
 #[derive(Debug, Serialize)]
 pub struct Contents {
@@ -405,6 +447,8 @@ pub struct Summary {
     pub likes: usize,
     /// What was picked for it; empty when it holds everything.
     pub parts: Vec<Part>,
+    /// Made by Aura for Android; `parts` is then what of it has a place here.
+    pub android: bool,
 }
 
 impl Summary {
@@ -451,10 +495,12 @@ fn summarize(data: &Data, now: i64) -> Summary {
         listens: count("listens"),
         likes: count("liked_songs"),
         parts: Vec::new(),
+        android: false,
     }
 }
 
-fn pack(data: &Data, summary: &Summary) -> Result<Vec<u8>, String> {
+/// `more`: entries that aren't for this app.
+fn pack(data: &Data, summary: &Summary, more: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>, String> {
     let json = serde_json::to_vec(data).map_err(|e| e.to_string())?;
     let manifest = Manifest {
         format: FORMAT.into(),
@@ -465,7 +511,8 @@ fn pack(data: &Data, summary: &Summary) -> Result<Vec<u8>, String> {
     let manifest = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
-    for (name, bytes) in [("manifest.json", manifest), ("data.json", json)] {
+    let ours = [("manifest.json".to_owned(), manifest), ("data.json".to_owned(), json)];
+    for (name, bytes) in ours.into_iter().chain(more) {
         zip.start_file(name, options).map_err(|e| e.to_string())?;
         zip.write_all(&bytes).map_err(|e| e.to_string())?;
     }
@@ -496,9 +543,43 @@ fn open(path: &Path) -> Result<(zip::ZipArchive<std::fs::File>, Manifest), Strin
     Ok((zip, manifest))
 }
 
+/// What a whole copy carries for Android. One without it is still a good copy here.
+fn for_android(db: &Db, data: &Data, now: i64) -> Vec<(String, Vec<u8>)> {
+    let names = db.playlist_names().map_err(|e| e.to_string());
+    names.and_then(|names| android::entries(data, &names, now)).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "backup: the copy has no part for Android");
+        Vec::new()
+    })
+}
+
+/// A copy from Aura for Android, or `None` when it isn't one.
+fn unpack_android(path: &Path) -> Option<Result<(Data, Summary), String>> {
+    let file = std::fs::File::open(path).ok()?;
+    let made = file.metadata().and_then(|m| m.modified()).ok()?;
+    let made = made.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let data = match zip::ZipArchive::new(file) {
+        Ok(zip) if zip.index_for_name("manifest.json").is_some() => return None,
+        Ok(zip) if !android::is_copy(&zip) => return None,
+        Ok(mut zip) => android::read(&mut zip, made),
+        Err(_) => match std::fs::File::open(path).map(|f| android::read_selective(f, made)) {
+            Ok(Ok(data)) => Ok(data),
+            Ok(Err(e)) if e == "nothing_inside" => Err(e),
+            _ => return None,
+        },
+    };
+    Some(data.map(|data| {
+        let summary =
+            Summary { parts: android::parts(&data), android: true, ..summarize(&data, made) };
+        (data, summary)
+    }))
+}
+
 /// Read and check a whole copy. Nothing from it is trusted beyond the allow-lists: a file edited to
 /// carry a session row, or one from elsewhere, can't plant one here.
 fn unpack(path: &Path) -> Result<(Data, Summary), String> {
+    if let Some(found) = unpack_android(path) {
+        return found;
+    }
     let (mut zip, manifest) = open(path)?;
     let json = entry(&mut zip, "data.json")?;
     if format!("{:x}", Sha256::digest(&json)) != manifest.sha256 {
@@ -548,7 +629,9 @@ pub fn save(
         summary.parts.sort_unstable();
         summary.parts.dedup();
     }
-    write_file(path, &pack(&data, &summary)?)?;
+    // Android replaces its library with the one it is given: only a whole one is for it.
+    let more = if choice.is_none() { for_android(db, &data, now) } else { Vec::new() };
+    write_file(path, &pack(&data, &summary, more)?)?;
     Ok(summary)
 }
 
@@ -576,12 +659,15 @@ pub fn restore(
     safety: &Path,
     now: i64,
 ) -> Result<Restored, String> {
-    let (data, summary) = unpack(path)?;
+    let (mut data, summary) = unpack(path)?;
     if let Some(dir) = safety.parent() {
         std::fs::create_dir_all(dir).map_err(|_| "write_failed")?;
     }
     save(db, web, safety, None, now)?;
-    let whole = summary.parts.is_empty();
+    let whole = summary.parts.is_empty() && !summary.android;
+    if let Some(theirs) = data.web.get_mut(PERSONAL).filter(|_| !whole) {
+        *theirs = join_saved(web.get(PERSONAL).map_or("", String::as_str), theirs);
+    }
     let done = if whole {
         db.restore_backup(&data, &TABLES, setting_allowed)
     } else {
@@ -594,7 +680,7 @@ pub fn restore(
         tracing::warn!(error = %e, "backup: restore rolled back");
         "database".to_owned()
     })?;
-    tracing::info!(whole, "backup: restored");
+    tracing::info!(whole, android = summary.android, "backup: restored");
     Ok(Restored { entries: data.web, keys: if whole { WEB_KEYS } else { &[] } })
 }
 
@@ -709,7 +795,8 @@ fn auto_copy(db: &Db, web: &Web, folder: &Path, now: i64) -> Result<String, Stri
         return Err("write_failed".into());
     }
     let name = format!("{AUTO_PREFIX}{}.{EXTENSION}", db.local_stamp(now));
-    write_file(&folder.join(&name), &pack(&data, &summary)?)?;
+    let more = for_android(db, &data, now);
+    write_file(&folder.join(&name), &pack(&data, &summary, more)?)?;
     let copies = copies(folder);
     let shrunk = copies.get(1).is_some_and(|(_, before)| *before > summary.size() * 2);
     for old in stale(&copies) {
@@ -910,7 +997,7 @@ mod tests {
         let mut data = collect(&db, &web()).unwrap();
         let summary = summarize(&data, 1);
         let json = serde_json::to_vec(&data).unwrap();
-        let good = pack(&data, &summary).unwrap();
+        let good = pack(&data, &summary, Vec::new()).unwrap();
         data.settings.insert("crossfade".into(), "false".into());
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let opts = zip::write::SimpleFileOptions::default();
@@ -940,7 +1027,7 @@ mod tests {
         );
         data.tables.get_mut("listens").unwrap().columns[0] = "id) SELECT 1; --".into();
         let file = d.join("planted.backup");
-        std::fs::write(&file, pack(&data, &summarize(&data, 1)).unwrap()).unwrap();
+        std::fs::write(&file, pack(&data, &summarize(&data, 1), Vec::new()).unwrap()).unwrap();
         restore(&db, &Web::new(), &file, &d.join("safe.backup"), 2).unwrap();
         assert_eq!(db.get_setting("session_cookie").as_deref(), Some("SAPISID=hush"));
         assert!(db.list_accounts().iter().all(|a| a.id != "x"));

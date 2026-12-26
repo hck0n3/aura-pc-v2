@@ -33,6 +33,7 @@
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { coverMissed } from '$lib/cover';
+	import { seen } from '$lib/hidden.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import { openNewPlaylist, pageCover, playback, toast, ui } from '$lib/player.svelte';
 	import { heatWeeks, lengthOf, longestRun, previewAt, SONG_DAYS_MIN } from '$lib/recap';
@@ -145,7 +146,7 @@
 		if (peak === undefined) return;
 		api
 			.recapHourSongs(since, until, peak, (peak + 1) % 24)
-			.then((s) => (atHour = s[0]?.song), () => {});
+			.then((s) => (atHour = seen(s.map((x) => x.song))[0]), () => {});
 	});
 	const sounds = $derived(soundsOf(cards, recap, atHour));
 	let sound = $state(true);

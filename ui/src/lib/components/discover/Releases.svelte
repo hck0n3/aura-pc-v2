@@ -12,38 +12,44 @@
 	import * as api from '$lib/api';
 	import type { BrowseItem, Release, SongItem } from '$lib/api';
 	import { followSavedArtists, openPlayer, toast } from '$lib/player.svelte';
+	import { hiddenArtist, seen } from '$lib/hidden.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
 	/** Releases "Play all" queues. Each is a request of its own. */
 	const PLAYS = 25;
 	const AT_ONCE = 4;
 
-	let radar = $state.raw<api.Radar | null>(null);
+	let read = $state.raw<api.Radar | null>(null);
+	const allowed = (r: Release) =>
+		!hiddenArtist(r.artistId, r.artist) && !!seen([card(r)]).length;
+	const radar = $derived(
+		read && { ...read, out: read.out.filter(allowed), upcoming: read.upcoming.filter(allowed) }
+	);
 	let notify = $state(true);
 	let starting = $state(false);
 
-	async function read() {
-		radar = await api.getRadar().catch(() => radar);
+	async function load() {
+		read = await api.getRadar().catch(() => read);
 	}
 	onMount(() => {
-		read();
+		load();
 		followSavedArtists()
-			.then((r) => (radar = r))
+			.then((r) => (read = r))
 			.catch(() => {});
 		api.getSettings()
 			.then((s) => (notify = s.radar_notifications !== 'false'))
 			.catch(() => {});
-		const un = api.onRadarChanged(read);
+		const un = api.onRadarChanged(load);
 		return () => un.then((f) => f());
 	});
 
 	async function refresh() {
-		if (!radar || radar.refreshing) return;
-		radar = { ...radar, refreshing: true };
+		if (!read || read.refreshing) return;
+		read = { ...read, refreshing: true };
 		try {
-			radar = await api.refreshRadar();
+			read = await api.refreshRadar();
 		} catch (e) {
-			radar = { ...radar, refreshing: false };
+			read = { ...read, refreshing: false };
 			toast.error(String(e));
 		}
 	}

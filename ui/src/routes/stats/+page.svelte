@@ -56,6 +56,7 @@
 		type Bar
 	} from '$lib/stats';
 	import { monthNow, periodArg, yearNow } from '$lib/wrapped';
+	import { withoutHidden } from '$lib/hidden.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
 	// The app-wide icon weight (layout.css) since that rule came in. This page set it first, when the
@@ -63,7 +64,8 @@
 	const STROKE = 2;
 
 	let range = $state<Range>(lastRange);
-	let stats = $state.raw<ListeningStats | null>(null);
+	let counted = $state.raw<ListeningStats | null>(null);
+	const stats = $derived(counted && withoutHidden(counted));
 	// The range `stats` answers. The tabs move on the click, the numbers when the answer lands, and
 	// everything drawn from `stats` reads this one so the two never mix.
 	let shown = $state<Range>(lastRange);
@@ -75,7 +77,7 @@
 		try {
 			const s = await api.listeningStats(rangeStart(r));
 			if (mine !== seq) return; // a newer range or song asked since
-			stats = s;
+			counted = s;
 			shown = r;
 			error = null;
 		} catch (e) {

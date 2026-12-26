@@ -18,6 +18,7 @@
 	import { hrefFor } from '$lib/browse';
 	import { coverMissed } from '$lib/cover';
 	import { albumsOf, toneOf } from '$lib/genre';
+	import { seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { getCached, putCached } from '$lib/pagecache';
 	import { keptUntil } from '$lib/pagekeep';
@@ -39,9 +40,14 @@
 		toneOf(page.url.searchParams.get('color')) ?? 'color-mix(in srgb, var(--primary) 45%, #000)'
 	);
 
-	let sections = $state.raw<HomeSection[]>([]);
+	let read = $state.raw<HomeSection[]>([]);
+	const sections = $derived(
+		read.map((s) => ({ ...s, items: seen(s.items) })).filter((s) => s.items.length)
+	);
 	let lead = $state.raw<PlaylistPage | null>(null);
-	let artists = $state.raw<BrowseItem[]>([]);
+	const tracks = $derived(seen(lead?.items ?? []));
+	let faces = $state.raw<BrowseItem[]>([]);
+	const artists = $derived(seen(faces));
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	const rv = reveal();
@@ -51,10 +57,10 @@
 		list.flatMap((s) => s.items).find((i) => i.kind === 'playlist');
 	const featured = $derived(first(sections));
 	const fan = $derived(all.filter((i) => i.thumbnail).slice(0, FAN));
-	const songs = $derived(lead?.items.slice(0, SONGS) ?? []);
-	const records = $derived(albumsOf(lead?.items ?? []).slice(0, RECORDS));
+	const songs = $derived(tracks.slice(0, SONGS));
+	const records = $derived(seen(albumsOf(tracks)).slice(0, RECORDS));
 	const names = $derived(
-		topArtists(lead?.items ?? [])
+		topArtists(tracks)
 			.slice(0, 4)
 			.map((a) => a.name)
 			.join(', ')
@@ -73,7 +79,7 @@
 		const key = `list:genre:${p}`;
 		const here = () => p === params && !left;
 		const hit = getCached<HomeSection[]>(key);
-		sections = hit ?? [];
+		read = hit ?? [];
 		loading = !hit;
 		error = null;
 		rv.reset();
@@ -81,12 +87,12 @@
 			const asked = api.getMoodShelves(p);
 			const kept = hit ? null : await keptUntil(key, asked);
 			if (kept && here()) {
-				sections = kept.data;
+				read = kept.data;
 				loading = false;
 			}
 			const fresh = await asked;
 			if (!here()) return;
-			sections = fresh;
+			read = fresh;
 			putCached(key, fresh);
 		} catch (e) {
 			if (here() && !sections.length) error = String(e);
@@ -105,7 +111,7 @@
 	$effect(() => {
 		const id = leadId;
 		lead = null;
-		artists = [];
+		faces = [];
 		if (!id) return;
 		let gone = false;
 		void (async () => {
@@ -113,7 +119,7 @@
 			const list = await cached(`playlist:${id}`, () => api.getPlaylist(id)).catch(() => null);
 			if (gone || !list) return;
 			lead = list;
-			const top = topArtists(list.items).slice(0, ARTISTS);
+			const top = topArtists(seen(list.items)).slice(0, ARTISTS);
 			const cards = await Promise.all(
 				top.map(async (a): Promise<BrowseItem> => {
 					const found = await cached<ArtistPage>(`artist:${a.id}`, () => api.getArtist(a.id)).catch(
@@ -128,14 +134,14 @@
 					};
 				})
 			);
-			if (!gone) artists = cards;
+			if (!gone) faces = cards;
 		})();
 		return () => (gone = true);
 	});
 
 	function play(start: number | null, shuffle?: boolean) {
 		if (featured && lead)
-			void playFrom(featured, lead.items, start, featured.id, shuffle, lead.continuation);
+			void playFrom(featured, tracks, start, featured.id, shuffle, lead.continuation);
 	}
 
 	function showMore(s: HomeSection) {
@@ -164,7 +170,7 @@
 			</div>
 			<h1 class="mt-1 text-balance font-heading text-5xl font-black tracking-tight @5xl:text-7xl">{title}</h1>
 			{#if names}<p class="mt-3 line-clamp-2 text-white/85">{names}</p>{/if}
-			{#if lead?.items.length}
+			{#if tracks.length}
 				<div class="content-in mt-5 flex flex-wrap gap-3">
 					<button
 						class="flex cursor-pointer items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground transition hover:opacity-90"

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use innertube::{BrowseItem, SongItem};
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use crate::db::{Db, Facts, LocalTrack};
@@ -45,6 +45,17 @@ static NEWS: [tokio::sync::Notify; 2] =
 pub fn changed(source: Source) {
     CHANGES[source as usize].fetch_add(1, Ordering::SeqCst);
     NEWS[source as usize].notify_one();
+}
+
+/// Something was marked "Not interested", or taken back: both collections leave it out, or have it.
+pub fn hidden_changed(app: &tauri::AppHandle) {
+    SOURCES.into_iter().for_each(changed);
+    let Some(state) = app.try_state::<Arc<AppState>>().map(|s| s.inner().clone()) else { return };
+    tauri::async_runtime::spawn(async move {
+        for source in SOURCES {
+            state.own.renew(&state, source).await;
+        }
+    });
 }
 
 /// Tell the page when a collection changed. While one is being read it changes all the time, and the
@@ -395,6 +406,9 @@ impl Index {
             Source::Cloud => Default::default(),
         };
         ix.unknown = unknown;
+        // What is marked "Not interested" is in no list, and what came with a hidden album neither.
+        let hidden = crate::taste::hidden_from_home(db);
+        let mut left_out: HashSet<String> = HashSet::new();
         let mut card_of: HashMap<String, u32> = HashMap::new();
         for (kind, items) in [
             (Release::Album, shelves.albums),
@@ -402,6 +416,12 @@ impl Index {
             (Release::Single, shelves.singles),
         ] {
             for item in items {
+                let by = item.subtitle.as_deref().unwrap_or("");
+                if hidden.hides(&item.id) || by.split(" • ").any(|part| hidden.blocks_line(part))
+                {
+                    left_out.extend(shelves.members.get(&item.id).into_iter().flatten().cloned());
+                    continue;
+                }
                 let at = albums.of(&format!("card:{}", item.id), || Group {
                     id: item.id.clone(),
                     name: item.title.clone(),
@@ -486,6 +506,12 @@ impl Index {
         };
 
         each_row(db, source, |r| {
+            if hidden.blocks_line(&r.artist)
+                || hidden.hides(&format!("{ALBUM_PREFIX}{}", r.album_key))
+                || r.twin.as_ref().is_some_and(|id| left_out.contains(id))
+            {
+                return;
+            }
             let own = |r: &Row| Group {
                 id: format!("{ALBUM_PREFIX}{}", r.album_key),
                 name: r.album.clone(),
@@ -532,7 +558,10 @@ impl Index {
         });
 
         for song in shelves.songs {
-            if have.contains(&song.video_id) {
+            if have.contains(&song.video_id)
+                || left_out.contains(&song.video_id)
+                || hidden.leaves_out(&song)
+            {
                 continue;
             }
             let r = Row {
@@ -577,6 +606,7 @@ impl Index {
         }
         ix.size += (shelves.bytes - twice).max(0);
         ix.playlists = shelves.playlists;
+        ix.playlists.retain(|p| !hidden.hides(&p.id));
 
         for (g, c) in albums.groups.iter_mut().zip(credits) {
             if g.card.is_none() {
@@ -1701,6 +1731,27 @@ mod tests {
         assert_eq!(b.names(&kind(Release::Ep)), ["Uno EP"]);
         assert_eq!(b.names(&kind(Release::Single)), ["Malamente"]);
         assert_eq!(b.names(&Ask { genre: Some("none".into()), ..ask(View::Songs) }).len(), 0);
+    }
+
+    #[test]
+    fn what_is_hidden_is_in_no_list() {
+        let (db, all) = collection();
+        crate::taste::remember_name(
+            &db,
+            aura_reco::dislikes::Kind::Artist,
+            "UCrosalia",
+            &crate::taste::HiddenName { title: "rosalía".into(), ..Default::default() },
+        );
+        crate::taste::edit_dislikes(&db, |d| {
+            d.artists.insert("UCrosalia".into());
+            d.albums.insert(format!("{ALBUM_PREFIX}{}", all[4].album_key));
+        });
+        let b = Bench::new(db);
+        assert_eq!(b.names(&ask(View::Songs)), ["Ángel"]);
+        assert_eq!(b.names(&ask(View::Artists)), ["Ana"]);
+        assert_eq!(b.names(&ask(View::Albums)), ["Uno EP"]);
+        crate::taste::edit_dislikes(&b.db, |d| *d = Default::default());
+        assert_eq!(Bench::new(b.db).names(&ask(View::Songs)).len(), all.len());
     }
 
     #[test]

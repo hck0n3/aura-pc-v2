@@ -48,6 +48,7 @@
 	import CoverFallback from './CoverFallback.svelte';
 	import * as api from '$lib/api';
 	import {
+		coverDrawn,
 		commitVolume,
 		cycleRepeat,
 		dragVolume,
@@ -201,7 +202,7 @@
 		playback.now?.thumbnail; // re-arm on every track change
 		attempt = 0;
 	});
-	const srcs = $derived([720, 400, 120].map((px) => thumb(playback.now?.thumbnail, px)));
+	const srcs = $derived([1200, 400, 120].map((px) => thumb(playback.now?.thumbnail, px)));
 	const src = $derived(srcs[attempt]);
 
 	// The cover's colour and its baked wash (`artroom.svelte.ts`, shared with the player view).
@@ -617,7 +618,7 @@
 												{src}
 												alt=""
 												onerror={() => attempt++}
-												onload={(e) => isMissingThumb(e) && attempt++}
+												onload={(e) => (isMissingThumb(e) ? attempt++ : coverDrawn(e))}
 												style={srcs[2] ? `background-image:url(${srcs[2]})` : undefined}
 												class="aspect-square w-full rounded-2xl bg-cover object-cover"
 											/>

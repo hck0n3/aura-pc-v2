@@ -64,6 +64,7 @@ mod romanize;
 mod search_memory;
 mod session;
 mod sleep;
+mod small_covers;
 mod smart_home;
 mod smart_queue;
 mod song_facts;
@@ -1147,8 +1148,8 @@ pub fn run() {
                 .body(webview::HARNESS_HTML.as_bytes())
                 .expect("static harness response")
         })
-        // Covers of the user's own music, at the size a grid draws them (covers.rs).
-        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, covers::answer)
+        // Covers of the user's own music, at the size a grid draws them (small_covers.rs).
+        .register_asynchronous_uri_scheme_protocol(small_covers::SCHEME, small_covers::answer)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         // Folder picker for the local-music library (local.rs).
@@ -1748,6 +1749,7 @@ pub fn run() {
             sleep::sleep_timer,
             sleep::set_sleep_timer,
             translate::translate_lyrics,
+            covers::cover_is_small,
             canvas::animated_cover,
             canvas::animated_artist,
             commands::set_volume,

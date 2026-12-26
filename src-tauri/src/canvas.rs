@@ -41,7 +41,7 @@ const CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// A provider that did not answer, as opposed to one that has nothing.
 #[derive(Debug)]
-struct Unavailable;
+pub(crate) struct Unavailable;
 
 // --- Names ------------------------------------------------------------------------------------
 
@@ -62,7 +62,7 @@ fn first_artist(credits: &str) -> &str {
 }
 
 /// The title without what YouTube adds to it: "[Official Video]", "(feat. …)", "- Remastered 2011".
-fn plain_title(raw: &str) -> String {
+pub(crate) fn plain_title(raw: &str) -> String {
     static NOISE: LazyLock<[Regex; 4]> = LazyLock::new(|| {
         let kinds = r"(?:official\s*)?(?:music\s*)?(?:video|mv|lyrics?|audio|visualizer|live|remaster(?:ed)?|version|edit|mix|remix)";
         [
@@ -81,7 +81,7 @@ fn plain_title(raw: &str) -> String {
 
 /// Whether two names are the same album, whatever the edition: "Super Trouper" is "Super Trouper
 /// (Bonus Track Version)", and is not "ABBA Gold", which has the song too.
-fn same_album(a: &str, b: &str) -> bool {
+pub(crate) fn same_album(a: &str, b: &str) -> bool {
     static EDITION: LazyLock<[Regex; 2]> = LazyLock::new(|| {
         [
             rx(r"\s*(?:\([^)]*\)|\[[^\]]*\])"),
@@ -265,7 +265,7 @@ async fn token() -> Result<String, Unavailable> {
     Err(Unavailable)
 }
 
-async fn catalog(path_and_query: &str) -> Result<Value, Unavailable> {
+pub(crate) async fn catalog(path_and_query: &str) -> Result<Value, Unavailable> {
     let token = token().await?;
     let res = http::client()
         .get(format!("{AMP}/{path_and_query}"))

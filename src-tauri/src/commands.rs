@@ -1536,7 +1536,11 @@ pub fn recap_song_days(
 /// of all time, on the stats page's counts.
 #[tauri::command]
 pub fn top_artists(state: St<'_>, limit: usize) -> Vec<crate::stats::TopArtist> {
-    crate::stats::top_artists(state.db.listened_songs(0, now_secs()), limit)
+    let hidden = crate::blocked::block_list(&state.db);
+    let mut top = crate::stats::top_artists(state.db.listened_songs(0, now_secs()), usize::MAX);
+    top.retain(|a| !hidden.blocks_artist(a.id.as_deref(), &a.name));
+    top.truncate(limit);
+    top
 }
 
 /// "Clear listening history" on the stats page. On Repeat empties too: it is built from the same
@@ -1950,7 +1954,9 @@ pub async fn hide_item(
     if !matches!(kind, HiddenKind::Album | HiddenKind::Playlist) {
         return Err("only albums and playlists are hidden this way".into());
     }
+    let state = state.inner().clone();
     state.hide(kind, &id, &name);
+    state.purge_blocked(&crate::taste::hidden_from_home(&state.db)).await;
     Ok(())
 }
 

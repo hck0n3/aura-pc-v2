@@ -501,6 +501,7 @@ impl AppState {
     /// What the YouTube client leaves out of what it brings.
     fn refresh_filter(&self) {
         self.it.set_blocked(taste::hidden_from_home(&self.db));
+        crate::own::hidden_changed(&self.app);
     }
 
     /// The queue and the interface follow what was just changed.

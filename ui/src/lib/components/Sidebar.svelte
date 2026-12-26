@@ -51,6 +51,7 @@
 		toast
 	} from '$lib/player.svelte';
 	import { mergeSaved, orderLibrary } from '$lib/personal';
+	import { seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { imp } from '$lib/import.svelte';
 	import { downloads } from '$lib/downloads.svelte';
@@ -71,7 +72,7 @@
 	// the shared `library` store so the Library page keeps YouTube's own ordering. Playlists saved
 	// on this machine sit in the same list: signed out they are the only ones there.
 	const playlists = $derived(
-		orderLibrary(mergeSaved(personal, library.items, 'playlist'), personal)
+		orderLibrary(seen(mergeSaved(personal, library.items, 'playlist')), personal)
 	);
 	// The playlist the queue is playing from (#646), like Spotify's library: its title in the accent
 	// colour, and a speaker while it plays. Not once autoplay has moved on to a radio past its end.

@@ -2,9 +2,17 @@
 // lists and everything these do live in Rust (state/likes.rs); this only shows and asks.
 
 import * as api from './api';
-import type { HiddenItem, HiddenKind, SongItem } from './api';
+import type {
+	BrowseItem,
+	HiddenItem,
+	HiddenKind,
+	ListeningStats,
+	Recap,
+	SongItem
+} from './api';
 import { t, type TranslationKey } from './i18n.svelte';
 import { ratingOf, setRating, toast } from './player.svelte';
+import { Traces } from './traceless';
 
 export const hidden = $state({ items: [] as HiddenItem[] });
 
@@ -20,6 +28,34 @@ const ids = $derived(new Set(hidden.items.map((i) => `${i.kind}:${i.id}`)));
 export function isHidden(kind: HiddenKind, id: string | undefined, name?: string): boolean {
 	if (id && ids.has(`${kind}:${id}`)) return true;
 	return kind === 'artist' && !!name && ids.has(`artist:${name}`);
+}
+
+const traces = $derived(new Traces(hidden.items));
+/** The list without what is marked «Not interested». Every list goes through here, except a search
+ *  and the page of the hidden thing itself. Read it in a `$derived`, so hiding and taking back show at once. */
+export const seen = <T extends SongItem | BrowseItem>(items: T[]): T[] => traces.without(items);
+/** `seen` for an artist that is neither a card nor a song. */
+export const hiddenArtist = (id: string | null | undefined, name: string | null | undefined): boolean =>
+	traces.artist(id, name);
+
+/** The stats' lists without what is hidden. The totals stay: they name nobody. */
+export const withoutHidden = <T extends Pick<ListeningStats, 'topSongs' | 'topArtists' | 'topAlbums'>>(
+	stats: T
+): T => ({
+	...stats,
+	topSongs: stats.topSongs.filter((s) => !traces.song(s.song)),
+	topArtists: stats.topArtists.filter((a) => !traces.artist(a.id, a.name)),
+	topAlbums: stats.topAlbums.filter(
+		(a) => !traces.card({ kind: 'album', id: a.id, title: a.title, subtitle: a.artist })
+	)
+});
+export function recapWithoutHidden(recap: Recap): Recap {
+	const { topNewArtist: fresh, firstSong: first } = recap;
+	return {
+		...withoutHidden(recap),
+		topNewArtist: fresh && !traces.artist(fresh.id, fresh.name) ? fresh : null,
+		firstSong: first && !traces.song(first[0]) ? first : null
+	};
 }
 
 export interface ArtistRef {

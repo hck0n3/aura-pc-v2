@@ -47,6 +47,7 @@
 	import { mergeSaved, unsynced } from '$lib/personal';
 	import { reveal } from '$lib/reveal.svelte';
 	import { isGuest } from '$lib/guest';
+	import { seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { openImport } from '$lib/import.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
@@ -68,10 +69,11 @@
 	// Everything here lives in the shared `library` store, so a revisit renders the cached grid
 	// immediately and the forced refresh below swaps in fresh data behind it. What was saved on this
 	// machine merges in per tab (`mergeSaved`), which is the whole library when signed out.
-	const playlists = $derived(mergeSaved(personal, library.items, 'playlist'));
-	const albums = $derived(mergeSaved(personal, library.albums, 'album'));
-	const artists = $derived(mergeSaved(personal, library.artists, 'artist'));
-	const subscriptions = $derived(mergeSaved(personal, library.subscriptions, 'artist'));
+	const playlists = $derived(seen(mergeSaved(personal, library.items, 'playlist')));
+	const albums = $derived(seen(mergeSaved(personal, library.albums, 'album')));
+	const artists = $derived(seen(mergeSaved(personal, library.artists, 'artist')));
+	const subscriptions = $derived(seen(mergeSaved(personal, library.subscriptions, 'artist')));
+	const uploadAlbums = $derived(seen(library.uploadAlbums));
 	const all = $derived([...playlists, ...albums, ...artists]);
 	// One per tab rather than one shared instance reset on switch: an `$effect` reset lands
 	// after the render it is meant to govern, so switching tabs would build the new tab's grid
@@ -288,9 +290,9 @@
 						<Tabs.Content value="all">
 							{#if uploadTab === 'all'}
 								<LibrarySongs uploads limit={20} onSeeAll={() => (uploadTab = 'songs')} />
-								{#if library.uploadAlbums.length}
+								{#if uploadAlbums.length}
 									<h2 class="mb-3 mt-8 font-heading text-lg font-semibold">{t('common.albums')}</h2>
-									{@render grid(library.uploadAlbums, '', rvUploadsAll)}
+									{@render grid(uploadAlbums, '', rvUploadsAll)}
 								{/if}
 							{/if}
 						</Tabs.Content>
@@ -299,20 +301,20 @@
 						</Tabs.Content>
 						<Tabs.Content value="albums">
 							{#if uploadTab === 'albums'}
-								{#if library.uploadAlbumsLoading && !library.uploadAlbums.length}
+								{#if library.uploadAlbumsLoading && !uploadAlbums.length}
 									<div class="card-grid">
 										{#each Array(6) as _, i (i)}
 											<MediaCardSkeleton />
 										{/each}
 									</div>
-								{:else if library.uploadAlbumsError && !library.uploadAlbums.length}
+								{:else if library.uploadAlbumsError && !uploadAlbums.length}
 									<ErrorState
 										message={library.uploadAlbumsError}
 										onRetry={() => loadUploadAlbums(true)}
 									/>
 								{:else}
 									{@render grid(
-										library.uploadAlbums,
+										uploadAlbums,
 										t('library.no_upload_albums'),
 										rvUploadAlbums
 									)}

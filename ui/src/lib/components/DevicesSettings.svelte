@@ -17,6 +17,7 @@
 	import { copyText } from '$lib/clipboard';
 	import { devices, otherDevices } from '$lib/devices.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { license } from '$lib/license.svelte';
 	import { toast } from '$lib/player.svelte';
 
 	let { settings }: { settings: Record<string, string> } = $props();
@@ -27,6 +28,8 @@
 	const CARD = 'divide-y divide-border/60 overflow-hidden rounded-xl border bg-card';
 
 	const status = $derived(devices.status);
+	// The server never pairs a master key's devices on its own (`sync_identity` in license.rs).
+	const master = $derived(!!license.status?.master);
 	const statusText = $derived.by(() => {
 		if (!status || status.connection === 'off') return t('settings.devices.off');
 		if (status.connection === 'connecting') return t('settings.devices.connecting');
@@ -196,7 +199,7 @@
 			control: dot,
 			below: status?.connection === 'connected' ? list : undefined
 		})}
-		{@render row({ title: t('settings.devices.auto'), desc: t('settings.devices.auto_hint'), control: autoSwitch })}
+		{@render row({ title: t('settings.devices.auto'), desc: t(master ? 'settings.devices.auto_master' : 'settings.devices.auto_hint'), control: autoSwitch })}
 		{@render row({
 			title: t('settings.devices.handoff'),
 			desc: t('settings.devices.handoff_hint'),
@@ -219,7 +222,13 @@
 	<div data-settings-card class={CARD}>
 		{@render row({
 			title: t('settings.devices.code'),
-			desc: status?.code ? t('settings.devices.code_hint') : t('settings.devices.code_none'),
+			desc: t(
+				status?.code
+					? 'settings.devices.code_hint'
+					: master
+						? 'settings.devices.code_none_master'
+						: 'settings.devices.code_none'
+			),
 			control: codeButton,
 			below: status?.code ? codeCard : undefined
 		})}

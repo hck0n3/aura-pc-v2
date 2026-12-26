@@ -5,7 +5,7 @@
 	import { FEW, shelfRows, type ShelfRow } from '$lib/shelfrows';
 
 	let { sections }: { sections: ShelfRow[] } = $props();
-	const rows = $derived(shelfRows(sections));
+	const rows = $derived(shelfRows(sections.filter((s) => s.items.length)));
 
 	// A card's slot and its gap (`Shelf`), playlists' being a rem wider. Two at least, for the title.
 	const width = (s: ShelfRow) =>

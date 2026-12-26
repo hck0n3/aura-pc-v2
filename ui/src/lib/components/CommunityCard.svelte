@@ -15,6 +15,7 @@
 	import { coverMissed } from '$lib/cover';
 	import { getCached, putCached } from '$lib/pagecache';
 	import { openAddManyToPlaylist, playFrom, toast, touchPick } from '$lib/player.svelte';
+	import { seen } from '$lib/hidden.svelte';
 	import ItemMenu from './ItemMenu.svelte';
 	import { t } from '$lib/i18n.svelte';
 
@@ -84,11 +85,12 @@
 		};
 	});
 
-	const tracks = $derived(pl?.items.slice(0, 3) ?? []);
+	const songs = $derived(seen(pl?.items ?? []));
+	const tracks = $derived(songs.slice(0, 3));
 	// Distinct covers only: playlists of art tracks repeat one album's artwork, and a mosaic of four
 	// identical tiles looks broken. Under four, a single track cover still beats a letter avatar.
 	const covers = $derived([
-		...new Set((pl?.items ?? []).map((s) => s.thumbnail).filter((t): t is string => !!t))
+		...new Set(songs.map((s) => s.thumbnail).filter((t): t is string => !!t))
 	]);
 	// The playlist header's own subtitle is "31K views • 46 tracks • 3 hours, 11 minutes"; the card's
 	// subtitle already says "Creator • 31K views", so drop the duplicated views run.
