@@ -370,6 +370,20 @@ export const videoHeights: Record<string, number> = $state({});
  *  evicted here is still a cheap answer there. */
 const videoUrls = new Map<string, Promise<string | null>>();
 
+/** Under this, the big player stretches a cover until it looks soft. */
+const SMALL_COVER = 500;
+const smallAsked = new Set<string>();
+
+/** For a big player's cover, once drawn: one that came out small has a larger one looked for. */
+export function coverDrawn(e: Event) {
+	const { naturalWidth, naturalHeight } = e.currentTarget as HTMLImageElement;
+	const id = playback.now?.videoId;
+	if (!id || playback.now?.isEpisode || playback.now?.live || smallAsked.has(id)) return;
+	if (!naturalWidth || Math.min(naturalWidth, naturalHeight) >= SMALL_COVER) return;
+	smallAsked.add(id);
+	api.coverIsSmall(id).catch(() => {});
+}
+
 /** The picture ladder YouTube publishes, snapped up so the box is never upscaled, capped at 720
  *  because that is already more than the player view's box gets on a 1080p screen. What the window
  *  keeps from the box's height, at the default root font size, mirrors NowPlaying.svelte's two
@@ -2022,6 +2036,9 @@ export function initApp(mini = false): () => void {
 			// to YouTube, and paid here it overlaps the track starting instead of the user's click.
 			// Not in the mini player, which has no player view to show it in.
 			if (!mini && prefs.musicVideos && !prefs.nativeVideo && n.isVideo) videoUrlFor(n.videoId);
+		}),
+		api.onCoverFound((videoId, thumbnail) => {
+			if (playback.now?.videoId === videoId) playback.now.thumbnail = thumbnail;
 		}),
 		// YouTube's own answer for a track whose row never stated one (issue #93). Into the
 		// override map as well as the player bar: the same song is on screen as a list row too,

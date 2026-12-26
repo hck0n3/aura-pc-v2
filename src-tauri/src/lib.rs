@@ -11,6 +11,7 @@ mod canvas;
 mod cipher;
 mod cloud;
 mod commands;
+mod covers;
 mod db;
 mod devicesync;
 mod diagnostics;
@@ -1741,6 +1742,7 @@ pub fn run() {
             sleep::sleep_timer,
             sleep::set_sleep_timer,
             translate::translate_lyrics,
+            covers::cover_is_small,
             canvas::animated_cover,
             canvas::animated_artist,
             commands::set_volume,
