@@ -1,7 +1,7 @@
 // What the search field lays out while a search is typed: the best match at its largest, and around it
 // the music of whose it is. YouTube Music's suggestions are three or four rows; the rest is the
 // artist's own page, so typing makes no searches of its own.
-import type { ArtistPage, BrowseItem, SongItem } from './api';
+import type { ArtistPage, BrowseItem, SearchResults, SongItem } from './api';
 
 export interface SearchStage {
 	hero: BrowseItem;
@@ -66,4 +66,25 @@ export function stageOf(items: BrowseItem[], page: ArtistPage | null): SearchSta
 			? take(playlists, LISTS)
 			: take(of(more, 'artist'), LISTS);
 	return { hero, songs, albums, lists };
+}
+
+/** The results of a search YouTube Music refused, out of what its suggestions name and the same page.
+ *  `null`: nothing was suggested either. */
+export function resultsOf(items: BrowseItem[], page: ArtistPage | null): SearchResults | null {
+	const [hero, ...rest] = items;
+	if (!hero) return null;
+	const seen = new Set([hero.id]);
+	const all = [
+		...rest,
+		...(page?.topSongs ?? []).map(card),
+		...(page?.sections.flatMap((s) => s.items) ?? [])
+	].filter((i) => !seen.has(i.id) && !!seen.add(i.id));
+	const of = (kind: BrowseItem['kind']) => all.filter((i) => i.kind === kind);
+	return {
+		top: [hero],
+		songs: of('song'),
+		albums: of('album'),
+		artists: of('artist'),
+		playlists: of('playlist')
+	};
 }
