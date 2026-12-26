@@ -31,6 +31,11 @@ const MAX_VIDEOS: usize = 4;
 /// How long a hidden picture stays ready to be shown again, in a native window.
 const HIDE_GRACE: Duration = Duration::from_secs(10);
 
+/// Seconds of sound kept ready for the device when mpv draws into a native window. Bringing its
+/// output and decoder up holds mpv, and its default of 0.2 s ran dry meanwhile: a cut each time a
+/// video came after a song, or its view was opened. Volume, pause and seek do not wait for it.
+pub(crate) const EMBEDDED_BUFFER: f64 = 1.0;
+
 #[derive(Default)]
 pub(crate) struct Videos {
     /// `(audio URL exactly as mpv was handed it, video URL)`, newest last.
@@ -194,6 +199,12 @@ impl Decks {
     pub(crate) fn embedded(&self) -> bool {
         self.wid.load(Ordering::SeqCst) != 0
     }
+
+    /// How long until a change to a playing deck's filters or speed is heard: what is ahead of it
+    /// is decoded already.
+    pub(crate) fn buffered(&self) -> f64 {
+        0.05 + if self.embedded() { EMBEDDED_BUFFER } else { 0.2 }
+    }
 }
 
 /// The deck the picture belongs on: the one being heard, or already the one about to be, when the
@@ -266,6 +277,7 @@ pub(crate) fn embed(mpv: &libmpv2::Mpv, wid: i64) -> Result<(), Error> {
     mpv.set_property("wid", wid)?;
     mpv.set_property("vo", "gpu-next,gpu")?;
     let _ = mpv.set_property("video-timing-offset", 0.05);
+    let _ = mpv.set_property("audio-buffer", EMBEDDED_BUFFER);
     Ok(())
 }
 
