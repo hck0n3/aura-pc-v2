@@ -14,7 +14,9 @@ export const SOURCE_KIND: Record<string, LyricsKind> = {
 	youtube: 'synced',
 	netease: 'synced',
 	qq: 'synced',
-	kugou: 'synced'
+	kugou: 'synced',
+	betterlyrics: 'words',
+	paxsenix: 'words'
 };
 
 export const aboutKey = (id: string) => `lyrics.about.${id}` as TranslationKey;

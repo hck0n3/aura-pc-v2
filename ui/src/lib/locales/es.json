@@ -1246,6 +1246,8 @@
 			"netease": "Gran catalogo chino. Agrega traducciones en chino bajo muchas canciones.",
 			"qq": "Catálogo chino, fuerte en Mandopop y Cantopop.",
 			"kugou": "Catálogo chino, para pistas poco comunes.",
+			"betterlyrics": "Letras de Apple Music, palabra por palabra, de las canciones que Better Lyrics tiene guardadas.",
+			"paxsenix": "Letras de Apple Music a través de PaxSenix. Último recurso: rechaza algunas conexiones.",
 			"unison": "Letras de la comunidad de Better Lyrics, en su mayoría palabra por palabra y sincronizadas con el vídeo exacto.",
 			"lrcred": "Letras sincronizadas por pista, palabra por palabra si están disponibles."
 		},
