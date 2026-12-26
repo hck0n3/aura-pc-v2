@@ -2527,6 +2527,7 @@ impl AppState {
         }
         if let Some(item) = self.current_item().await {
             self.emit_now_playing(&item, "gapless", false);
+            crate::covers::seek(self, &item, false);
             // Same as `start_current`: an autoplay-appended track carries no rating of its own.
             self.refresh_from_next(&item.video_id, gen);
         }
@@ -2813,7 +2814,7 @@ impl AppState {
                 "title": item.title,
                 "artists": item.artists,
                 "artistRuns": item.artist_runs,
-                "thumbnail": item.thumbnail,
+                "thumbnail": crate::covers::shown(&self.db, item),
             }),
         );
     }
@@ -2848,6 +2849,8 @@ impl AppState {
             }
             let Some(item) = self.current_item().await else { return false };
             self.emit_opening(&item);
+            // Asked at the press, so the large cover is there by the time the song sounds.
+            crate::covers::seek(self, &item, false);
             let resolved = self
                 .resolve(
                     &item.video_id,
@@ -3098,6 +3101,9 @@ impl AppState {
             }
         }
         self.emit_now_playing(&item, &data.stream_client, data.live);
+        if !data.live {
+            crate::covers::seek(self, &item, false);
+        }
         // The rating just emitted is whatever the row was parsed with, which for a search result
         // or a radio track is nothing at all (issue #93). Ask.
         self.refresh_from_next(&item.video_id, gen);
@@ -3361,6 +3367,7 @@ impl AppState {
             self.dj_handed(qi, &url, &req_for_dj, data.loudness_db);
             // Resolved now, minutes early, so the picture is there the moment the track starts.
             self.attach_video(&qi.video_id, qi.is_video, &url);
+            crate::covers::seek(self, qi, false);
         }
         tracing::debug!(index = next_idx, "gapless lookahead primed");
     }
@@ -3969,7 +3976,8 @@ impl AppState {
             "artistId": item.artist_id,
             // Per-artist links, so a collab in the player bar navigates like it does in a row.
             "artistRuns": item.artist_runs,
-            "thumbnail": item.thumbnail,
+            // A larger cover than the row's own, when one was found (covers.rs).
+            "thumbnail": crate::covers::shown(&self.db, item),
             "duration": item.duration,
             // The lyrics fetch needs it on a gapless advance, where the queue event that would
             // carry it lands after this one.
@@ -4198,15 +4206,28 @@ impl AppState {
         self.last_media_push.store(0, Ordering::Relaxed);
     }
 
+    /// A larger cover turned up for `video_id`: show it wherever the playing song is shown.
+    pub(crate) async fn cover_found(&self, video_id: &str) {
+        let Some(item) = self.current_item().await.filter(|i| i.video_id == video_id) else {
+            return;
+        };
+        let thumbnail = crate::covers::shown(&self.db, &item);
+        let _ = self.app.emit(
+            "cover-found",
+            serde_json::json!({ "videoId": video_id, "thumbnail": thumbnail }),
+        );
+        self.media_show(&item);
+    }
+
     /// The OS media widget's track (context/16).
     fn media_show(&self, item: &SongItem) {
         if let Some(m) = &self.media {
             // MPRIS/SMTC want a URL; a local track's artwork is a path, so hand it a file:// one.
             // Scheme, not leading slash: a Windows cover path is `C:\...`, and SMTC drops the whole
             // metadata update (cover included) when the thumbnail URI won't parse.
-            let cover = item.thumbnail.as_ref().map(|t| {
+            let cover = crate::covers::shown(&self.db, item).map(|t| {
                 if t.contains("://") {
-                    crate::media::cover_url(t)
+                    crate::media::cover_url(&t)
                 } else {
                     format!("file://{t}")
                 }
@@ -5005,6 +5026,9 @@ impl AppState {
             // up for a song nobody started).
             self.media_set_playing(false);
             self.emit_now_playing(&item, "restored", live);
+            if !live {
+                crate::covers::seek(self, &item, false);
+            }
             // The stored rating is as old as the database: a like made on another device since
             // has never been seen here (issue #93).
             self.refresh_from_next(&item.video_id, self.generation.load(Ordering::SeqCst));

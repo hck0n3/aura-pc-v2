@@ -83,7 +83,7 @@ export function artRoom(on: () => boolean = () => true) {
 
 	let wash = $state<Wash | null>(null);
 	$effect(() => {
-		const url = on() ? thumb(playback.now?.thumbnail, 400) : undefined;
+		const url = on() ? thumb(playback.now?.thumbnail, 300) : undefined;
 		if (!url) {
 			wash = null;
 			return;

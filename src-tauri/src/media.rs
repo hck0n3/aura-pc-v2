@@ -195,6 +195,10 @@ pub(crate) fn cover_url(url: &str) -> String {
     static S: OnceLock<regex::Regex> = OnceLock::new();
     let wh = WH.get_or_init(|| regex::Regex::new(r"=w\d+-h\d+").expect("static regex"));
     let s = S.get_or_init(|| regex::Regex::new(r"=s\d+").expect("static regex"));
+    // Apple's store names the size in the file (`100x100bb.jpg`).
+    if let Some((base, _)) = url.rsplit_once('/').filter(|_| url.contains(".mzstatic.com/")) {
+        return format!("{base}/512x512bb.jpg");
+    }
     if wh.is_match(url) {
         wh.replace(url, "=w512-h512").into_owned()
     } else if s.is_match(url) {

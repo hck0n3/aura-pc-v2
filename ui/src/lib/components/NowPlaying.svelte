@@ -20,6 +20,7 @@
 	import * as Tabs from '$lib/components/ui/tabs';
 	import * as api from '$lib/api';
 	import {
+		coverDrawn,
 		np,
 		openAddToPlaylist,
 		pageCover,
@@ -146,7 +147,7 @@
 		attempt = 0;
 		bgFailed = false;
 	});
-	const srcs = $derived([cine ? 1200 : 720, 400, 120].map((px) => thumb(playback.now?.thumbnail, px)));
+	const srcs = $derived([1200, 400, 120].map((px) => thumb(playback.now?.thumbnail, px)));
 	const src = $derived(srcs[attempt]);
 	const imgFailed = () => attempt++;
 
@@ -369,7 +370,7 @@
 			{src}
 			alt=""
 			onerror={imgFailed}
-			onload={(e) => isMissingThumb(e) && imgFailed()}
+			onload={(e) => (isMissingThumb(e) ? imgFailed() : coverDrawn(e))}
 			style={srcs[2] ? `background-image:url(${srcs[2]})` : undefined}
 			class="aspect-square w-full bg-cover object-cover {stage ? '' : 'rounded-2xl shadow-2xl'}"
 		/>

@@ -70,6 +70,7 @@
 	import { diagnostics, noteSoftLike } from '$lib/api';
 	import { copyText } from '$lib/clipboard';
 	import { rescueCovers } from '$lib/coverrescue';
+	import { sharpFrames } from '$lib/sharpframes';
 	import { video } from '$lib/video.svelte';
 	import { initWin, windowCorners } from '$lib/win.svelte';
 	import { initZoom } from '$lib/zoom.svelte';
@@ -252,6 +253,7 @@
 	if (browser) loadAppIcon();
 
 	onMount(rescueCovers);
+	onMount(sharpFrames);
 	// Wire the Tauri event bridge once for the whole app; teardown on destroy. Check for an update
 	// on every app open (silent unless one exists).
 	onMount(() => {

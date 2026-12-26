@@ -122,6 +122,10 @@
 	// A row for the track that is already playing is a pause button: playing it again would restart
 	// it, and with crossfade on that is the song fading into itself (#920).
 	const togglesPause = $derived(active);
+	// The playing row wears the cover the player shows, which can be a larger one than its own.
+	const cover = $derived(
+		(active && playback.now?.videoId === song.video_id && playback.now.thumbnail) || song.thumbnail
+	);
 	/** Pressed, its stream still being found. */
 	const opening = $derived(!active && playback.opening?.videoId === song.video_id);
 	// Only in select mode: at rest the row is a plain click-to-play row, with no checkbox and no
@@ -344,8 +348,8 @@
 				</span>
 			{/if}
 			{#if !hideThumb}
-				{#if song.thumbnail}
-					<img src={thumb(song.thumbnail, 96)} alt="" onerror={coverMissed} class="h-10 w-10 shrink-0 rounded-md object-cover" loading="lazy" />
+				{#if cover}
+					<img src={thumb(cover, 96)} alt="" onerror={coverMissed} class="h-10 w-10 shrink-0 rounded-md object-cover" loading="lazy" />
 				{:else}
 					<!-- An untagged file has no artwork of its own. The logo keeps the row aligned with
 					     its neighbours. -->
