@@ -18,6 +18,7 @@
 	import { MOD } from '$lib/shortcuts';
 	import { Typeahead } from '$lib/typeahead.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { liquid } from '$lib/liquid';
 
 	let {
 		value = $bindable(''),
@@ -158,6 +159,8 @@
 			id="search-suggest"
 			role="listbox"
 			aria-label={t('a11y.search_preview')}
+			data-glass
+			{@attach liquid}
 			class="absolute top-full z-50 mt-2 flex flex-col overflow-hidden rounded-3xl border bg-popover text-popover-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150 {panelClass}"
 		>
 			{#if found.loading && !rows.length}

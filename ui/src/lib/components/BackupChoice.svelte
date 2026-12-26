@@ -143,7 +143,7 @@
 												checked={!!playlists[p.id]}
 												onCheckedChange={(on) => togglePlaylist(p.id, on)}
 											/>
-											<span class="min-w-0 flex-1 truncate text-sm">{p.title}</span>
+											<span class="min-w-0 flex-1 wrap-anywhere text-sm">{p.title}</span>
 											<span class="text-xs tabular-nums text-muted-foreground">
 												{num.format(p.songs)}
 											</span>

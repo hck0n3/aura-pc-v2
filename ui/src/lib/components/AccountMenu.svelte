@@ -146,7 +146,7 @@
 			? (auth.account.name ?? t('nav.account'))
 			: t('nav.sign_in')}
 	aria-expanded={menuOpen}
-	class="flex h-full cursor-pointer items-center gap-2 px-2.5 text-xs transition-colors hover:bg-muted aria-expanded:bg-muted"
+	class="flex h-full cursor-pointer items-center gap-2 rounded-full px-2.5 text-xs transition-colors hover:bg-foreground/10 aria-expanded:bg-foreground/10"
 >
 	{#if auth.account?.signedIn && auth.account.thumbnail}
 		<!-- max-width:none defeats Tailwind Preflight's `img{max-width:100%}`, which in a tight box
@@ -167,7 +167,7 @@
 			{t('guest.badge')}
 		</span>
 	{:else}
-		<span class="hidden max-w-28 truncate font-medium lg:block">
+		<span class="hidden max-w-56 truncate font-medium lg:block">
 			{auth.account?.signedIn ? (auth.account.name ?? t('nav.account')) : t('nav.sign_in')}
 		</span>
 	{/if}
@@ -188,15 +188,16 @@
 	<div
 		class="fixed z-50 w-72 animate-in rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
+		data-glass
 		{@attach fitMenu(anchor)}
 	>
 		{#if isGuest}
 			<p class="text-sm font-medium">{t('guest.mode')}</p>
 		{:else if auth.account?.signedIn}
 			<div class="mb-3">
-				<div class="truncate text-sm font-medium">{auth.account.name ?? t('nav.account')}</div>
+				<div class="text-sm font-medium wrap-anywhere">{auth.account.name ?? t('nav.account')}</div>
 				{#if auth.account.handle || auth.account.email}
-					<div class="truncate text-xs text-muted-foreground">
+					<div class="text-xs text-muted-foreground wrap-anywhere">
 						{auth.account.handle ?? auth.account.email}
 					</div>
 				{/if}
@@ -227,11 +228,11 @@
 								/>
 							{/if}
 							<span class="min-w-0 flex-1">
-								<span class="block truncate text-xs font-medium">
+								<span class="block text-xs font-medium wrap-anywhere">
 									{account.name ?? t('nav.account')}
 								</span>
 								{#if account.handle || account.email}
-									<span class="block truncate text-[11px] text-muted-foreground">
+									<span class="block text-[11px] text-muted-foreground wrap-anywhere">
 										{account.handle ?? account.email}
 									</span>
 								{/if}

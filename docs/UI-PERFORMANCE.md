@@ -84,6 +84,13 @@ together with the other hover animations taken off repeated cards (2026-12-25): 
 over the cards 14-15% of frames over 25 ms to 1-3% and 1 800 ms of main thread to 800; scrolling
 3 600 ms to 2 100-2 700, and the re-layerizing itself 1 660 ms to 740.
 
+**The lens of a floating pane is for what opens and closes, never for a repeated or fixed one.**
+`liquid.ts` gives a window or a menu (`data-glass`) an SVG filter as its backdrop, on Chromium only.
+Making one takes about 10 ms for a 900x700 pane, once per size, and the backdrop is filtered again
+whenever something under the pane repaints. The chips over Home are drawn as glass with a gradient
+and an inset shadow (`.glass-pill`) for that reason. What it costs on a real graphics card has not
+been measured.
+
 **A single element that fades in goes to `shown`, never `opacity-100`.** Write
 `opacity-0 group-hover:shown`. WebKit gives an element below full opacity a layer of its own, and
 the style change that creates or destroys that layer asks for a layout, which runs from the

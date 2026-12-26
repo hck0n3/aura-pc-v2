@@ -128,7 +128,7 @@
 			icon={p ? Folder01Icon : CloudIcon}
 			class="h-4 w-4 shrink-0 text-muted-foreground"
 		/>
-		<span class="truncate text-sm">{name}</span>
+		<span class="wrap-anywhere text-sm">{name}</span>
 	</label>
 {/snippet}
 

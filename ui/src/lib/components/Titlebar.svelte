@@ -297,13 +297,14 @@
 	<div
 		class="fixed z-50 min-w-52 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
+		data-glass="menu"
 		{@attach fitMenu(anchor)}
 	>
 		<div class="flex items-center gap-2.5 px-2 py-2">
 			<LastFmIcon class="h-4 w-4 shrink-0" />
 			<div class="min-w-0">
 				<div class="text-sm font-medium leading-tight">Last.fm</div>
-				<div class="truncate text-xs text-muted-foreground">
+				<div class="wrap-anywhere text-xs text-muted-foreground">
 					{t('integrations.lastfm_scrobbling_as', { user: username ?? '' })}
 				</div>
 			</div>

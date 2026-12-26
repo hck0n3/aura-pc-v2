@@ -23,6 +23,7 @@
 	import { expectVideo, openAddToPlaylist, playback, toast } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
+	import { liquid } from '$lib/liquid';
 
 	// Suggestions under a playlist you own (#395): YouTube Music's own shelf, or the playlist's
 	// radio where YouTube has none (past 100 tracks). Inline at the foot of the list rather than in
@@ -225,7 +226,7 @@
 				<HugeiconsIcon icon={LayerAddIcon} strokeWidth={2} class="h-4 w-4" />
 			</span>
 			<div class="min-w-0">
-				<h2 class="truncate font-heading text-xl font-bold tracking-tight">
+				<h2 class="wrap-anywhere font-heading text-xl font-bold tracking-tight">
 					{t('library.suggestions')}
 				</h2>
 				<p class="truncate text-xs text-muted-foreground">{t('library.suggestions_hint')}</p>
@@ -378,6 +379,8 @@
      until the window was resized. Plain fade and one scale on a single element: nothing repeats. -->
 {#if dockable && open}
 	<div
+		data-glass
+		{@attach liquid}
 		class="fixed right-6 z-10 flex max-h-[min(36rem,calc(100vh-12rem))] w-[min(30rem,calc(100vw-3rem))] origin-bottom-right {playback.now ? 'bottom-(--above-bar)' : 'bottom-6'} flex-col rounded-2xl border bg-card p-2 pt-3 shadow-xl outline-none"
 		role="dialog"
 		aria-label={t('library.suggestions')}
@@ -398,6 +401,8 @@
 	<!-- The shelf's own badge until the batch is in, then the next picks' covers: it reads as the
 	     same shelf, pocketed. -->
 	<button
+		data-glass
+		{@attach liquid}
 		class="fixed right-6 z-10 flex h-11 {playback.now ? 'bottom-(--above-bar)' : 'bottom-6'} cursor-pointer items-center gap-2.5 rounded-full border bg-card pl-1.5 pr-4 text-sm font-medium shadow-lg transition-colors hover:bg-muted"
 		aria-expanded="false"
 		onclick={() => (open = true)}

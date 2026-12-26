@@ -315,7 +315,7 @@
 	<div class="flex min-w-0 items-center gap-2">
 		{@render art(s.thumbnail, 'h-9 w-9')}
 		<div class="min-w-0">
-			<div class="truncate text-sm font-medium">{s.title}</div>
+			<div class="wrap-anywhere text-sm font-medium">{s.title}</div>
 			<div class="truncate text-xs text-muted-foreground">
 				{[s.artists, s.album, s.duration].filter(Boolean).join(' • ')}
 			</div>
@@ -430,7 +430,7 @@
 						{@render art(l.cover, 'h-20 w-20')}
 					{/if}
 					<div class="min-w-0">
-						<div class="truncate text-lg font-semibold">{listName(l)}</div>
+						<div class="wrap-anywhere text-lg font-semibold">{listName(l)}</div>
 						{#if l.owner}<div class="truncate text-sm text-muted-foreground">{t('import.by', { owner: l.owner })}</div>{/if}
 						<div class="text-sm text-muted-foreground">{t('import.songs_count', { count: l.count })}</div>
 					</div>
@@ -456,7 +456,7 @@
 						<label class="flex cursor-pointer items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-accent/10">
 							<Checkbox checked={picked[i]} onCheckedChange={(v) => (picked[i] = !!v)} />
 							<div class="min-w-0 flex-1">
-								<div class="truncate text-sm font-medium">{listName(l)}</div>
+								<div class="wrap-anywhere text-sm font-medium">{listName(l)}</div>
 								<div class="text-xs text-muted-foreground">{t('import.songs_count', { count: l.count })}</div>
 							</div>
 						</label>
@@ -488,7 +488,7 @@
 						<div class="flex items-center gap-3 rounded-lg px-2 py-1.5">
 							{@render art(r.thumbnail, 'h-8 w-8')}
 							<div class="min-w-0 flex-1">
-								<div class="truncate text-sm">{r.title}</div>
+								<div class="wrap-anywhere text-sm">{r.title}</div>
 								<div class="truncate text-xs text-muted-foreground">{r.artists}</div>
 							</div>
 							{@render tierIcon(r.tier)}
@@ -530,7 +530,7 @@
 					{@const mark = settled[row.key]}
 					<div data-row class="flex h-16 items-center gap-3 border-b px-3 last:border-b-0 {mark === 'out' ? 'opacity-50' : ''}">
 						<div class="w-[38%] min-w-0">
-							<div class="truncate text-sm font-medium">{row.title}</div>
+							<div class="wrap-anywhere text-sm font-medium">{row.title}</div>
 							<div class="truncate text-xs text-muted-foreground">
 								{[row.artists, row.album, mmss(row.durationMs)].filter(Boolean).join(' • ')}
 							</div>
@@ -681,7 +681,7 @@
 						<div class="flex items-center gap-3 rounded-xl px-2 py-2">
 							<HugeiconsIcon icon={r.local ? ComputerIcon : CloudIcon} class="h-5 w-5 shrink-0 text-muted-foreground" />
 							<div class="min-w-0 flex-1">
-								<div class="truncate text-sm font-medium">{r.name}</div>
+								<div class="wrap-anywhere text-sm font-medium">{r.name}</div>
 								<div class="text-xs text-muted-foreground">
 									{t('import.result_added', { count: r.added })}{r.missing ? ` • ${t('import.result_missing', { count: r.missing })}` : ''}
 								</div>

@@ -241,6 +241,7 @@
 		class="pointer-events-auto fixed z-[70] min-w-48 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
 		{@attach toBody}
+		data-glass="menu"
 		{@attach fitMenu(anchor)}
 	>
 		<!-- One row, two targets: the row plays, the small button on its right shuffles. Two
