@@ -16,6 +16,8 @@
 	let accounts = $state<api.SavedAccount[]>([]);
 	let busy = $state(false);
 	let opened = $state(false);
+	/** A saved account that did not open: Google's window may still hold it, so it is offered as it is. */
+	let expired = $state(false);
 
 	// Not while a phone's answer is being applied: this screen can open in the middle of that, when
 	// the license it brought closes the license screen.
@@ -52,6 +54,7 @@
 			await api.switchGoogleAccount(account.id);
 		} catch (e) {
 			toast.error(friendlyNetError(String(e), t('errors.unreachable')));
+			expired = true;
 		}
 		busy = false;
 	}
@@ -93,7 +96,8 @@
 					<Button variant="outline" class="h-12 px-6 text-base" onclick={() => signIn(true)}>
 						{t('signin.other')}
 					</Button>
-				{:else}
+				{/if}
+				{#if !accounts.length || expired}
 					<Button class="h-12 px-7 text-base font-bold" onclick={() => signIn(false)}>
 						{t('common.sign_in_google')}
 					</Button>

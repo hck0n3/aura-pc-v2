@@ -732,31 +732,15 @@ export function noteUnsavedFrom(playlistId: string, videoId: string) {
 	if (ids?.includes(playlistId)) savedIn.map[videoId] = ids.filter((id) => id !== playlistId);
 }
 
-// --- Local music (Rust local.rs) --------------------------------------------------------------
-// Shared like `library` is: the Library page renders it, and the app rescans at startup so tiles
-// pointing at deleted files disappear before anyone clicks one.
-
-export const local = $state({
-	folders: [] as string[],
-	albums: [] as BrowseItem[],
-	artists: [] as BrowseItem[],
-	songs: [] as SongItem[],
-	loading: false,
-	scanned: false,
-	error: null as string | null
-});
+// --- The user's own music (Rust local.rs) ------------------------------------------------------
 
 /**
- * Music that is no longer on disk, from a scan or from a play attempt that found nothing there.
- * Everything holding those ids drops them in the same tick: the Local tab's lists, the Shortcuts
- * grid, sidebar pins, recents. Nothing waits for a refetch, and nothing is left to fail later.
+ * Music that is no longer on disk, from a scan or from a play attempt that found nothing there. The
+ * Shortcuts grid, sidebar pins and recents drop those ids in the same tick; nothing is left to fail
+ * later. The Local and cloud lists hear of it on their own (`own.svelte.ts`).
  */
 export function forgetLocal(removed: string[]) {
 	if (!removed.length) return;
-	const gone = new Set(removed);
-	local.songs = local.songs.filter((s) => !gone.has(s.video_id));
-	local.albums = local.albums.filter((a) => !gone.has(a.id));
-	local.artists = local.artists.filter((a) => !gone.has(a.id));
 	const dropped = pl.forgetIds(personal, removed);
 	savePersonal();
 	if (dropped)
@@ -767,33 +751,16 @@ export function forgetLocal(removed: string[]) {
 		);
 }
 
-/** Take a scan result: replace the library, then prune whatever it reports as gone. */
-export function applyLocal(lib: api.LocalLibrary) {
-	local.folders = lib.folders;
-	local.albums = lib.albums;
-	local.artists = lib.artists;
-	local.songs = lib.songs;
-	local.scanned = true;
-	local.error = null;
-	forgetLocal(lib.removed);
+/** After the folders are read: of what is pinned or recent, forget what is gone. */
+async function forgetMissing() {
+	const kept = [...personal.picks.map((p) => p.id), ...personal.pins, ...Object.keys(personal.recent)];
+	const own = kept.filter((id) =>
+		[api.LOCAL_SONG_PREFIX, api.LOCAL_ALBUM_PREFIX, api.LOCAL_ARTIST_PREFIX].some((p) =>
+			id.startsWith(p)
+		)
+	);
+	if (own.length) forgetLocal(await api.ownMissing([...new Set(own)]).catch(() => []));
 }
-
-async function runLocal(call: () => Promise<api.LocalLibrary>) {
-	local.loading = true;
-	try {
-		applyLocal(await call());
-	} catch (e) {
-		local.error = String(e);
-	} finally {
-		local.loading = false;
-	}
-}
-
-/** No-op while a scan is already running: the startup scan and opening the Local tab overlap. */
-export const scanLocal = () =>
-	local.loading ? Promise.resolve() : runLocal(api.getLocalLibrary);
-export const addLocalFolder = (path: string) => runLocal(() => api.addLocalFolder(path));
-export const removeLocalFolder = (path: string) => runLocal(() => api.removeLocalFolder(path));
 
 // --- Personalization: the Shortcuts grid, sidebar pins, play recency (see personal.ts) ----------
 // The Shortcuts grid holds what the user puts in it, plus the one tile the app suggests (On
@@ -2238,6 +2205,7 @@ export function initApp(mini = false): () => void {
 				invalidateCached(LIBRARY_SONGS_KEY);
 			}
 		}),
+		api.onOwnScanned(forgetMissing),
 		api.onLocalChanged(forgetLocal), // a local file turned out to be gone — drop it everywhere
 		api.onAuthChanged((a) => {
 			auth.account = a;
@@ -2343,9 +2311,6 @@ export function initApp(mini = false): () => void {
 		})
 		// Without an answer the app would wait for one: the sign-in screen can still be used.
 		.catch(() => (auth.account ??= { signedIn: false }));
-	// Scan the local folders once at startup: it seeds the Library's Local tab and, more to the
-	// point, prunes shortcuts for music that was deleted while the app was closed.
-	scanLocal();
 	loadHidden();
 	followSavedArtists().catch(() => {});
 	// Seed the Listen Together state (server URL, any active room after a UI reload).

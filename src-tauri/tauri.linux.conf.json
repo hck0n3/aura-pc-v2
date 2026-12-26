@@ -18,10 +18,12 @@
           "aif",
           "ape",
           "wv",
-          "mka"
+          "mka",
+          "dsf",
+          "dff"
         ],
         "name": "Audio",
-        "mimeType": "audio/mpeg;audio/flac;audio/x-flac;audio/mp4;audio/x-m4a;audio/x-m4b;audio/aac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/wav;audio/x-wav;audio/vnd.wave;audio/x-ms-wma;audio/aiff;audio/x-aiff;audio/x-ape;audio/x-wavpack;audio/x-matroska;",
+        "mimeType": "audio/mpeg;audio/flac;audio/x-flac;audio/mp4;audio/x-m4a;audio/x-m4b;audio/aac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/wav;audio/x-wav;audio/vnd.wave;audio/x-ms-wma;audio/aiff;audio/x-aiff;audio/x-ape;audio/x-wavpack;audio/x-matroska;audio/x-dsf;audio/x-dff;",
         "role": "Viewer"
       }
     ],

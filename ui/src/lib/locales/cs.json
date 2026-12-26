@@ -408,9 +408,6 @@
 		"scanning": "Skenování složky...",
 		"rescan": "Znovu prohledat",
 		"nothing_matches_device": "V tomto zařízení nic neodpovídá „{query}“.",
-		"albums_count": "Alba ({count})",
-		"artists_count": "Umělci ({count})",
-		"songs_count": "Skladby ({count})",
 		"add_folder": "Přidat složku",
 		"pick_folder_dialog": "Přidat hudební složku",
 		"folders": "Složky",
@@ -1206,5 +1203,21 @@
 		"go_to": "Strana {n}",
 		"sound_on": "Přehrát skladbu",
 		"sound_off": "Ztlumit skladbu"
+	},
+	"own": {
+		"genres": "Žánry",
+		"years": "Roky",
+		"quality": "Kvalita",
+		"size": "Velikost",
+		"filter": "Filtrovat",
+		"search_in": "Hledat v {count} skladbách",
+		"search_cloud": "Hledat ve vašem cloudu",
+		"hires_share": "{percent} % v Hi-Res",
+		"lasts": "{time} hudby",
+		"unplugged": "Disk není připojen. Po připojení se jeho skladby samy vrátí.",
+		"drive_unplugged": "Disk, na kterém je tato skladba, není připojen.",
+		"cloud_kicker": "Vaše hudba v cloudu",
+		"cloud_line": "{count} skladeb, které hrají, aniž by zabíraly místo na disku",
+		"up_to_date": "Aktuální"
 	}
 }

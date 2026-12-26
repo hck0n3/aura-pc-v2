@@ -331,9 +331,6 @@
 		"scanning": "기기 음악 찾는 중...",
 		"rescan": "다시 스캔",
 		"nothing_matches_device": "기기에서 \"{query}\"와(과) 일치하는 곡을 찾지 못했습니다.",
-		"albums_count": "앨범 ({count})",
-		"artists_count": "아티스트 ({count})",
-		"songs_count": "곡 ({count})",
 		"add_folder": "폴더 추가",
 		"pick_folder_dialog": "음악 폴더 추가",
 		"folders": "폴더",
@@ -1438,5 +1435,21 @@
 		"song_days": "{days} 동안 재생됨",
 		"song_streak": "최고조일 때 {days} 연속 재생",
 		"again": "다시 보기"
+	},
+	"own": {
+		"genres": "장르",
+		"years": "연도",
+		"quality": "음질",
+		"size": "크기",
+		"filter": "필터",
+		"search_in": "{count}곡에서 검색",
+		"search_cloud": "내 클라우드 검색",
+		"hires_share": "{percent}%가 Hi-Res",
+		"lasts": "음악 {time}",
+		"unplugged": "드라이브가 연결되지 않았습니다. 연결하면 노래가 자동으로 돌아옵니다.",
+		"drive_unplugged": "이 노래가 있는 드라이브가 연결되지 않았습니다.",
+		"cloud_kicker": "클라우드에 있는 내 음악",
+		"cloud_line": "디스크를 차지하지 않고 재생되는 {count}곡",
+		"up_to_date": "최신 상태"
 	}
 }

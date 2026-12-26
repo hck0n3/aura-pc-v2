@@ -11,10 +11,7 @@ export const CLOUD_NAMES: Record<api.CloudProvider, string> = {
 
 export const cloud = $state({
 	/** `null` until Rust has answered. */
-	status: null as api.CloudStatus | null,
-	songs: [] as api.SongItem[],
-	albums: [] as api.BrowseItem[],
-	artists: [] as api.BrowseItem[]
+	status: null as api.CloudStatus | null
 });
 
 /** A rejection from a cloud command, in the user's language when it is one of ours. */
@@ -27,10 +24,6 @@ export function cloudError(e: unknown): string {
 export async function loadCloud() {
 	try {
 		cloud.status = await api.cloudStatus();
-		const lib = await api.cloudLibrary();
-		cloud.songs = lib.songs;
-		cloud.albums = lib.albums;
-		cloud.artists = lib.artists;
 	} catch (e) {
 		toast.error(cloudError(e));
 	}
@@ -89,13 +82,6 @@ export function initCloud(): () => void {
 			else if (asked) toast.success(t('cloud.synced_toast'));
 			asked = false;
 			loadCloud();
-		}),
-		// A song that turned out to be gone from the cloud when it was played.
-		api.onLocalChanged((removed) => {
-			const gone = new Set(removed);
-			cloud.songs = cloud.songs.filter((s) => !gone.has(s.video_id));
-			cloud.albums = cloud.albums.filter((a) => !gone.has(a.id));
-			cloud.artists = cloud.artists.filter((a) => !gone.has(a.id));
 		})
 	];
 	return () => listening.forEach((l) => l.then((stop) => stop()));

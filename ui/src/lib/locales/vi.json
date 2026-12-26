@@ -357,9 +357,6 @@
 		"scanning": "Đang quét thư mục...",
 		"rescan": "Quét lại",
 		"nothing_matches_device": "Không có nội dung nào trên thiết bị này khớp với “{query}”.",
-		"albums_count": "Album ({count})",
-		"artists_count": "Nghệ sĩ ({count})",
-		"songs_count": "Bài hát ({count})",
 		"add_folder": "Thêm thư mục",
 		"pick_folder_dialog": "Thêm một thư mục nhạc",
 		"folders": "Thư mục",
@@ -1437,5 +1434,21 @@
 	"recovery": {
 		"crashed": "Cửa sổ Aura đã ngừng phản hồi và được tải lại. Nhạc của bạn vẫn tiếp tục phát.",
 		"unresponsive": "Cửa sổ Aura đã ngừng phản hồi và được tải lại. Nhạc của bạn vẫn tiếp tục phát."
+	},
+	"own": {
+		"genres": "Thể loại",
+		"years": "Năm",
+		"quality": "Chất lượng",
+		"size": "Kích thước",
+		"filter": "Lọc",
+		"search_in": "Tìm trong {count} bài hát",
+		"search_cloud": "Tìm trong đám mây của bạn",
+		"hires_share": "{percent}% là Hi-Res",
+		"lasts": "{time} âm nhạc",
+		"unplugged": "Chưa kết nối ổ đĩa. Các bài hát sẽ tự trở lại khi bạn cắm vào.",
+		"drive_unplugged": "Ổ đĩa chứa bài hát này chưa được kết nối.",
+		"cloud_kicker": "Nhạc của bạn trên đám mây",
+		"cloud_line": "{count} bài hát phát được mà không chiếm ổ đĩa",
+		"up_to_date": "Đã cập nhật"
 	}
 }

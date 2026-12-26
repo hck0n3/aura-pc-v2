@@ -319,9 +319,6 @@
 		"scanning": "Ordner wird durchsucht…",
 		"rescan": "Erneut scannen",
 		"nothing_matches_device": "Auf diesem Gerät wurde nichts zu „{query}“ gefunden.",
-		"albums_count": "Alben ({count})",
-		"artists_count": "Künstler ({count})",
-		"songs_count": "Songs ({count})",
 		"add_folder": "Ordner hinzufügen",
 		"pick_folder_dialog": "Musikordner hinzufügen",
 		"folders": "Ordner",
@@ -1189,5 +1186,21 @@
 			"model_desc": "Wähle ein KI Model zum entfernen des Gesangs. Einmal herunterladen, funktioniert offline.",
 			"model_light": "Leicht"
 		}
+	},
+	"own": {
+		"genres": "Genres",
+		"years": "Jahre",
+		"quality": "Qualität",
+		"size": "Größe",
+		"filter": "Filtern",
+		"search_in": "{count} Songs durchsuchen",
+		"search_cloud": "Deine Cloud durchsuchen",
+		"hires_share": "{percent} % in Hi-Res",
+		"lasts": "{time} Musik",
+		"unplugged": "Laufwerk nicht verbunden. Die Songs kommen von selbst zurück, sobald du es anschließt.",
+		"drive_unplugged": "Das Laufwerk mit diesem Song ist nicht verbunden.",
+		"cloud_kicker": "Deine Musik in der Cloud",
+		"cloud_line": "{count} Songs, die spielen, ohne deine Festplatte zu füllen",
+		"up_to_date": "Aktuell"
 	}
 }

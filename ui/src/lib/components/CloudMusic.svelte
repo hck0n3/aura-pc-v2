@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The Library page's Cloud tab: the user's own music in OneDrive and Dropbox, played from there
-	// without downloading it. The accounts on top, what is in them below.
+	// without downloading it, as a player of its own (`own.svelte.ts`). The accounts are cards on top.
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
@@ -8,14 +8,18 @@
 		CloudIcon,
 		DropboxIcon,
 		Folder01Icon,
-		RefreshIcon
+		MoreHorizontalIcon,
+		PlayIcon,
+		RefreshIcon,
+		ShuffleIcon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import * as Dialog from '$lib/components/ui/dialog';
+	import * as Popover from '$lib/components/ui/popover';
 	import AuraLoader from './AuraLoader.svelte';
-	import MusicCollection from './MusicCollection.svelte';
+	import OwnBrowse from './OwnBrowse.svelte';
 	import * as api from '$lib/api';
 	import {
 		CLOUD_NAMES,
@@ -27,16 +31,46 @@
 		setCloudFolders,
 		syncCloud
 	} from '$lib/cloud.svelte';
+	import { coverMissed } from '$lib/cover';
 	import { t } from '$lib/i18n.svelte';
+	import { bytes, many, ownMusic, songsLine, watchOwn } from '$lib/own.svelte';
+	import { thumb } from '$lib/thumb';
 
 	onMount(() => {
 		loadCloud();
+		return watchOwn('cloud');
 	});
 
+	const music = ownMusic.cloud;
+	const all = $derived(music.overview);
+	const NAME = $derived(t('own.cloud_kicker'));
 	const status = $derived(cloud.status);
 	const usable = $derived(
 		!!status?.accounts.some((a) => a.connected && !a.reconnect && a.folders.length)
 	);
+
+	const accounts = $derived(status?.accounts ?? []);
+	const inUse = $derived(accounts.some((a) => a.connected));
+	/** What is in one of them, once some of it is known. */
+	const holds = (a: api.CloudAccount) => all?.roots.find((r) => r.path === `aura-${a.provider}`);
+	const LOGO: Record<api.CloudProvider, string> = {
+		onedrive: 'linear-gradient(135deg, #2E9BFF, #0F5FD0)',
+		dropbox: '#0061FE'
+	};
+
+	/** The covers fan out from the middle one, which is on top. */
+	const fan = $derived.by(() => {
+		const covers = all?.covers ?? [];
+		const middle = (covers.length - 1) / 2;
+		return covers.map((url, i) => {
+			const off = i - middle;
+			return {
+				url,
+				z: 10 - Math.round(Math.abs(off)),
+				style: `transform:translateX(calc(-50% + ${off * 4.6}rem)) translateY(${off * off * 0.32}rem) rotate(${off * 6}deg) scale(${1 - Math.abs(off) * 0.05})`
+			};
+		});
+	});
 
 	function describe(a: api.CloudAccount): string {
 		if (status?.login?.provider === a.provider) {
@@ -132,96 +166,170 @@
 	</label>
 {/snippet}
 
-<div class="flex flex-col gap-5">
-	<div class="rounded-xl border bg-card/40 p-4">
-		<div class="mb-3 flex items-center justify-between gap-3">
-			<div class="min-w-0">
-				<div class="flex items-center gap-2 font-medium">
-					<HugeiconsIcon icon={CloudIcon} class="h-4 w-4" /> {t('cloud.title')}
-				</div>
-				<p class="mt-0.5 max-w-prose text-xs text-muted-foreground">{t('cloud.hint')}</p>
-			</div>
-			{#if usable}
-				<Button
-					variant="ghost"
-					size="sm"
-					class="shrink-0 gap-2"
-					disabled={!!status?.indexing}
-					onclick={syncCloud}
-				>
-					<HugeiconsIcon icon={RefreshIcon} class="h-4 w-4" /> {t('cloud.sync')}
+<!-- The sky, up to the window's top edge (`page-wash`) and gone into the page below the covers. -->
+<div class="page-wash pointer-events-none absolute right-0 top-0 -z-10 h-[36rem] overflow-hidden" aria-hidden="true">
+	<div
+		class="absolute inset-0"
+		style="background:radial-gradient(60% 75% at 88% 0%, #5B6CFF, transparent 75%), radial-gradient(70% 85% at 46% 0%, #1496C8, transparent 72%), radial-gradient(60% 90% at 0% 0%, #14509C, transparent 75%);opacity:.85"
+	></div>
+	<div class="absolute inset-0 bg-gradient-to-b from-transparent from-35% to-background to-95%"></div>
+</div>
+
+{#snippet logo(a: api.CloudAccount)}
+	<span
+		class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white"
+		style="background:{LOGO[a.provider]}"
+	>
+		<HugeiconsIcon icon={a.provider === 'dropbox' ? DropboxIcon : CloudIcon} class="h-6 w-6" />
+	</span>
+{/snippet}
+
+<div class="flex items-center gap-8">
+	<div class="min-w-0 flex-1">
+		<p class="text-xs font-bold uppercase tracking-[0.16em]">{t('own.cloud_kicker')}</p>
+		{#if all?.songs}
+			<h2 class="mt-2 font-heading text-6xl font-black leading-none tracking-[-0.045em] xl:text-8xl">
+				{all.size ? bytes(all.size) : many(all.songs)}
+			</h2>
+			<p class="mt-4 text-base text-foreground/90">
+				{all.songs === 1 ? songsLine(1) : t('own.cloud_line', { count: many(all.songs) })}
+			</p>
+			<div class="mt-5 flex flex-wrap gap-2">
+				<Button size="sm" class="gap-2 rounded-full" onclick={() => music.playAll(false, NAME, true)}>
+					<HugeiconsIcon icon={PlayIcon} class="h-4 w-4" /> {t('common.play_all')}
 				</Button>
-			{/if}
-		</div>
-		<ul class="flex flex-col gap-1">
-			{#each status?.accounts ?? [] as a (a.provider)}
-				{@const signing = status?.login?.provider === a.provider}
-				<li class="flex items-center justify-between gap-3 rounded-lg px-2 py-2">
-					<div class="flex min-w-0 items-center gap-3">
-						<HugeiconsIcon
-							icon={a.provider === 'dropbox' ? DropboxIcon : CloudIcon}
-							class="h-5 w-5 shrink-0 {a.connected ? 'text-primary' : 'text-muted-foreground'}"
-						/>
-						<div class="min-w-0">
-							<div class="text-sm font-medium">{CLOUD_NAMES[a.provider]}</div>
-							<div
-								class="text-xs {a.reconnect && !signing ? 'text-destructive' : 'text-muted-foreground'}"
-								aria-live="polite"
-							>
-								{describe(a)}
-							</div>
-						</div>
-					</div>
-					<div class="flex shrink-0 gap-2">
-						{#if signing}
-							<Button variant="outline" size="sm" onclick={() => api.cloudCancel()}>
-								{t('common.cancel')}
-							</Button>
-						{:else}
-							{#if a.connected}
-								<Button variant="ghost" size="sm" onclick={() => (leaving = a.provider)}>
-									{t('cloud.disconnect')}
-								</Button>
-							{/if}
-							{#if a.connected && !a.reconnect}
-								<Button
-									variant={a.folders.length ? 'outline' : 'default'}
-									size="sm"
-									onclick={() => openPicker(a.provider, a.folders)}
-								>
-									{t('cloud.folders')}
-								</Button>
-							{:else}
-								<Button size="sm" disabled={!!status?.login} onclick={() => connect(a)}>
-									{a.connected ? t('cloud.reconnect') : t('cloud.connect')}
-								</Button>
-							{/if}
-						{/if}
-					</div>
-				</li>
-			{/each}
-		</ul>
-		{#if status?.indexing}
-			<p class="mt-2 flex items-center gap-2 px-2 text-xs text-muted-foreground" aria-live="polite">
-				<AuraLoader class="h-4 w-4" />
-				{progress}
-			</p>
-		{:else if status?.pending}
-			<p class="mt-2 px-2 text-xs text-muted-foreground">
-				{t('cloud.pending', { count: status.pending })}
-			</p>
+				<Button
+					size="sm"
+					variant="outline"
+					class="gap-2 rounded-full bg-background/60"
+					onclick={() => music.playAll(true, NAME, true)}
+				>
+					<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t('common.shuffle')}
+				</Button>
+			</div>
+		{:else}
+			<h2 class="mt-2 font-heading text-5xl font-black leading-none tracking-[-0.04em] xl:text-6xl">
+				OneDrive + Dropbox
+			</h2>
+			<p class="mt-4 max-w-prose text-base text-foreground/90">{t('cloud.hint')}</p>
 		{/if}
 	</div>
+	{#if fan.length > 2}
+		<div class="relative mr-24 hidden h-64 w-[34rem] shrink-0 lg:block" aria-hidden="true">
+			{#each fan as c (c.url)}
+				<img
+					src={thumb(c.url, 480)}
+					alt=""
+					draggable="false"
+					onerror={coverMissed}
+					class="absolute left-1/2 top-2 h-56 w-56 rounded-2xl object-cover shadow-2xl"
+					style="{c.style};z-index:{c.z}"
+				/>
+			{/each}
+		</div>
+	{/if}
+</div>
 
-	{#if cloud.songs.length}
-		<MusicCollection
-			songs={cloud.songs}
-			albums={cloud.albums}
-			artists={cloud.artists}
-			source={t('cloud.tab')}
+<ul class="mt-9 flex flex-wrap gap-3">
+	{#each accounts as a (a.provider)}
+		{@const signing = status?.login?.provider === a.provider}
+		{@const held = holds(a)}
+		{@const steady = a.connected && !a.reconnect && !signing}
+		<li
+			class="flex min-w-72 items-center gap-4 rounded-3xl border border-foreground/15 bg-foreground/[0.07] px-5 py-4 {a.connected ||
+			!inUse
+				? 'flex-1'
+				: ''}"
+		>
+			{@render logo(a)}
+			<div class="min-w-0 flex-1">
+				<div class="font-semibold">{CLOUD_NAMES[a.provider]}</div>
+				<div
+					class="text-xs {a.reconnect && !signing ? 'text-destructive' : 'text-muted-foreground'}"
+					aria-live="polite"
+				>
+					{#if steady && a.folders.length && held}
+						{songsLine(held.songs)} · {bytes(held.size)}
+					{:else}
+						{describe(a)}
+					{/if}
+				</div>
+			</div>
+			{#if signing}
+				<Button variant="outline" size="sm" class="rounded-full" onclick={() => api.cloudCancel()}>
+					{t('common.cancel')}
+				</Button>
+			{:else if !steady}
+				<Button size="sm" class="rounded-full" disabled={!!status?.login} onclick={() => connect(a)}>
+					{a.connected ? t('cloud.reconnect') : t('cloud.connect')}
+				</Button>
+			{:else if !a.folders.length}
+				<Button size="sm" class="rounded-full" onclick={() => openPicker(a.provider, a.folders)}>
+					{t('cloud.folders')}
+				</Button>
+			{:else if !status?.indexing && !status?.pending && status?.indexedAt}
+				<span class="shrink-0 text-xs text-muted-foreground">{t('own.up_to_date')}</span>
+			{/if}
+			{#if a.connected && !signing}
+				<Popover.Root>
+					<Popover.Trigger
+						aria-label="{t('common.more')}: {CLOUD_NAMES[a.provider]}"
+						class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-accent/20"
+					>
+						<HugeiconsIcon icon={MoreHorizontalIcon} class="h-4 w-4" />
+					</Popover.Trigger>
+					<Popover.Content side="bottom" align="end" data-glass="menu" class="w-60 gap-0 p-2">
+						{#if steady}
+							<Popover.Close
+								class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-accent/20"
+								onclick={() => openPicker(a.provider, a.folders)}
+							>
+								<HugeiconsIcon icon={Folder01Icon} class="h-4 w-4" />
+								{t('cloud.folders')}
+							</Popover.Close>
+							<Popover.Close
+								class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-accent/20 disabled:opacity-50"
+								disabled={!!status?.indexing || !usable}
+								onclick={syncCloud}
+							>
+								<HugeiconsIcon icon={RefreshIcon} class="h-4 w-4" />
+								{t('cloud.sync')}
+							</Popover.Close>
+						{/if}
+						<Popover.Close
+							class="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-accent/20"
+							onclick={() => (leaving = a.provider)}
+						>
+							<HugeiconsIcon icon={CloudIcon} class="h-4 w-4" />
+							{t('cloud.disconnect')}
+						</Popover.Close>
+					</Popover.Content>
+				</Popover.Root>
+			{/if}
+		</li>
+	{/each}
+</ul>
+{#if status?.indexing}
+	<p class="mt-3 flex items-center gap-2 px-2 text-xs text-muted-foreground" aria-live="polite">
+		<AuraLoader class="h-4 w-4" />
+		{progress}
+	</p>
+{:else if status?.pending}
+	<p class="mt-3 px-2 text-xs text-muted-foreground">
+		{t('cloud.pending', { count: status.pending })}
+	</p>
+{/if}
+
+<div class="mt-7">
+	{#if all?.songs}
+		<OwnBrowse
+			source="cloud"
+			name={NAME}
+			placeholder={t('own.search_cloud')}
 			nothing={(query) => t('cloud.nothing_matches', { query })}
+			tabs={['songs', 'albums', 'artists', 'genres', 'folders']}
 		/>
-	{:else if usable && status && !status.indexing && status.indexedAt}
+	{:else if all && usable && status && !status.indexing && status.indexedAt}
 		<p class="text-sm text-muted-foreground">{t('cloud.empty')}</p>
 	{/if}
 </div>

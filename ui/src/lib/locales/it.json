@@ -299,9 +299,6 @@
 		"scanning": "Scansione della cartella in corso...",
 		"rescan": "Riscansiona",
 		"nothing_matches_device": "Nessun elemento su questo dispositivo corrisponde a \"{query}\".",
-		"albums_count": "Album ({count})",
-		"artists_count": "Artisti ({count})",
-		"songs_count": "Brani ({count})",
 		"add_folder": "Aggiungi cartella",
 		"pick_folder_dialog": "Aggiungi una cartella musicale",
 		"folders": "Cartelle",
@@ -1438,5 +1435,21 @@
 	"recovery": {
 		"crashed": "La finestra di Aura non rispondeva più ed è stata ricaricata. La musica ha continuato a suonare.",
 		"unresponsive": "La finestra di Aura non rispondeva più ed è stata ricaricata. La musica ha continuato a suonare."
+	},
+	"own": {
+		"genres": "Generi",
+		"years": "Anni",
+		"quality": "Qualità",
+		"size": "Dimensione",
+		"filter": "Filtra",
+		"search_in": "Cerca in {count} brani",
+		"search_cloud": "Cerca nel tuo cloud",
+		"hires_share": "{percent}% in Hi-Res",
+		"lasts": "{time} di musica",
+		"unplugged": "Disco non collegato. I suoi brani tornano da soli quando lo colleghi.",
+		"drive_unplugged": "Il disco su cui si trova questo brano non è collegato.",
+		"cloud_kicker": "La tua musica nel cloud",
+		"cloud_line": "{count} brani da ascoltare senza riempire il disco",
+		"up_to_date": "Aggiornato"
 	}
 }

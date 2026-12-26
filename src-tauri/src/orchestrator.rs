@@ -91,6 +91,9 @@ pub enum ResolveError {
     /// A local file that was in the library but is no longer on disk (context: local.rs).
     #[error("this file is no longer on your disk: {0}")]
     LocalMissing(String),
+    /// A local file whose whole folder can't be read right now.
+    #[error("The drive this song is on isn't connected.")]
+    DriveUnplugged,
     /// A song in the user's cloud that can't be opened: what the cloud answered, as one of the
     /// sentences in [`cloud`](Self::cloud), which the UI translates.
     #[error("{0}")]
@@ -112,6 +115,7 @@ impl ResolveError {
             ResolveError::Unreachable(_)
                 | ResolveError::SignInRequired(_)
                 | ResolveError::GuestSignIn
+                | ResolveError::DriveUnplugged
                 | ResolveError::Cloud(Self::CLOUD_RECONNECT | Self::CLOUD_OFFLINE)
         )
     }

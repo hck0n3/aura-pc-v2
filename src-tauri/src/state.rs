@@ -114,6 +114,8 @@ pub struct AppState {
     license: Arc<crate::license::License>,
     /// Chooses what plays once the listener's own choice runs out.
     pub smart: Arc<SmartQueue>,
+    /// The user's own music, as the page browses it.
+    pub own: crate::own::Library,
     /// The [`QueueState::epoch`] the engine's memory is about.
     smart_epoch: AtomicU64,
     /// Why the playing song is about to end, for the engine to learn from.
@@ -712,6 +714,7 @@ impl AppState {
             resolving: Default::default(),
             loading: AtomicU64::new(0),
             sleep: crate::sleep::SleepTimer::default(),
+            own: Default::default(),
             history_pinged: AtomicBool::new(false),
             listen: std::sync::Mutex::default(),
             watch: std::sync::Mutex::new(Watch::new(String::new(), std::time::Instant::now())),
@@ -847,11 +850,13 @@ impl AppState {
             // a silently-empty library.
             Ok(i) if i.name.is_some() => i,
             Ok(_) => {
+                self.restore_session_cookie_setting(previous_cookie.as_deref());
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 return Err("That session didn't authenticate — sign in again.".into());
             }
             // Auth didn't take (network) — roll back so we're not half-logged-in.
             Err(e) => {
+                self.restore_session_cookie_setting(previous_cookie.as_deref());
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 return Err(format!("Sign-in failed: {e}"));
             }
@@ -1196,6 +1201,7 @@ impl AppState {
             // selected account, so returning without undoing it would leave the app requesting as
             // one account while the database and the UI still describe the other.
             if let Err(e) = self.db.set_pending_auth_selection(&account.session_cookie, Some(id)) {
+                self.restore_session_cookie_setting(previous_cookie.as_deref());
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 self.it.set_visitor_data(previous_visitor);
                 return Err(format!("Couldn't activate the account: {e}"));
@@ -1218,6 +1224,7 @@ impl AppState {
         let refreshed_visitor = match outcome {
             Ok(visitor_data) => visitor_data,
             Err(message) => {
+                self.restore_session_cookie_setting(previous_cookie.as_deref());
                 self.restore_auth_transport(previous_cookie, previous_data_sync_id);
                 self.it.set_visitor_data(previous_visitor);
                 return Err(message);
@@ -1403,6 +1410,10 @@ impl AppState {
             } else {
                 crate::local::playback_data(video_id, path).ok()
             };
+            // Its drive is unplugged: the song is not gone, and neither are the ones behind it.
+            if data.is_none() && crate::local::is_out_of_reach(&self.db, path) {
+                return Err(ResolveError::DriveUnplugged);
+            }
             return data.ok_or_else(|| {
                 // Gone since the last scan. Forget it here rather than at the next scan, and say
                 // so — the UI drops the row (and any Shortcuts tile) on the spot instead of
@@ -1803,7 +1814,7 @@ impl AppState {
         shuffle: bool,
         continuation: Option<String>,
     ) {
-        if items.is_empty() {
+        if items.is_empty() || !self.may_play() {
             return;
         }
         // A mix has no "rest of the playlist" worth walking (see `is_mix`) — drop the token.
@@ -1951,20 +1962,39 @@ impl AppState {
             if items.is_empty() {
                 return;
             }
-            let before = q.items.get(q.current + 1).map(|i| i.video_id.clone());
-            let whole = self.shuffle_whole_queue();
-            append_page(&mut q, items, true, whole);
-            // As in `fill_playlist`: what mpv holds as the next song may no longer be it.
-            let expected = next_index(q.items.len(), q.current, q.repeat);
-            let after = q.items.get(q.current + 1).map(|i| i.video_id.clone());
-            if q.lookahead_loaded.is_some() && (q.lookahead_loaded != expected || before != after) {
-                q.lookahead_loaded = None;
-                let _ = self.player.clear_playlist();
-            }
+            self.append_to_list(&mut q, items);
         }
         self.emit_queue().await;
         self.persist_queue().await;
         self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
+    }
+
+    /// More of the list that is playing, behind what is here of it.
+    fn append_to_list(&self, q: &mut QueueState, items: Vec<SongItem>) {
+        let before = q.items.get(q.current + 1).map(|i| i.video_id.clone());
+        append_page(q, items, true, self.shuffle_whole_queue());
+        // As in `fill_playlist`: what mpv holds as the next song may no longer be it.
+        let expected = next_index(q.items.len(), q.current, q.repeat);
+        let after = q.items.get(q.current + 1).map(|i| i.video_id.clone());
+        if q.lookahead_loaded.is_some() && (q.lookahead_loaded != expected || before != after) {
+            q.lookahead_loaded = None;
+            let _ = self.player.clear_playlist();
+        }
+    }
+
+    /// Play the first songs of a list of the user's own music (own.rs), which hands over the rest as
+    /// it goes. Answers with the queue they became, for that; `None` when they became none here.
+    pub async fn play_own(
+        self: &std::sync::Arc<Self>,
+        items: Vec<SongItem>,
+        start: Option<usize>,
+        name: Option<String>,
+        shuffle: bool,
+    ) -> Option<u64> {
+        let before = self.queue.lock().await.epoch;
+        self.play_tracks(items, start, None, name, shuffle, None).await;
+        let now = self.queue.lock().await.epoch;
+        (now != before).then_some(now)
     }
 
     /// Start a radio (context/08): an endless YouTube-generated queue seeded on a song, artist,
@@ -2320,6 +2350,10 @@ impl AppState {
     /// through `pending_seek` like every other start offset: mpv drops a seek sent before the file
     /// is loaded, so it can't be issued after this returns.
     pub async fn play_index_at(self: &std::sync::Arc<Self>, index: usize, start: Option<f64>) {
+        // Refused before the queue moves, or it would point at one song and the player at another.
+        if !self.may_play() {
+            return;
+        }
         self.leave_as(Leaving::Chosen);
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let video_id = {

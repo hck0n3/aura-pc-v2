@@ -299,9 +299,6 @@
 		"scanning": "Verificando pasta...",
 		"rescan": "Verificar novamente",
 		"nothing_matches_device": "Nada neste dispositivo corresponde a “{query}”.",
-		"albums_count": "Álbuns ({count})",
-		"artists_count": "Artistas ({count})",
-		"songs_count": "Músicas ({count})",
 		"add_folder": "Adicionar pasta",
 		"pick_folder_dialog": "Adicionar pasta de músicas",
 		"folders": "Pastas",
@@ -1438,5 +1435,21 @@
 	"recovery": {
 		"crashed": "A janela do Aura parou de responder e foi recarregada. Sua música continuou tocando.",
 		"unresponsive": "A janela do Aura parou de responder e foi recarregada. Sua música continuou tocando."
+	},
+	"own": {
+		"genres": "Gêneros",
+		"years": "Anos",
+		"quality": "Qualidade",
+		"size": "Tamanho",
+		"filter": "Filtrar",
+		"search_in": "Buscar em {count} músicas",
+		"search_cloud": "Buscar na sua nuvem",
+		"hires_share": "{percent}% em Hi-Res",
+		"lasts": "{time} de música",
+		"unplugged": "Disco não conectado. As músicas dele voltam sozinhas quando você o conectar.",
+		"drive_unplugged": "O disco onde está esta música não está conectado.",
+		"cloud_kicker": "Sua música na nuvem",
+		"cloud_line": "{count} músicas que tocam sem ocupar seu disco",
+		"up_to_date": "Em dia"
 	}
 }
