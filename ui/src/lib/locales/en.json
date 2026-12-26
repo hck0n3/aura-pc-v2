@@ -2530,7 +2530,7 @@
 		"not_available": "Not available in guest mode",
 		"not_available_hint": "Guest mode never uses the owner's accounts, devices or backups.",
 		"enter_body": "Aura will open as a new profile, without your account, history, likes or recommendations. The guest can play your downloads, but not delete them. Nothing played as the guest reaches your profile or your account, and it is deleted when you exit. The music will stop and the app will restart.",
-		"exit_body": "You go back to your profile and your account just as you left them. Everything from the guest (history, likes, playlists, offline songs and recommendations) will be deleted. Your downloads stay untouched. The music will stop and the app will restart.",
+		"exit_body": "You go back to your profile and your account. Everything from the guest (history, likes, playlists, offline songs and recommendations) will be deleted. The settings you changed as the guest are kept. Your downloads stay untouched. The music will stop and the app will restart.",
 		"enter_confirm": "Enter",
 		"exit_confirm": "Exit",
 		"needs_account": "You are in guest mode, which never uses your account, and YouTube asks for one to play this song. Exit guest mode to play it with your account."

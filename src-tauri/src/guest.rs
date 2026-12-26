@@ -16,6 +16,9 @@
 //! The page keeps the theme, but also pins and recents, in localStorage, and both profiles have the
 //! same one. So the owner's is set aside when a guest comes in, and [`page_script`] swaps the
 //! contents before the page reads any of it.
+//!
+//! How the app is set up is not the guest's to lose: what was changed goes back to the owner
+//! ([`carry_back`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -142,12 +145,14 @@ fn remove(data_dir: &Path) -> std::io::Result<()> {
     }
 }
 
+/// How the app works, and nothing about who listens.
+fn is_guest_setting(key: &str) -> bool {
+    THIS_COMPUTER.contains(&key) || (backup::is_preference(key) && !PERSONAL.contains(&key))
+}
+
 /// The settings a guest starts with, out of the owner's.
 fn guest_settings(owner: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
-    let kept = |k: &str| {
-        THIS_COMPUTER.contains(&k) || (backup::is_preference(k) && !PERSONAL.contains(&k))
-    };
-    let mut out: Vec<_> = owner.into_iter().filter(|(k, _)| kept(k)).collect();
+    let mut out: Vec<_> = owner.into_iter().filter(|(k, _)| is_guest_setting(k)).collect();
     // The guest's likes don't fill the disk. Theirs to turn on, for as long as they stay.
     out.retain(|(k, _)| k != crate::downloads::ON_LIKE_SETTING);
     out.push((crate::downloads::ON_LIKE_SETTING.into(), "false".into()));
@@ -157,6 +162,40 @@ fn guest_settings(owner: impl IntoIterator<Item = (String, String)>) -> Vec<(Str
 fn guest_web(owner: &Web) -> Web {
     let kept = |k: &str| backup::is_web_preference(k) && !PERSONAL_WEB.contains(&k);
     owner.iter().filter(|(k, _)| kept(k)).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+/// What `now` changes of `before`: a value set or moved, or none for one put back to its default.
+fn changes(before: &Web, now: &Web) -> Vec<(String, Option<String>)> {
+    let set = now.iter().filter(|(k, v)| before.get(*k) != Some(*v));
+    let unset = before.keys().filter(|k| !now.contains_key(*k));
+    set.map(|(k, v)| (k.clone(), Some(v.clone()))).chain(unset.map(|k| (k.clone(), None))).collect()
+}
+
+/// Keep how the app was set up as a guest. Whoever turns a switch in Settings expects it to stay
+/// turned: dropped with the rest of the guest, it looked as if an update had reset the app. Only
+/// what a guest starts with counts, so nothing of what was heard gets through. The owner's side has
+/// not moved since the guest came in, so it still says what the guest was given.
+fn carry_back(data_dir: &Path, owner: &Db, guest: &Db, web: &Web) -> Result<(), String> {
+    let given: Web = guest_settings(owner.all_settings()).into_iter().collect();
+    let now: Web = guest.all_settings().into_iter().filter(|(k, _)| is_guest_setting(k)).collect();
+    for (key, value) in changes(&given, &now) {
+        match value {
+            Some(value) => owner.set_setting(&key, &value),
+            None => owner.delete_setting(&key),
+        }
+    }
+    let icon = data_dir.join(DIR).join("app-icon.png");
+    if icon.exists() {
+        let _ = std::fs::copy(icon, data_dir.join("app-icon.png"));
+    }
+    let Some(mut page) = read_json::<Web>(&data_dir.join(OWNER_WEB)) else { return Ok(()) };
+    for (key, value) in changes(&guest_web(&page), &guest_web(web)) {
+        match value {
+            Some(value) => page.insert(key, value),
+            None => page.remove(&key),
+        };
+    }
+    write_json(&data_dir.join(OWNER_WEB), &page)
 }
 
 fn write_next_web(data_dir: &Path, guest: bool, entries: Web) -> Result<(), String> {
@@ -232,11 +271,18 @@ pub async fn switch_guest_mode(
     let state = state.inner().clone();
     let data_dir = state.app.path().app_data_dir().map_err(|e| e.to_string())?;
     let _ = state.player.pause();
-    let owner = state.clone();
+    let profile = state.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if guest {
-            enter(&data_dir, &owner.db, &web)
+            enter(&data_dir, &profile.db, &web)
         } else {
+            // Not worth staying a guest for: the settings are kept if they can be.
+            let kept = Db::open(&data_dir.join(DB_FILE))
+                .map_err(|e| e.to_string())
+                .and_then(|owner| carry_back(&data_dir, &owner, &profile.db, &web));
+            if let Err(e) = kept {
+                tracing::warn!(error = %e, "guest: the settings changed as a guest are lost");
+            }
             leave(&data_dir)
         }
     })
@@ -325,6 +371,50 @@ mod tests {
         discard(&dir).unwrap();
         assert!(!dir.join(DIR).exists());
         discard(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn what_a_guest_sets_up_stays() {
+        let dir = data_dir("carry");
+        let owner = Db::open(&dir.join(DB_FILE)).unwrap();
+        for (k, v) in [
+            ("quality", "HIGH"),
+            ("crossfade", "true"),
+            ("download_on_like", "true"),
+            ("session_cookie", "SAPISID=x"),
+            ("blocked_artists", "[1]"),
+        ] {
+            owner.set_setting(k, v);
+        }
+        let page = web(&[("primary-theme", "aura"), ("zoom", "1"), ("aura:personal", "{1}")]);
+        enter(&dir, &owner, &page).unwrap();
+
+        let guest = Db::open(&dir.join(DIR).join(DB_FILE)).unwrap();
+        guest.set_setting("prevent_duplicates", "true");
+        guest.set_setting("quality", "LOW");
+        guest.delete_setting("crossfade");
+        guest.set_setting("blocked_artists", "[2]");
+        guest.set_setting("queue_json", "[]");
+        guest.set_setting("visitor_data", "guest");
+        let guest_page =
+            web(&[("primary-theme", "nord"), ("aura:personal", "{2}"), ("foryou", "[]")]);
+        carry_back(&dir, &owner, &guest, &guest_page).unwrap();
+        leave(&dir).unwrap();
+
+        let mut settings = owner.all_settings();
+        settings.sort();
+        let expected = [
+            ("blocked_artists", "[1]"),
+            // Off for every guest: untouched, it stays as the owner had it.
+            ("download_on_like", "true"),
+            ("prevent_duplicates", "true"),
+            ("quality", "LOW"),
+            ("session_cookie", "SAPISID=x"),
+        ];
+        assert_eq!(settings, expected.map(|(k, v)| (k.to_owned(), v.to_owned())));
+        let next: NextWeb = read_json(&dir.join(NEXT_WEB)).unwrap();
+        assert_eq!(next.entries, web(&[("primary-theme", "nord"), ("aura:personal", "{1}")]));
         std::fs::remove_dir_all(&dir).ok();
     }
 
