@@ -1629,12 +1629,14 @@ export interface BackupContents {
 	lyrics: number;
 }
 export interface BackupStatus {
-	enabled: boolean;
 	weekly: boolean;
-	folder: string | null;
+	/** Where they go: the folder picked, else Aura's own. */
+	folder: string;
 	lastAt: number | null;
-	/** How the last automatic copy went. */
-	outcome: 'ok' | 'shrunk' | 'empty' | 'write_failed' | 'database' | null;
+	/** Where the last one was written. */
+	lastFolder: string | null;
+	/** How the last automatic copy went; `elsewhere`: the folder picked failed. */
+	outcome: 'ok' | 'shrunk' | 'elsewhere' | 'empty' | 'write_failed' | 'database' | null;
 }
 /** `choice`: only that; everything with `null`. */
 export const backupSave = (path: string, web: Web, choice: BackupChoice | null) =>
@@ -1650,11 +1652,14 @@ export const backupInspect = (path: string) => invoke<BackupSummary>('backup_ins
 export const backupRestore = (path: string, web: Web) =>
 	invoke<{ entries: Web; keys: string[] }>('backup_restore', { path, web });
 export const backupStatus = () => invoke<BackupStatus>('backup_status');
-export const backupSetAuto = (enabled: boolean, weekly: boolean, folder: string | null) =>
-	invoke<BackupStatus>('backup_set_auto', { enabled, weekly, folder });
+/** `folder`: null leaves the one there is. */
+export const backupSetAuto = (weekly: boolean, folder: string | null) =>
+	invoke<BackupStatus>('backup_set_auto', { weekly, folder });
 /** The automatic copy, when one is due (or now, with `force`). */
 export const backupAuto = (web: Web, force: boolean) =>
 	invoke<BackupStatus>('backup_auto', { web, force });
+/** The copy every update waits for; rejects when none could be written. */
+export const backupBeforeUpdate = (web: Web) => invoke<void>('backup_before_update', { web });
 
 // --- Spotify import (spotify.rs, import.rs, #375) ----------------------------------------------
 // Rejections are short codes (`private`, `busy`, ...) worded by `importError` in import.svelte.ts.

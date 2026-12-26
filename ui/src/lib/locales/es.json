@@ -740,7 +740,11 @@
 			"rollback_available": "Esta versión se revertirá a {version}, la última versión estable conocida.",
 			"beta": "Versiones beta",
 			"beta_hint": "Recibe nuevas versiones unos días antes que los demás. Estas versiones tienen menos pruebas. Si desactivas esta opción, conservarás tu versión actual hasta que la supere el siguiente lanzamiento habitual.",
-			"updates_not_configured": "Las actualizaciones todavía no están configuradas en esta versión."
+			"updates_not_configured": "Las actualizaciones todavía no están configuradas en esta versión.",
+			"saving_copy": "Guardando una copia...",
+			"copy_failed_title": "No se pudo guardar tu copia",
+			"copy_failed_desc": "Aura guarda una copia de tu biblioteca antes de cada actualización, y esta vez no pudo. Revisa el espacio libre y reintenta, o actualiza sin la copia.",
+			"update_anyway": "Actualizar igualmente"
 		},
 		"hotkeys": {
 			"title": "Atajos globales",
@@ -898,12 +902,12 @@
 			"restore_hint": "De Aura de PC o de Aura de Android. Una copia completa de PC reemplaza lo que hay aquí. Una de Android, o con solo algunas partes, se añade sin borrar nada. Lo que tienes ahora se guarda antes, por si acaso.",
 			"restore_button": "Elegir copia",
 			"auto": "Copia automática",
-			"auto_hint": "Guarda una copia sola mientras Aura está abierta y conserva las últimas cinco.",
+			"auto_hint": "Siempre activa. Guarda una copia sola mientras Aura está abierta y otra antes de cada actualización, y conserva las últimas cinco de cada una.",
 			"how_often": "Cada cuánto",
 			"daily": "Cada día",
 			"weekly": "Cada semana",
 			"folder": "Dónde guardarlas",
-			"folder_none": "Elige una carpeta. Una dentro de OneDrive o Dropbox también te protege si esta computadora se daña.",
+			"folder_hint": "Una carpeta dentro de OneDrive o Dropbox también te protege si esta computadora se daña.",
 			"change_folder": "Elegir carpeta",
 			"now": "Copiar ahora",
 			"never": "Todavía no hay copias",
@@ -916,8 +920,9 @@
 			"outcome": {
 				"shrunk": "Última copia: {date}. Tiene mucho menos que la anterior, así que esa también se conserva.",
 				"empty": "Todavía no hay nada que copiar.",
-				"write_failed": "No se pudo escribir la última copia. Revisa que la carpeta todavía exista.",
-				"database": "La última copia falló. Aura lo intentará otra vez."
+				"write_failed": "No se pudo escribir la última copia. Revisa el espacio libre o elige otra carpeta.",
+				"database": "La última copia falló. Aura lo intentará otra vez.",
+				"elsewhere": "Última copia: {date}. No se pudo usar tu carpeta, así que se guardó en {folder}."
 			},
 			"errors": {
 				"not_a_backup": "Ese archivo no es una copia de Aura.",

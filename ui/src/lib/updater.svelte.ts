@@ -6,6 +6,7 @@ import { check, Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { toast } from './player.svelte';
 import { t } from './i18n.svelte';
+import { copyBeforeUpdate } from './backup.svelte';
 import { friendlyNetError } from './neterr';
 import { logUi } from './errlog';
 import {
@@ -38,6 +39,9 @@ export const updateState = $state({
 	canInstall: true, // false on packaged Linux builds; always resolved before `available` is set
 	checking: false, // Settings "Check for updates" is in flight
 	installing: false, // downloading/installing the update
+	copying: false, // saving the copy of the library that comes first
+	// Set when that copy could not be saved: what goes on if the user says so (UpdateCopyDialog).
+	copyFailed: null as { retry: () => void; anyway: () => void } | null,
 	percent: null as number | null // how much of it is downloaded; null until the size is known
 });
 
@@ -223,20 +227,48 @@ export async function checkForUpdatesInteractive(): Promise<{ message: string; e
 
 /** The install button's label. The Windows installer is over 300 MB, so it counts. */
 export function installLabel(): string {
+	if (updateState.copying) return t('settings.about.saving_copy');
 	if (!updateState.installing) return t('settings.about.install_update');
 	if (updateState.percent === null) return t('common.loading');
 	if (updateState.percent >= 100) return t('settings.about.installing_update');
 	return t('settings.about.downloading_update', { percent: String(updateState.percent) });
 }
 
+/** Trying a download again and again must not fill the folder with the same copy. */
+const COPY_FRESH_MS = 10 * 60 * 1000;
+let copiedAt = 0;
+
+/** Every way to a new version starts here: a copy of the library, then `next`. One that can't be saved
+ *  asks what to do instead of going on. */
+async function afterCopy(next: () => void | Promise<void>) {
+	if (updateState.copying) return;
+	if (Date.now() - copiedAt < COPY_FRESH_MS) return next();
+	updateState.copying = true;
+	try {
+		await copyBeforeUpdate();
+		copiedAt = Date.now();
+	} catch (e) {
+		logUi('warn', `no copy before the update: ${String(e)}`);
+		updateState.copyFailed = { retry: () => afterCopy(next), anyway: next };
+		return;
+	} finally {
+		updateState.copying = false;
+	}
+	await next();
+}
+
 /** Send a packaged build to the releases page. Their package manager does the actual updating; all
  *  the app can do is say a new version exists and get out of the way. */
 export function openDownloadPage() {
-	openExternal(RELEASES_URL).catch((e) => toast.error(t('toasts.browser_failed', { error: String(e) })));
+	return afterCopy(() =>
+		openExternal(RELEASES_URL).catch((e) => toast.error(t('toasts.browser_failed', { error: String(e) })))
+	);
 }
 
-/** Download + install the pending update, then relaunch into the new version. */
-export async function installUpdate() {
+/** Save a copy, download + install the pending update, then relaunch into the new version. */
+export const installUpdate = () => afterCopy(install);
+
+async function install() {
 	if (!pending) return;
 	updateState.installing = true;
 	updateState.percent = null;

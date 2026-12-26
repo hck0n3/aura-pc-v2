@@ -3,7 +3,6 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { open as pick, save as pickSave } from '@tauri-apps/plugin-dialog';
 	import { Button } from '$lib/components/ui/button';
-	import { Switch } from '$lib/components/ui/switch';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import * as Select from '$lib/components/ui/select';
 	import BackupChoice from '$lib/components/BackupChoice.svelte';
@@ -44,7 +43,10 @@
 		if (!status) return '';
 		const last = status.lastAt ? date(status.lastAt) : null;
 		if (status.outcome && status.outcome !== 'ok')
-			return t(`settings.backup.outcome.${status.outcome}`, { date: last ?? '' });
+			return t(`settings.backup.outcome.${status.outcome}`, {
+				date: last ?? '',
+				folder: status.lastFolder ?? ''
+			});
 		return last ? t('settings.backup.last', { date: last }) : t('settings.backup.never');
 	});
 
@@ -94,27 +96,15 @@
 		if (path) run(() => restoreBackup(path));
 	};
 
-	const setAuto = (on: boolean, weekly: boolean, folder: string | null) =>
+	const setAuto = (weekly: boolean, folder: string | null) =>
 		run(async () => {
-			status = await api.backupSetAuto(on, weekly, folder);
-			if (on && folder) status = await autoBackup();
+			status = await api.backupSetAuto(weekly, folder);
+			if (folder) status = await autoBackup();
 		});
 
-	async function chooseFolder(): Promise<string | null> {
-		const picked = await pick({ directory: true, multiple: false });
-		return typeof picked === 'string' ? picked : null;
-	}
-
-	async function toggle(on: boolean) {
-		if (!status) return;
-		// Without a folder there is nowhere to write, so turning it on asks for one.
-		const folder = status.folder ?? (on ? await chooseFolder() : null);
-		await setAuto(on && !!folder, status.weekly, folder);
-	}
-
 	async function changeFolder() {
-		const folder = await chooseFolder();
-		if (folder && status) await setAuto(status.enabled, status.weekly, folder);
+		const picked = await pick({ directory: true, multiple: false });
+		if (typeof picked === 'string' && status) await setAuto(status.weekly, picked);
 	}
 
 	/** The parts of the chosen copy, in words. */
@@ -137,14 +127,6 @@
 		{t('settings.backup.restore_button')}
 	</Button>
 {/snippet}
-{#snippet autoSwitch()}
-	<Switch
-		checked={!!status?.enabled}
-		disabled={busy || !status}
-		onCheckedChange={toggle}
-		aria-label={t('settings.backup.auto')}
-	/>
-{/snippet}
 {#snippet autoStatus()}
 	<div class="flex items-center justify-between gap-6">
 		<p class="text-xs text-muted-foreground" aria-live="polite">{lastText}</p>
@@ -162,7 +144,7 @@
 	<Select.Root
 		type="single"
 		value={often}
-		onValueChange={(v) => setAuto(true, v === 'weekly', status?.folder ?? null)}
+		onValueChange={(v) => setAuto(v === 'weekly', null)}
 	>
 		<Select.Trigger size="sm" aria-label={t('settings.backup.how_often')}>
 			{t(`settings.backup.${often}`)}
@@ -172,6 +154,9 @@
 			<Select.Item value="weekly">{t('settings.backup.weekly')}</Select.Item>
 		</Select.Content>
 	</Select.Root>
+{/snippet}
+{#snippet folderHint()}
+	<p class="text-xs text-muted-foreground">{t('settings.backup.folder_hint')}</p>
 {/snippet}
 {#snippet folderButton()}
 	<Button variant="outline" size="sm" disabled={busy} onclick={changeFolder}>
@@ -202,15 +187,15 @@
 		{@render row({
 			title: t('settings.backup.auto'),
 			desc: isGuest ? t('guest.not_available') : t('settings.backup.auto_hint'),
-			control: isGuest ? undefined : autoSwitch,
-			below: status?.enabled ? autoStatus : undefined,
+			below: status && !isGuest ? autoStatus : undefined,
 			tall: true
 		})}
-		{#if status?.enabled}
+		{#if status && !isGuest}
 			{@render row({ title: t('settings.backup.how_often'), control: oftenPicker })}
 			{@render row({
 				title: t('settings.backup.folder'),
-				desc: status.folder ?? t('settings.backup.folder_none'),
+				desc: status.folder,
+				below: folderHint,
 				control: folderButton
 			})}
 		{/if}

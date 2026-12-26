@@ -80,6 +80,7 @@
 	import { initErrorLog } from '$lib/errlog';
 	import { loadNews } from '$lib/news.svelte';
 	import NewsDialog from '$lib/components/NewsDialog.svelte';
+	import UpdateCopyDialog from '$lib/components/UpdateCopyDialog.svelte';
 	import NewsList from '$lib/components/NewsList.svelte';
 	import { liquid } from '$lib/liquid';
 	import {
@@ -515,17 +516,17 @@
 				<div class="flex items-center gap-3">
 					<span class="min-w-0 flex-1 font-medium">{availableMessage(updateState.available)}</span>
 					{#if updateState.canInstall}
-						<Button size="sm" class="shrink-0" onclick={installUpdate} disabled={updateState.installing}>
+						<Button size="sm" class="shrink-0" onclick={installUpdate} disabled={updateState.installing || updateState.copying}>
 							{installLabel()}
 						</Button>
 					{:else}
 						<!-- Packaged build (.rpm, AUR): the updater can only rewrite an AppImage, so send them
 						     to the releases page and let their package manager do it. -->
-						<Button size="sm" class="shrink-0" onclick={openDownloadPage}>
-							{t('settings.about.download_page')}
+						<Button size="sm" class="shrink-0" onclick={openDownloadPage} disabled={updateState.copying}>
+							{updateState.copying ? installLabel() : t('settings.about.download_page')}
 						</Button>
 					{/if}
-					{#if !updateState.installing}
+					{#if !updateState.installing && !updateState.copying}
 						<Button
 							variant="ghost"
 							size="icon-sm"
@@ -548,6 +549,7 @@
 	{/if}
 
 	{#if !locked}<NewsDialog />{/if}
+	<UpdateCopyDialog />
 
 	{#if ui.toast}
 		{@const t = ui.toast}

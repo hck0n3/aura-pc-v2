@@ -269,7 +269,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.backup.restore', 'settings.backup.restore_hint'],
 			['settings.backup.auto', 'settings.backup.auto_hint'],
 			['settings.backup.how_often', undefined, 'settings.backup.auto'],
-			['settings.backup.folder', 'settings.backup.folder_none', 'settings.backup.auto']
+			['settings.backup.folder', 'settings.backup.folder_hint', 'settings.backup.auto']
 		]
 	],
 	[

@@ -1990,6 +1990,7 @@ pub fn run() {
             commands::backup_status,
             commands::backup_set_auto,
             commands::backup_auto,
+            commands::backup_before_update,
             commands::device_sync_status,
             commands::device_sync_set_code,
             commands::device_sync_new_code,

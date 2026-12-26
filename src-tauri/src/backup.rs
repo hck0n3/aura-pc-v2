@@ -18,6 +18,9 @@
 //! The appearance lives in the window's localStorage, which only the page can read: it hands the
 //! entries over with every request, and gets them back from a restore. That is also why the
 //! schedule is driven from the page ([`auto`] decides whether a copy is due).
+//!
+//! The scheduled copy can't be turned off, and another is written before every update
+//! ([`before_update`]). Without a folder picked for them they go to Aura's own ([`own_folders`]).
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
@@ -26,6 +29,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Manager};
 
 use crate::db::Db;
 
@@ -38,17 +42,24 @@ const VERSION: u32 = 2;
 const WHOLE_VERSION: u32 = 1;
 const EXTENSION: &str = "backup";
 const AUTO_PREFIX: &str = "Aura_auto_";
+/// As on Android. Counted apart, so that a few updates in a row don't push the scheduled ones out.
+const UPDATE_PREFIX: &str = "Aura_antes_de_actualizar_";
 const KEEP: usize = 5;
 const MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const DAY: i64 = 86_400;
 /// Two copies this close together would only push an older one out.
 const MIN_GAP: i64 = 600;
 
-const AUTO_ON: &str = "backup_auto";
 const AUTO_WEEKLY: &str = "backup_weekly";
 const AUTO_FOLDER: &str = "backup_folder";
 const AUTO_LAST: &str = "backup_last_at";
 const AUTO_OUTCOME: &str = "backup_outcome";
+const AUTO_LAST_FOLDER: &str = "backup_last_folder";
+/// The names of the copies made here, one per line. The folder can be OneDrive's and shared with
+/// another computer, or picked by two accounts, and nobody's copies push out somebody else's.
+const AUTO_MINE: &str = "backup_mine";
+/// Enough for both kinds in a few folders.
+const MINE_KEPT: usize = 60;
 
 /// The user's own rows. A table this build doesn't have is skipped, both ways.
 const TABLES: [(&str, &str); 13] = [
@@ -693,51 +704,71 @@ pub fn restore(
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    pub enabled: bool,
     pub weekly: bool,
-    pub folder: Option<String>,
+    /// Where they go: the folder picked, else Aura's own.
+    pub folder: PathBuf,
     pub last_at: Option<i64>,
-    /// How the last try went: `ok`, `shrunk`, `empty`, `write_failed`, `database`.
+    /// Where the last one was written.
+    pub last_folder: Option<String>,
+    /// How the last try went: `ok`, `shrunk`, `elsewhere` (the folder picked failed), `empty`,
+    /// `write_failed`, `database`.
     pub outcome: Option<String>,
 }
 
-pub fn status(db: &Db) -> Status {
+/// Aura's own folders for the copies, the first one that can be written: `Documents/Aura`, then the
+/// app's data. Each account has its own, or one's copies would push another's out.
+pub fn own_folders(app: &AppHandle) -> Vec<PathBuf> {
+    let paths = app.path();
+    // macOS asks for permission to touch Documents; the downloads are already in Music.
+    let docs = if cfg!(target_os = "macos") { paths.audio_dir() } else { paths.document_dir() };
+    let docs = docs.or_else(|_| paths.home_dir()).ok().map(|d| d.join("Aura"));
+    let data = paths.app_data_dir().ok();
+    let home = data.as_deref().map(crate::profiles::home);
+    let account = home.as_ref().filter(|h| Some(*h) != data.as_ref()).and_then(|h| h.file_name());
+    let docs = docs.map(|d| account.map_or(d.clone(), |a| d.join(a)));
+    docs.into_iter().chain(home.map(|h| h.join("backups"))).collect()
+}
+
+fn chosen(db: &Db) -> Option<PathBuf> {
+    db.get_setting(AUTO_FOLDER).filter(|f| !f.is_empty()).map(PathBuf::from)
+}
+
+pub fn status(db: &Db, own: &[PathBuf]) -> Status {
     Status {
-        enabled: db.get_setting(AUTO_ON).as_deref() == Some("true"),
         weekly: db.get_setting(AUTO_WEEKLY).as_deref() != Some("false"),
-        folder: db.get_setting(AUTO_FOLDER).filter(|f| !f.is_empty()),
+        folder: chosen(db).or_else(|| own.first().cloned()).unwrap_or_default(),
         last_at: db.get_setting(AUTO_LAST).and_then(|s| s.parse().ok()),
+        last_folder: db.get_setting(AUTO_LAST_FOLDER),
         outcome: db.get_setting(AUTO_OUTCOME),
     }
 }
 
-pub fn set_auto(db: &Db, enabled: bool, weekly: bool, folder: Option<&str>) -> Status {
-    db.set_setting(AUTO_ON, if enabled { "true" } else { "false" });
+/// `folder`: `None` leaves the one there is.
+pub fn set_auto(db: &Db, weekly: bool, folder: Option<&str>) {
     db.set_setting(AUTO_WEEKLY, if weekly { "true" } else { "false" });
     if let Some(folder) = folder {
-        if db.get_setting(AUTO_FOLDER).as_deref() != Some(folder) {
+        // The same one again after it failed counts as new: the last copy is somewhere else.
+        let failed = db.get_setting(AUTO_OUTCOME).as_deref() == Some("elsewhere");
+        if failed || db.get_setting(AUTO_FOLDER).as_deref() != Some(folder) {
             db.set_setting(AUTO_FOLDER, folder);
             // A new folder has no copy in it yet.
             db.delete_setting(AUTO_LAST);
             db.delete_setting(AUTO_OUTCOME);
         }
     }
-    status(db)
 }
 
 /// Whether the schedule asks for a copy now. A clock set back counts as due rather than as "wait
 /// until that date comes round again".
 fn due(s: &Status, now: i64) -> bool {
     let every = if s.weekly { 7 * DAY } else { DAY };
-    s.enabled
-        && s.folder.is_some()
-        && s.last_at.is_none_or(|at| at > now + DAY || now - at >= every)
+    s.last_at.is_none_or(|at| at > now + DAY || now - at >= every)
 }
 
 /// `Aura_auto_20261224153000.backup`: the name is the date, so names sort as dates and nothing but
 /// our own copies is ever deleted.
-fn auto_stamp(name: &str) -> Option<&str> {
-    let stamp = name.strip_prefix(AUTO_PREFIX)?.strip_suffix(".backup")?;
+fn stamp<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
+    let stamp = name.strip_prefix(prefix)?.strip_suffix(".backup")?;
     (stamp.len() == 14 && stamp.bytes().all(|b| b.is_ascii_digit())).then_some(stamp)
 }
 
@@ -750,13 +781,31 @@ fn stale(copies: &[(String, usize)]) -> Vec<String> {
     copies.iter().skip(KEEP).map(|(n, _)| n).filter(|n| Some(*n) != anchor).cloned().collect()
 }
 
-fn copies(folder: &Path) -> Vec<(String, usize)> {
+/// The copies made here, oldest first. Versions that kept no list wrote only to the folder picked.
+fn mine(db: &Db) -> Vec<String> {
+    if let Some(list) = db.get_setting(AUTO_MINE) {
+        return list.lines().map(str::to_owned).collect();
+    }
+    let before = chosen(db).filter(|_| db.get_setting(AUTO_LAST).is_some());
+    let mut names: Vec<String> = before
+        .and_then(|f| std::fs::read_dir(f).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| stamp(n, AUTO_PREFIX).is_some())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+fn copies(folder: &Path, prefix: &str, mine: &[String]) -> Vec<(String, usize)> {
     let mut names: Vec<String> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| auto_stamp(n).is_some())
+        .filter(|n| stamp(n, prefix).is_some() && mine.contains(n))
         .collect();
     names.sort_unstable_by(|a, b| b.cmp(a));
     names
@@ -769,44 +818,78 @@ fn copies(folder: &Path) -> Vec<(String, usize)> {
 }
 
 /// Write the scheduled copy if it is due (or `force`d by "Back up now").
-pub fn auto(db: &Db, web: &Web, force: bool, now: i64) -> Status {
-    let s = status(db);
+pub fn auto(db: &Db, web: &Web, own: &[PathBuf], force: bool, now: i64) -> Status {
+    let s = status(db, own);
     if !(force || due(&s, now)) {
         return s;
     }
-    let Some(folder) = s.folder.as_deref().map(PathBuf::from) else { return s };
     if !force && s.last_at.is_some_and(|at| (0..MIN_GAP).contains(&(now - at))) {
         return s;
     }
-    let outcome = auto_copy(db, web, &folder, now).unwrap_or_else(|e| e);
+    let (outcome, folder) =
+        copy(db, web, AUTO_PREFIX, own, now).unwrap_or_else(|e| (e, PathBuf::new()));
     tracing::info!(outcome, "backup: scheduled copy");
     // A failed try is not a copy: the next launch or the next hour tries again.
-    if outcome == "ok" || outcome == "shrunk" {
+    if folder != Path::new("") {
         db.set_setting(AUTO_LAST, &now.to_string());
+        db.set_setting(AUTO_LAST_FOLDER, &folder.to_string_lossy());
     }
     db.set_setting(AUTO_OUTCOME, &outcome);
-    status(db)
+    status(db, own)
 }
 
-fn auto_copy(db: &Db, web: &Web, folder: &Path, now: i64) -> Result<String, String> {
+/// The copy written right before an update. An error is one that could not be made, and the update
+/// waits for the user to say what to do; an empty library has nothing to lose.
+pub fn before_update(db: &Db, web: &Web, own: &[PathBuf], now: i64) -> Result<(), String> {
+    let done = copy(db, web, UPDATE_PREFIX, own, now);
+    let outcome = done.as_ref().map_or_else(String::as_str, |(o, _)| o);
+    tracing::info!(outcome, "backup: copy before the update");
+    done.map(|_| ())
+}
+
+/// Write a copy to the folder picked or, failing that, to the first of Aura's own that takes it.
+/// Answers how it went and where it is (nowhere when there is nothing to copy).
+fn copy(
+    db: &Db,
+    web: &Web,
+    prefix: &str,
+    own: &[PathBuf],
+    now: i64,
+) -> Result<(String, PathBuf), String> {
     let data = collect(db, web)?;
     let summary = summarize(&data, now);
     if summary.size() == 0 {
-        return Ok("empty".into());
+        return Ok(("empty".into(), PathBuf::new()));
     }
-    // Not created when missing: that is an unplugged drive, and the copy belongs on it.
-    if !folder.is_dir() {
-        return Err("write_failed".into());
-    }
-    let name = format!("{AUTO_PREFIX}{}.{EXTENSION}", db.local_stamp(now));
+    let name = format!("{prefix}{}.{EXTENSION}", db.local_stamp(now));
     let more = for_android(db, &data, now);
-    write_file(&folder.join(&name), &pack(&data, &summary, more)?)?;
-    let copies = copies(folder);
+    let bytes = pack(&data, &summary, more)?;
+    let picked = chosen(db);
+    // The one picked is not created when missing: that is an unplugged drive.
+    let folder = picked
+        .iter()
+        .filter(|f| f.is_dir())
+        .chain(own.iter().filter(|f| std::fs::create_dir_all(f).is_ok()))
+        .find(|f| write_file(&f.join(&name), &bytes).is_ok())
+        .ok_or("write_failed")?;
+    let mut mine = mine(db);
+    mine.push(name);
+    let copies = copies(folder, prefix, &mine);
     let shrunk = copies.get(1).is_some_and(|(_, before)| *before > summary.size() * 2);
     for old in stale(&copies) {
-        let _ = std::fs::remove_file(folder.join(old));
+        if std::fs::remove_file(folder.join(&old)).is_ok() {
+            mine.retain(|n| *n != old);
+        }
     }
-    Ok(if shrunk { "shrunk" } else { "ok" }.into())
+    let newest = mine.len().saturating_sub(MINE_KEPT);
+    db.set_setting(AUTO_MINE, &mine[newest..].join("\n"));
+    let elsewhere = picked.as_ref().is_some_and(|p| p != folder);
+    let outcome = match (elsewhere, shrunk) {
+        (true, _) => "elsewhere",
+        (_, true) => "shrunk",
+        _ => "ok",
+    };
+    Ok((outcome.into(), folder.clone()))
 }
 
 #[cfg(test)]
@@ -818,6 +901,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    fn names_in(folder: &Path, prefix: &str) -> Vec<String> {
+        let names = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        names
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| stamp(n, prefix).is_some())
+            .collect()
     }
 
     fn filled(path: &Path) -> Db {
@@ -1040,10 +1131,10 @@ mod tests {
     #[test]
     fn a_copy_is_due_by_the_day_or_the_week() {
         let mut s = Status {
-            enabled: true,
             weekly: true,
-            folder: Some("/x".into()),
+            folder: "/x".into(),
             last_at: None,
+            last_folder: None,
             outcome: None,
         };
         assert!(due(&s, 100), "never made");
@@ -1054,15 +1145,13 @@ mod tests {
         assert!(due(&s, 100 + DAY));
         s.last_at = Some(100 + 30 * DAY);
         assert!(due(&s, 100), "the clock was set back");
-        s.enabled = false;
-        assert!(!due(&s, 100 + 90 * DAY));
     }
 
     #[test]
     fn only_our_own_copies_are_pruned_and_the_last_full_one_stays() {
-        assert!(auto_stamp("Aura_auto_20261224153000.backup").is_some());
+        assert!(stamp("Aura_auto_20261224153000.backup", AUTO_PREFIX).is_some());
         for other in ["Aura_auto_2026.backup", "Aura_20261224153000.backup", "photo.jpg"] {
-            assert!(auto_stamp(other).is_none(), "{other}");
+            assert!(stamp(other, AUTO_PREFIX).is_none(), "{other}");
         }
         let list = |sizes: &[usize]| -> Vec<(String, usize)> {
             sizes.iter().enumerate().map(|(i, s)| (format!("c{i}"), *s)).collect()
@@ -1072,24 +1161,91 @@ mod tests {
     }
 
     #[test]
-    fn the_schedule_writes_says_so_and_skips_an_empty_library() {
+    fn the_schedule_needs_nobody_to_turn_it_on_and_skips_an_empty_library() {
         let d = dir("auto");
-        let folder = d.join("copies");
-        std::fs::create_dir_all(&folder).unwrap();
+        let own = [d.join("Documents/Aura"), d.join("data/backups")];
         let empty = Db::open(&d.join("empty.db")).unwrap();
-        set_auto(&empty, true, true, folder.to_str());
-        assert_eq!(auto(&empty, &Web::new(), false, 1_000).outcome.as_deref(), Some("empty"));
+        let s = auto(&empty, &Web::new(), &own, false, 1_000);
+        assert_eq!((s.outcome.as_deref(), s.last_at), (Some("empty"), None));
+        assert!(before_update(&empty, &Web::new(), &own, 1_000).is_ok(), "nothing to lose");
 
         let db = filled(&d.join("a.db"));
-        assert_eq!(auto(&db, &web(), false, 1_000).outcome, None, "off until asked for");
-        set_auto(&db, true, true, folder.to_str());
-        let s = auto(&db, &web(), false, 1_700_000_000);
+        db.set_setting("backup_auto", "false"); // the switch older versions had
+        let s = auto(&db, &web(), &own, false, 1_700_000_000);
         assert_eq!((s.outcome.as_deref(), s.last_at), (Some("ok"), Some(1_700_000_000)));
-        assert_eq!(copies(&folder).len(), 1);
-        auto(&db, &web(), false, 1_700_000_100);
-        assert_eq!(copies(&folder).len(), 1, "not due again");
-        set_auto(&db, true, true, d.join("gone").to_str());
-        let s = auto(&db, &web(), false, 1_700_000_200);
-        assert_eq!((s.outcome.as_deref(), s.last_at), (Some("write_failed"), None));
+        assert_eq!(s.folder, own[0]);
+        assert_eq!(names_in(&own[0], AUTO_PREFIX).len(), 1);
+        auto(&db, &web(), &own, false, 1_700_000_100);
+        assert_eq!(names_in(&own[0], AUTO_PREFIX).len(), 1, "not due again");
+    }
+
+    #[test]
+    fn a_folder_that_fails_sends_the_copy_to_auras_own() {
+        let d = dir("elsewhere");
+        let own = [d.join("Documents/Aura"), d.join("data/backups")];
+        let db = filled(&d.join("a.db"));
+        let usb = d.join("usb");
+        set_auto(&db, true, usb.to_str());
+        let s = auto(&db, &web(), &own, false, 1_700_000_000);
+        assert_eq!(s.outcome.as_deref(), Some("elsewhere"));
+        assert_eq!(s.last_folder.as_deref(), own[0].to_str());
+        assert!(!usb.exists(), "an unplugged drive is not made up");
+        set_auto(&db, true, usb.to_str());
+        assert!(due(&status(&db, &own), 1_700_000_100), "picking it again tries it again");
+        assert_eq!(s.folder, usb, "still the one picked");
+
+        std::fs::create_dir_all(&usb).unwrap();
+        assert_eq!(auto(&db, &web(), &own, true, 1_700_000_100).outcome.as_deref(), Some("ok"));
+        assert_eq!(names_in(&usb, AUTO_PREFIX).len(), 1);
+
+        // Documents can't be written either: a file stands where the folder goes.
+        std::fs::remove_dir_all(&usb).unwrap();
+        std::fs::remove_dir_all(&own[0]).unwrap();
+        std::fs::write(&own[0], b"").unwrap();
+        before_update(&db, &web(), &own, 1_700_000_200).unwrap();
+        assert_eq!(names_in(&own[1], UPDATE_PREFIX).len(), 1);
+        assert_eq!(before_update(&db, &web(), &own[..1], 1).unwrap_err(), "write_failed");
+    }
+
+    /// Two computers whose Documents is the same OneDrive.
+    #[test]
+    fn copies_of_another_computer_are_never_pruned() {
+        let d = dir("shared");
+        let own = [d.join("Aura")];
+        let (a, b) = (filled(&d.join("a.db")), filled(&d.join("b.db")));
+        auto(&a, &web(), &own, true, 1_700_000_000);
+        for i in 1..9 {
+            auto(&b, &web(), &own, true, 1_700_000_000 + i * DAY);
+        }
+        assert_eq!(names_in(&own[0], AUTO_PREFIX).len(), KEEP + 1);
+        assert_eq!(copies(&own[0], AUTO_PREFIX, &mine(&a)).len(), 1);
+
+        // From a version with no list: what it wrote to the folder picked is still pruned.
+        let old = filled(&d.join("old.db"));
+        let picked = d.join("picked");
+        std::fs::create_dir_all(&picked).unwrap();
+        set_auto(&old, true, picked.to_str());
+        old.set_setting(AUTO_LAST, "1");
+        for i in 0..5 {
+            std::fs::write(picked.join(format!("{AUTO_PREFIX}2020010112000{i}.backup")), b"")
+                .unwrap();
+        }
+        auto(&old, &web(), &own, true, 1_700_000_000);
+        assert_eq!(names_in(&picked, AUTO_PREFIX).len(), KEEP);
+    }
+
+    #[test]
+    fn updates_in_a_row_leave_the_scheduled_copies_alone() {
+        let d = dir("update");
+        let own = [d.join("Aura")];
+        let db = filled(&d.join("a.db"));
+        auto(&db, &web(), &own, false, 1_700_000_000);
+        for i in 0..8 {
+            before_update(&db, &web(), &own, 1_700_000_000 + i * 60).unwrap();
+        }
+        assert_eq!(names_in(&own[0], UPDATE_PREFIX).len(), KEEP);
+        let kept = names_in(&own[0], AUTO_PREFIX);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(inspect(&own[0].join(&kept[0])).unwrap().playlists, 1);
     }
 }
