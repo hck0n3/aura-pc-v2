@@ -107,7 +107,7 @@
 		"tv_name": "Android TV y dispositivos anteriores",
 		"windows": "Windows 10 y 11",
 		"mac": "Chip Apple, macOS 15 o más nuevo",
-		"linux": "AppImage, 64 bits"
+		"linux": "Mint, Ubuntu, Fedora y más, 64 bits"
 	},
 	"player": {
 		"play": "Reproducir",

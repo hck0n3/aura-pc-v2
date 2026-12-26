@@ -239,6 +239,15 @@ mod linux {
         }
     }
 
+    /// On a distro older than the build host the AppImage runs its programs through its own loader
+    /// (scripts/bundle-compat-libs.sh), so the kernel names every one of them `ld-linux-x86-64`.
+    /// The program is the first argument after `--library-path <dirs>`.
+    pub(super) fn loaded_program(cmdline: &[u8]) -> Option<String> {
+        let path = cmdline.split(|b| *b == 0).skip_while(|a| *a != b"--library-path").nth(2)?;
+        let path = String::from_utf8_lossy(path);
+        path.rsplit('/').next().filter(|n| !n.is_empty()).map(str::to_owned)
+    }
+
     fn kind_rank(kind: &str) -> u8 {
         match kind {
             "web" => 0,
@@ -361,13 +370,19 @@ mod linux {
             let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
                 continue;
             };
-            let Some(stat) = std::fs::read_to_string(entry.path().join("stat"))
+            let Some(mut stat) = std::fs::read_to_string(entry.path().join("stat"))
                 .ok()
                 .and_then(|t| parse_stat(&t))
             else {
                 continue;
             };
             parents.insert(pid, stat.ppid);
+            if stat.comm.starts_with("ld-linux") {
+                let args = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+                if let Some(name) = loaded_program(&args) {
+                    stat.comm = name;
+                }
+            }
             if stat.comm.starts_with("WebKit") {
                 webkit.push((pid, stat));
             }
@@ -691,6 +706,10 @@ mod tests {
             assert_eq!(kind_label("WebKitNetworkPr"), "net");
             assert_eq!(kind_label("WebKitGPUProces"), "gpu");
             assert_eq!(kind_label("WebKitSomething"), "other");
+            let args = b"/m/usr/lib/compat/ld-linux-x86-64.so.2\0--library-path\0/a:/b\0././/lib/WebKitWebProcess.bin\x007\x0012\0";
+            let name = loaded_program(args).unwrap();
+            assert_eq!((name.as_str(), kind_label(&name)), ("WebKitWebProcess.bin", "web"));
+            assert_eq!(loaded_program(b"ld-linux\0"), None);
         }
 
         #[test]

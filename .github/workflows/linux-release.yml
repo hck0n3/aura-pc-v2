@@ -1,7 +1,7 @@
 name: Linux release binaries
 
-# Builds and signs the Linux AppImage and builds the .deb for a release that ALREADY EXISTS,
-# attaches both, adds the `linux-x86_64` entry to latest.json, and marks the release "Latest" if
+# Builds and signs the Linux AppImage, wraps it in a .deb and an .rpm, for a release that ALREADY
+# EXISTS, attaches all three, adds the `linux-x86_64` entry to latest.json, and marks the release "Latest" if
 # Windows and macOS are already in it (see the end of the upload step).
 #
 # WHY THIS EXISTS: an AppImage bundles the *build host's* system libraries but cannot bundle glibc,
@@ -21,14 +21,11 @@ name: Linux release binaries
 # it to 16, so a 2.13+ host overwrote Skia's stack on every COLRv1 gradient glyph (Fedora's default
 # emoji font is COLRv1). A build host whose FreeType predates its users' breaks the AppImage.
 #
-# The .deb is here for exactly the same reason, and needs it more. Tauri writes a deb's Depends
-# verbatim from tauri.conf.json and never runs dpkg-shlibdeps, so nothing in the package records a
-# glibc floor at all: a Fedora-built deb installs cleanly on Debian and then dies at startup on a
-# missing GLIBC symbol. Built here it matches the AppImage's 2.39, which is what the hand-written
-# `libc6 (>= 2.39)` in tauri.conf.json claims.
+# Distros below that floor (Linux Mint 21, Ubuntu 22.04, Debian 12, RHEL 9) run it on a glibc that
+# travels inside: scripts/bundle-compat-libs.sh. The floor still matters, for everyone else.
 #
-# scripts/release.sh (run on Fedora) still builds and publishes the .rpm — an rpm links against the
-# host's system libs, so Fedora is the correct place to build it.
+# The .deb and .rpm hold that same AppImage (scripts/linux-packages.sh), so they work wherever it
+# does and update themselves like it does.
 #
 # It can also be run by hand against an older tag to backfill:
 #   Actions ▸ Linux release binaries ▸ Run workflow ▸ tag = v0.2.9
@@ -180,8 +177,8 @@ jobs:
         run: |
           nohup docker pull debian:sid      > /tmp/pull-debian.log 2>&1 &
           nohup docker pull archlinux:latest > /tmp/pull-arch.log  2>&1 &
-          nohup docker pull ubuntu:24.04     > /tmp/pull-ubuntu.log 2>&1 &
-          echo "pulling debian:sid, archlinux:latest and ubuntu:24.04 in the background"
+          nohup docker pull ubuntu:22.04     > /tmp/pull-ubuntu.log 2>&1 &
+          echo "pulling debian:sid, archlinux:latest and ubuntu:22.04 in the background"
 
       # A beta is published with `scripts/publish-beta.sh`, which creates the release and leaves the
       # manifest to the builds. Done here, long before the merge at the end, so that the merge never
@@ -250,7 +247,7 @@ jobs:
             libssl-dev libdbus-1-dev libmpv-dev patchelf file \
             libjack-jackd2-0 glib-networking dconf-gsettings-backend mold \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-gl \
-            gstreamer1.0-libav gstreamer1.0-alsa
+            gstreamer1.0-libav gstreamer1.0-alsa rpm
           # libjack: linuxdeploy excludes it, so fix-appdir-tls.sh copies it in by hand.
           # glib-networking: supplies the gio TLS module that gets bundled. Without it the webview
           # has no TLS backend at all, which is the bug that started this whole saga.
@@ -309,7 +306,7 @@ jobs:
             echo "::warning::LASTFM_API_KEY / LASTFM_API_SECRET secrets not set — this Linux build ships without Last.fm scrobbling"
           fi
 
-      - name: Build + sign the AppImage, build the deb
+      - name: Build + sign the AppImage
         env:
           # Scoped to this step only — no other step (or third-party action) sees the signing key.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -331,12 +328,7 @@ jobs:
           # frontend packages (ui/, website/) pnpm picks is up to the filesystem: Windows resolved
           # it to ui, Linux to website, whose deps this job never installs. It only works locally
           # because you run it from ui/.
-          # A release candidate builds only what the updater installs. The beta channel is its whole
-          # audience, and a deb install can't take an update from it anyway.
-          # A dry run always builds the deb too: it is how a private beta reaches Debian and Ubuntu.
-          BUNDLES=appimage,deb
-          if [ "$PRERELEASE" = true ] && [ "${{ inputs.dry_run }}" != "true" ]; then BUNDLES=appimage; fi
-          tauri build --bundles "$BUNDLES" --config '{"build":{"beforeBuildCommand":""}}'
+          tauri build --bundles appimage --config '{"build":{"beforeBuildCommand":""}}'
           # Strip the bundled TLS trust stack + gio modules out of the AppDir and repack: they are
           # coupled to the build host's config and leave the webview with no TLS backend anywhere
           # else. Repacking invalidates the bundler's signature, so the script re-signs — which is
@@ -389,7 +381,8 @@ jobs:
       # The static guards above only see this runner. Every failure in this family (v0.2.10's
       # undefined symbol, v0.2.11's missing libnettle.so.8 on Arch, v0.2.14's dead webviews on
       # Mesa) looked fine on Ubuntu and only appeared on someone else's distro. So run the app on
-      # three of them: Debian sid for the newest GLib and Mesa, Arch because its sonames differ from
+      # four of them: Ubuntu 22.04 (which is Linux Mint 21) for the bundled glibc, Debian sid for the
+      # newest GLib and Mesa, Arch because its sonames differ from
       # everyone else's, openSUSE Tumbleweed because it is the one mainstream family that does not
       # keep its CA bundle at /etc/ssl/certs/ca-certificates.crt — which is what shipped 0.6.8 with
       # a webview that trusted no certificate at all (#164). The script resolves every symbol, counts
@@ -397,7 +390,7 @@ jobs:
       # break the host libraries the app dlopens, and then actually starts the thing under Xvfb —
       # v0.2.14 passed both static checks and still could not open a single webview.
       #
-      # All three containers run at once and their output is buffered to a file so the logs don't
+      # All four containers run at once and their output is buffered to a file so the logs don't
       # interleave into something unreadable. Everything the script touches (/tmp, Xvfb, the
       # packages it installs) is inside its own container, so they cannot collide.
       - name: Verify it loads and runs on foreign distros
@@ -405,7 +398,7 @@ jobs:
           set -euo pipefail
           APPDIR="$PWD/target/release/bundle/appimage/aura.AppDir"
           CHECK="$PWD/scripts/appdir-foreign-check.sh"
-          IMAGES="debian:sid archlinux:latest opensuse/tumbleweed"
+          IMAGES="ubuntu:22.04 debian:sid archlinux:latest opensuse/tumbleweed"
 
           pids=""
           for image in $IMAGES; do
@@ -447,35 +440,22 @@ jobs:
             exit 1
           fi
 
-      # The .deb gets no dependency detection whatsoever: Tauri copies Depends straight out of
-      # tauri.conf.json and never runs dpkg-shlibdeps, so a library the binary links but the config
-      # forgets installs perfectly and then fails at startup. dpkg is the only thing that can tell
-      # us that list is right, so let it: install the real package on the oldest release the floor
-      # claims to support and resolve every DT_NEEDED against whatever apt pulled in. This catches a
-      # too-new glibc too, since ldd reports a missing GLIBC_x.yz the same way.
-      # continue-on-error, and the attach step below skips the upload if this failed. The AppImage
-      # is how every Linux user gets updates; the deb is a convenience. A broken deb must not take
-      # the release down with it, so a failure here costs the deb and nothing else.
-      - name: Verify the .deb installs and resolves its libraries
-        id: deb_check
-        if: ${{ env.PRERELEASE == 'false' || inputs.dry_run }}
+      # continue-on-error, and the attach step below skips both if this failed. The AppImage is what
+      # every installed Aura updates from, so a broken installer must not take the release with it.
+      - name: Build the .deb and .rpm, install them and open Aura
+        id: packages
         continue-on-error: true
         run: |
           set -euo pipefail
-          DEB="$(ls target/release/bundle/deb/aura_${VERSION}_*.deb | head -1)"
-          docker run --rm -v "$PWD/$DEB:/aura.deb:ro" ubuntu:24.04 bash -c '
-            set -eu
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update -qq
-            apt-get install -y --no-install-recommends /aura.deb
-            BIN="$(dpkg -L aura | grep "^/usr/bin/" | head -1)"
-            echo "installed $BIN, declared: $(dpkg-query -f "\${Depends}" -W aura)"
-            if ldd "$BIN" | grep "not found"; then
-              echo "the deb declares nothing that provides the libraries above"
-              exit 1
-            fi
-            echo "every library the binary needs came from the declared Depends"
-          '
+          APPIMAGE="$(ls target/release/bundle/appimage/aura_"${VERSION}"_*.AppImage | head -1)"
+          scripts/linux-packages.sh "$APPIMAGE" target/release/bundle/appimage/aura.AppDir "$VERSION" \
+            target/release/bundle/linux
+          fail=0
+          for image in ubuntu:22.04 debian:sid fedora:latest; do
+            docker run --rm -v "$PWD/target/release/bundle/linux:/pkgs:ro" \
+              -v "$PWD/scripts/linux-packages-check.sh:/check.sh:ro" "$image" bash /check.sh || fail=1
+          done
+          [ "$fail" = 0 ] || { echo "::error::an installer does not work, see above"; exit 1; }
 
       # GPL-3.0 §6: whoever gets the binaries gets the source they were built from, in the same place.
       - name: Pack the source to go with the download
@@ -492,21 +472,21 @@ jobs:
       # developer's) before it is tagged. Artifacts are not release assets, so no user sees this
       # and latest.json is untouched. Seven days, like the Windows and macOS dry runs, so one beta
       # can be tried on all three systems in the same week.
-      - name: Dry run, keep the AppImage and the deb as an artifact
+      - name: Dry run, keep the AppImage and the installers as an artifact
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aura-dry-run-${{ steps.rel.outputs.tag }}
           path: |
             target/release/bundle/appimage/*.AppImage
-            target/release/bundle/deb/*.deb
+            target/release/bundle/linux/*
             target/release/bundle/source/*.tar.gz
           if-no-files-found: error
           retention-days: 7
           # Already squashfs: zipping it again buys nothing and costs a minute.
           compression-level: 0
 
-      - name: Attach the AppImage + deb, teach latest.json about Linux
+      - name: Attach the AppImage and the installers, teach latest.json about Linux
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -604,19 +584,13 @@ jobs:
           retry 5 upload "target/release/bundle/source/aura_${VERSION}_source.tar.gz"
           retry 5 upload "$APPIMAGE" "$SIG"
 
-          # The deb rides along unsigned and stays out of latest.json: Tauri's updater has no deb
-          # support, so there is nothing for a signature to be checked by. Debian users update by
-          # downloading the next one. Skipped entirely if it failed its check, which is a warning
-          # rather than an error: the release is complete without it.
-          DEB="$(ls target/release/bundle/deb/aura_${VERSION}_*.deb 2>/dev/null | head -1 || true)"
-          if [ "$PRERELEASE" = true ]; then
-            echo "release candidate: no deb"
-          elif [ "${{ steps.deb_check.outcome }}" != "success" ]; then
-            echo "::warning::the deb failed its install check and was NOT attached — fix bundle.linux.deb.depends and re-dispatch"
-          elif [ -z "$DEB" ]; then
-            echo "::warning::no deb for $VERSION in target/release/bundle/deb — nothing attached"
+          # The installers stay out of latest.json: they start a copy of the AppImage, and that is
+          # what the updater replaces.
+          if [ "${{ steps.packages.outcome }}" = success ]; then
+            retry 5 upload "target/release/bundle/linux/aura_${VERSION}_amd64.deb" \
+              "target/release/bundle/linux/aura_${VERSION}_x86_64.rpm"
           else
-            retry 3 upload "$DEB"
+            echo "::warning::the .deb and .rpm failed their check and were NOT attached"
           fi
 
           # latest.json is the one thing both release workflows write, and they now run in parallel.

@@ -287,7 +287,7 @@
 		"tv_name": "Android TV and older devices",
 		"windows": "Windows 10 and 11",
 		"mac": "Apple chip, macOS 15 or newer",
-		"linux": "AppImage, 64-bit"
+		"linux": "Mint, Ubuntu, Fedora and more, 64-bit"
 	},
 	"player": {
 		"link_playing_on": "Playing on {name}",
