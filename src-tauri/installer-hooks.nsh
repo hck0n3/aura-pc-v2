@@ -72,6 +72,8 @@ FunctionEnd
   !insertmacro ${action} "ape"
   !insertmacro ${action} "wv"
   !insertmacro ${action} "mka"
+  !insertmacro ${action} "dsf"
+  !insertmacro ${action} "dff"
 !macroend
 
 ; One type per format, so Explorer still tells an MP3 from a FLAC.

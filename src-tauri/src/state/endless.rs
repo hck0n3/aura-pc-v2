@@ -270,6 +270,9 @@ impl AppState {
     /// Look for more songs when the queue is running out. Returns how many are left to play.
     /// Nothing is looked for with autoplay off or under repeat, which never runs out.
     pub(super) async fn extend_queue(self: &Arc<Self>, need: Need) -> usize {
+        if let Some(left) = self.more_of_own().await {
+            return left;
+        }
         if !self.autoplay_enabled() {
             return 0;
         }
@@ -341,6 +344,39 @@ impl AppState {
         // was last, nothing was primed" case.
         self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
         left
+    }
+
+    /// The next songs of a list of the user's own music that is too long to be queued whole
+    /// (own.rs). They come with autoplay off and under repeat too: it is the list they asked for.
+    /// `None` when the queue is from no such list, or all of it has come.
+    async fn more_of_own(self: &Arc<Self>) -> Option<usize> {
+        let (epoch, ahead, shuffled) = {
+            let q = self.queue.lock().await;
+            (q.epoch, left(&q), q.shuffle_orig.is_some())
+        };
+        let me = self.clone();
+        let more = move || me.own.more(&me.db, epoch, ahead, shuffled);
+        let songs = tokio::task::spawn_blocking(more).await.ok()?;
+        if songs.is_empty() {
+            return None;
+        }
+        let ahead = {
+            let mut q = self.queue.lock().await;
+            if q.epoch != epoch {
+                return None;
+            }
+            self.append_to_list(&mut q, songs);
+            // The page is sent the queue whole, so it doesn't grow for as long as the music plays.
+            if q.shuffle_orig.is_none() && q.repeat == RepeatMode::Off {
+                let cur = q.current;
+                let dropped = trim_played(&mut q.items, cur, KEEP_PLAYED);
+                q.current -= dropped;
+                q.lookahead_loaded = q.lookahead_loaded.map(|i| i.saturating_sub(dropped));
+            }
+            left(&q)
+        };
+        self.queue_changed().await;
+        Some(ahead)
     }
 
     fn is_running_out(&self, q: &QueueState, need: Need) -> bool {

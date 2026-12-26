@@ -299,9 +299,6 @@
 		"scanning": "Klasör taranıyor...",
 		"rescan": "Yeniden tara",
 		"nothing_matches_device": "Bu cihazda “{query}” ile eşleşen hiçbir parça bulunamadı.",
-		"albums_count": "Albümler ({count})",
-		"artists_count": "Sanatçılar ({count})",
-		"songs_count": "Şarkılar ({count})",
 		"add_folder": "Klasör ekle",
 		"pick_folder_dialog": "Müzik klasörünü seç",
 		"folders": "Klasörler",
@@ -1436,5 +1433,21 @@
 	"recovery": {
 		"unresponsive": "Aura'in penceresi yanıt vermeyi bıraktı ve yenilendi. Müziğiniz çalmaya devam etti.",
 		"crashed": "Aura'in penceresi yanıt vermeyi bıraktı ve yenilendi. Müziğiniz çalmaya devam etti."
+	},
+	"own": {
+		"genres": "Türler",
+		"years": "Yıllar",
+		"quality": "Kalite",
+		"size": "Boyut",
+		"filter": "Filtrele",
+		"search_in": "{count} şarkıda ara",
+		"search_cloud": "Bulutunda ara",
+		"hires_share": "%{percent} Hi-Res",
+		"lasts": "{time} müzik",
+		"unplugged": "Sürücü bağlı değil. Bağladığında şarkıları kendiliğinden geri gelir.",
+		"drive_unplugged": "Bu şarkının bulunduğu sürücü bağlı değil.",
+		"cloud_kicker": "Buluttaki müziğin",
+		"cloud_line": "Diskini doldurmadan çalan {count} şarkı",
+		"up_to_date": "Güncel"
 	}
 }

@@ -91,6 +91,8 @@ strsim = "0.11"
 # Podcast feeds (podcast.rs). Already in the lockfile.
 quick-xml = "0.39"
 unicode-normalization = "0.1"
+# The paths of covers in an address (covers.rs). Already in the lockfile, under url.
+percent-encoding = "2"
 sys-locale = "0.3"
 
 [dev-dependencies]

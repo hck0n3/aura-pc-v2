@@ -345,9 +345,6 @@
 		"scanning": "Kausta skannimine...",
 		"rescan": "Skanni uuesti",
 		"nothing_matches_device": "Selles seadmes ei vasta päringule „{query}“ midagi.",
-		"albums_count": "Albumid ({count})",
-		"artists_count": "Esitajad ({count})",
-		"songs_count": "Lood ({count})",
 		"add_folder": "Lisa kaust",
 		"pick_folder_dialog": "Lisa muusikakaust",
 		"folders": "Kaustad",
@@ -1115,5 +1112,21 @@
 		"plays": "Mängimist",
 		"mine": "Sinu mängimised",
 		"duration": "Kestus"
+	},
+	"own": {
+		"genres": "Žanrid",
+		"years": "Aastad",
+		"quality": "Kvaliteet",
+		"size": "Suurus",
+		"filter": "Filtreeri",
+		"search_in": "Otsi {count} loo seast",
+		"search_cloud": "Otsi oma pilvest",
+		"hires_share": "{percent}% Hi-Res-kvaliteediga",
+		"lasts": "{time} muusikat",
+		"unplugged": "Ketas pole ühendatud. Selle lood tulevad ühendamisel ise tagasi.",
+		"drive_unplugged": "Ketas, millel see lugu on, pole ühendatud.",
+		"cloud_kicker": "Sinu muusika pilves",
+		"cloud_line": "{count} lugu, mis mängivad ilma su ketast täitmata",
+		"up_to_date": "Ajakohane"
 	}
 }

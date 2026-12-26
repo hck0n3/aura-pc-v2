@@ -9,12 +9,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
-use innertube::{AlbumPage, BrowseItem, SongItem};
+use innertube::{AlbumPage, SongItem};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::tag::{Accessor, ItemKey};
 
-use crate::db::{Db, LocalTrack};
+use crate::db::{Db, Facts, LocalTrack};
 
 /// A local file's synthetic videoId: this prefix + the absolute path.
 pub const SONG_PREFIX: &str = "LOCAL:";
@@ -28,16 +30,17 @@ const FOLDERS_SETTING: &str = "local_folders";
 /// Bumped whenever `read_track` starts producing different titles, artists or album keys. The scan
 /// normally trusts stored rows whose file hasn't changed; after a bump it re-reads everything once,
 /// so a library isn't left half-parsed by the old rules and half by the new ones.
-const SCAN_VERSION: &str = "7";
-const SCAN_VERSION_SETTING: &str = "local_scan_version";
+///
+/// Kept per row, so a re-read that is interrupted goes on from where it was.
+pub const SCAN_VERSION: i64 = 8;
 
 /// Extensions we pick up. Playback itself is mpv, which decodes far more than this — the list is
 /// only about what a music folder plausibly holds, so a scan doesn't try to probe every stray file.
 /// The system offers Aura for the same ones: installer-hooks.nsh, tauri.linux.conf.json and
 /// tauri.macos.conf.json (`every_system_offers_the_formats_we_play` compares them).
-const AUDIO_EXT: [&str; 15] = [
+const AUDIO_EXT: [&str; 17] = [
     "mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape",
-    "wv", "mka",
+    "wv", "mka", "dsf", "dff",
 ];
 /// Cover images sitting next to the tracks, in preference order (used when nothing is embedded).
 const COVER_FILES: [&str; 6] =
@@ -66,18 +69,6 @@ pub fn off_youtube(video_id: &str) -> bool {
 /// The file behind a local videoId, or `None` when this isn't one.
 pub fn song_path(video_id: &str) -> Option<&str> {
     video_id.strip_prefix(SONG_PREFIX)
-}
-
-/// What the Local tab renders. `removed` is what vanished from disk since the last scan — the UI
-/// prunes those ids out of Shortcuts and recents immediately instead of leaving dead tiles.
-#[derive(Debug, Default, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LocalLibrary {
-    pub folders: Vec<String>,
-    pub albums: Vec<BrowseItem>,
-    pub artists: Vec<BrowseItem>,
-    pub songs: Vec<SongItem>,
-    pub removed: Vec<String>,
 }
 
 // --- folders ------------------------------------------------------------------------------------
@@ -116,88 +107,217 @@ pub fn remove_folder(db: &Db, path: &str) {
     set_folders(db, &list);
 }
 
-// --- scanning -----------------------------------------------------------------------------------
-
-/// Re-read the watched folders and return the whole library. Files whose mtime hasn't moved keep
-/// their stored tags, so a rescan of an unchanged collection is a stat() per file.
-///
-/// Blocking (disk IO + tag parsing) — call it from `spawn_blocking`.
-pub fn scan(db: &Db, covers_dir: &Path) -> LocalLibrary {
-    let before: HashSet<String> = card_ids_of(&db.local_tracks(None));
-    let known = db.local_mtimes();
-    let reparse = db.get_setting(SCAN_VERSION_SETTING).as_deref() != Some(SCAN_VERSION);
-    let mut found: HashSet<String> = HashSet::new();
-    let mut fresh: Vec<LocalTrack> = Vec::new();
-
-    // A download in the folders of two playlists is one song.
-    let copies = db.download_copies();
-    let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
-    for folder in folders(db) {
-        walk(Path::new(&folder), 0, &mut seen_dirs, &mut |file| {
-            let path = file.to_string_lossy().to_string();
-            if copies.contains(&path) {
-                return;
-            }
-            let mtime = mtime_of(file);
-            found.insert(path.clone());
-            if !reparse && known.get(&path) == Some(&mtime) {
-                return; // unchanged since the last scan
-            }
-            fresh.push(read_track(file, &path, mtime, covers_dir));
-        });
-    }
-    // One transaction for the whole scan: a per-file INSERT is a per-file fsync, which turns a
-    // first scan of a few thousand tracks into minutes of waiting.
-    db.put_local_tracks(&fresh);
-    if reparse {
-        db.set_setting(SCAN_VERSION_SETTING, SCAN_VERSION);
-    }
-
-    let gone: Vec<String> = known.keys().filter(|p| !found.contains(*p)).cloned().collect();
-    if !gone.is_empty() {
-        tracing::info!(count = gone.len(), "local files disappeared — dropped from the library");
-        db.delete_local_tracks(&gone);
-    }
-
-    let tracks = db.local_tracks(None);
-    let after: HashSet<String> = card_ids_of(&tracks);
-    // Ids the UI may still be showing: the deleted songs, plus the albums and artists that lost
-    // their last track.
-    let mut removed: Vec<String> = gone.into_iter().map(|p| format!("{SONG_PREFIX}{p}")).collect();
-    removed.extend(before.difference(&after).cloned());
-
-    let mut lib = LocalLibrary {
-        folders: folders(db),
-        albums: albums_of(&tracks),
-        artists: artists_of(&tracks),
-        songs: songs_of(&tracks),
-        removed,
-    };
-    crate::local_web::link_library(db, &mut lib);
-    lib
+/// Whether a watched folder can be read right now. A drive that is unplugged takes its folder with
+/// it, or on Linux leaves an empty one where it was mounted; its music is out of reach, not gone.
+pub fn is_online(folder: &str) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some())
 }
 
-/// Recurse into `dir`, calling `on_file` for every audio file. Errors (permissions, a folder that
-/// was unplugged) are skipped rather than failing the scan.
+/// Whether this file is out of reach with the whole folder it is in, rather than deleted.
+pub fn is_out_of_reach(db: &Db, path: &str) -> bool {
+    folders(db).iter().any(|f| Path::new(path).starts_with(f) && !is_online(f))
+}
+
+// --- scanning -----------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    /// Songs seen in the folders so far.
+    pub found: usize,
+    pub read: usize,
+    /// 0 while the folders are still being listed.
+    pub to_read: usize,
+}
+
+/// Songs written at once. What was read is on screen, and safe if Aura is closed, this often.
+const BATCH: usize = 400;
+const BATCH_TIME: Duration = Duration::from_secs(2);
+/// An empty folder that held this many songs is a drive that isn't there.
+const MANY: usize = 20;
+
+struct Found {
+    path: String,
+    mtime: i64,
+}
+
+/// Re-read the watched folders into the library. Files whose mtime hasn't moved keep their stored
+/// tags, so a rescan of an unchanged collection is a stat() per file. Answers the paths that are
+/// gone. `only` is the one place to look in; `stop` ends it early, and what was read by then stays.
 ///
-/// Symlinks are followed — a music folder full of links to an external drive is a normal setup, and
-/// refusing to follow them means those users see an empty library. `seen` (canonical paths) is what
-/// keeps a link that points back up the tree from recursing forever; the depth cap is the backstop
-/// for paths that can't be canonicalized.
-fn walk(dir: &Path, depth: usize, seen: &mut HashSet<PathBuf>, on_file: &mut impl FnMut(&Path)) {
-    if depth > MAX_DEPTH || !seen.insert(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())) {
+/// Blocking (disk IO + tag parsing) — call it from `spawn_blocking`.
+pub fn scan(
+    db: &Db,
+    covers_dir: &Path,
+    only: Option<&Path>,
+    stop: &(dyn Fn() -> bool + Sync),
+    progress: &dyn Fn(Progress),
+) -> Vec<String> {
+    let known = db.local_mtimes(SCAN_VERSION);
+    // A download in the folders of two playlists is one song.
+    let copies = db.download_copies();
+    let mut w = Walk { stop, ..Default::default() };
+    let mut found: HashSet<String> = HashSet::new();
+    let mut fresh: Vec<Found> = Vec::new();
+    let watched = folders(db);
+    // The songs of a folder that is not watched any more go before anything is looked for.
+    let watches = |p: &str| watched.iter().any(|f| Path::new(p).starts_with(f));
+    let mut gone: Vec<String> = known.keys().filter(|p| !watches(p)).cloned().collect();
+    db.delete_local_tracks(&gone);
+    let places = match only {
+        Some(at) if watches(&at.to_string_lossy()) => vec![at.to_string_lossy().into_owned()],
+        _ => watched.clone(),
+    };
+    for folder in &places {
+        let before = found.len();
+        w.dir(Path::new(folder), 0, &mut |file, mtime| {
+            let path = file.to_string_lossy().to_string();
+            if copies.contains(&path) || !found.insert(path.clone()) {
+                return;
+            }
+            if found.len() % 500 == 0 {
+                progress(Progress { found: found.len(), ..Default::default() });
+            }
+            if known.get(&path) != Some(&(mtime, true)) {
+                fresh.push(Found { path, mtime });
+            }
+        });
+        if found.len() == before && !is_online(folder) {
+            let had = known.keys().filter(|p| Path::new(p).starts_with(folder)).count();
+            if had >= MANY || !Path::new(folder).is_dir() {
+                w.unread.push(PathBuf::from(folder));
+            }
+        }
+    }
+    if stop() {
+        return gone;
+    }
+
+    // Before the reading, which can take long: a file that moved is not there twice meanwhile.
+    let within = |p: &str, dirs: &[PathBuf]| dirs.iter().any(|dir| Path::new(p).starts_with(dir));
+    let looked: Vec<PathBuf> = places.iter().map(PathBuf::from).collect();
+    let left = known.keys().filter(|p| {
+        !found.contains(*p) && watches(p) && within(p, &looked) && !within(p, &w.unread)
+    });
+    let left: Vec<String> = left.cloned().collect();
+    db.delete_local_tracks(&left);
+    gone.extend(left);
+    read_all(db, covers_dir, &fresh, found.len(), stop, progress);
+    gone
+}
+
+/// Read the tags of `fresh`, several files at once, and store them a batch at a time: a per-file
+/// INSERT is a per-file fsync, and one for everything would lose hours of a first scan.
+fn read_all(
+    db: &Db,
+    covers_dir: &Path,
+    fresh: &[Found],
+    found: usize,
+    stop: &(dyn Fn() -> bool + Sync),
+    progress: &dyn Fn(Progress),
+) {
+    let mut p = Progress { found, read: 0, to_read: fresh.len() };
+    progress(p);
+    if fresh.is_empty() {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        // `metadata` follows symlinks (unlike `entry.file_type`), so a linked album folder or a
-        // linked file is treated as what it points at.
-        let Ok(meta) = std::fs::metadata(&path) else { continue };
-        if meta.is_dir() {
-            walk(&path, depth + 1, seen, on_file);
-        } else if meta.is_file() && is_audio(&path) {
-            on_file(&path);
+    // Not one per core: this goes on while music plays, often from the same disk.
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(2, 4);
+    let next = AtomicUsize::new(0);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<LocalTrack>(BATCH);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            let (tx, next) = (tx.clone(), &next);
+            s.spawn(move || {
+                while !stop() {
+                    let Some(f) = fresh.get(next.fetch_add(1, Ordering::Relaxed)) else { return };
+                    let file = Path::new(&f.path);
+                    let read = || read_track(file, &f.path, f.mtime, covers_dir);
+                    // One broken file among a quarter of a million is not the end of the scan.
+                    let track = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+                        .unwrap_or_else(|_| track_of(None, file, &f.path, f.mtime, covers_dir));
+                    if tx.send(track).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        let mut batch: Vec<LocalTrack> = Vec::with_capacity(BATCH);
+        let mut since = Instant::now();
+        let mut store = |batch: &mut Vec<LocalTrack>| {
+            db.put_scanned(batch, SCAN_VERSION);
+            db.forget_twins(&batch.iter().map(|t| t.path.clone()).collect::<Vec<_>>());
+            p.read += batch.len();
+            progress(p);
+            batch.clear();
+        };
+        for track in rx {
+            batch.push(track);
+            if batch.len() >= BATCH || since.elapsed() > BATCH_TIME {
+                store(&mut batch);
+                since = Instant::now();
+            }
+        }
+        store(&mut batch);
+    });
+}
+
+struct Walk<'a> {
+    stop: &'a (dyn Fn() -> bool + Sync),
+    /// Canonical paths of the folders already read.
+    seen: HashSet<PathBuf>,
+    /// The folders that wouldn't be read: what was in them is not gone.
+    unread: Vec<PathBuf>,
+}
+
+impl Default for Walk<'_> {
+    fn default() -> Self {
+        Walk { stop: &|| false, seen: HashSet::new(), unread: Vec::new() }
+    }
+}
+
+impl Walk<'_> {
+    /// Recurse into `dir`, calling `on_file` with every audio file and its mtime. Errors
+    /// (permissions, a folder that was unplugged) are noted rather than failing the scan.
+    ///
+    /// Symlinks are followed — a music folder full of links to an external drive is a normal setup,
+    /// and refusing to follow them means those users see an empty library. `seen` is what keeps a
+    /// link that points back up the tree from recursing forever; the depth cap is the backstop for
+    /// paths that can't be canonicalized.
+    fn dir(&mut self, dir: &Path, depth: usize, on_file: &mut dyn FnMut(&Path, i64)) {
+        if (self.stop)() || depth > MAX_DEPTH {
+            return;
+        }
+        if !self.seen.insert(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())) {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            self.unread.push(dir.to_path_buf());
+            return;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                self.unread.push(dir.to_path_buf());
+                continue;
+            };
+            let path = entry.path();
+            // The entry's own metadata comes with the listing on Windows, where asking the file
+            // means opening it: minutes, over a few hundred thousand of them. Only a link has to be
+            // followed, so a linked album or file is treated as what it points at.
+            let meta = match entry.metadata() {
+                Ok(m) if m.is_symlink() => std::fs::metadata(&path),
+                meta => meta,
+            };
+            let Ok(meta) = meta else {
+                self.unread.push(path);
+                continue;
+            };
+            if meta.is_dir() {
+                self.dir(&path, depth + 1, on_file);
+            } else if meta.is_file() && is_audio(&path) {
+                on_file(&path, mtime_from(&meta));
+            }
         }
     }
 }
@@ -210,12 +330,14 @@ pub(crate) fn is_audio(path: &Path) -> bool {
 }
 
 pub(crate) fn mtime_of(path: &Path) -> i64 {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
+    std::fs::metadata(path).map_or(0, |m| mtime_from(&m))
+}
+
+fn mtime_from(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Read one file's tags. Missing tags fall back to the filename and the parent folder, and a file
@@ -223,8 +345,114 @@ pub(crate) fn mtime_of(path: &Path) -> i64 {
 /// any tag reader understands, and a track that silently never appears is worse than one with a
 /// thin label.
 pub(crate) fn read_track(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> LocalTrack {
+    if is_dsf(file) {
+        if let Some(track) = read_dsf(file, path, mtime, covers_dir) {
+            return track;
+        }
+    }
     let tagged = lofty::probe::Probe::open(file).ok().and_then(|p| p.read().ok());
-    track_of(tagged.as_ref(), file, path, mtime, covers_dir)
+    let mut track = track_of(tagged.as_ref(), file, path, mtime, covers_dir);
+    track.facts.size = std::fs::metadata(file).map_or(0, |m| m.len() as i64);
+    track
+}
+
+fn is_dsf(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("dsf"))
+}
+
+/// A DSF file, which lofty doesn't know: a fixed header, and an ID3v2 tag where the header says.
+fn read_dsf(file: &Path, path: &str, mtime: i64, covers_dir: &Path) -> Option<LocalTrack> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(file).ok()?;
+    let mut head = [0u8; 80];
+    f.read_exact(&mut head).ok()?;
+    if &head[..4] != b"DSD " || &head[28..32] != b"fmt " {
+        return None;
+    }
+    let u32_at = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().unwrap()) as u64;
+    let u64_at = |at: usize| u64::from_le_bytes(head[at..at + 8].try_into().unwrap());
+    let (tag_at, hz, samples) = (u64_at(20), u32_at(56), u64_at(64));
+    let size = f.metadata().ok()?.len();
+    let mut tag = Vec::new();
+    if tag_at > 0 && tag_at < size {
+        f.seek(SeekFrom::Start(tag_at)).ok()?;
+        f.take(DSF_TAG_LIMIT).read_to_end(&mut tag).ok()?;
+    }
+    // Two silent MPEG frames behind it, and it is a file lofty reads the tag of.
+    for _ in 0..2 {
+        tag.extend([0xFF, 0xFB, 0x90, 0x00]);
+        tag.extend([0u8; 413]);
+    }
+    let options = lofty::config::ParseOptions::new().read_properties(false);
+    let tagged = lofty::probe::Probe::new(std::io::Cursor::new(tag))
+        .options(options)
+        .set_file_type(lofty::file::FileType::Mpeg)
+        .read()
+        .ok();
+    let mut track = track_of(tagged.as_ref(), file, path, mtime, covers_dir);
+    track.duration_secs = samples.checked_div(hz).unwrap_or(0) as i64;
+    track.facts.format = "DSD".into();
+    track.facts.hz = hz as i64;
+    track.facts.bits = 1;
+    track.facts.kbps = 0;
+    track.facts.size = size as i64;
+    Some(track)
+}
+
+const DSF_TAG_LIMIT: u64 = 32 * 1024 * 1024;
+
+/// What the file is, and what its tags say of it besides its name.
+fn facts_of(tagged: Option<&lofty::file::TaggedFile>, file: &Path) -> Facts {
+    use lofty::file::FileType;
+    let ext = file.extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default();
+    let p = tagged.map(|t| t.properties());
+    let bits = p.and_then(|p| p.bit_depth()).unwrap_or(0) as i64;
+    // An .m4a holds one or the other, and only the lossless one has a depth.
+    let format = match (tagged.map(|t| t.file_type()), ext.as_str()) {
+        (Some(FileType::Mp4), _) | (_, "M4A" | "M4B") if bits > 0 => "ALAC",
+        (_, "M4A" | "M4B") => "AAC",
+        (_, "OGA") => "OGG",
+        (_, "AIF") => "AIFF",
+        (_, "DFF" | "DSF") => "DSD",
+        (_, ext) => ext,
+    };
+    let tag = tagged.and_then(|t| t.primary_tag().or_else(|| t.first_tag()));
+    let year = tag.and_then(|t| {
+        [ItemKey::RecordingDate, ItemKey::Year, ItemKey::OriginalReleaseDate]
+            .iter()
+            .find_map(|k| t.get_string(k).and_then(year_in))
+    });
+    Facts {
+        genre: tag.and_then(|t| t.genre()).map(|g| genre_name(&g)).unwrap_or_default(),
+        year: year.unwrap_or(0),
+        format: format.to_owned(),
+        kbps: p.and_then(|p| p.audio_bitrate()).unwrap_or(0) as i64,
+        hz: p.and_then(|p| p.sample_rate()).unwrap_or(0) as i64,
+        bits,
+        size: 0,
+    }
+}
+
+/// The year in "2013", "2013-05-17" or "17/05/2013".
+fn year_in(date: &str) -> Option<i64> {
+    date.split(|c: char| !c.is_ascii_digit())
+        .filter(|part| part.len() == 4)
+        .filter_map(|part| part.parse().ok())
+        .find(|y| (1000..3000).contains(y))
+}
+
+/// A genre as people write it. Old taggers left the number ID3 gives it: "17" or "(17)Rock".
+fn genre_name(raw: &str) -> String {
+    let raw = raw.trim();
+    let (number, rest) = match raw.strip_prefix('(').and_then(|r| r.split_once(')')) {
+        Some((n, rest)) => (n, rest.trim()),
+        None => (raw, ""),
+    };
+    if !rest.is_empty() && number.parse::<usize>().is_ok() {
+        return rest.to_owned();
+    }
+    let named = number.parse::<usize>().ok().and_then(|n| lofty::id3::v1::GENRES.get(n));
+    named.map_or_else(|| raw.to_owned(), |g| (*g).to_owned())
 }
 
 /// The library's row for a file from whatever could be read of it. `path` is what identifies it,
@@ -298,6 +526,7 @@ pub(crate) fn track_of(
         duration_secs,
         cover,
         mtime,
+        facts: facts_of(tagged, file),
     }
 }
 
@@ -323,37 +552,41 @@ fn split_filename(stem: &str) -> (Option<String>, String) {
     }
 }
 
-/// The cloud's music in the shape of the Local tab's (cloud/mod.rs). Nothing is scanned for it.
-pub fn cloud_library(db: &Db) -> LocalLibrary {
-    let tracks = db.cloud_tracks(None);
-    let mut lib = LocalLibrary {
-        albums: albums_of(&tracks),
-        artists: artists_of(&tracks),
-        songs: songs_of(&tracks),
-        ..Default::default()
-    };
-    crate::local_web::link_library(db, &mut lib);
-    lib
-}
-
 /// Forget a single file the moment it turns out to be gone (a play attempt found nothing there).
 /// Returns the ids the UI might still be showing: the song, plus its album when that was the last
-/// track left in it. Same shape as a scan's `removed`, so both feed one prune on the UI side.
+/// track left in it. Nothing is forgotten with its drive unplugged.
 pub fn forget_missing(db: &Db, path: &str) -> Vec<String> {
-    let mut all = db.local_tracks(None);
-    all.extend(db.cloud_tracks(None));
+    if is_out_of_reach(db, path) {
+        return Vec::new();
+    }
+    let gone = db.own_track(path);
     db.delete_local_tracks(&[path.to_owned()]);
     db.delete_cloud_tracks(&[path.to_owned()]);
     let mut ids = vec![format!("{SONG_PREFIX}{path}")];
-    let Some(gone) = all.iter().find(|t| t.path == path) else { return ids };
-    let others: Vec<&LocalTrack> = all.iter().filter(|t| t.path != path).collect();
-    if !others.iter().any(|t| t.album_key == gone.album_key) {
-        ids.push(album_id_of(gone));
+    let Some(gone) = gone else { return ids };
+    if !db.own_has_any("album_key", &gone.album_key) {
+        ids.push(format!("{ALBUM_PREFIX}{}", gone.album_key));
     }
-    if !others.iter().any(|t| t.artist == gone.artist) {
-        ids.push(artist_id_of(gone));
+    if !db.own_has_any("lead", &crate::own::lead_key(&gone.artist)) {
+        ids.push(format!("{ARTIST_PREFIX}{}", primary_artist(&gone.artist)));
     }
     ids
+}
+
+/// Which of these song, album and artist ids have nothing behind them any more.
+pub fn missing(db: &Db, ids: Vec<String>) -> Vec<String> {
+    let there = |id: &str| {
+        if let Some(path) = id.strip_prefix(SONG_PREFIX) {
+            db.own_has(path) || is_out_of_reach(db, path) || Path::new(path).is_file()
+        } else if let Some(key) = id.strip_prefix(ALBUM_PREFIX) {
+            db.own_has_any("album_key", key)
+        } else if let Some(name) = id.strip_prefix(ARTIST_PREFIX) {
+            db.own_has_any("lead", &crate::own::lead_key(name))
+        } else {
+            true
+        }
+    };
+    ids.into_iter().filter(|id| !there(id)).collect()
 }
 
 /// Which key groups a tagged album. An AlbumArtist tag names the owner, guests and all (issue
@@ -408,7 +641,7 @@ fn sanitize(raw: &str) -> String {
 
 /// Short, stable hash of a string (FNV-1a, hex). Only used to keep same-named folders apart, so
 /// it needs to be deterministic across releases — which `DefaultHasher` explicitly is not.
-fn short_digest(s: &str) -> String {
+pub(crate) fn short_digest(s: &str) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in s.as_bytes() {
         h ^= *b as u64;
@@ -453,26 +686,13 @@ fn embedded_cover(key: &str, tag: Option<&lofty::tag::Tag>, covers_dir: &Path) -
         Some(lofty::picture::MimeType::Png) => "png",
         _ => "jpg",
     };
+    let small = crate::small_covers::shrunk(pic.data());
+    let (ext, data) = small.as_deref().map_or((ext, pic.data()), |s| ("jpg", s));
     let out = covers_dir.join(format!("{key}.{ext}"));
-    std::fs::create_dir_all(covers_dir).ok();
-    std::fs::write(&out, pic.data()).ok().map(|_| out.to_string_lossy().to_string())
+    crate::small_covers::write(&out, data).map(|_| out.to_string_lossy().to_string())
 }
 
 // --- shaping into the app's models ----------------------------------------------------------
-
-fn album_id_of(t: &LocalTrack) -> String {
-    format!("{ALBUM_PREFIX}{}", t.album_key)
-}
-
-fn artist_id_of(t: &LocalTrack) -> String {
-    format!("{ARTIST_PREFIX}{}", primary_artist(&t.artist))
-}
-
-/// Every browseId a set of tracks puts on screen. A scan diffs this before and after to find the
-/// cards that lost their last file, so Shortcuts tiles pointing at them go at the same moment.
-fn card_ids_of(tracks: &[LocalTrack]) -> HashSet<String> {
-    tracks.iter().flat_map(|t| [album_id_of(t), artist_id_of(t)]).collect()
-}
 
 pub fn to_song(t: &LocalTrack) -> SongItem {
     SongItem {
@@ -495,44 +715,6 @@ fn songs_of(tracks: &[LocalTrack]) -> Vec<SongItem> {
     tracks.iter().map(to_song).collect()
 }
 
-/// One card per album, sorted by title.
-fn albums_of(tracks: &[LocalTrack]) -> Vec<BrowseItem> {
-    let mut groups: HashMap<&str, Vec<&LocalTrack>> = HashMap::new();
-    for t in tracks {
-        groups.entry(t.album_key.as_str()).or_default().push(t);
-    }
-    let mut albums: Vec<BrowseItem> = groups
-        .values()
-        .map(|ts| {
-            let n = ts.len();
-            // The card's face is the first track that actually has artwork.
-            let face = ts.iter().find(|t| t.cover.is_some()).unwrap_or(&ts[0]);
-            BrowseItem {
-                kind: "album",
-                id: album_id_of(face),
-                title: face.album.clone(),
-                subtitle: Some(format!(
-                    "{} • {} song{}",
-                    album_artist(ts),
-                    n,
-                    if n == 1 { "" } else { "s" }
-                )),
-                thumbnail: face.cover.clone(),
-                duration: None,
-                album_id: None,
-                artist_runs: Vec::new(),
-                play_count: None,
-                is_video: false,
-                is_upload: false,
-                // Nothing on disk says explicit: no tag carries it and there is no row to badge.
-                explicit: false,
-            }
-        })
-        .collect();
-    albums.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-    albums
-}
-
 /// Who a track counts under. A tag naming a collaboration ("Drake; 21 Savage", "Drake feat.
 /// Future") belongs to whoever it names first: a circle per guest list is one-song noise, and the
 /// track's row still shows the whole line.
@@ -553,38 +735,6 @@ pub(crate) fn primary_artist(artist: &str) -> &str {
     artist.get(..cut).unwrap_or(artist).trim()
 }
 
-/// One circle per artist, sorted by name.
-fn artists_of(tracks: &[LocalTrack]) -> Vec<BrowseItem> {
-    let mut groups: HashMap<&str, Vec<&LocalTrack>> = HashMap::new();
-    for t in tracks {
-        groups.entry(primary_artist(&t.artist)).or_default().push(t);
-    }
-    let mut artists: Vec<BrowseItem> = groups
-        .iter()
-        .map(|(name, ts)| {
-            let n = ts.len();
-            BrowseItem {
-                kind: "artist",
-                id: format!("{ARTIST_PREFIX}{name}"),
-                title: (*name).to_string(),
-                subtitle: Some(format!("{} song{}", n, if n == 1 { "" } else { "s" })),
-                // The face is the first track that has artwork — an artist has no portrait of
-                // their own on disk, so a cover from their music is the closest thing.
-                thumbnail: ts.iter().find_map(|t| t.cover.clone()),
-                duration: None,
-                album_id: None,
-                artist_runs: Vec::new(),
-                play_count: None,
-                is_video: false,
-                is_upload: false,
-                explicit: false,
-            }
-        })
-        .collect();
-    artists.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-    artists
-}
-
 /// Who an album is by. The AlbumArtist tag wins when the files carry one and agree on it: an album
 /// with guests on half its tracks is still that artist's, and calling it a compilation was issue
 /// #96. Failing that, the one artist on it, or "Various artists" — a folder of loose downloads is
@@ -600,6 +750,9 @@ fn album_artist(tracks: &[&LocalTrack]) -> String {
     let first = tracks.first().map(|t| t.artist.as_str()).unwrap_or(UNKNOWN_ARTIST);
     if tracks.iter().all(|t| t.artist == first) {
         first.to_string()
+    } else if tracks.iter().all(|t| crate::own::lead_key(&t.artist) == crate::own::lead_key(first))
+    {
+        primary_artist(first).to_string()
     } else {
         "Various artists".to_string()
     }
@@ -618,12 +771,7 @@ pub fn album_page(db: &Db, album_key: &str) -> AlbumPage {
 /// order). It renders through the *album* route, because a file on disk has no YouTube channel
 /// behind it — nothing the real artist page offers (subscribe, radio, related) applies.
 pub fn artist_page(db: &Db, name: &str) -> AlbumPage {
-    let tracks: Vec<LocalTrack> = db
-        .local_tracks(None)
-        .into_iter()
-        .chain(db.cloud_tracks(None))
-        .filter(|t| primary_artist(&t.artist) == name)
-        .collect();
+    let tracks = db.own_tracks_by(&crate::own::lead_key(name));
     page_of(Some(name.to_owned()), None, &tracks)
 }
 
@@ -776,6 +924,7 @@ mod tests {
             duration_secs: 10,
             cover: None,
             mtime: 1,
+            facts: Default::default(),
         }
     }
 
@@ -814,23 +963,6 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_of_loose_files_is_one_album_by_various_artists() {
-        // No album tag → the folder groups them, whoever the per-file artist is. Splitting on
-        // artist made "My music" show up once per singer, each with one track.
-        let (_, key_a) = (0, folder_key(Some(Path::new("/m/My music")), "My music"));
-        let tracks = vec![
-            track("/m/My music/a.mp3", "Drake", "My music", &key_a),
-            track("/m/My music/b.mp3", "PARTYNEXTDOOR", "My music", &key_a),
-        ];
-        let albums = albums_of(&tracks);
-        assert_eq!(albums.len(), 1, "one folder, one album");
-        assert_eq!(albums[0].subtitle.as_deref(), Some("Various artists • 2 songs"));
-
-        let same = vec![track("/m/x/a.mp3", "Drake", "Views", "drake--views")];
-        assert_eq!(albums_of(&same)[0].subtitle.as_deref(), Some("Drake • 1 song"));
-    }
-
-    #[test]
     fn one_folder_of_one_album_is_one_album_whoever_performs_it() {
         let dir = Path::new("/m/Guardians Vol. 2");
         // No AlbumArtist tag: the folder groups them, so a compilation stays one album (#268).
@@ -848,46 +980,6 @@ mod tests {
             tagged_album_key("Discovery", Some("Daft Punk"), Some(dir)),
             "daft-punk--discovery"
         );
-    }
-
-    #[test]
-    fn a_tagged_album_artist_beats_the_per_track_artists() {
-        // Issue #96: features made every real album read as a compilation.
-        let mut tracks = vec![
-            track("/m/Views/a.mp3", "Drake", "Views", "drake--views"),
-            track("/m/Views/b.mp3", "Drake, Future", "Views", "drake--views"),
-        ];
-        for t in &mut tracks {
-            t.album_artist = Some("Drake".into());
-        }
-        assert_eq!(albums_of(&tracks)[0].subtitle.as_deref(), Some("Drake • 2 songs"));
-    }
-
-    #[test]
-    fn a_collaboration_counts_under_the_first_artist() {
-        // A guest list is not an artist: all four of these are Drake's, and the featured names get
-        // no circle of their own. Commas stay put, so "Tyler, The Creator" survives whole.
-        let tracks = vec![
-            track("/m/a.mp3", "Drake", "Views", "drake--views"),
-            track("/m/b.mp3", "Drake", "Views", "drake--views"),
-            track("/m/c.mp3", "Drake; 21 Savage", "Views", "drake--views"),
-            track("/m/d.mp3", "Drake Feat. Future", "Views", "drake--views"),
-            track("/m/e.mp3", "Tyler, The Creator", "Igor", "tyler--igor"),
-        ];
-        let artists = artists_of(&tracks);
-        assert_eq!(artists.len(), 2, "Drake and Tyler — no 21 Savage, no Future");
-        assert_eq!(artists[0].kind, "artist", "which is what draws it as a circle");
-        assert_eq!(artists[0].title, "Drake");
-        assert_eq!(artists[0].subtitle.as_deref(), Some("4 songs"));
-        assert_eq!(artists[1].title, "Tyler, The Creator");
-
-        // The id is the name, and it has to find its way back to exactly those files.
-        let db = Db::open(Path::new(":memory:")).unwrap();
-        db.put_local_tracks(&tracks);
-        let page = artist_page(&db, artists[0].id.strip_prefix(ARTIST_PREFIX).unwrap());
-        assert_eq!(page.title.as_deref(), Some("Drake"));
-        assert_eq!(page.items.len(), 4, "the page picks up the collaborations too");
-        assert_eq!(page.playlist_id, None, "nothing YouTube-shaped on a page built from disk");
     }
 
     #[test]
@@ -943,32 +1035,117 @@ mod tests {
         assert_eq!(folders(&db), vec!["/other".to_string()]);
     }
 
-    #[test]
-    fn a_scan_reports_what_left_the_disk() {
-        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
-        let dir = std::env::temp_dir().join("aura-local-scan-test");
-        std::fs::create_dir_all(&dir).unwrap();
-        add_folder(&db, dir.to_string_lossy().to_string());
-        // Two tracks the library "knows" about; neither file exists any more.
-        for (n, key) in [("a", "band--one"), ("b", "band--two")] {
-            let path = dir.join(format!("{n}.mp3")).to_string_lossy().to_string();
-            db.put_local_tracks(&[track(&path, "Band", n, key)]);
+    /// A folder of its own under the system's, gone when the test ends.
+    struct Dir(PathBuf);
+
+    impl Dir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("aura-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Dir(dir)
         }
 
-        let lib = scan(&db, &dir.join("covers"));
-        assert!(
-            lib.songs.is_empty() && lib.albums.is_empty(),
-            "the rows are gone from the library"
-        );
-        assert_eq!(lib.removed.len(), 5, "two songs, two albums and the one artist are removed");
-        assert!(lib.removed.contains(&format!("{ARTIST_PREFIX}Band")), "the artist's circle too");
-        assert!(lib.removed.iter().any(|id| id.ends_with("a.mp3")), "the song id the UI knows");
-        assert!(
-            lib.removed.contains(&format!("{ALBUM_PREFIX}band--one")),
-            "and the album id, so its Shortcuts tile can go too"
-        );
-        assert!(scan(&db, &dir.join("covers")).removed.is_empty(), "a second scan reports nothing");
-        std::fs::remove_dir_all(&dir).ok();
+        fn song(&self, at: &str) -> String {
+            // Part by part, so that on Windows it is spelled as a scan finds it.
+            let path = at.split('/').fold(self.0.clone(), |path, part| path.join(part));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"no tags in here").unwrap();
+            path.to_string_lossy().into_owned()
+        }
+
+        fn scan(&self, db: &Db, only: Option<&Path>) -> Vec<String> {
+            let mut gone = scan(db, &self.0.join("covers"), only, &|| false, &|_| {});
+            gone.sort();
+            gone
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn titles(db: &Db) -> Vec<String> {
+        let mut titles: Vec<_> = db.local_tracks(None).into_iter().map(|t| t.title).collect();
+        titles.sort();
+        titles
+    }
+
+    #[test]
+    fn a_scan_finds_what_is_new_and_says_what_is_gone() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let dir = Dir::new("scan");
+        let one = dir.song("music/Ana - Uno.mp3");
+        dir.song("music/more/Ana - Dos.flac");
+        dir.song("music/more/notes.txt");
+        let music = dir.0.join("music");
+        add_folder(&db, music.to_string_lossy().into_owned());
+        assert!(dir.scan(&db, None).is_empty());
+        assert_eq!(titles(&db), ["Dos", "Uno"]);
+
+        std::fs::remove_file(&one).unwrap();
+        dir.song("music/more/Ana - Tres.ogg");
+        // Looking in one place says nothing of the others.
+        assert!(dir.scan(&db, Some(&music.join("more"))).is_empty());
+        assert_eq!(titles(&db), ["Dos", "Tres", "Uno"]);
+        assert_eq!(dir.scan(&db, None), [one.clone()]);
+        assert!(dir.scan(&db, None).is_empty(), "a second scan reports nothing");
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let gone = format!("{SONG_PREFIX}{one}");
+        let kept = format!("{ARTIST_PREFIX}Ana");
+        assert_eq!(missing(&db, ids(&[&gone, &kept, "dQw4w9WgXcQ"])), [gone]);
+
+        remove_folder(&db, &music.to_string_lossy());
+        assert_eq!(dir.scan(&db, None).len(), 2, "a folder that isn't watched takes its songs");
+        assert!(titles(&db).is_empty());
+    }
+
+    #[test]
+    fn an_unplugged_drive_keeps_its_songs() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let dir = Dir::new("unplugged");
+        let drive = dir.0.join("drive");
+        let songs: Vec<_> = (0..MANY).map(|i| dir.song(&format!("drive/{i}.mp3"))).collect();
+        add_folder(&db, drive.to_string_lossy().into_owned());
+        dir.scan(&db, None);
+        // On Windows its letter is gone; on Linux the folder it was mounted on can stay, empty.
+        let away = dir.0.join("away");
+        for empty in [false, true] {
+            std::fs::rename(&drive, &away).unwrap();
+            if empty {
+                std::fs::create_dir(&drive).unwrap();
+            }
+            assert!(dir.scan(&db, None).is_empty());
+            assert_eq!(titles(&db).len(), MANY);
+            assert!(is_out_of_reach(&db, &songs[0]));
+            assert!(forget_missing(&db, &songs[0]).is_empty(), "playing one doesn't forget it");
+            assert!(missing(&db, vec![format!("{SONG_PREFIX}{}", songs[0])]).is_empty());
+            if empty {
+                std::fs::remove_dir(&drive).unwrap();
+            }
+            std::fs::rename(&away, &drive).unwrap();
+        }
+        assert!(dir.scan(&db, None).is_empty());
+        assert!(!is_out_of_reach(&db, &songs[0]));
+    }
+
+    #[test]
+    fn a_scan_that_is_stopped_goes_on_the_next_time() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let dir = Dir::new("stopped");
+        (0..1_000).for_each(|i| drop(dir.song(&format!("music/{i}.mp3"))));
+        add_folder(&db, dir.0.join("music").to_string_lossy().into_owned());
+        let enough = std::sync::atomic::AtomicBool::new(false);
+        let covers = dir.0.join("covers");
+        let stop = || enough.load(Ordering::SeqCst);
+        scan(&db, &covers, None, &stop, &|p| enough.store(p.read > 0, Ordering::SeqCst));
+        let had = db.local_tracks(None).len();
+        assert!((1..1_000).contains(&had), "{had}");
+        let read = std::cell::Cell::new(0);
+        scan(&db, &covers, None, &|| false, &|p| read.set(p.read));
+        assert_eq!((db.local_tracks(None).len(), read.get()), (1_000, 1_000 - had));
     }
 
     #[test]

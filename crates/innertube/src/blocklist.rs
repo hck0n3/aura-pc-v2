@@ -92,9 +92,19 @@ impl BlockList {
         if s.artist_runs.iter().any(|r| self.blocks_artist(r.id.as_deref(), &r.text)) {
             return true;
         }
-        s.artist_runs.is_empty()
-            && (self.names.contains(&norm(&s.artists))
-                || names_in(&s.artists).any(|name| self.names.contains(&norm(name))))
+        s.artist_runs.is_empty() && self.blocks_line(&s.artists)
+    }
+
+    /// An artist line as text, whole or by one of the names in it.
+    pub fn blocks_line(&self, line: &str) -> bool {
+        !self.names.is_empty()
+            && (self.names.contains(&norm(line))
+                || names_in(line).any(|name| self.names.contains(&norm(name))))
+    }
+
+    /// A song, album or playlist hidden by itself.
+    pub fn hides(&self, id: &str) -> bool {
+        self.items.contains(id)
     }
 
     /// Whether a song stays out of a queue it was not picked for: by a hidden artist, or off a

@@ -372,6 +372,7 @@ pub fn sync(state: Arc<AppState>, limit: usize) {
             if !c.again.swap(false, Ordering::SeqCst) {
                 *c.indexing.lock().unwrap() = None;
                 c.changed(&state.db);
+                state.own.renew(&state, crate::own::Source::Cloud).await;
                 let _ = c.app.emit("cloud-library", json!({ "outcome": outcome }));
                 return;
             }
@@ -386,8 +387,11 @@ pub fn spawn_auto_sync(state: Arc<AppState>) {
         tokio::time::sleep(Duration::from_secs(60)).await;
         let at = state.db.get_setting(INDEXED_AT).and_then(|s| s.parse::<i64>().ok());
         let any = accounts(&state.db).values().any(|a| !a.folders.is_empty() && !a.reconnect);
-        if any && at.is_none_or(|at| !(0..DAY).contains(&(now_secs() - at))) {
-            sync(state, QUIET_LIMIT);
+        // A first read that Aura was closed on goes on until it is done: at a few songs a day, a
+        // big cloud would never be.
+        let unread = state.db.count_cloud_tracks().1 > QUIET_LIMIT as i64;
+        if any && (unread || at.is_none_or(|at| !(0..DAY).contains(&(now_secs() - at)))) {
+            sync(state, if unread { usize::MAX } else { QUIET_LIMIT });
         }
     });
 }

@@ -29,8 +29,9 @@
 	let {
 		value = $bindable(''),
 		placeholder = t('common.search_this_list'),
-		onfocus
-	}: { value?: string; placeholder?: string; onfocus?: () => void } = $props();
+		onfocus,
+		wide = false
+	}: { value?: string; placeholder?: string; onfocus?: () => void; wide?: boolean } = $props();
 </script>
 
 <div
@@ -46,7 +47,7 @@
 		{placeholder}
 		aria-label={placeholder}
 		{onfocus}
-		class="w-48 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+		class="{wide ? 'w-60' : 'w-48'} min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
 		onkeydown={(e) => e.key === 'Escape' && (value = '')}
 	/>
 	<!-- Holds its 1rem either way, so typing doesn't resize the box. -->
