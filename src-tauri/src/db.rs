@@ -979,6 +979,30 @@ impl Db {
         out
     }
 
+    /// Make these the saved accounts: each account's profile has its own database (profiles.rs), and
+    /// the list is the same in all of them.
+    pub fn replace_accounts(&self, accounts: &[StoredAccount]) -> rusqlite::Result<()> {
+        let mut conn = self.0.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM accounts", [])?;
+        for a in accounts {
+            tx.execute(
+                "INSERT INTO accounts(id, session_cookie, data_sync_id, selected_identity_json, \
+                 account_json, visitor_data, added_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                rusqlite::params![
+                    a.id,
+                    a.session_cookie,
+                    a.data_sync_id,
+                    a.selected_identity_json,
+                    a.account_json,
+                    a.visitor_data,
+                    a.added_at
+                ],
+            )?;
+        }
+        tx.commit()
+    }
+
     /// One saved account by id, or `None` when it isn't saved.
     pub fn get_account(&self, id: &str) -> Option<StoredAccount> {
         let conn = self.0.lock().unwrap();

@@ -48,14 +48,17 @@ pub fn group_id(normalized: &str) -> String {
     sha256_hex(&format!("aura-sync:{normalized}"))
 }
 
-/// The room of a licence: every device of the same buyer meets there with nothing to type.
-pub fn auto_group_id(license_key: &str, email: &str) -> Option<String> {
+/// The room of a licence: every device of the same buyer signed in with the same Google account meets
+/// there with nothing to type. With the licence alone, everyone who shared it saw each other's
+/// library. The same text as `SyncCode.autoGroupId` on Android.
+pub fn auto_group_id(license_key: &str, email: &str, account: &str) -> Option<String> {
     let key = license_key.trim();
     let mail = email.trim().to_lowercase();
-    if key.is_empty() || mail.is_empty() {
+    let account = account.trim().to_lowercase();
+    if key.is_empty() || mail.is_empty() || account.is_empty() {
         return None;
     }
-    Some(sha256_hex(&format!("aura-sync-auto:{key}|{mail}")))
+    Some(sha256_hex(&format!("aura-sync-auto:{key}|{mail}|{account}")))
 }
 
 /// The room's address as an HTTP URL (the socket is an upgrade of it), from whatever was pasted.
@@ -99,11 +102,11 @@ mod tests {
             "d7d7b55cb850216b124a854b09e039153ef87de518b591dabd8cdee85a6e1eff"
         );
         assert_eq!(
-            auto_group_id(" KEY-1 ", " User@Example.COM ").as_deref(),
-            Some("5262f93ae03fb3a80ea2499fcc73d286ee2c5e9552a02b3e2d5a555373276513")
+            auto_group_id(" KEY-1 ", " User@Example.COM ", " @Ana ").as_deref(),
+            Some("073635ed7d69c9416f14dc06c94902c08e2c3bee08ed4ae1fb5ca0c1ebb3b0d4")
         );
-        assert_eq!(auto_group_id("", "a@b.c"), None);
-        assert_eq!(auto_group_id("k", " "), None);
+        assert_eq!(auto_group_id("", "a@b.c", "@ana"), None);
+        assert_eq!(auto_group_id("k", " ", "@ana"), None);
     }
 
     #[test]

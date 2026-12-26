@@ -973,7 +973,9 @@ fn tally_data_dir(dir: &std::path::Path) -> StorageUsage {
             // Also a quarantined `aura.corrupt-<stamp>.sqlite`.
             n if n.starts_with("aura.") && n.contains("sqlite") => &mut u.library,
             n if n.starts_with("aura.") => &mut u.other,
-            "cipher_cache" | "covers" | "app-icon.png" | "lyric-drafts" | "guest" => &mut u.other,
+            "cipher_cache" | "covers" | "app-icon.png" | "lyric-drafts" | "guest" | "accounts" => {
+                &mut u.other
+            }
             _ => &mut u.web,
         };
         *slot += disk_size(&entry.path());
@@ -1053,6 +1055,7 @@ pub async fn switch_google_account(state: St<'_>, id: String) -> Result<serde_js
 #[tauri::command]
 pub async fn remove_google_account(state: St<'_>, id: String) -> Result<(), String> {
     state.remove_google_account(&id).await;
+    crate::session::forget_google(&state.app, &id).await;
     Ok(())
 }
 
@@ -3149,9 +3152,8 @@ pub async fn backup_restore(
     path: std::path::PathBuf,
     web: crate::backup::Web,
 ) -> Result<crate::backup::Restored, String> {
-    use tauri::Manager;
     crate::guest::refuse()?;
-    let dir = state.app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = crate::guest::app_dir(&state.app).ok_or("unreadable")?;
     let safety = dir.join("backups").join("before-restore.backup");
     let state = state.inner().clone();
     let now = crate::db::now_secs();

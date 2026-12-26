@@ -2,6 +2,8 @@
 //! listens signed out, with an empty library, and nothing they do reaches the owner's
 //! recommendations or account.
 //!
+//! `data_dir` here is the folder of the account in use (profiles.rs): its library is the owner's.
+//!
 //! The profile is chosen once per process, before the database is opened ([`init`]), and switching
 //! restarts the app ([`switch`]), so no store ever changes under a running screen. The guest's
 //! database, covers, downloads and cloud sign-ins live in their own folder ([`dir`]), deleted on the
@@ -66,7 +68,7 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Clearing out the last guest and preparing the next one never overlap.
 static TIDYING: Mutex<()> = Mutex::new(());
 
-type Web = BTreeMap<String, String>;
+pub type Web = BTreeMap<String, String>;
 
 #[derive(Serialize, Deserialize)]
 struct NextWeb {
@@ -76,7 +78,14 @@ struct NextWeb {
     /// Left in localStorage once applied, so that a reload doesn't apply them again.
     token: String,
     entries: Web,
+    /// These keys stay as the page has them, and all it had is set aside under [`SET_ASIDE`]: what
+    /// profiles.rs does when it changes the profile with no page open to ask.
+    #[serde(default)]
+    keep: Vec<String>,
 }
+
+/// The localStorage entry with everything the page held before its profile changed by itself.
+pub const SET_ASIDE: &str = "aura:set-aside";
 
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
@@ -152,7 +161,7 @@ pub fn dir(data_dir: &Path) -> PathBuf {
 
 /// [`dir`] of the running app.
 pub fn app_dir(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| dir(&d))
+    app.path().app_data_dir().ok().map(|d| dir(&crate::profiles::home(&d)))
 }
 
 fn discard(data_dir: &Path) -> std::io::Result<()> {
@@ -168,7 +177,7 @@ fn remove(data_dir: &Path) -> std::io::Result<()> {
 }
 
 /// How the app works, and nothing about who listens.
-fn is_guest_setting(key: &str) -> bool {
+pub fn is_guest_setting(key: &str) -> bool {
     THIS_COMPUTER.contains(&key) || (backup::is_preference(key) && !PERSONAL.contains(&key))
 }
 
@@ -181,7 +190,7 @@ fn guest_settings(owner: impl IntoIterator<Item = (String, String)>) -> Vec<(Str
     out
 }
 
-fn guest_web(owner: &Web) -> Web {
+pub fn guest_web(owner: &Web) -> Web {
     let kept = |k: &str| backup::is_web_preference(k) && !PERSONAL_WEB.contains(&k);
     owner.iter().filter(|(k, _)| kept(k)).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
@@ -220,17 +229,34 @@ fn carry_back(data_dir: &Path, owner: &Db, guest: &Db, web: &Web) -> Result<(), 
     write_json(&data_dir.join(OWNER_WEB), &page)
 }
 
-fn write_next_web(data_dir: &Path, guest: bool, entries: Web) -> Result<(), String> {
-    let token = format!("{:016x}", rand::random::<u64>());
-    write_json(&data_dir.join(NEXT_WEB), &NextWeb { guest, token, entries })
+/// The page of the owner's profile starts with `entries`. `None`: with how the app was set up, and
+/// what it held is set aside.
+pub fn write_owner_web(data_dir: &Path, entries: Option<Web>) -> Result<(), String> {
+    let keep = match entries {
+        Some(_) => Vec::new(),
+        None => backup::web_preferences()
+            .filter(|k| !PERSONAL_WEB.contains(k))
+            .map(str::to_owned)
+            .collect(),
+    };
+    write_next(data_dir, false, entries.unwrap_or_default(), keep)
 }
 
-fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
+fn write_next_web(data_dir: &Path, guest: bool, entries: Web) -> Result<(), String> {
+    write_next(data_dir, guest, entries, Vec::new())
+}
+
+fn write_next(data_dir: &Path, guest: bool, entries: Web, keep: Vec<String>) -> Result<(), String> {
+    let token = format!("{:016x}", rand::random::<u64>());
+    write_json(&data_dir.join(NEXT_WEB), &NextWeb { guest, token, entries, keep })
+}
+
+pub fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let json = serde_json::to_vec(value).map_err(|e| e.to_string())?;
     std::fs::write(path, json).map_err(|e| e.to_string())
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
@@ -271,7 +297,9 @@ pub fn page_script(data_dir: &Path) -> String {
         let next = serde_json::to_string(&next).unwrap_or_default();
         script.push_str(&format!(
             "try{{const n={next},k='aura:profile';\
-             if(localStorage.getItem(k)!==n.token){{localStorage.clear();\
+             if(localStorage.getItem(k)!==n.token){{const o={{...localStorage}};localStorage.clear();\
+             for(const e of n.keep)if(e in o)localStorage.setItem(e,o[e]);\
+             if(n.keep.length)localStorage.setItem('{SET_ASIDE}',JSON.stringify(o));\
              for(const e in n.entries)localStorage.setItem(e,n.entries[e]);\
              localStorage.setItem(k,n.token);}}}}catch{{}}"
         ));
@@ -295,6 +323,7 @@ pub async fn switch_guest_mode(
         return Err("Sign in with Google first.".into());
     }
     let data_dir = state.app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data_dir = crate::profiles::home(&data_dir);
     let _ = state.player.pause();
     let profile = state.clone();
     tauri::async_runtime::spawn_blocking(move || {

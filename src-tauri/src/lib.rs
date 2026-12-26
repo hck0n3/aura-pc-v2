@@ -59,6 +59,7 @@ mod own;
 mod podcast;
 mod potoken;
 mod preview;
+mod profiles;
 mod request;
 mod romanize;
 mod search_memory;
@@ -1223,8 +1224,11 @@ pub fn run() {
             // Shared: the PoToken generator persists its session token through the same file,
             // and it is built before AppState takes ownership of everything else.
             // The guest profile, when it is on, has its own database and folder (guest.rs).
-            let owner_db = guest::init(&data_dir);
-            let profile_dir = guest::dir(&data_dir);
+            // And each Google account its own library (profiles.rs).
+            let (home, license_db) = profiles::init(&data_dir);
+            let owner_db = guest::init(&home);
+            let owner_db = license_db.or(owner_db);
+            let profile_dir = guest::dir(&home);
             std::fs::create_dir_all(&profile_dir).ok();
             let (db, quarantined) = match Db::open_or_quarantine(&profile_dir.join("aura.sqlite")) {
                 Ok(v) => v,
@@ -1271,7 +1275,7 @@ pub fn run() {
             if let Some(config) = app.config().app.windows.first() {
                 let w =
                     http::proxied(tauri::WebviewWindowBuilder::from_config(&handle, config)?)
-                        .initialization_script(guest::page_script(&data_dir))
+                        .initialization_script(guest::page_script(&home))
                         .build()?;
                 // On the main thread a failed window is handled synchronously and only logged,
                 // so a getter on a window the runtime never kept errors right away.
@@ -1792,6 +1796,7 @@ pub fn run() {
             commands::sign_out,
             commands::login_webview,
             guest::switch_guest_mode,
+            profiles::open_account_profile,
             commands::get_google_accounts,
             commands::switch_google_account,
             commands::remove_google_account,

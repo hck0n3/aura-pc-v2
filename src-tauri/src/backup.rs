@@ -199,6 +199,10 @@ pub fn is_web_preference(key: &str) -> bool {
     WEB_KEYS.contains(&key)
 }
 
+pub fn web_preferences() -> impl Iterator<Item = &'static str> {
+    WEB_KEYS.iter().copied()
+}
+
 pub type Web = BTreeMap<String, String>;
 
 /// What the user can pick for a copy.

@@ -2228,6 +2228,13 @@ export function initApp(mini = false): () => void {
 			auth.epoch++;
 		}),
 		api.onAccountSelectionRequired(() => openChannelPicker(true)),
+		...(mini
+			? []
+			: [
+					api.onAccountElsewhere(() =>
+						api.openAccountProfile({ ...localStorage }).catch((e) => toast.error(String(e)))
+					)
+				]),
 		api.onLoginError((msg) => toast.error(msg)),
 		api.onLoginDone(() => toast.success(t('toasts.signed_in')))
 	];
