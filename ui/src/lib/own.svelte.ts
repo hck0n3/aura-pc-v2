@@ -1,9 +1,11 @@
 // The user's own music on screen: this disk's (Library's Local tab) and their clouds' (Cloud). The
 // collection stays in Rust (`own.rs`); here is where the user is in it, and the rows being looked at.
 import * as api from './api';
-import type { OwnAsk, OwnLine, OwnOverview, OwnSource, OwnView } from './api';
+import type { OwnAsk, OwnLine, OwnOverview, OwnSong, OwnSource, OwnView } from './api';
 import { currentLocale, t } from './i18n.svelte';
-import { openPlayer, toast } from './player.svelte';
+import { cloudError } from './cloud.svelte';
+import { enqueue, openAddManyToPlaylist, openPlayer, toast } from './player.svelte';
+import type { SelectionBar } from './selection.svelte';
 
 const PAGE = 100;
 /** Pages kept of a list: enough to go back and forth, and never a quarter of a million rows. */
@@ -65,6 +67,8 @@ export class OwnList {
 		} catch (e) {
 			if (turn !== this.#turn) return;
 			this.#key = '';
+			// Its answer was let go before its rows were asked for.
+			if (e === api.OWN_STALE && !again) return void this.ask(ask, true);
 			this.failed = String(e);
 			this.ready = true;
 		}
@@ -105,6 +109,14 @@ export class OwnList {
 		}
 	}
 
+	/** The first `most` rows, whether they are on screen or not. */
+	async first(most: number): Promise<OwnLine[]> {
+		const at = [];
+		for (let i = 0; i < Math.min(most, this.total); i += PAGE) at.push(i);
+		const pages = await Promise.all(at.map((i) => api.ownRows(this.#token, i, PAGE)));
+		return pages.flat().slice(0, most);
+	}
+
 	/** Play it whole, from row `index` or as the buttons do. */
 	async play(index: number | null, shuffle: boolean, name: string) {
 		openPlayer();
@@ -126,6 +138,9 @@ export interface OwnPlace {
 	year?: number;
 	hires?: boolean;
 	folder?: string;
+	mark?: api.OwnMark;
+	/** The order it opens in, and is asked for in, over the view's own. */
+	sort?: api.OwnSort;
 }
 
 type Sorting = { by: api.OwnSort; desc: boolean };
@@ -140,13 +155,13 @@ const SORTS: Record<OwnView, Sorting> = {
 };
 /** The orders each view can be put in. A big one first is what one wants of the sizes and dates. */
 export const ORDERS: Partial<Record<OwnView, api.OwnSort[]>> = {
-	songs: ['name', 'artist', 'album', 'year', 'added', 'quality', 'duration', 'size'],
+	songs: ['name', 'artist', 'album', 'year', 'added', 'plays', 'quality', 'duration', 'size'],
 	albums: ['name', 'artist', 'year', 'added', 'songs', 'size'],
 	artists: ['name', 'songs', 'added', 'size'],
 	genres: ['name', 'songs', 'size'],
 	years: ['name', 'songs', 'size']
 };
-const BIG_FIRST: api.OwnSort[] = ['year', 'added', 'quality', 'duration', 'size', 'songs'];
+const BIG_FIRST: api.OwnSort[] = ['year', 'added', 'quality', 'duration', 'size', 'songs', 'plays', 'heard'];
 
 /** One collection and where the user is in it. Kept while the app runs, so coming back from an album
  *  lands on the same row. */
@@ -156,6 +171,8 @@ class OwnMusic {
 	place = $state.raw<OwnPlace | null>(null);
 	query = $state('');
 	hires = $state(false);
+	lossless = $state(false);
+	mark = $state<api.OwnMark | undefined>();
 	kind = $state<api.OwnKind | undefined>();
 	genre = $state.raw<{ id: string; name: string } | undefined>();
 	year = $state<number | undefined>();
@@ -177,33 +194,46 @@ class OwnMusic {
 		this.view = home;
 	}
 
+	#placeSort = $state<Sorting | null>(null);
+
 	get sort(): Sorting {
-		return this.#sorts[this.view];
+		return this.#sortOf(this.view);
+	}
+	#sortOf(view: OwnView): Sorting {
+		return (view === 'songs' && this.#placeSort) || this.#sorts[view];
 	}
 
 	/** The same one twice turns it around. */
 	sortBy(by: api.OwnSort) {
 		const now = this.sort;
 		const desc = now.by === by ? !now.desc : BIG_FIRST.includes(by);
-		this.#sorts[this.view] = { by, desc };
+		if (this.view === 'songs' && this.#placeSort) this.#placeSort = { by, desc };
+		else this.#sorts[this.view] = { by, desc };
 	}
 
 	get filters(): number {
 		return (
-			Number(this.hires) + Number(!!this.genre) + Number(!!this.year) + Number(!!this.kind)
+			Number(this.hires) +
+			Number(this.lossless) +
+			Number(!!this.mark) +
+			Number(!!this.genre) + Number(!!this.year) + Number(!!this.kind)
 		);
 	}
 	clearFilters() {
 		this.hires = false;
+		this.lossless = false;
+		this.mark = undefined;
 		this.kind = undefined;
 		this.genre = undefined;
 		this.year = undefined;
 	}
 
 	/** Everything, as one of the ways in shows it. */
-	show(view: OwnView) {
+	show(view: OwnView, by?: api.OwnSort) {
 		this.view = view;
 		this.place = null;
+		this.#placeSort = null;
+		if (by) this.#sorts[view] = { by, desc: BIG_FIRST.includes(by) };
 		this.clearFilters();
 	}
 	/** Into a genre, a year, a folder. */
@@ -211,11 +241,12 @@ class OwnMusic {
 		this.place = place;
 		this.query = '';
 		this.clearFilters();
+		this.#placeSort = place.sort ? { by: place.sort, desc: BIG_FIRST.includes(place.sort) } : null;
 		this.view = place.folder ? 'folders' : 'songs';
 	}
 
 	#asking(view: OwnView): OwnAsk {
-		const { by, desc } = this.#sorts[view];
+		const { by, desc } = this.#sortOf(view);
 		const { place } = this;
 		return {
 			source: this.source,
@@ -225,6 +256,8 @@ class OwnMusic {
 			year: this.year ?? place?.year,
 			folder: place?.folder,
 			hires: this.hires || place?.hires || undefined,
+			lossless: this.lossless || undefined,
+			mark: this.mark ?? place?.mark,
 			kind: view === 'albums' ? this.kind : undefined,
 			sort: by,
 			desc
@@ -234,6 +267,14 @@ class OwnMusic {
 	/** The songs are on screen under this view: on their own, or below the folders inside one. */
 	get withSongs(): boolean {
 		return this.view === 'songs' || (this.view === 'folders' && !!this.place);
+	}
+	/** As it opens, with the shelves above the list. */
+	get atHome(): boolean {
+		return this.view === this.home && !this.narrowed;
+	}
+	/** Changes with the collection. */
+	get stale(): number {
+		return this.#stale;
 	}
 	/** Some of it, not all. */
 	get narrowed(): boolean {
@@ -265,6 +306,11 @@ class OwnMusic {
 		const mine = (this.#typed = setTimeout(run, this.query && this.songs.ready ? WHILE_TYPING : 0));
 	}
 
+	/** The songs on screen under this view, as the queue takes them. */
+	get asked(): OwnAsk {
+		return this.#asking('songs');
+	}
+
 	/** All of the collection, or all of what it is narrowed to. */
 	async playAll(shuffle: boolean, name: string, everything = false) {
 		openPlayer();
@@ -278,9 +324,188 @@ class OwnMusic {
 		}
 	}
 
+	/** Songs were liked or not any more: the lists by that are others, the collection is not. */
+	remark() {
+		clearTimeout(this.#marked);
+		this.#marked = setTimeout(() => this.#stale++, 400);
+	}
+	#marked: ReturnType<typeof setTimeout> | undefined;
+
 	async refresh() {
 		this.#stale++;
 		this.overview = await api.ownOverview(this.source).catch(() => this.overview);
+	}
+}
+
+/** The ways back into a collection above its list, one at a time (`OwnShelf.svelte`). */
+export interface OwnShelf {
+	id: string;
+	title: () => string;
+	view: 'songs' | 'albums';
+	mark?: api.OwnMark;
+	sort: api.OwnSort;
+	/** Covers side by side, or rows of songs. */
+	covers?: boolean;
+	cloudOnly?: boolean;
+}
+export const SHELVES: OwnShelf[] = [
+	{ id: 'resume', title: () => t('own.resume'), view: 'songs', mark: 'played', sort: 'heard', covers: true },
+	{ id: 'new-albums', title: () => t('own.new_albums'), view: 'albums', sort: 'added', covers: true },
+	{ id: 'new-songs', title: () => t('own.new_songs'), view: 'songs', sort: 'added' },
+	{ id: 'most', title: () => t('own.most_played'), view: 'songs', mark: 'played', sort: 'plays' },
+	{ id: 'liked', title: () => t('own.liked'), view: 'songs', mark: 'liked', sort: 'added' },
+	{ id: 'kept', title: () => t('own.kept'), view: 'songs', mark: 'kept', sort: 'added', cloudOnly: true }
+];
+
+/** The cloud songs on this computer, and how far bringing more has got. */
+export const kept = $state({ status: null as api.OwnKept | null });
+
+export async function keepOffline(which: api.OwnWhich) {
+	try {
+		const n = await api.ownKeep(which);
+		if (n) toast.success(n === 1 ? t('downloads.started_one') : t('own.keeping', { count: many(n) }));
+	} catch (e) {
+		toast.error(String(e));
+	}
+}
+export async function letGo(which: api.OwnWhich) {
+	try {
+		await api.ownLetGo(which);
+		toast.success(t('own.let_go_done'));
+	} catch (e) {
+		toast.error(String(e));
+	}
+}
+/** The songs a card of a list stands for. */
+export function cardAsk(source: OwnSource, { item, year }: api.OwnCard, view?: OwnView): OwnAsk {
+	const ask: OwnAsk = { source, view: 'songs', sort: 'album' };
+	if (view === 'genres') ask.genre = item.id;
+	else if (view === 'years') ask.year = year || Number(item.title);
+	else if (view === 'folders') Object.assign(ask, { folder: item.id, sort: 'name' });
+	else if (item.kind === 'artist') ask.artist = item.id;
+	else ask.album = item.id;
+	return ask;
+}
+
+/** What a card's menu does with all of its songs: play them, queue them, put them in a playlist. */
+export async function playOwn(ask: OwnAsk, shuffle: boolean, name: string) {
+	openPlayer();
+	try {
+		const { token } = await api.ownFind({ ...ask, view: 'songs' });
+		await api.ownPlay(token, null, shuffle, name);
+	} catch (e) {
+		toast.error(String(e));
+	}
+}
+export async function queueOwn(ask: OwnAsk, next: boolean, name: string) {
+	try {
+		await enqueue(await api.ownSongs(ask), next, name);
+	} catch {
+		toast.error(t('toasts.could_not_queue'));
+	}
+}
+export async function addOwn(ask: OwnAsk) {
+	try {
+		openAddManyToPlaylist(await api.ownSongs(ask));
+	} catch {
+		toast.error(t('toasts.could_not_add'));
+	}
+}
+
+/** The most songs picked with one click, as many as the queue takes at once. */
+const PICKED_AT_ONCE = 1000;
+
+/** Songs picked out of a list that never comes whole. Known by their file, so they stay picked while
+ *  the list is put in another order. */
+export class OwnSelection implements SelectionBar {
+	#on = $state(false);
+	#rows = $state.raw<ReadonlyMap<string, { at: number; row: OwnSong }>>(new Map());
+	#all = $state(false);
+	#anchor: number | null = null;
+	#turn = 0;
+	constructor(readonly list: OwnList) {}
+
+	get active() {
+		return this.#on;
+	}
+	enter() {
+		this.#on = true;
+	}
+	exit() {
+		this.#on = false;
+		this.clear();
+	}
+	clear() {
+		this.#rows = new Map();
+		this.#anchor = null;
+		this.#turn++;
+	}
+	get count() {
+		return this.#rows.size;
+	}
+	#picked = $derived([...this.#rows.values()].sort((a, b) => a.at - b.at).map((p) => p.row));
+	#songs = $derived(this.#picked.map((r) => r.song));
+	get songs() {
+		return this.#songs;
+	}
+	get files() {
+		return this.#picked.map((r) => r.file).filter(Boolean);
+	}
+	readonly hidden = 0;
+	readonly pending = 0;
+	readonly lost = 0;
+	/** A download has no file of its own to go by. */
+	#key = (row: OwnSong) => row.file || row.song.video_id;
+	has(row: OwnSong) {
+		return this.#rows.has(this.#key(row));
+	}
+	/** Row `at`, or with `range` from the last one picked to it, of those that are loaded. */
+	toggle(at: number, range = false) {
+		const rows = new Map(this.#rows);
+		const from = range ? (this.#anchor ?? at) : at;
+		for (let i = Math.min(from, at); i <= Math.max(from, at); i++) {
+			const line = this.list.at(i);
+			if (typeof line !== 'object' || !('song' in line)) continue;
+			const key = this.#key(line.song);
+			if (range || !rows.delete(key)) rows.set(key, { at: i, row: line.song });
+		}
+		this.#anchor = at;
+		this.#rows = rows;
+	}
+	get selectAllCount() {
+		return Math.min(this.list.total, PICKED_AT_ONCE);
+	}
+	get allSelected() {
+		return this.count > 0 && this.count >= this.selectAllCount;
+	}
+	get selectingAll() {
+		return this.#all;
+	}
+	async selectAll() {
+		if (this.#all) return;
+		const turn = this.#turn;
+		this.#all = true;
+		try {
+			const lines = await this.list.first(PICKED_AT_ONCE);
+			if (turn !== this.#turn) return;
+			const rows = new Map(this.#rows);
+			lines.forEach((l, at) => {
+				if (typeof l === 'object' && 'song' in l) rows.set(this.#key(l.song), { at, row: l.song });
+			});
+			this.#rows = rows;
+		} catch (e) {
+			toast.error(String(e));
+		} finally {
+			this.#all = false;
+		}
+	}
+}
+
+export async function saveCopy(file: string) {
+	try {
+		if (await api.ownSaveCopy(file)) toast.success(t('own.copy_saved'));
+	} catch (e) {
+		toast.error(e === 'disk' ? t('own.disk_full') : cloudError(e));
 	}
 }
 
@@ -316,7 +541,16 @@ export async function changeLocalFolders(change: Promise<api.LocalStatus>): Prom
 export function watchOwn(source: OwnSource): () => void {
 	const music = ownMusic[source];
 	music.refresh();
-	const listening = [api.onOwnChanged((s) => s === source && music.refresh())];
+	const listening = [
+		api.onOwnChanged((s) => s === source && music.refresh()),
+		api.onOwnMarks(() => music.remark())
+	];
+	if (source === 'cloud') {
+		api.ownKept()
+			.then((k) => (kept.status = k))
+			.catch(() => {});
+		listening.push(api.onOwnKept((k) => (kept.status = k)));
+	}
 	if (source === 'local') {
 		loadLocalFolders();
 		listening.push(

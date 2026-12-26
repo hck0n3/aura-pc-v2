@@ -13,7 +13,7 @@
 			year && '3.5rem',
 			genre && 'minmax(0,1.1fr)',
 			quality && '6.5rem',
-			'3.5rem 2rem'
+			'3.5rem 1.75rem 2rem'
 		];
 		return { artist, album, quality, year, genre, grid: grid.filter(Boolean).join(' ') };
 	}
@@ -23,15 +23,23 @@
 <script lang="ts">
 	// One song of the user's own music, with what a file can say of itself (`OwnBrowse.svelte`).
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { PauseIcon, PlayIcon, VolumeHighIcon } from '@hugeicons/core-free-icons';
+	import {
+		CheckmarkCircle02Icon,
+		CloudDownloadIcon,
+		FavouriteIcon,
+		PauseIcon,
+		PlayIcon,
+		VolumeHighIcon
+	} from '@hugeicons/core-free-icons';
 	import { goto } from '$app/navigation';
 	import type { OwnSong } from '$lib/api';
 	import { coverMissed } from '$lib/cover';
 	import { fitRow } from '$lib/fittitle.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { many } from '$lib/own.svelte';
-	import { openAddToPlaylist, playback } from '$lib/player.svelte';
+	import { isLiked, openAddToPlaylist, playback, toggleRating } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
+	import { Checkbox } from './ui/checkbox';
 	import ArtistLine from './ArtistLine.svelte';
 	import CoverFallback from './CoverFallback.svelte';
 	import TrackMenu from './TrackMenu.svelte';
@@ -40,9 +48,18 @@
 		row,
 		index,
 		table,
+		picked,
 		onplay
-	}: { row: OwnSong; index: number; table: Table; onplay: () => void } = $props();
+	}: {
+		row: OwnSong;
+		index: number;
+		table: Table;
+		/** Songs are being picked, and whether this is one of them. */
+		picked?: boolean;
+		onplay: (e: MouseEvent | KeyboardEvent) => void;
+	} = $props();
 	const song = $derived(row.song);
+	const liked = $derived(isLiked(song));
 	const active = $derived(playback.now?.videoId === song.video_id);
 </script>
 
@@ -52,32 +69,37 @@
 	tabindex="0"
 	data-ctx
 	aria-label="{t('player.play')} {song.title}"
-	class="group grid h-14 cursor-pointer items-center gap-3 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent/10 {active
+	class="group grid h-14 cursor-pointer items-center gap-3 rounded-lg px-2 text-xs text-muted-foreground hover:bg-accent/10 {active || picked
 		? 'bg-accent/10'
 		: ''}"
+	aria-pressed={picked}
 	style="grid-template-columns:{table.grid}"
 	onclick={onplay}
 	onkeydown={(e) => {
 		if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
 		e.preventDefault();
-		onplay();
+		onplay(e);
 	}}
 >
-	<span class="relative text-center tabular-nums {active ? 'text-primary' : ''}">
-		<span class={active ? 'invisible' : 'group-hover:invisible'}>{many(index + 1)}</span>
-		{#if active}
+	{#if picked !== undefined}
+		<span class="pointer-events-none flex justify-center"><Checkbox checked={picked} tabindex={-1} /></span>
+	{:else}
+		<span class="relative text-center tabular-nums {active ? 'text-primary' : ''}">
+			<span class={active ? 'invisible' : 'group-hover:invisible'}>{many(index + 1)}</span>
+			{#if active}
+				<HugeiconsIcon
+					icon={VolumeHighIcon}
+					class="absolute inset-0 m-auto h-3.5 w-3.5 group-hover:invisible"
+				/>
+			{/if}
 			<HugeiconsIcon
-				icon={VolumeHighIcon}
-				class="absolute inset-0 m-auto h-3.5 w-3.5 group-hover:invisible"
+				icon={PlayIcon}
+				altIcon={PauseIcon}
+				showAlt={active && !playback.paused}
+				class="invisible absolute inset-0 m-auto h-3.5 w-3.5 group-hover:visible"
 			/>
-		{/if}
-		<HugeiconsIcon
-			icon={PlayIcon}
-			altIcon={PauseIcon}
-			showAlt={active && !playback.paused}
-			class="invisible absolute inset-0 m-auto h-3.5 w-3.5 group-hover:visible"
-		/>
-	</span>
+		</span>
+	{/if}
 	<span class="relative h-10 w-10 overflow-hidden rounded-md bg-muted">
 		{#if song.thumbnail}
 			<img
@@ -100,6 +122,14 @@
 			>
 				{song.title}
 			</span>
+			{#if row.kept !== null}
+				<span
+					class="ml-2 flex shrink-0 items-center text-primary {row.kept ? '' : 'opacity-40'}"
+					title={row.kept ? t('own.kept') : t('downloads.waiting')}
+				>
+					<HugeiconsIcon icon={CheckmarkCircle02Icon} altIcon={CloudDownloadIcon} showAlt={!row.kept} class="h-3.5 w-3.5" />
+				</span>
+			{/if}
 		</span>
 		{#if !table.artist}
 			<span class="flex min-w-0"><ArtistLine runs={song.artist_runs} text={song.artists} /></span>
@@ -143,6 +173,19 @@
 		</span>
 	{/if}
 	<span class="text-right tabular-nums">{song.duration ?? ''}</span>
+	<button
+		class="cursor-pointer rounded-md p-1.5 {liked
+			? 'text-primary'
+			: 'on-hover hover:text-foreground group-hover:visible'}"
+		aria-label={liked ? t('player.remove_from_liked') : t('player.save_to_liked')}
+		aria-pressed={liked}
+		onclick={(e) => {
+			e.stopPropagation();
+			toggleRating(song, 'like');
+		}}
+	>
+		<HugeiconsIcon icon={FavouriteIcon} class="h-4 w-4 {liked ? 'fill-current' : ''}" />
+	</button>
 	<TrackMenu
 		{song}
 		onAdd={() => openAddToPlaylist(song)}

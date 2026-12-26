@@ -882,7 +882,7 @@
 		>
 			<!-- What's playing: like, the player bar's own ⋮ menu, and Song/Video. -->
 			<div class="flex min-w-0 items-center gap-1">
-				{#if playback.now && !local}
+				{#if playback.now}
 					<button
 						type="button"
 						onclick={toggleLike}

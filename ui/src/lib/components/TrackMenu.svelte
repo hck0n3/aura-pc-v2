@@ -25,7 +25,10 @@
 		Vynil02Icon,
 		DashboardSquare02Icon,
 		Share08Icon,
+		CloudDownloadIcon,
+		Delete02Icon,
 		Download04Icon,
+		FloppyDiskIcon,
 		PreferenceVerticalIcon,
 		PencilEdit02Icon,
 		PodcastIcon
@@ -59,6 +62,7 @@
 		ui
 	} from '$lib/player.svelte';
 	import { openDownload } from '$lib/downloads.svelte';
+	import { keepOffline, letGo, saveCopy } from '$lib/own.svelte';
 	import { lastfm } from '$lib/lastfm.svelte';
 	import { listenbrainz } from '$lib/listenbrainz.svelte';
 	import { artistOf, askHideArtist, isHidden, lessOf, unhide } from '$lib/hidden.svelte';
@@ -121,6 +125,16 @@
 			})
 			.catch(() => {}); // the menu is that of a file
 	}
+	// And the file itself, wherever the song is listed: a copy of it, and if it is in the user's cloud,
+	// one on this computer to play without a connection.
+	let file = $state.raw<Awaited<ReturnType<typeof api.ownFile>>>(null);
+	function findFile() {
+		const id = row.video_id;
+		file = null;
+		api.ownFile(id)
+			.then((f) => id === row.video_id && (file = f))
+			.catch(() => {});
+	}
 	// The host's own "Add to playlist" would add the file.
 	const add = $derived(onAdd && song !== row ? () => openAddToPlaylist(song) : onAdd);
 
@@ -138,6 +152,7 @@
 		anchor = anchorMenu(e, { align: 'right' });
 		menuOpen = true;
 		findOnWeb();
+		findFile();
 		if (!inLibraryList) lookUpSongLibrary(song);
 		holdLibrary = songLibraryPending(song);
 	}
@@ -175,8 +190,8 @@
 	// disabled, for as long as this menu stays open, so nothing below it jumps under the pointer
 	// whatever the answer is. The next open shows it or not straight away.
 	let holdLibrary = $state(false);
-	// A local file has no YouTube identity: liking it or sharing it is not a thing, so those items
-	// don't show. Queue, shortcuts, go-to-album and saving it to a playlist on this machine work.
+	// A local file has no YouTube identity: disliking it or sharing it is not a thing, so those items
+	// don't show. Queue, like, shortcuts and saving it to a playlist on this machine work.
 	const isLocal = $derived(api.isLocalId(song.video_id));
 	// "Remove from this playlist", for a row playing out of a playlist (issue #270). What the three
 	// conditions are and why is in `removableFromPlaylist` (queue.ts), where they are checkable.
@@ -316,19 +331,19 @@
 		<!-- In the player bar (`linksOnly`) like has its own button, which drops below lg to leave the
 		     title room, so the menu carries it at that width instead. Dislike has a button of its own only in the
 		     mini player, so here it stays visible at every width. -->
+		<button
+			class="w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10 {linksOnly
+				? 'flex lg:hidden'
+				: 'flex'}"
+			onclick={(e) => run(e, () => toggleRating(song, 'like'))}
+		>
+			<HugeiconsIcon
+				icon={ThumbsUpIcon}
+				class="h-4 w-4 {rated === 'like' ? 'fill-current text-primary' : ''}"
+			/>
+			{rated === 'like' ? t('player.remove_from_liked') : t('player.save_to_liked')}
+		</button>
 		{#if !isLocal}
-			<button
-				class="w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10 {linksOnly
-					? 'flex lg:hidden'
-					: 'flex'}"
-				onclick={(e) => run(e, () => toggleRating(song, 'like'))}
-			>
-				<HugeiconsIcon
-					icon={ThumbsUpIcon}
-					class="h-4 w-4 {rated === 'like' ? 'fill-current text-primary' : ''}"
-				/>
-				{rated === 'like' ? t('player.remove_from_liked') : t('player.save_to_liked')}
-			</button>
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={(e) => run(e, () => toggleRating(song, 'dislike'))}
@@ -420,6 +435,31 @@
 			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" />
 			{isPick ? t('home.remove_shortcut') : t('home.add_shortcut')}
 		</button>
+		{#if file?.cloud}
+			{@const which = { files: [file.file] }}
+			{@const here = file.kept !== null}
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => (here ? letGo(which) : keepOffline(which)))}
+			>
+				<HugeiconsIcon
+					icon={CloudDownloadIcon}
+					altIcon={Delete02Icon}
+					showAlt={here}
+					class="h-4 w-4"
+				/>
+				{here ? t('own.let_go') : isLocal ? t('own.keep') : t('own.keep_cloud')}
+			</button>
+		{/if}
+		{#if file}
+			{@const at = file.file}
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => saveCopy(at))}
+			>
+				<HugeiconsIcon icon={FloppyDiskIcon} class="h-4 w-4" /> {t('own.save_copy')}
+			</button>
+		{/if}
 		{#if !isLocal}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"

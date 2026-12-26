@@ -21,6 +21,7 @@
 	import ArtistPinned from '$lib/components/ArtistPinned.svelte';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
+	import OwnOnArtist from '$lib/components/OwnOnArtist.svelte';
 	import Shelves from '$lib/components/Shelves.svelte';
 	import type { ShelfRow } from '$lib/shelfrows';
 	import * as api from '$lib/api';
@@ -448,6 +449,10 @@
 				tracks={liked}
 				onplay={(start) => playFrom(asItem(), liked, start)}
 			/>
+		{/if}
+		{#if artist.name}
+			<OwnOnArtist name={artist.name} source="cloud" />
+			<OwnOnArtist name={artist.name} source="local" />
 		{/if}
 		<Shelves sections={shelves.slice(Math.max(mine, 0))} />
 

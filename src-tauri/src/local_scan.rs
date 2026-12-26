@@ -70,6 +70,8 @@ fn start(state: &Arc<AppState>, scope: Scope) {
             }
             STOP.store(false, Ordering::SeqCst);
         }
+        let moved = crate::own_moved::adopt(&state.db, crate::own::Source::Local);
+        tauri::async_runtime::block_on(state.own_moved(moved));
         tell(&state, None);
         let renewed = state.own.renew(&state, crate::own::Source::Local);
         tauri::async_runtime::block_on(renewed);
@@ -137,6 +139,9 @@ pub struct FolderView {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     folders: Vec<FolderView>,
+    /// Folders inside those whose files are left out, and the seconds a song has to last.
+    excluded: Vec<String>,
+    shortest: i64,
     progress: Option<Progress>,
 }
 
@@ -155,6 +160,8 @@ fn status(state: &AppState) -> Status {
     };
     Status {
         folders: folders.into_iter().zip(counts).map(view).collect(),
+        excluded: local::excluded(&state.db),
+        shortest: local::shortest(&state.db),
         progress: SCAN.lock().unwrap().running,
     }
 }
@@ -194,4 +201,50 @@ pub async fn local_remove_folder(state: St<'_>, path: String) -> Result<Status, 
     STOP.store(true, Ordering::SeqCst);
     start(&state, Scope::All);
     local_status(state).await
+}
+
+/// Leave a folder out of the library, or take it back in.
+#[tauri::command]
+pub async fn local_exclude(state: St<'_>, path: String, out: bool) -> Result<Status, String> {
+    local::exclude(&state.db, &path, out);
+    STOP.store(true, Ordering::SeqCst);
+    start(&state, Scope::All);
+    local_status(state).await
+}
+
+/// Leave out the songs that last less than this.
+#[tauri::command]
+pub async fn local_set_shortest(state: St<'_>, secs: i64) -> Result<Status, String> {
+    local::set_shortest(&state.db, secs);
+    crate::own::changed(crate::own::Source::Local);
+    state.own.renew(&state, crate::own::Source::Local).await;
+    local_status(state).await
+}
+
+/// Read every file again, also those that didn't change.
+#[tauri::command]
+pub async fn local_read_again(state: St<'_>) -> Result<(), String> {
+    state.db.read_local_again();
+    start(&state, Scope::All);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn artist_split(state: St<'_>) -> Result<crate::artist_split::View, String> {
+    Ok(crate::artist_split::view(&state.db))
+}
+
+#[tauri::command]
+pub async fn set_artist_split(
+    state: St<'_>,
+    choice: crate::artist_split::Choice,
+) -> Result<crate::artist_split::View, String> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || crate::artist_split::choose(&st.db, choice))
+        .await
+        .map_err(|e| e.to_string())?;
+    for source in [crate::own::Source::Local, crate::own::Source::Cloud] {
+        state.own.renew(&state, source).await;
+    }
+    Ok(crate::artist_split::view(&state.db))
 }
