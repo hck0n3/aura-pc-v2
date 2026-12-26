@@ -1247,7 +1247,20 @@ export const getBrowseGrid = (id: string, params?: string) =>
 export type OwnSource = 'local' | 'cloud';
 export type OwnView = 'songs' | 'albums' | 'artists' | 'genres' | 'years' | 'folders' | 'playlists';
 export type OwnSort =
-	'name' | 'artist' | 'album' | 'year' | 'quality' | 'duration' | 'size' | 'added' | 'songs';
+	| 'name'
+	| 'artist'
+	| 'album'
+	| 'year'
+	| 'quality'
+	| 'duration'
+	| 'size'
+	| 'added'
+	| 'songs'
+	/** The most listened to, and what was listened to last. */
+	| 'plays'
+	| 'heard';
+/** What the user did with a song: liked it, listened to it, keeps it for offline (cloud only). */
+export type OwnMark = 'liked' | 'played' | 'kept';
 export type OwnKind = 'album' | 'ep' | 'single';
 export interface OwnAsk {
 	source: OwnSource;
@@ -1258,7 +1271,11 @@ export interface OwnAsk {
 	year?: number;
 	/** With all that is inside; for the `folders` view, the one that is open. */
 	folder?: string;
+	artist?: string;
+	album?: string;
 	hires?: boolean;
+	lossless?: boolean;
+	mark?: OwnMark;
 	kind?: OwnKind;
 	sort?: OwnSort;
 	desc?: boolean;
@@ -1279,6 +1296,10 @@ export interface OwnSong {
 	quality: string;
 	hires: boolean;
 	size: number;
+	/** Its path or cloud id. The song's own id can be the one it has on YouTube Music. */
+	file: string;
+	/** A cloud song on this computer too, or on its way (`false`). */
+	kept: boolean | null;
 }
 export interface OwnCard {
 	item: BrowseItem;
@@ -1324,6 +1345,46 @@ export const ownRows = (token: number, offset: number, limit: number) =>
 export const ownPlay = (token: number, index: number | null, shuffle: boolean, name?: string) =>
 	invoke<void>('own_play', { token, index, shuffle, name });
 export const ownOverview = (source: OwnSource) => invoke<OwnOverview>('own_overview', { source });
+/** The file of the user's own a song plays from, if it does. `kept` as in `OwnSong`. */
+export const ownFile = (id: string) =>
+	invoke<{ file: string; cloud: boolean; kept: boolean | null } | null>('own_file', { id });
+/** Some songs of the user's own by their files, or all of a list. */
+export type OwnWhich = { files: string[] } | { ask: OwnAsk };
+/** Bring cloud songs to this computer, for when there is no connection. Answers how many they are. */
+export const ownKeep = (which: OwnWhich) => invoke<number>('own_keep', { which });
+export const ownLetGo = (which: OwnWhich) => invoke<void>('own_let_go', { which });
+export interface OwnKept {
+	songs: number;
+	size: number;
+	waiting: number;
+	/** Of the one on its way. */
+	percent: number | null;
+	failed: string | null;
+}
+export const ownKept = () => invoke<OwnKept>('own_kept');
+export const onOwnKept = (cb: (k: OwnKept) => void): Promise<UnlistenFn> =>
+	listen<OwnKept>('cloud-kept', (e) => cb(e.payload));
+/** The first thousand songs of a list, for the queue. */
+export const ownSongs = (ask: OwnAsk) => invoke<SongItem[]>('own_songs', { ask });
+/** Save the file of a song wherever the user picks; `false` when they pick nothing. */
+export const ownSaveCopy = (file: string) => invoke<boolean>('own_save_copy', { file });
+/** A song of their own was liked, or not any more. */
+export const onOwnMarks = (cb: () => void): Promise<UnlistenFn> => listen('own-marks', () => cb());
+/** Files that were moved: the old and the new id of each song. */
+export const onOwnMoved = (cb: (moved: Record<string, string>) => void): Promise<UnlistenFn> =>
+	listen<Record<string, string>>('own-moved', (e) => cb(e.payload));
+
+/** How the artists in one tag come apart. */
+export interface ArtistSplit {
+	separators: { key: string; label: string; on: boolean }[];
+	/** The user's own names that are one act, and the ones that come with Aura. */
+	names: string[];
+	included: string[];
+}
+export const artistSplit = () => invoke<ArtistSplit>('artist_split');
+export const setArtistSplit = (choice: { separators: string[]; names: string[] }) =>
+	invoke<ArtistSplit>('set_artist_split', { choice });
+
 /** Of these ids, the ones of files, albums and artists that are gone. */
 export const ownMissing = (ids: string[]) => invoke<string[]>('own_missing', { ids });
 /** A collection is not what it was. */
@@ -1344,6 +1405,9 @@ export interface LocalStatus {
 		songs: number;
 		size: number;
 	}[];
+	/** Folders inside those that are left out, and the seconds a song has to last to be in. */
+	excluded: string[];
+	shortest: number;
 	progress: OwnProgress | null;
 }
 export const localStatus = () => invoke<LocalStatus>('local_status');
@@ -1352,6 +1416,12 @@ export const localScan = (asked: boolean) => invoke<void>('local_scan', { asked 
 export const localAddFolder = (path: string) => invoke<LocalStatus>('local_add_folder', { path });
 export const localRemoveFolder = (path: string) =>
 	invoke<LocalStatus>('local_remove_folder', { path });
+export const localExclude = (path: string, out: boolean) =>
+	invoke<LocalStatus>('local_exclude', { path, out });
+export const localSetShortest = (secs: number) =>
+	invoke<LocalStatus>('local_set_shortest', { secs });
+/** Every file, also the ones that didn't change. */
+export const localReadAgain = () => invoke<void>('local_read_again');
 /** `null`: the folders are read. */
 export const onOwnProgress = (cb: (p: OwnProgress | null) => void): Promise<UnlistenFn> =>
 	listen<OwnProgress | null>('own-progress', (e) => cb(e.payload));

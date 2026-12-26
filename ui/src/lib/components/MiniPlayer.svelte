@@ -63,8 +63,8 @@
 	// A podcast episode (#500): the full layout's shuffle and repeat become the 15-second skips.
 	// No speed here, there is no room for its menu; the main window has it.
 	const episode = $derived(!!playback.now?.isEpisode);
-	// A local file has no YouTube identity, so there is nothing to like (see api.isLocalId).
-	const likeable = $derived(!!now && !api.isLocalId(now.videoId));
+	// A file of the user's own can be liked; a dislike is of what YouTube Music offers.
+	const dislikeable = $derived(!!now && !api.isLocalId(now.videoId));
 
 	// Zoom never applies to this window, so CSS pixels are the logical size Rust set: 560 or 320.
 	let width = $state(window.innerWidth);
@@ -191,7 +191,7 @@
 				<button class={panelBtn} onclick={() => api.nextTrack()} aria-label={t('a11y.next')}>
 					<HugeiconsIcon icon={NextIcon} class="h-4 w-4" />
 				</button>
-				{#if likeable}
+				{#if now}
 					<button
 						class="{panelBtn} ml-auto text-muted-foreground"
 						onclick={toggleLike}
@@ -208,16 +208,18 @@
 							/>
 						</span>
 					</button>
-					<button
-						class="{panelBtn} text-muted-foreground"
-						onclick={() => toggleNowPlayingRating('dislike')}
-						aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
-					>
-						<HugeiconsIcon
-							icon={ThumbsDownIcon}
-							class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current' : ''}"
-						/>
-					</button>
+					{#if dislikeable}
+						<button
+							class="{panelBtn} text-muted-foreground"
+							onclick={() => toggleNowPlayingRating('dislike')}
+							aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
+						>
+							<HugeiconsIcon
+								icon={ThumbsDownIcon}
+								class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current' : ''}"
+							/>
+						</button>
+					{/if}
 				{/if}
 			</div>
 		</div>
@@ -331,7 +333,7 @@
 				>
 					<HugeiconsIcon icon={MinimizeIcon} class="h-4 w-4" />
 				</button>
-				{#if likeable}
+				{#if now}
 					<button
 						class={artBtn}
 						onclick={toggleLike}
@@ -349,18 +351,20 @@
 							/>
 						</span>
 					</button>
-					<!-- Dislike skips the track and drops it from the queue (Rust `set_rating`), which is
-					     the whole point of the request: no need to reopen the main window for it. -->
-					<button
-						class={artBtn}
-						onclick={() => toggleNowPlayingRating('dislike')}
-						aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
-					>
-						<HugeiconsIcon
-							icon={ThumbsDownIcon}
-							class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current' : ''}"
-						/>
-					</button>
+					{#if dislikeable}
+						<!-- Dislike skips the track and drops it from the queue (Rust `set_rating`), which is
+						     the whole point of the request: no need to reopen the main window for it. -->
+						<button
+							class={artBtn}
+							onclick={() => toggleNowPlayingRating('dislike')}
+							aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
+						>
+							<HugeiconsIcon
+								icon={ThumbsDownIcon}
+								class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current' : ''}"
+							/>
+						</button>
+					{/if}
 				{/if}
 			</div>
 

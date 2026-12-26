@@ -9,6 +9,8 @@
 		Add01Icon,
 		Delete02Icon,
 		Folder01Icon,
+		FolderRemoveIcon,
+		UserMultiple02Icon,
 		PlayIcon,
 		Playlist02Icon,
 		RefreshIcon,
@@ -19,6 +21,7 @@
 	import * as Dialog from '$lib/components/ui/dialog';
 	import AuraLoader from './AuraLoader.svelte';
 	import OwnBrowse from './OwnBrowse.svelte';
+	import ArtistSplitDialog from './ArtistSplitDialog.svelte';
 	import OwnTile from './OwnTile.svelte';
 	import { artistPage } from '$lib/browse';
 	import { t } from '$lib/i18n.svelte';
@@ -157,6 +160,23 @@
 	async function forget(path: string) {
 		if (await changeLocalFolders(api.localRemoveFolder(path))) toast.success(t('toasts.folder_removed'));
 	}
+	const excluded = $derived(localFolders.status?.excluded ?? []);
+	const shortest = $derived(localFolders.status?.shortest ?? 0);
+	const SHORTEST = [0, 15, 30, 60, 90, 120, 180];
+	async function pickExcluded() {
+		const dir = await open({ directory: true, multiple: false, title: t('own.exclude_dialog') });
+		if (typeof dir !== 'string') return;
+		const inside = folders.some(
+			(f) => dir.length > f.path.length && /[\\/]/.test(dir.slice(f.path.length)[0] ?? '') && dir.startsWith(f.path)
+		);
+		if (!inside) return void toast.error(t('own.exclude_outside'));
+		await changeLocalFolders(api.localExclude(dir, true));
+	}
+	async function readAgain() {
+		await api.localReadAgain().catch((e) => toast.error(String(e)));
+		toast.success(t('own.reading_again'));
+	}
+	let splitting = $state(false);
 	const PILL = 'gap-2 rounded-full bg-background/60';
 </script>
 
@@ -262,7 +282,7 @@
 {/if}
 
 <Dialog.Root bind:open={managing}>
-	<Dialog.Content class="grid-cols-[minmax(0,1fr)]">
+	<Dialog.Content class="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-xl">
 		<Dialog.Header>
 			<Dialog.Title>{t('local.folders')}</Dialog.Title>
 			<Dialog.Description>{t('local.folders_hint')}</Dialog.Description>
@@ -293,6 +313,52 @@
 		{:else}
 			<p class="text-sm text-muted-foreground">{t('local.no_folders')}</p>
 		{/if}
+		{#if folders.length}
+			<div class="flex flex-col gap-4 border-t pt-4 text-sm">
+				<div>
+					<div class="font-semibold">{t('own.shortest')}</div>
+					<p class="mb-2 text-xs text-muted-foreground">{t('own.shortest_hint')}</p>
+					<div class="flex flex-wrap gap-1.5">
+						{#each SHORTEST as secs (secs)}
+							<button
+								class="cursor-pointer rounded-full border px-3 py-1 text-xs {shortest === secs
+									? 'border-primary bg-primary text-primary-foreground'
+									: ''}"
+								aria-pressed={shortest === secs}
+								onclick={() => changeLocalFolders(api.localSetShortest(secs))}
+							>
+								{secs ? t('own.shortest_secs', { secs }) : t('own.shortest_none')}
+							</button>
+						{/each}
+					</div>
+				</div>
+				<div>
+					<div class="flex items-center justify-between gap-3">
+						<div class="font-semibold">{t('own.excluded')}</div>
+						<Button variant="outline" size="sm" class="gap-2" onclick={pickExcluded}>
+							<HugeiconsIcon icon={FolderRemoveIcon} class="h-4 w-4" /> {t('own.exclude')}
+						</Button>
+					</div>
+					<p class="text-xs text-muted-foreground">{t('own.excluded_hint')}</p>
+					{#each excluded as path (path)}
+						<div class="mt-1 flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/10">
+							<span class="min-w-0 font-mono text-xs [overflow-wrap:anywhere]">{path}</span>
+							<Button variant="ghost" size="sm" onclick={() => changeLocalFolders(api.localExclude(path, false))}>
+								{t('own.include')}
+							</Button>
+						</div>
+					{/each}
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<Button variant="outline" size="sm" class="gap-2" onclick={() => (splitting = true)}>
+						<HugeiconsIcon icon={UserMultiple02Icon} class="h-4 w-4" /> {t('own.split')}
+					</Button>
+					<Button variant="outline" size="sm" class="gap-2" disabled={!!localFolders.progress} onclick={readAgain}>
+						<HugeiconsIcon icon={RefreshIcon} class="h-4 w-4" /> {t('own.read_again')}
+					</Button>
+				</div>
+			</div>
+		{/if}
 		{#if progress}
 			<p class="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
 				<AuraLoader class="h-4 w-4" />
@@ -316,3 +382,4 @@
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
+<ArtistSplitDialog bind:open={splitting} />

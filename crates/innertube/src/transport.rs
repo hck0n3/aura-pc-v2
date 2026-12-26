@@ -363,8 +363,12 @@ impl InnerTube {
 
     /// Replace the blocked-artist list (the app rebuilds it from the stored settings row on every
     /// change; there is no incremental update).
-    pub fn set_blocked(&self, list: BlockList) {
-        *self.blocked.write().unwrap() = list;
+    /// Answers whether it was another one.
+    pub fn set_blocked(&self, list: BlockList) -> bool {
+        let mut now = self.blocked.write().unwrap();
+        let other = *now != list;
+        *now = list;
+        other
     }
 
     pub(crate) fn blocked(&self) -> std::sync::RwLockReadGuard<'_, BlockList> {

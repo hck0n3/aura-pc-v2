@@ -27,7 +27,6 @@ const AUDIO: [&str; 15] = [
     "mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "mka", "aiff", "aif", "ape",
     "wv", "wma",
 ];
-const COVERS: [&str; 6] = ["cover", "folder", "front", "album", "albumart", "albumartlarge"];
 /// Only so that a walk ends some day: a cloud of two terabytes is under half of it.
 const MAX_FOLDERS: usize = 200_000;
 const MAX_FILES: usize = 1_000_000;
@@ -91,16 +90,12 @@ fn is_audio(name: &str) -> bool {
     !name.starts_with("._") && AUDIO.contains(&split_ext(name).1.as_str())
 }
 
-/// The folder's own picture, by the names people and players give it.
+/// The folder's own picture.
 fn cover_of(entries: &[Entry]) -> Option<&Entry> {
     entries
         .iter()
         .filter(|e| !e.dir && (1..=COVER_LIMIT as i64).contains(&e.size))
-        .filter_map(|e| {
-            let (stem, ext) = split_ext(&e.name);
-            let rank = COVERS.iter().position(|c| *c == stem)?;
-            matches!(ext.as_str(), "jpg" | "jpeg" | "png").then_some((rank, e))
-        })
+        .filter_map(|e| Some((crate::folder_art::rank(&e.name)?, e)))
         .min_by_key(|(rank, _)| *rank)
         .map(|(_, e)| e)
 }
@@ -149,9 +144,12 @@ pub fn make_way() {
     *HEARD.lock().unwrap() = Some(Instant::now());
 }
 
+pub fn hearing() -> bool {
+    HEARD.lock().unwrap().is_some_and(|at| at.elapsed() < HEARING)
+}
+
 async fn place() -> Option<SemaphorePermit<'static>> {
-    let hearing = HEARD.lock().unwrap().is_some_and(|at| at.elapsed() < HEARING);
-    PLACES.acquire_many(if hearing { PARALLEL as u32 / 2 } else { 1 }).await.ok()
+    PLACES.acquire_many(if hearing() { PARALLEL as u32 / 2 } else { 1 }).await.ok()
 }
 
 /// The picture in each folder, by cloud and folder. `None`: it has none.
@@ -410,6 +408,25 @@ async fn read_all(
     Ok(())
 }
 
+/// Read one song now. Answers whether there is anything new to show.
+pub async fn read_song(db: &Db, rclone: &Rclone, id: &str, covers_dir: &Path) -> bool {
+    let Some(t) = db.cloud_track(id).filter(|t| !t.tagged || t.track.facts.gain.is_none()) else {
+        return false;
+    };
+    let Ok(lease) = rclone.lease().await else { return false };
+    let Ok(serve) = rclone.serve(&lease, &t.remote, Use::Tags).await else { return false };
+    let (tagged, old) = (t.tagged, t.track.album_key.clone());
+    let pictures = Pictures::default();
+    let Some(read) = read_one(t, serve, &lease, &pictures, covers_dir.to_owned()).await else {
+        return false;
+    };
+    db.put_cloud_tracks(std::slice::from_ref(&read));
+    if names_folder(&read) {
+        db.cloud_album_known(&old, &read.track);
+    }
+    !tagged
+}
+
 /// Whether the folder this song is in is its album's: "1997 - OK Computer" for "OK Computer". Its
 /// neighbours are then of that album too, before anyone has read them.
 fn names_folder(t: &CloudTrack) -> bool {
@@ -462,7 +479,11 @@ async fn picture_beside(t: &CloudTrack, lease: &Lease, pictures: &Pictures) -> O
 }
 
 async fn folder_cover(serve: &Serve, cover: &Entry, key: &str, dir: &Path) -> Option<String> {
-    let ext = if split_ext(&cover.name).1 == "png" { "png" } else { "jpg" };
+    let ext = match split_ext(&cover.name).1.as_str() {
+        "png" => "png",
+        "webp" => "webp",
+        _ => "jpg",
+    };
     let out = dir.join(format!("{key}.{ext}"));
     if !out.is_file() {
         let res = direct()

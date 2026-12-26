@@ -72,6 +72,9 @@ impl AppState {
         }
         self.show_rating(&id, rating).await;
         self.taste_changed_here();
+        if crate::local::is_local_song(&id) || !self.db.files_of(&id).is_empty() {
+            crate::own::marks_changed(&self.app);
+        }
         if rating == Rating::Dislike {
             self.drop_disliked(&song, is_current).await;
         }
@@ -450,8 +453,12 @@ impl AppState {
     // --- the account ---------------------------------------------------------------------------
 
     fn tell_account(&self, actions: &[(Op, &str)]) {
-        if let Some(account) = account_push::account(&self.db, &self.it) {
-            self.account_push.submit(&self.db, &account, actions);
+        // The user's own files mean nothing to it.
+        let theirs: Vec<(Op, &str)> =
+            actions.iter().filter(|(_, id)| !crate::local::off_youtube(id)).copied().collect();
+        let Some(account) = account_push::account(&self.db, &self.it) else { return };
+        if !theirs.is_empty() {
+            self.account_push.submit(&self.db, &account, &theirs);
         }
     }
 
@@ -500,8 +507,10 @@ impl AppState {
 
     /// What the YouTube client leaves out of what it brings.
     fn refresh_filter(&self) {
-        self.it.set_blocked(taste::hidden_from_home(&self.db));
-        crate::own::hidden_changed(&self.app);
+        // A like comes through here too, and reading a big collection again takes seconds.
+        if self.it.set_blocked(taste::hidden_from_home(&self.db)) {
+            crate::own::hidden_changed(&self.app);
+        }
     }
 
     /// The queue and the interface follow what was just changed.
@@ -547,6 +556,10 @@ fn rate_here(db: &Db, song: &SongItem, rating: Rating, at_ms: i64) {
         taste::like(db, song, at_ms);
     } else {
         unlike_here(db, &song.video_id);
+        // Also under the name it had while it was only a file.
+        for path in db.files_of(&song.video_id) {
+            db.set_liked(&format!("{}{path}", crate::local::SONG_PREFIX), None);
+        }
     }
     if rating == Rating::Dislike {
         taste::remember_name(db, Kind::Song, &song.video_id, &name_of(song));
@@ -564,7 +577,9 @@ fn rating_here(db: &Db, song: &SongItem) -> Option<Rating> {
     if taste::dislikes(db).song_disliked(&song.video_id, same_song(song).as_deref()) {
         return Some(Rating::Dislike);
     }
-    db.is_liked(&song.video_id).then_some(Rating::Like)
+    let liked = |path: String| db.is_liked(&format!("{}{path}", crate::local::SONG_PREFIX));
+    let here = db.is_liked(&song.video_id) || db.files_of(&song.video_id).into_iter().any(liked);
+    here.then_some(Rating::Like)
 }
 
 /// The rating to show for a song, given what YouTube says. What was done here wins; a like

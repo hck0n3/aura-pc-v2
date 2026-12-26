@@ -27,15 +27,31 @@
 	import * as Popover from '$lib/components/ui/popover';
 	import { t } from '$lib/i18n.svelte';
 	import { pinned } from '$lib/topglass.svelte';
-	import { bytes, lasting, many, ORDERS, ownMusic, songsLine } from '$lib/own.svelte';
+	import {
+		bytes,
+		cardAsk,
+		keepOffline,
+		lasting,
+		many,
+		ORDERS,
+		ownMusic,
+		OwnSelection,
+		SHELVES,
+		songsLine
+	} from '$lib/own.svelte';
 	import { playback, toast } from '$lib/player.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import ErrorState from './ErrorState.svelte';
 	import MediaCard from './MediaCard.svelte';
+	import OwnKeep from './OwnKeep.svelte';
+	import OwnShelf from './OwnShelf.svelte';
 	import OwnSongRow, { tableAt } from './OwnSongRow.svelte';
 	import OwnTile from './OwnTile.svelte';
 	import OwnWindow from './OwnWindow.svelte';
+	import PlaylistMenu from './PlaylistMenu.svelte';
 	import TrackFilter from './TrackFilter.svelte';
+	import TrackSelectButton from './TrackSelectButton.svelte';
+	import TrackSelectionBar from './TrackSelectionBar.svelte';
 
 	let {
 		source,
@@ -65,6 +81,7 @@
 		folders: { title: () => t('local.folders'), icon: Folder01Icon },
 		playlists: { title: () => t('common.playlists'), icon: Playlist02Icon }
 	};
+	const CLOUDS: Record<string, string> = { 'aura-onedrive': 'OneDrive', 'aura-dropbox': 'Dropbox' };
 	const FOUND: OwnView[] = ['songs', 'albums', 'artists'];
 	const inFolder = $derived(music.place?.folder);
 	const chips = $derived.by(() => {
@@ -95,7 +112,9 @@
 			duration: t('columns.duration'),
 			size: t('own.size'),
 			added: t('columns.added'),
-			songs: t('common.songs')
+			songs: t('common.songs'),
+			plays: t('own.plays'),
+			heard: t('own.heard')
 		}[by];
 	}
 	const KINDS: { kind: api.OwnKind; title: () => string }[] = [
@@ -103,7 +122,7 @@
 		{ kind: 'ep', title: () => t('local.eps') },
 		{ kind: 'single', title: () => t('local.singles') }
 	];
-	const canFilter = $derived(FOUND.includes(music.view) || !!inFolder);
+	const canFilter = $derived(music.filters > 0 || FOUND.includes(music.view) || !!inFolder);
 	let genres = $state.raw<{ id: string; name: string }[]>([]);
 	let years = $state.raw<number[]>([]);
 	/** The choices, asked for as the filter opens. */
@@ -123,9 +142,31 @@
 		}
 	}
 
+	const MARKS: { mark: api.OwnMark; title: () => string }[] = [
+		{ mark: 'liked', title: () => t('own.liked') },
+		{ mark: 'kept', title: () => t('own.kept') }
+	];
+	const marks = $derived(MARKS.filter((m) => source === 'cloud' || m.mark !== 'kept'));
+	const shelves = $derived(SHELVES.filter((s) => source === 'cloud' || !s.cloudOnly));
+
+	// --- picking songs -----------------------------------------------------------------------------
+	const selection = $derived(new OwnSelection(music.songs));
+	const canSelect = $derived(music.withSongs && music.songs.total > 0);
+	/** What was picked is of the list it was picked in. */
+	const listOf = $derived(JSON.stringify([music.view, music.place]));
+	$effect(() => {
+		void listOf;
+		return () => selection.exit();
+	});
+	function downloadPicked() {
+		keepOffline({ files: selection.files });
+		selection.exit();
+	}
+
 	// --- the lists ---------------------------------------------------------------------------------
 	const ROW = 56;
 	let width = $state(0);
+	let shelfPx = $state(0);
 	const table = $derived(tableAt(width, music.songs.total));
 	const covers = $derived(['albums', 'artists', 'playlists'].includes(music.view));
 	const GAP = 8;
@@ -189,6 +230,16 @@
 		if (was && was !== listed) toStart();
 		was = listed;
 	});
+	/** Below the shelves, another order is only seen from where the list starts. */
+	let listTop = $state<HTMLElement>();
+	function sortBy(by: OwnSort) {
+		music.sortBy(by);
+		const main = head?.closest('[data-app-main]');
+		if (!music.atHome || !listTop || !main) return;
+		const off = listTop.getBoundingClientRect().top - main.getBoundingClientRect().top;
+		const top = main.scrollTop + off - CHROME - barPx;
+		requestAnimationFrame(() => (main.scrollTop = top));
+	}
 
 	/** From the added folder down to the one that is open. */
 	const crumbs = $derived.by(() => {
@@ -205,7 +256,6 @@
 		}
 		return out;
 	});
-	const CLOUDS: Record<string, string> = { 'aura-onedrive': 'OneDrive', 'aura-dropbox': 'Dropbox' };
 	function back() {
 		const up = crumbs[crumbs.length - 2];
 		if (up) return music.enter(up);
@@ -234,7 +284,8 @@
 			(music.view === 'songs' || (music.cards.ready && !music.cards.total))
 	);
 	const failed = $derived(music.withSongs ? music.songs.failed : music.cards.failed);
-	function playRow(i: number, id: string) {
+	function pressRow(i: number, id: string, e: MouseEvent | KeyboardEvent) {
+		if (selection.active) return selection.toggle(i, e.shiftKey);
 		if (playback.now?.videoId === id) api.togglePause().catch((e) => toast.error(String(e)));
 		else music.songs.play(i, false, from);
 	}
@@ -258,7 +309,7 @@
 			class="flex cursor-pointer items-center gap-1 hover:text-foreground {cls} {sorted === by
 				? 'text-primary'
 				: ''}"
-			onclick={() => music.view === 'songs' && music.sortBy(by)}
+			onclick={() => music.view === 'songs' && sortBy(by)}
 		>
 			{label}
 			{#if sorted === by}
@@ -284,6 +335,7 @@
 		{#if table.genre}<span>{t('columns.genre')}</span>{/if}
 		{#if table.quality}{@render head('quality', t('own.quality'))}{/if}
 		{@render head('duration', t('columns.duration'), 'justify-self-end')}
+		<span></span>
 		<span></span>
 	</div>
 {/snippet}
@@ -337,6 +389,9 @@
 				<h3 class="text-2xl font-bold">{VIEWS[music.view].title()}</h3>
 			{/if}
 			<div class="ml-auto flex flex-wrap items-center gap-2">
+				{#if canSelect}
+					<TrackSelectButton {selection} />
+				{/if}
 				<TrackFilter bind:value={music.query} {placeholder} onfocus={toHead} wide />
 				{#if canFilter}
 					<Popover.Root onOpenChange={choices}>
@@ -357,6 +412,11 @@
 						<Popover.Content side="bottom" align="end" class="max-h-[min(60vh,var(--bits-popover-content-available-height))] w-96 overflow-y-auto">
 							<div class="flex flex-wrap items-center gap-1.5">
 								{@render pick(music.hires, 'Hi-Res', () => (music.hires = !music.hires))}
+								{@render pick(music.lossless, t('own.lossless'), () => (music.lossless = !music.lossless))}
+								{#each marks as m (m.mark)}
+									{@render pick(music.mark === m.mark, m.title(), () =>
+										(music.mark = music.mark === m.mark ? undefined : m.mark))}
+								{/each}
 								{#if music.view === 'albums'}
 									{#each KINDS as k (k.kind)}
 										{@render pick(music.kind === k.kind, k.title(), () =>
@@ -412,7 +472,7 @@
 									class="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left hover:bg-accent/20 {on
 										? 'text-primary'
 										: ''}"
-									onclick={() => music.sortBy(by)}
+									onclick={() => sortBy(by)}
 								>
 									{orderName(by)}
 									{#if on}
@@ -439,11 +499,12 @@
 				<Button size="sm" variant="outline" class="gap-2 rounded-full" onclick={() => music.playAll(true, from)}>
 					<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t('common.shuffle')}
 				</Button>
+				{#if source === 'cloud'}<OwnKeep ask={music.asked} />{/if}
 				<span class="ml-1 text-sm text-muted-foreground">{facts}</span>
 			</div>
 		{/if}
 
-		{#if width && music.view === 'songs' && music.songs.total}
+		{#if width && music.view === 'songs' && music.songs.total && !music.atHome}
 			<div class={letters.length ? 'pr-7' : ''}>{@render tableHead()}</div>
 		{/if}
 	</div>
@@ -456,6 +517,23 @@
 		</p>
 	{/if}
 
+	{#if music.atHome}
+		<div class="pt-2" bind:clientWidth={shelfPx}>
+			{#each shelves as shelf (shelf.id)}
+				<OwnShelf {source} {shelf} width={shelfPx} />
+			{/each}
+		</div>
+	{/if}
+
+	<div bind:this={listTop}></div>
+	{#if music.atHome}
+		<h3 class="mb-3 text-2xl font-bold">
+			{music.view === 'songs' ? t('own.all_songs') : VIEWS[music.view].title()}
+		</h3>
+		{#if width && music.view === 'songs' && music.songs.total}
+			<div class={letters.length ? 'pr-7' : ''}>{@render tableHead()}</div>
+		{/if}
+	{/if}
 	<div class="flex gap-1">
 		<div class="min-w-0 flex-1" bind:clientWidth={width}>
 			{#if width && music.view !== 'songs' && music.cards.total}
@@ -482,15 +560,31 @@
 									{#if typeof line === 'object' && 'card' in line}
 										{@const card = line.card}
 										{#if covers}
-											<MediaCard item={card.item} />
+											<MediaCard
+												item={card.item}
+												own={music.view === 'playlists' ? undefined : cardAsk(source, card)}
+											/>
 										{:else}
 											<OwnTile
-												title={card.item.title}
+												title={CLOUDS[card.item.title] ?? card.item.title}
 												line={songsLine(card.songs)}
 												faces={card.faces}
 												colors={colorOf(card.item.id)}
 												onclick={() => enter(card)}
-											/>
+											>
+												{#snippet menu()}
+													<PlaylistMenu
+														item={{
+															...card.item,
+															title: CLOUDS[card.item.title] ?? card.item.title,
+															kind: 'playlist'
+														}}
+														own={cardAsk(source, card, music.view)}
+														showPin={false}
+														triggerClass="on-hover absolute right-2 top-2 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white group-hover/tile:visible"
+													/>
+												{/snippet}
+											</OwnTile>
 										{/if}
 									{:else}
 										<div class={covers ? 'p-2' : ''}>
@@ -545,11 +639,18 @@
 		{/if}
 	</div>
 </section>
+<TrackSelectionBar {selection} {from} onDownload={source === 'cloud' ? downloadPicked : undefined} />
 
 {#snippet songRow(i: number)}
 	{@const line = music.songs.at(i)}
 	{#if typeof line === 'object' && 'song' in line}
-		<OwnSongRow row={line.song} index={i} {table} onplay={() => playRow(i, line.song.song.video_id)} />
+		<OwnSongRow
+			row={line.song}
+			index={i}
+			{table}
+			picked={selection.active ? selection.has(line.song) : undefined}
+			onplay={(e) => pressRow(i, line.song.song.video_id, e)}
+		/>
 	{:else}
 		<!-- On its way, or deleted since the list was made. -->
 		<div class="flex h-14 items-center gap-3 px-2" aria-hidden="true">

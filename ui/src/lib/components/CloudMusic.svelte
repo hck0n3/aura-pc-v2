@@ -33,7 +33,7 @@
 	} from '$lib/cloud.svelte';
 	import { coverMissed } from '$lib/cover';
 	import { t } from '$lib/i18n.svelte';
-	import { bytes, many, ownMusic, songsLine, watchOwn } from '$lib/own.svelte';
+	import { bytes, kept, many, ownMusic, songsLine, watchOwn } from '$lib/own.svelte';
 	import { thumb } from '$lib/thumb';
 
 	onMount(() => {
@@ -317,6 +317,20 @@
 {:else if status?.pending && usable}
 	<p class="mt-3 px-2 text-xs text-muted-foreground">
 		{t('cloud.pending', { count: many(status.pending) })}
+	</p>
+{/if}
+
+{#if kept.status && (kept.status.waiting || kept.status.songs)}
+	{@const k = kept.status}
+	<p class="mt-3 flex items-center gap-2 px-2 text-xs text-muted-foreground" aria-live="polite">
+		{#if k.waiting && !k.failed}
+			<AuraLoader class="h-4 w-4" />
+			{t('own.keeping_now', { count: many(k.waiting), percent: k.percent ?? 0 })}
+		{:else if k.waiting}
+			{t('own.kept_failed', { reason: k.failed === 'disk' ? t('own.kept_disk') : cloudError(k.failed) })}
+		{:else}
+			{t('own.kept_line', { count: many(k.songs), size: bytes(k.size) })}
+		{/if}
 	</p>
 {/if}
 

@@ -4,6 +4,7 @@ mod artist_mix;
 mod dj;
 mod endless;
 pub mod likes;
+mod own_files;
 mod picture;
 mod repeats;
 mod shuffle;
@@ -1530,6 +1531,12 @@ impl AppState {
         // A local file is its own "stream": no network, no cache, no extraction (local.rs).
         if let Some(path) = crate::local::song_path(video_id) {
             // Or in one of the user's clouds, where it can also be out of reach for now.
+            // The same song on this disk, when it sounds as good or better.
+            let nearer = crate::local_web::nearer_copy(&self.db, path);
+            if let Some(data) = nearer.and_then(|p| crate::local::playback_data(video_id, &p).ok())
+            {
+                return Ok(data);
+            }
             let data = if path.starts_with(crate::cloud::SCHEME) {
                 match crate::cloud::playback_data(&self.db, video_id, path).await {
                     Err(code) if code != "missing" => return Err(ResolveError::cloud(code)),
@@ -4360,6 +4367,11 @@ impl AppState {
         crate::devicesync::poke();
         let _ = self.app.emit("now-playing", self.now_playing_json(item, stream_client, live));
         let _ = self.app.emit("playback-state", "playing");
+        if stream_client != "restored" {
+            if let Some(me) = self.app.try_state::<Arc<AppState>>() {
+                me.read_own_playing(&item.video_id);
+            }
+        }
         // Push the same metadata to the OS media widget (context/16).
         self.media_show(item);
         crate::windowtitle::apply(&self.app, Some(item));

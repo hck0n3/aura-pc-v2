@@ -475,6 +475,8 @@ impl Db {
         conn.execute_batch(crate::downloads::SCHEMA)?;
         conn.execute_batch(crate::local_web::SCHEMA)?;
         conn.execute_batch(crate::download_shelves::SCHEMA)?;
+        conn.execute_batch(crate::own_moved::SCHEMA)?;
+        conn.execute_batch(crate::cloud::offline::SCHEMA)?;
         let _ = conn
             .execute("ALTER TABLE downloads ADD COLUMN borrowed INTEGER NOT NULL DEFAULT 0", []);
         let _ = conn.execute("ALTER TABLE downloads ADD COLUMN folder TEXT", []);
@@ -1401,11 +1403,14 @@ impl Db {
 
     // --- likes ----------------------------------------------------------------------------------
 
-    /// `(song_json, liked_at)`, newest first.
+    /// `(song_json, liked_at)`, newest first. Those of the user's own files are not in it, nor in
+    /// [`Db::liked_ids`]: they mean nothing to the account, to other devices or to what YouTube is
+    /// asked (own_marks.rs has them).
     pub fn liked_songs(&self) -> Vec<(String, i64)> {
         all(
             &self.0.lock().unwrap(),
-            "SELECT song_json, liked_at FROM liked_songs ORDER BY liked_at DESC",
+            "SELECT song_json, liked_at FROM liked_songs WHERE video_id NOT GLOB 'LOCAL:*'
+             ORDER BY liked_at DESC",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -1432,7 +1437,8 @@ impl Db {
 
     pub fn liked_ids(&self) -> std::collections::HashSet<String> {
         let conn = self.0.lock().unwrap();
-        all(&conn, "SELECT video_id FROM liked_songs", [], |r| r.get(0)).into_iter().collect()
+        let sql = "SELECT video_id FROM liked_songs WHERE video_id NOT GLOB 'LOCAL:*'";
+        all(&conn, sql, [], |r| r.get(0)).into_iter().collect()
     }
 
     /// Like a song (its `SongItem` and when), or take the like away.
@@ -2335,6 +2341,8 @@ impl Db {
                     crate::own::lead_key(&t.artist),
                     scan,
                     t.mtime,
+                    f.gain,
+                    crate::own::guest_keys(&t.artist),
                 ])
             });
         }
@@ -2359,6 +2367,7 @@ impl Db {
         }
         let mut conn = self.0.lock().unwrap();
         let Ok(tx) = conn.transaction() else { return };
+        crate::own_moved::remember(&tx, crate::own::Source::Local, paths);
         for p in paths {
             let _ = tx.execute("DELETE FROM local_tracks WHERE path = ?1", [p]);
             let _ = tx.execute("DELETE FROM local_twins WHERE path = ?1", [p]);
@@ -2367,14 +2376,19 @@ impl Db {
         crate::own::changed(crate::own::Source::Local);
     }
 
-    /// The user's own songs, on disk and in the clouds, by one artist (`own::lead_key`), in album
-    /// order.
+    /// The user's own songs, on disk and in the clouds, by one artist (`own::lead_key`) or with
+    /// them on it, in album order.
     pub fn own_tracks_by(&self, lead: &str) -> Vec<LocalTrack> {
-        let mut out = self.read_local("WHERE lead = ?1", [lead]);
-        let mut cloud = self.read_cloud("lead = ?1", [lead]);
+        let by = "(lead = ?1 OR (guests != '' AND instr(guests, char(10) || ?1 || char(10)) > 0))";
+        let mut out = self.read_local(&format!("WHERE {by}"), [lead]);
+        let mut cloud = self.read_cloud(by, [lead]);
         cloud.sort_by(|a, b| album_order(&a.track, &a.file).cmp(&album_order(&b.track, &b.file)));
         out.extend(cloud.into_iter().map(|t| t.track));
         out
+    }
+
+    pub fn local_tracks_led_by(&self, lead: &str) -> Vec<LocalTrack> {
+        self.read_local("WHERE lead = ?1", [lead])
     }
 
     /// One of the user's own songs, by its path or cloud id.
@@ -2412,6 +2426,61 @@ impl Db {
         out
     }
 
+    /// The next scan opens every file, whether it changed or not.
+    pub fn read_local_again(&self) {
+        let _ = self.0.lock().unwrap().execute("UPDATE local_tracks SET scan = 0", []);
+    }
+
+    /// File every song under its artists again: how their names come apart has changed.
+    pub fn file_by_artist(&self) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for table in ["local_tracks", "cloud_tracks"] {
+            let lines: Vec<String> =
+                all(&tx, &format!("SELECT DISTINCT artist FROM {table}"), [], |r| r.get(0));
+            let _ = tx.execute_batch(&format!(
+                "CREATE INDEX IF NOT EXISTS {table}_artist ON {table}(artist)"
+            ));
+            let sql = format!(
+                "UPDATE {table} SET lead = ?2, guests = ?3
+                 WHERE artist = ?1 AND (lead != ?2 OR guests != ?3)"
+            );
+            for line in lines {
+                let (lead, guests) = (crate::own::lead_key(&line), crate::own::guest_keys(&line));
+                let _ = tx.prepare_cached(&sql).and_then(|mut q| q.execute([line, lead, guests]));
+            }
+            let _ = tx.execute_batch(&format!("DROP INDEX IF EXISTS {table}_artist"));
+        }
+        let _ = tx.commit();
+        crate::own::changed(crate::own::Source::Local);
+        crate::own::changed(crate::own::Source::Cloud);
+    }
+
+    /// Of these paths or cloud ids, the ones whose song is liked.
+    pub fn liked_of(&self, paths: &[&str]) -> std::collections::HashSet<String> {
+        let conn = self.0.lock().unwrap();
+        let mut out = std::collections::HashSet::new();
+        for part in paths.chunks(500) {
+            let holes = vec!["?"; part.len()].join(",");
+            let sql = format!(
+                "SELECT substr(video_id, 7) FROM liked_songs
+                 WHERE video_id GLOB 'LOCAL:*' AND substr(video_id, 7) IN ({holes})"
+            );
+            let ids: Vec<String> = all(&conn, &sql, rusqlite::params_from_iter(part), |r| r.get(0));
+            out.extend(ids);
+        }
+        out
+    }
+
+    /// The paths, or cloud ids, of these rows, in their order.
+    pub fn files_at(&self, cloud: bool, rows: &[i64]) -> Vec<String> {
+        let (table, id) = if cloud { ("cloud_tracks", "id") } else { ("local_tracks", "path") };
+        let conn = self.0.lock().unwrap();
+        let sql = format!("SELECT {id} FROM {table} WHERE rowid = ?1");
+        let Ok(mut stmt) = conn.prepare(&sql) else { return Vec::new() };
+        rows.iter().filter_map(|row| stmt.query_row([row], |r| r.get(0)).ok()).collect()
+    }
+
     /// Every file of the local collection and its size.
     pub fn each_local_file(&self, mut on: impl FnMut(&str, i64)) {
         let conn = self.0.lock().unwrap();
@@ -2436,7 +2505,11 @@ impl Db {
     pub fn own_has_any(&self, column: &str, value: &str) -> bool {
         let conn = self.0.lock().unwrap();
         ["local_tracks", "cloud_tracks"].iter().any(|table| {
-            let sql = format!("SELECT 1 FROM {table} WHERE {column} = ?1 LIMIT 1");
+            let guests = match column {
+                "lead" => "OR instr(guests, char(10) || ?1 || char(10)) > 0",
+                _ => "",
+            };
+            let sql = format!("SELECT 1 FROM {table} WHERE {column} = ?1 {guests} LIMIT 1");
             conn.query_row(&sql, [value], |_| Ok(())).is_ok()
         })
     }
@@ -2454,7 +2527,7 @@ impl Db {
         let conn = self.0.lock().unwrap();
         let sql = format!(
             "SELECT path, title, artist, album, album_key, album_artist, track_no, duration_secs,
-                    cover, mtime, disc_no, genre, year, format, kbps, hz, bits, size
+                    cover, mtime, disc_no, genre, year, format, kbps, hz, bits, size, gain
              FROM local_tracks {filter}"
         );
         let mut out = all(&conn, &sql, args, |r| {
@@ -2511,6 +2584,23 @@ impl Db {
     }
 
     /// How many there are, and how many still wait for their tags.
+    pub fn cloud_track(&self, id: &str) -> Option<CloudTrack> {
+        self.read_cloud("id = ?1", [id]).pop()
+    }
+
+    pub fn cloud_size(&self, id: &str) -> Option<i64> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row("SELECT size FROM cloud_tracks WHERE id = ?1", [id], |r| r.get(0)).ok()
+    }
+
+    /// How loud a cloud song says it is, as `loudnessDb` counts it.
+    pub fn own_loudness(&self, id: &str) -> Option<f64> {
+        let conn = self.0.lock().unwrap();
+        let sql = "SELECT gain FROM cloud_tracks WHERE id = ?1";
+        let gain: Option<f64> = conn.query_row(sql, [id], |r| r.get(0)).ok()?;
+        crate::local::loudness_of(gain?)
+    }
+
     pub fn count_cloud_tracks(&self) -> (i64, i64) {
         let conn = self.0.lock().unwrap();
         conn.query_row("SELECT COUNT(*), COALESCE(SUM(tagged = 0), 0) FROM cloud_tracks", [], |r| {
@@ -2527,10 +2617,11 @@ impl Db {
             let _ = tx.execute(
                 "INSERT OR REPLACE INTO cloud_tracks(id, remote, file, size, fingerprint, tagged,
                      title, artist, album, album_key, album_artist, track_no, disc_no,
-                     duration_secs, cover, genre, year, format, kbps, hz, bits, lead, scan, added)
+                     duration_secs, cover, genre, year, format, kbps, hz, bits, lead, scan, added,
+                     gain, guests)
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
                      ?18, ?19, ?20, ?21, ?22, ?23,
-                     COALESCE((SELECT NULLIF(added, 0) FROM cloud_tracks WHERE id = ?1), ?24))",
+                     COALESCE((SELECT NULLIF(added, 0) FROM cloud_tracks WHERE id = ?1), ?24), ?25, ?26)",
                 rusqlite::params![
                     t.path,
                     c.remote,
@@ -2556,6 +2647,8 @@ impl Db {
                     crate::own::lead_key(&t.artist),
                     crate::local::SCAN_VERSION,
                     now_secs(),
+                    t.facts.gain,
+                    crate::own::guest_keys(&t.artist),
                 ],
             );
         }
@@ -2578,6 +2671,7 @@ impl Db {
     pub fn delete_cloud_tracks(&self, ids: &[String]) {
         let mut conn = self.0.lock().unwrap();
         let Ok(tx) = conn.transaction() else { return };
+        crate::own_moved::remember(&tx, crate::own::Source::Cloud, ids);
         for id in ids {
             let _ = tx.execute("DELETE FROM cloud_tracks WHERE id = ?1", [id]);
         }
@@ -2590,7 +2684,7 @@ impl Db {
         let sql = format!(
             "SELECT id, title, artist, album, album_key, album_artist, track_no, duration_secs,
                     cover, disc_no, remote, file, size, fingerprint, tagged,
-                    genre, year, format, kbps, hz, bits, size
+                    genre, year, format, kbps, hz, bits, size, gain
              FROM cloud_tracks WHERE {filter}"
         );
         all(&conn, &sql, args, |r| {
@@ -2817,20 +2911,20 @@ pub struct Listening {
 
 const LOCAL_TRACK_UPSERT: &str =
     "INSERT INTO local_tracks(path, title, artist, album, album_key, album_artist, track_no, duration_secs, cover, mtime, disc_no,
-        genre, year, format, kbps, hz, bits, size, lead, scan, added)
+        genre, year, format, kbps, hz, bits, size, lead, scan, added, gain, guests)
      VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-        ?20, ?21)
+        ?20, ?21, ?22, ?23)
      ON CONFLICT(path) DO UPDATE SET title = excluded.title, artist = excluded.artist,
         album = excluded.album, album_key = excluded.album_key,
         album_artist = excluded.album_artist, track_no = excluded.track_no,
         duration_secs = excluded.duration_secs, cover = excluded.cover, mtime = excluded.mtime,
         disc_no = excluded.disc_no, genre = excluded.genre, year = excluded.year,
         format = excluded.format, kbps = excluded.kbps, hz = excluded.hz, bits = excluded.bits,
-        size = excluded.size, lead = excluded.lead, scan = excluded.scan,
+        size = excluded.size, gain = excluded.gain, guests = excluded.guests, lead = excluded.lead, scan = excluded.scan,
         added = CASE WHEN local_tracks.added = 0 THEN excluded.added ELSE local_tracks.added END";
 
 /// Read since the big collections (own/), on both tables of the user's own songs.
-const OWN_COLUMNS: [&str; 10] = [
+const OWN_COLUMNS: [&str; 12] = [
     "genre TEXT NOT NULL DEFAULT ''",
     "year INTEGER NOT NULL DEFAULT 0",
     "format TEXT NOT NULL DEFAULT ''",
@@ -2841,9 +2935,11 @@ const OWN_COLUMNS: [&str; 10] = [
     "lead TEXT NOT NULL DEFAULT ''",
     "scan INTEGER NOT NULL DEFAULT 0",
     "added INTEGER NOT NULL DEFAULT 0",
+    "gain REAL",
+    "guests TEXT NOT NULL DEFAULT ''",
 ];
 
-/// [`Facts`] in seven columns from `at`.
+/// [`Facts`] in eight columns from `at`.
 fn facts_at(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Facts> {
     Ok(Facts {
         genre: r.get(at)?,
@@ -2853,6 +2949,7 @@ fn facts_at(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Facts> {
         hz: r.get(at + 4)?,
         bits: r.get(at + 5)?,
         size: r.get(at + 6)?,
+        gain: r.get(at + 7)?,
     })
 }
 
@@ -2867,6 +2964,8 @@ pub struct Facts {
     pub hz: i64,
     pub bits: i64,
     pub size: i64,
+    /// ReplayGain in dB, 0 for a file that says none. `None`: read before Aura looked at it.
+    pub gain: Option<f64>,
 }
 
 /// One file in the local library. Tag data as read at scan time; `mtime` is the change detector.

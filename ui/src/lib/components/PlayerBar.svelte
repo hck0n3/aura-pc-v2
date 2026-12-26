@@ -262,30 +262,29 @@
 		{/if}
 		{#if playback.now}
 			<div class="flex items-center">
-				<!-- A local file has no YouTube identity (see api.isLocalId): nothing to like. It can
-				     still go in a playlist on this machine, so + stays. Below lg both drop and the ⋮
-				     menu carries them instead: on a narrow window three buttons here leave the title
-				     almost no room. lg, not md: the window's minWidth is 900 (tauri.conf.json), so md
-				     never fires. -->
-				{#if !api.isLocalId(playback.now.videoId)}
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						class="hidden lg:inline-flex"
-						onclick={toggleLike}
-						aria-label={t('common.like')}
+				<!-- Below lg these drop and the ⋮ menu carries them instead: on a narrow window three buttons
+				     here leave the title almost no room. lg, not md: the window's minWidth is 900
+				     (tauri.conf.json), so md never fires. -->
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					class="hidden lg:inline-flex"
+					onclick={toggleLike}
+					aria-label={t('common.like')}
+				>
+					<span
+						class="inline-flex"
+						class:animate-heart-pop={justLiked}
+						onanimationend={() => (justLiked = false)}
 					>
-						<span
-							class="inline-flex"
-							class:animate-heart-pop={justLiked}
-							onanimationend={() => (justLiked = false)}
-						>
-							<HugeiconsIcon
-								icon={FavouriteIcon}
-								class="h-4 w-4 {playback.rating === 'like' ? 'fill-current text-primary' : 'text-muted-foreground'}"
-							/>
-						</span>
-					</Button>
+						<HugeiconsIcon
+							icon={FavouriteIcon}
+							class="h-4 w-4 {playback.rating === 'like' ? 'fill-current text-primary' : 'text-muted-foreground'}"
+						/>
+					</span>
+				</Button>
+				<!-- A dislike is of what YouTube Music offers; a file of the user's own isn't offered. -->
+				{#if !api.isLocalId(playback.now.videoId)}
 					<Button
 						variant="ghost"
 						size="icon-sm"

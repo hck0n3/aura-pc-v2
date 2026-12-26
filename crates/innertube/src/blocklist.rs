@@ -14,7 +14,7 @@ use crate::models::metadata::SongItem;
 /// Both keys, because neither is sufficient on its own: the channel id survives a rename, and the
 /// name survives a re-upload under a fresh channel, which is exactly what the AI-slop channels the
 /// feature exists for keep doing.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BlockList {
     ids: HashSet<String>,
     /// Normalized with [`norm`] on the way in, so lookups can be plain `contains`.

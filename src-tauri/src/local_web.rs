@@ -191,13 +191,19 @@ impl Db {
         let _ = tx.commit();
     }
 
-    fn files_of(&self, video_id: &str) -> Vec<String> {
+    /// The best sounding of a kind first, and one here before one in the cloud.
+    pub fn files_of(&self, video_id: &str) -> Vec<String> {
         let conn = self.conn();
         let sql = "SELECT path FROM local_twins WHERE video_id = ?1 ORDER BY path";
         let Ok(mut stmt) = conn.prepare_cached(sql) else { return Vec::new() };
-        stmt.query_map([video_id], |r| r.get(0))
-            .map(|rows| rows.flatten().collect())
-            .unwrap_or_default()
+        let rows = stmt.query_map([video_id], |r| r.get::<_, String>(0));
+        let mut paths: Vec<String> = rows.into_iter().flatten().flatten().collect();
+        drop(stmt);
+        drop(conn);
+        if paths.len() > 1 {
+            paths.sort_by_cached_key(|p| std::cmp::Reverse(rank(self.own_track(p).as_ref())));
+        }
+        paths
     }
 
     /// A file that would not play as this song: the web's copy does from now on.
@@ -266,6 +272,35 @@ impl Db {
 }
 
 // --- playing ---------------------------------------------------------------------------------------
+
+/// Which copy of a song to play: lossless here, lossless in the cloud, any here, any in the cloud.
+fn rank(t: Option<&LocalTrack>) -> u8 {
+    t.map_or(0, |t| {
+        1 + u8::from(!t.path.starts_with(crate::cloud::SCHEME))
+            + 2 * u8::from(crate::own::is_lossless(&t.facts))
+    })
+}
+
+/// The file on this disk of a cloud song, when it is no worse than the cloud's.
+pub(crate) fn nearer_copy(db: &Db, id: &str) -> Option<String> {
+    if !id.starts_with(crate::cloud::SCHEME) {
+        return None;
+    }
+    let cloud = db.own_track(id)?;
+    if cloud.duration_secs == 0 || cloud.artist == UNKNOWN_ARTIST {
+        return None;
+    }
+    let key = track_key(&cloud);
+    let same = |t: &LocalTrack| {
+        t.duration_secs > 0
+            && t.duration_secs.abs_diff(cloud.duration_secs) <= 2
+            && track_key(t) == key
+            && rank(Some(t)) > rank(Some(&cloud))
+            && Path::new(&t.path).is_file()
+    };
+    let near = db.local_tracks_led_by(&crate::own::lead_key(&cloud.artist));
+    near.into_iter().filter(same).max_by_key(|t| rank(Some(t))).map(|t| t.path)
+}
 
 /// The user's own file of this song, to play instead of the stream.
 pub async fn own_file(db: &Db, video_id: &str) -> Option<crate::orchestrator::PlaybackData> {

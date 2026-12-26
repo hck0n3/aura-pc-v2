@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use innertube::models::metadata::Rating;
 use innertube::{BrowseItem, SongItem};
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,7 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 use crate::db::{Db, Facts, LocalTrack};
 use crate::download_shelves::Release;
 use crate::local::{self, primary_artist, ALBUM_PREFIX, ARTIST_PREFIX};
+use crate::own_marks::{Mark, Marked, Marks};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,6 +47,11 @@ static NEWS: [tokio::sync::Notify; 2] =
 pub fn changed(source: Source) {
     CHANGES[source as usize].fetch_add(1, Ordering::SeqCst);
     NEWS[source as usize].notify_one();
+}
+
+/// A song of theirs was liked, or not any more: the lists of the liked ones are others.
+pub fn marks_changed(app: &tauri::AppHandle) {
+    let _ = app.emit("own-marks", ());
 }
 
 /// Something was marked "Not interested", or taken back: both collections leave it out, or have it.
@@ -89,6 +96,17 @@ pub fn lead_key(artist: &str) -> String {
     fold(primary_artist(artist))
 }
 
+/// Everyone else on a song, as `Db::own_tracks_by` looks them up: each between line breaks.
+pub fn guest_keys(artist: &str) -> String {
+    let guests = crate::artist_split::artists(artist).into_iter().skip(1).map(fold);
+    let keys: String = guests.map(|g| format!("{g}\n")).collect();
+    if keys.is_empty() {
+        keys
+    } else {
+        format!("\n{keys}")
+    }
+}
+
 /// The letter a name is under: A to Z, `#` for digits and signs, `…` for every other script.
 fn letter(folded: &str) -> char {
     match folded.chars().find(|c| c.is_alphanumeric()) {
@@ -98,7 +116,7 @@ fn letter(folded: &str) -> char {
     }
 }
 
-fn is_lossless(f: &Facts) -> bool {
+pub(crate) fn is_lossless(f: &Facts) -> bool {
     matches!(f.format.as_str(), "FLAC" | "ALAC" | "WAV" | "AIFF" | "APE" | "WV" | "DSD")
 }
 
@@ -122,11 +140,14 @@ fn quality(f: &Facts) -> String {
     }
 }
 
+/// The least number of a lossless one.
+const LOSSLESS: u32 = 2_000_000;
+
 /// Better sound is a bigger number.
 fn quality_rank(f: &Facts) -> u32 {
     let bits = if f.format == "DSD" { 24 } else { f.bits };
     match is_lossless(f) {
-        true => (2_000_000 + bits * 10_000 + (f.hz / 100).min(9_999)) as u32,
+        true => (LOSSLESS as i64 + bits * 10_000 + (f.hz / 100).min(9_999)) as u32,
         false => f.kbps.clamp(0, 1_999_999) as u32,
     }
 }
@@ -208,6 +229,8 @@ pub struct Index {
     albums: Vec<Group>,
     artists: Vec<Group>,
     genres: Vec<Group>,
+    /// The songs each artist is on as a guest.
+    guest_on: Vec<Vec<u32>>,
     /// The songs of each genre; one can be in several.
     of_genre: Vec<Vec<u32>>,
     years: Vec<Group>,
@@ -251,7 +274,7 @@ fn each_row(db: &Db, source: Source, mut on: impl FnMut(Row)) {
     let sql = format!(
         "SELECT t.rowid, t.{id}, {place}, t.title, t.artist, t.album, t.album_key, t.album_artist,
                 t.track_no, t.disc_no, t.duration_secs, t.cover, t.genre, t.year, t.format, t.kbps,
-                t.hz, t.bits, {size}, t.added, w.video_id
+                t.hz, t.bits, {size}, t.gain, t.added, w.video_id
          FROM {table} t LEFT JOIN local_twins w ON w.path = t.{id}
          WHERE t.rowid > ?1 ORDER BY t.rowid LIMIT {CHUNK}"
     );
@@ -282,9 +305,10 @@ fn each_row(db: &Db, source: Source, mut on: impl FnMut(Row)) {
                         hz: r.get(16)?,
                         bits: r.get(17)?,
                         size: r.get(18)?,
+                        gain: r.get(19)?,
                     },
-                    added: r.get(19)?,
-                    twin: r.get::<_, Option<String>>(20)?.filter(|id| !id.is_empty()),
+                    added: r.get(20)?,
+                    twin: r.get::<_, Option<String>>(21)?.filter(|id| !id.is_empty()),
                 })
             });
             read.map(|rows| rows.flatten().collect()).unwrap_or_default()
@@ -396,6 +420,8 @@ impl Index {
         let mut folder_at: HashMap<String, u32> = HashMap::new();
         let mut places: Vec<String> = Vec::new();
         let mut song_genres: Vec<Vec<u32>> = Vec::new();
+        let mut guests: Vec<(u32, u32)> = Vec::new();
+        let mut credited: HashMap<String, (u32, Vec<u32>)> = HashMap::new();
 
         // What Aura downloaded has its own cards, and is in the folders too once it is an MP3.
         let (shelves, unknown) = match source {
@@ -505,7 +531,15 @@ impl Index {
             ix.songs.push(e);
         };
 
+        let shortest = match source {
+            Source::Local => local::shortest(db),
+            Source::Cloud => 0,
+        };
         each_row(db, source, |r| {
+            // One that doesn't say how long it is stays.
+            if (1..shortest).contains(&r.secs) {
+                return;
+            }
             if hidden.blocks_line(&r.artist)
                 || hidden.hides(&format!("{ALBUM_PREFIX}{}", r.album_key))
                 || r.twin.as_ref().is_some_and(|id| left_out.contains(id))
@@ -532,14 +566,30 @@ impl Index {
             if covered.contains(&r.path) {
                 twice += r.facts.size;
             }
-            let name = primary_artist(&r.artist);
-            let artist = artists.of(&fold(name), || Group {
-                id: format!("{ARTIST_PREFIX}{name}"),
-                name: name.to_owned(),
-                folded: fold(name),
-                ..Default::default()
-            });
+            // The first of its artists, and the others: worked out once for each way they are written.
+            if !credited.contains_key(&r.artist) {
+                let mut at = |name: &str| {
+                    artists.of(&fold(name), || Group {
+                        id: format!("{ARTIST_PREFIX}{name}"),
+                        name: name.to_owned(),
+                        folded: fold(name),
+                        ..Default::default()
+                    })
+                };
+                let lead = at(primary_artist(&r.artist));
+                let mut others: Vec<u32> = Vec::new();
+                for name in crate::artist_split::artists(&r.artist).into_iter().skip(1) {
+                    let guest = at(name);
+                    if guest != lead && !others.contains(&guest) {
+                        others.push(guest);
+                    }
+                }
+                credited.insert(r.artist.clone(), (lead, others));
+            }
+            let (artist, others) = &credited[&r.artist];
+            let artist = *artist;
             add(&mut ix, &r, album, artist, false);
+            let song = ix.songs.len() as u32 - 1;
             let e = ix.songs.last_mut().unwrap();
             let dir = r.place.rfind(['/', '\\']).map_or("", |i| &r.place[..i]);
             e.folder = *folder_at.entry(dir.to_owned()).or_insert_with(|| {
@@ -554,6 +604,10 @@ impl Index {
                 g.year = g.year.max(e.year);
             }
             artists.groups[artist as usize].count(e);
+            for guest in others {
+                artists.groups[*guest as usize].count(e);
+                guests.push((*guest, song));
+            }
             have.extend(r.twin);
         });
 
@@ -624,6 +678,10 @@ impl Index {
         ix.years = years.sorted().0;
         for g in ix.artists.iter_mut().chain(&mut ix.genres).chain(&mut ix.years) {
             g.faces.iter_mut().for_each(|a| *a = album_to[*a as usize]);
+        }
+        ix.guest_on.resize_with(ix.artists.len(), Vec::new);
+        for (artist, song) in guests {
+            ix.guest_on[artist_to[artist as usize] as usize].push(song);
         }
         ix.of_genre.resize_with(ix.genres.len(), Vec::new);
         for (i, e) in ix.songs.iter_mut().enumerate() {
@@ -776,6 +834,9 @@ pub enum Sort {
     Size,
     Added,
     Songs,
+    /// The most listened to, and what was listened to last.
+    Plays,
+    Heard,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -800,11 +861,22 @@ pub struct Ask {
     #[serde(default)]
     pub hires: bool,
     #[serde(default)]
+    pub lossless: bool,
+    #[serde(default)]
+    pub mark: Option<Mark>,
+    #[serde(default)]
     pub kind: Option<Release>,
     #[serde(default)]
     pub sort: Sort,
     #[serde(default)]
     pub desc: bool,
+}
+
+impl Ask {
+    /// Whether the answer depends on what the listener did with the songs.
+    fn by_marks(&self) -> bool {
+        self.mark.is_some() || matches!(self.sort, Sort::Plays | Sort::Heard)
+    }
 }
 
 struct Answer {
@@ -826,36 +898,59 @@ pub struct Found {
 }
 
 impl Index {
-    fn answer(&self, ask: &Ask) -> Vec<u32> {
+    fn marked(&self, marks: &Marks, song: u32) -> Marked {
+        let e = &self.songs[song as usize];
+        match e.download {
+            true => marks.online(&self.downloads[e.row as usize].video_id),
+            false => marks.own(e.row),
+        }
+    }
+
+    fn answer(&self, ask: &Ask, marks: &Marks) -> Vec<u32> {
         match ask.view {
-            View::Songs => self.songs_for(ask),
+            View::Songs => self.songs_for(ask, marks),
             View::Folders => self.folders_for(ask),
             View::Playlists => {
                 let query = fold(&ask.query);
                 let all = 0..self.playlists.len() as u32;
                 all.filter(|i| fold(&self.playlists[*i as usize].title).contains(&query)).collect()
             }
-            view => self.groups_for(ask, view),
+            view => self.groups_for(ask, view, marks),
         }
     }
 
     /// The songs the filters leave, in no order yet.
-    fn left(&self, ask: &Ask) -> Vec<u32> {
+    fn left(&self, ask: &Ask, marks: &Marks) -> Vec<u32> {
         let id_at = |groups: &[Group], id: &str| {
             groups.iter().position(|g| g.id == id).map_or(NONE - 1, |i| i as u32)
         };
         let album = ask.album.as_deref().map(|id| id_at(&self.albums, id));
-        let artist = ask.artist.as_deref().map(|id| id_at(&self.artists, id));
+        // By their name when it is not one of the cards: a page of YouTube's writes it its own way.
+        let artist = ask.artist.as_deref().map(|id| match id_at(&self.artists, id) {
+            at if at != NONE - 1 => at,
+            _ => {
+                let name = id.strip_prefix(ARTIST_PREFIX).map(fold);
+                let at = self.artists.iter().position(|g| Some(&g.folded) == name.as_ref());
+                at.map_or(NONE - 1, |i| i as u32)
+            }
+        });
         let folder = ask.folder.as_deref().map(|path| match self.folder(path) {
             Some(i) => i..self.folders[i as usize].end,
             None => 0..0,
         });
+        let guest_on = artist.and_then(|a| self.guest_on.get(a as usize));
+        let on = |a: u32, i: u32| {
+            self.songs[i as usize].artist == a
+                || guest_on.is_some_and(|songs| songs.binary_search(&i).is_ok())
+        };
         let fits = |i: &u32| {
             let e = &self.songs[*i as usize];
             album.is_none_or(|a| e.album == a)
-                && artist.is_none_or(|a| e.artist == a)
+                && artist.is_none_or(|a| on(a, *i))
                 && ask.year.is_none_or(|y| e.year == y)
                 && (!ask.hires || e.hires)
+                && (!ask.lossless || e.quality >= LOSSLESS)
+                && ask.mark.is_none_or(|m| self.marked(marks, *i).has(m))
                 && folder.as_ref().is_none_or(|f| f.contains(&e.folder))
         };
         match &ask.genre {
@@ -867,8 +962,8 @@ impl Index {
         }
     }
 
-    fn songs_for(&self, ask: &Ask) -> Vec<u32> {
-        let mut rows = self.left(ask);
+    fn songs_for(&self, ask: &Ask, marks: &Marks) -> Vec<u32> {
+        let mut rows = self.left(ask, marks);
         let query = fold(&ask.query);
         if !query.is_empty() {
             let terms: Vec<&str> = query.split_whitespace().collect();
@@ -894,7 +989,18 @@ impl Index {
             Sort::Quality => rows.sort_unstable_by_key(|i| (e(i).quality, on_album(i))),
             Sort::Duration => rows.sort_unstable_by_key(|i| (e(i).secs, e(i).by_title)),
             Sort::Size => rows.sort_unstable_by_key(|i| (e(i).size, e(i).by_title)),
+            // Among the liked ones, by when each was.
+            Sort::Added if ask.mark == Some(Mark::Liked) => {
+                rows.sort_by_cached_key(|i| (self.marked(marks, *i).liked, on_album(i)))
+            }
             Sort::Added => rows.sort_unstable_by_key(|i| (e(i).added, on_album(i))),
+            Sort::Plays => rows.sort_by_cached_key(|i| {
+                let m = self.marked(marks, *i);
+                (m.plays, m.heard, m.last, std::cmp::Reverse(e(i).by_title))
+            }),
+            Sort::Heard => rows.sort_by_cached_key(|i| {
+                (self.marked(marks, *i).last, std::cmp::Reverse(e(i).by_title))
+            }),
         }
         if ask.desc {
             rows.reverse();
@@ -911,7 +1017,7 @@ impl Index {
         rows
     }
 
-    fn groups_for(&self, ask: &Ask, view: View) -> Vec<u32> {
+    fn groups_for(&self, ask: &Ask, view: View, marks: &Marks) -> Vec<u32> {
         let groups = self.groups(view);
         let g = |i: &u32| &groups[*i as usize];
         let narrowed = ask.genre.is_some()
@@ -919,11 +1025,14 @@ impl Index {
             || ask.artist.is_some()
             || ask.album.is_some()
             || ask.folder.is_some()
+            || ask.mark.is_some()
+            || ask.lossless
             || ask.hires;
         let mut rows: Vec<u32> = if narrowed {
             let mut there = vec![false; groups.len()];
-            for i in self.left(ask) {
-                let e = &self.songs[i as usize];
+            let left = self.left(ask, marks);
+            for i in &left {
+                let e = &self.songs[*i as usize];
                 match view {
                     View::Albums if e.album != NONE => there[e.album as usize] = true,
                     View::Artists => there[e.artist as usize] = true,
@@ -936,8 +1045,14 @@ impl Index {
                     _ => {}
                 }
             }
+            if view == View::Artists {
+                let left: HashSet<u32> = left.iter().copied().collect();
+                for (at, songs) in self.guest_on.iter().enumerate() {
+                    there[at] |= songs.iter().any(|s| left.contains(s));
+                }
+            }
             if view == View::Genres {
-                let left: HashSet<u32> = self.left(ask).into_iter().collect();
+                let left: HashSet<u32> = left.into_iter().collect();
                 for (at, songs) in self.of_genre.iter().enumerate() {
                     there[at] = songs.iter().any(|s| left.contains(s));
                 }
@@ -1040,8 +1155,11 @@ pub struct Library {
 /// What an index was made from: the songs, and what Aura has downloaded.
 type Stamp = (u64, (i64, i64, i64));
 
-/// Lists kept. The page looks at two or three at a time.
-const ANSWERS: usize = 12;
+/// Lists kept. The page looks at two or three at a time, and at the first songs of a few more.
+const ANSWERS: usize = 48;
+/// Readings of a collection kept for them: each is all of its songs, and while a disk is being read
+/// there is another one every few seconds.
+const READINGS: usize = 2;
 
 impl Library {
     fn pause(&self, source: Source) -> Duration {
@@ -1098,6 +1216,15 @@ impl Library {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let token = NEXT.fetch_add(1, Ordering::Relaxed);
         let mut answers = self.answers.lock().unwrap();
+        let mut read: Vec<*const Index> = vec![Arc::as_ptr(&answer.index)];
+        let source = answer.source;
+        for (_, a) in answers.iter().rev().filter(|(_, a)| a.source == source) {
+            let index = Arc::as_ptr(&a.index);
+            if read.len() < READINGS && !read.contains(&index) {
+                read.push(index);
+            }
+        }
+        answers.retain(|(_, a)| a.source != source || read.contains(&Arc::as_ptr(&a.index)));
         answers.push_back((token, Arc::new(answer)));
         while answers.len() > ANSWERS {
             answers.pop_front();
@@ -1137,6 +1264,10 @@ pub struct SongRow {
     quality: String,
     hires: bool,
     size: i64,
+    /// The path or cloud id of the file, whatever the song's own id is.
+    file: String,
+    /// A cloud song kept here: `false` while it is on its way.
+    kept: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1236,6 +1367,11 @@ impl Answer {
             db.own_rows(self.source == Source::Cloud, &numbers).into_iter().collect();
         let paths: Vec<&str> = tracks.values().map(|t| t.path.as_str()).collect();
         let twins = db.twins_of(&paths);
+        let liked = db.liked_of(&paths);
+        let kept = match self.source {
+            Source::Cloud => db.kept_of(&paths),
+            Source::Local => HashMap::new(),
+        };
         let mut out: Vec<Line> = Vec::with_capacity(rows.len());
         let mut own: Vec<(usize, SongItem)> = Vec::new();
         for i in rows {
@@ -1249,6 +1385,8 @@ impl Answer {
                     quality: String::new(),
                     hires: false,
                     size: 0,
+                    file: String::new(),
+                    kept: None,
                 })));
                 continue;
             }
@@ -1264,6 +1402,8 @@ impl Answer {
                 hires: is_hires(&t.facts),
                 size: t.facts.size,
                 genre: t.facts.genre,
+                kept: kept.get(&t.path).copied(),
+                file: t.path,
             })));
         }
         let (at, mut songs): (Vec<usize>, Vec<SongItem>) = own.into_iter().unzip();
@@ -1271,6 +1411,9 @@ impl Answer {
         for (at, song) in at.into_iter().zip(songs) {
             if let Line::Song(row) = &mut out[at] {
                 row.song = song;
+                if liked.contains(&row.file) {
+                    row.song.rating = Some(Rating::Like);
+                }
             }
         }
         out
@@ -1352,9 +1495,13 @@ pub async fn own_find(state: St<'_>, ask: Ask) -> Result<Found, String> {
     let index = state.own.index(&state, ask.source).await;
     let (rows, letters, secs, size) = {
         let index = index.clone();
-        let ask = ask.clone();
+        let (st, ask) = (state.inner().clone(), ask.clone());
         let work = move || {
-            let rows = index.answer(&ask);
+            let marks = match ask.by_marks() {
+                true => Marks::read(&st.db, ask.source),
+                false => Marks::default(),
+            };
+            let rows = index.answer(&ask, &marks);
             let letters = index.letters(&ask, &rows);
             let sum = |f: &dyn Fn(&Entry) -> i64| match ask.view {
                 View::Songs => rows.iter().map(|i| f(&index.songs[*i as usize])).sum::<i64>(),
@@ -1432,6 +1579,136 @@ pub async fn own_play(
         state.own.follow((!rest.is_empty()).then_some(Feed { epoch, answer, rest }));
     }
     Ok(())
+}
+
+/// The cloud songs, or the files, of a list.
+async fn files_in(state: &Arc<AppState>, ask: Ask) -> Result<Vec<String>, String> {
+    let index = state.own.index(state, ask.source).await;
+    let st = state.clone();
+    let work = move || {
+        let ask = Ask { view: View::Songs, ..ask };
+        let marks = if ask.by_marks() { Marks::read(&st.db, ask.source) } else { Marks::default() };
+        let rows = index.answer(&ask, &marks);
+        let rows = rows.iter().map(|i| &index.songs[*i as usize]).filter(|e| !e.download);
+        st.db.files_at(ask.source == Source::Cloud, &rows.map(|e| e.row).collect::<Vec<_>>())
+    };
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())
+}
+
+/// Which songs a button is about: some of them, or all that a list asks for.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Which {
+    /// By [`SongRow::file`].
+    Files(Vec<String>),
+    Ask(Box<Ask>),
+}
+
+impl Which {
+    async fn files(self, state: &Arc<AppState>) -> Result<Vec<String>, String> {
+        match self {
+            Which::Files(files) => Ok(files),
+            Which::Ask(ask) => files_in(state, *ask).await,
+        }
+    }
+}
+
+/// Keep these cloud songs on this computer, for when there is no connection.
+#[tauri::command]
+pub async fn own_keep(state: St<'_>, which: Which) -> Result<usize, String> {
+    let files = which.files(&state).await?;
+    let n = files.len();
+    crate::cloud::offline::keep(&state, files).await;
+    Ok(n)
+}
+
+#[tauri::command]
+pub async fn own_let_go(state: St<'_>, which: Which) -> Result<(), String> {
+    let files = which.files(&state).await?;
+    crate::cloud::offline::let_go(&state, files).await;
+    Ok(())
+}
+
+/// The user's own file a song plays from.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnFile {
+    file: String,
+    cloud: bool,
+    /// As in `SongRow`.
+    kept: Option<bool>,
+}
+
+#[tauri::command]
+pub async fn own_file(state: St<'_>, id: String) -> Result<Option<OwnFile>, String> {
+    let file = match local::song_path(&id) {
+        Some(path) => Some(path.to_owned()),
+        None => state.db.files_of(&id).into_iter().next(),
+    };
+    Ok(file.map(|file| {
+        let cloud = file.starts_with(crate::cloud::SCHEME);
+        let kept = match cloud {
+            true => state.db.kept_of(&[file.as_str()]).remove(&file),
+            false => None,
+        };
+        OwnFile { file, cloud, kept }
+    }))
+}
+
+#[tauri::command]
+pub async fn own_kept(state: St<'_>) -> Result<crate::cloud::offline::Kept, String> {
+    Ok(crate::cloud::offline::status(&state.db))
+}
+
+/// The songs of a list as the queue takes them, for "Play next" and "Add to queue".
+#[tauri::command]
+pub async fn own_songs(state: St<'_>, ask: Ask) -> Result<Vec<SongItem>, String> {
+    let index = state.own.index(&state, ask.source).await;
+    let st = state.inner().clone();
+    let work = move || {
+        let ask = Ask { view: View::Songs, ..ask };
+        let marks = if ask.by_marks() { Marks::read(&st.db, ask.source) } else { Marks::default() };
+        let mut rows = index.answer(&ask, &marks);
+        rows.truncate(QUEUED_AT_ONCE);
+        let answer = Answer { index, source: ask.source, view: View::Songs, rows: Vec::new() };
+        answer.items(&st.db, &rows)
+    };
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())
+}
+
+/// The queue goes to the page whole.
+const QUEUED_AT_ONCE: usize = 1_000;
+
+/// Save the song's own file wherever the user picks. `false` when they changed their mind. The
+/// dialog opens here, so the page never hands over a path to write to.
+#[tauri::command]
+pub async fn own_save_copy(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    state: St<'_>,
+    file: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let cloud = file.starts_with(crate::cloud::SCHEME);
+    let place = match cloud {
+        true => state.db.cloud_file(&file).ok_or("missing")?.1,
+        false if state.db.own_has(&file) => file.clone(),
+        false => return Err("missing".into()),
+    };
+    let name = place.rsplit(['/', '\\']).next().unwrap_or(&place).to_owned();
+    let mut dialog = app.dialog().file().set_parent(&window);
+    if let Some((_, ext)) = name.rsplit_once('.') {
+        dialog = dialog.add_filter(ext.to_uppercase(), &[ext]);
+    }
+    let Some(to) = dialog.set_file_name(name).blocking_save_file() else { return Ok(false) };
+    let to = to.into_path().map_err(|e| e.to_string())?;
+    if cloud {
+        crate::cloud::save_copy(&state.db, &file, &to).await?;
+    } else if to != Path::new(&file) {
+        tokio::fs::copy(&file, &to).await.map_err(|_| "disk")?;
+    }
+    Ok(true)
 }
 
 #[derive(Debug, Serialize)]
@@ -1660,7 +1937,7 @@ mod tests {
         }
 
         fn names(&self, ask: &Ask) -> Vec<String> {
-            let rows = self.index.answer(ask);
+            let rows = self.index.answer(ask, &Marks::read(&self.db, ask.source));
             let answer =
                 Answer { index: self.index.clone(), source: ask.source, view: ask.view, rows };
             let name = |l| match l {
@@ -1672,7 +1949,7 @@ mod tests {
         }
 
         fn cards(&self, view: View) -> Vec<(String, String)> {
-            let rows = self.index.answer(&ask(view));
+            let rows = self.index.answer(&ask(view), &Marks::default());
             let answer = Answer { index: self.index.clone(), source: Source::Local, view, rows };
             let card = |l| match l {
                 Line::Card(c) => (c.item.title, c.item.subtitle.unwrap_or_default()),
@@ -1693,7 +1970,7 @@ mod tests {
         assert_eq!(by(Sort::Added)[0], "Saoko");
         let down = Ask { sort: Sort::Year, desc: true, ..songs.clone() };
         assert_eq!(b.names(&down)[..2], ["Saoko", "Malamente"]);
-        let rows = b.index.answer(&songs);
+        let rows = b.index.answer(&songs, &Marks::default());
         assert_eq!(
             b.index.letters(&songs, &rows),
             [('A', 0), ('C', 1), ('M', 2), ('S', 3), ('Z', 4)]
@@ -1731,6 +2008,31 @@ mod tests {
         assert_eq!(b.names(&kind(Release::Ep)), ["Uno EP"]);
         assert_eq!(b.names(&kind(Release::Single)), ["Malamente"]);
         assert_eq!(b.names(&Ask { genre: Some("none".into()), ..ask(View::Songs) }).len(), 0);
+    }
+
+    #[test]
+    fn what_was_done_with_a_song_narrows_and_orders() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let t = |n: &str| song(&format!("/m/{n}.mp3"), n, "Drake", "Views");
+        db.put_local_tracks(&[t("a"), t("b"), t("c")]);
+        let id = |n: &str| format!("{}/m/{n}.mp3", local::SONG_PREFIX);
+        db.conn()
+            .execute_batch(&format!(
+                "INSERT INTO listens(video_id, played_at, secs) VALUES
+                     ('{b}', 10, 60), ('{b}', 20, 60), ('{c}', 30, 60);
+                 INSERT INTO liked_songs(video_id, song_json, liked_at) VALUES ('{a}', '{{}}', 5);",
+                a = id("a"),
+                b = id("b"),
+                c = id("c"),
+            ))
+            .unwrap();
+        let b = Bench::new(db);
+        let names =
+            |mark, sort| b.names(&Ask { mark: Some(mark), sort, desc: true, ..ask(View::Songs) });
+        assert_eq!(names(Mark::Liked, Sort::Name), ["a"]);
+        assert_eq!(names(Mark::Played, Sort::Plays), ["b", "c"]);
+        assert_eq!(names(Mark::Played, Sort::Heard), ["c", "b"]);
+        assert!(names(Mark::Kept, Sort::Name).is_empty());
     }
 
     #[test]
@@ -1791,7 +2093,7 @@ mod tests {
     }
 
     #[test]
-    fn a_collaboration_counts_under_the_first_artist() {
+    fn a_collaboration_counts_under_each_artist() {
         let db = Db::open(Path::new(":memory:")).unwrap();
         let t = |n: &str, artist: &str| song(&format!("/m/{n}.mp3"), n, artist, "Views");
         db.put_local_tracks(&[
@@ -1803,7 +2105,12 @@ mod tests {
         let b = Bench::new(db);
         assert_eq!(
             b.cards(View::Artists),
-            [("Drake".into(), "3 songs".into()), ("Tyler, The Creator".into(), "1 song".into())]
+            [
+                ("21 Savage".into(), "1 song".into()),
+                ("Drake".into(), "3 songs".into()),
+                ("Future".into(), "1 song".into()),
+                ("Tyler, The Creator".into(), "1 song".into()),
+            ]
         );
         // The id is the name, and it has to find its way back to exactly those files.
         assert_eq!(local::artist_page(&b.db, "Drake").items.len(), 3);
@@ -1891,9 +2198,9 @@ mod tests {
             ("search", Ask { query: "am 12".into(), ..songs.clone() }),
             ("search albums", Ask { query: "12".into(), ..ask(View::Albums) }),
         ] {
-            timed(what, &mut || index.answer(&ask).len());
+            timed(what, &mut || index.answer(&ask, &Marks::default()).len());
         }
-        let rows = index.answer(&songs);
+        let rows = index.answer(&songs, &Marks::default());
         let answer =
             Answer { index: index.clone(), source: Source::Local, view: View::Songs, rows };
         let half = answer.rows.len() / 2;

@@ -32,6 +32,7 @@
     import type { ShelfRow } from "$lib/shelfrows";
     import { genreLabel, genreOf } from "$lib/songfacts.svelte";
     import TrackSelectionBar from "$lib/components/TrackSelectionBar.svelte";
+    import OwnKeep from "$lib/components/OwnKeep.svelte";
     import TrackSelectButton from "$lib/components/TrackSelectButton.svelte";
     import { trackSelection } from "$lib/selection.svelte";
     import TrackFilter, {
@@ -587,6 +588,11 @@
                         >
                             <HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
                         </button>
+                    {/if}
+                    {#if isLocal}
+                        <OwnKeep
+                            ask={{ source: "cloud", view: "songs", [isLocalArtist ? "artist" : "album"]: id }}
+                        />
                     {/if}
                     <TrackSelectButton
                         {selection}

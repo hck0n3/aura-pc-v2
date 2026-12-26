@@ -19,15 +19,18 @@
 		DashboardSquare02Icon,
 		PlayListAddIcon,
 		Share08Icon,
+		CloudDownloadIcon,
+		Delete02Icon,
 		Download04Icon,
 		UserBlock01Icon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
-	import type { BrowseItem } from '$lib/api';
+	import type { BrowseItem, OwnAsk } from '$lib/api';
 	import { addItemToPlaylist, downloadItem, enqueueItem, playItem } from '$lib/browse';
 	import { anchorMenu, ctxHost, fitMenu, NO_ANCHOR, toBody } from '$lib/menu';
 	import { askHideArtist, hideItem, isHidden, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { addOwn, keepOffline, letGo, playOwn, queueOwn } from '$lib/own.svelte';
 	import {
 		addPick,
 		addToLibrary,
@@ -49,6 +52,7 @@
 
 	let {
 		item,
+		own,
 		showPin = true,
 		vertical = false,
 		iconClass = 'h-4 w-4',
@@ -57,6 +61,8 @@
 		triggerClass = 'absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground on-hover hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring group-hover/row:visible'
 	}: {
 		item: BrowseItem;
+		/** The user's own songs it stands for: an album, an artist, a genre, a year or a folder. */
+		own?: OwnAsk;
 		showPin?: boolean;
 		vertical?: boolean;
 		iconClass?: string;
@@ -80,7 +86,7 @@
 
 	// Radio and Share both need a YouTube item behind them: local folders and the locally-built
 	// On Repeat have none.
-	const onYouTube = $derived(!api.isLocalId(item.id) && item.id !== api.ON_REPEAT_ID);
+	const onYouTube = $derived(!own && !api.isLocalId(item.id) && item.id !== api.ON_REPEAT_ID);
 	// What «Not interested» can hide.
 	const HIDE_DESC = {
 		artist: 'hidden.artist_desc',
@@ -104,7 +110,10 @@
 
 	// An artist isn't a track list — there's nothing unambiguous to queue. Songs, albums and
 	// playlists (local ones included) all are.
-	const canQueue = $derived(item.kind === 'song' || item.kind === 'album' || item.kind === 'playlist');
+	const canQueue = $derived(!!own || item.kind === 'song' || item.kind === 'album' || item.kind === 'playlist');
+
+	/** An album is played from its page, in its own order. */
+	const list = $derived(item.kind === 'album' ? undefined : own);
 
 	// The tracks have to be fetched before anything can be queued, so the menu stays open and the
 	// row shows it's working. Guards a second click from queueing the album twice.
@@ -113,7 +122,8 @@
 		if (queueing) return;
 		queueing = true;
 		try {
-			await enqueueItem(item, next);
+			if (list) await queueOwn(list, next, item.title);
+			else await enqueueItem(item, next);
 			menuOpen = false;
 		} finally {
 			queueing = false;
@@ -125,7 +135,8 @@
 	function play(e: MouseEvent, shuffle: boolean) {
 		e.stopPropagation();
 		menuOpen = false;
-		playItem(item, shuffle);
+		if (list) playOwn(list, shuffle, item.title);
+		else playItem(item, shuffle);
 	}
 
 	// Same shape as `queue`: the tracks have to be fetched before the picker can be handed
@@ -135,7 +146,8 @@
 		if (adding) return;
 		adding = true;
 		try {
-			await addItemToPlaylist(item);
+			if (list) await addOwn(list);
+			else await addItemToPlaylist(item);
 			menuOpen = false;
 		} finally {
 			adding = false;
@@ -173,6 +185,16 @@
 		}
 	}
 
+	// Some of it is on this computer already: it can be taken off again.
+	let someKept = $state(false);
+	function findKept() {
+		someKept = false;
+		if (own?.source !== 'cloud') return;
+		api.ownFind({ ...own, view: 'songs', mark: 'kept' })
+			.then((found) => (someKept = found.total > 0))
+			.catch(() => {});
+	}
+
 	let menuOpen = $state(false);
 	let anchor = $state(NO_ANCHOR);
 
@@ -187,6 +209,7 @@
 			loadLibraryExtras();
 		anchor = anchorMenu(e, { align: 'right' });
 		menuOpen = true;
+		findKept();
 	}
 	// stopPropagation everywhere: the trigger sits over a clickable host (a card's whole surface is a
 	// play/navigate target), so its click must not reach the host's handler. The popup itself now
@@ -247,7 +270,7 @@
 		<!-- One row, two targets: the row plays, the small button on its right shuffles. Two
 		     siblings in a flex wrapper rather than a nested button (invalid HTML), with the hover
 		     tint on the wrapper so it still reads as a single item. -->
-		{#if item.kind === 'album' || item.kind === 'playlist'}
+		{#if own || item.kind === 'album' || item.kind === 'playlist'}
 			<div class="flex items-center rounded-md hover:bg-accent/10">
 				<button
 					class="flex flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-primary"
@@ -306,7 +329,7 @@
 		{/if}
 		<!-- Copies the tracks into one of your playlists. An artist has no track list to copy. Local
 		     albums and playlists on this machine count: the picker offers what can take them. -->
-		{#if item.id !== api.ON_REPEAT_ID && (item.kind === 'album' || item.kind === 'playlist')}
+		{#if own || (item.id !== api.ON_REPEAT_ID && (item.kind === 'album' || item.kind === 'playlist'))}
 			<button
 				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10 disabled:opacity-50"
 				disabled={adding}
@@ -318,6 +341,23 @@
 				<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" /> {t('player.save_to_playlist')}
 			</button>
 		{/if}
+		{#if own?.source === 'cloud'}
+			{@const which = { ask: own }}
+			<button
+				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => keepOffline(which))}
+			>
+				<HugeiconsIcon icon={CloudDownloadIcon} class="h-4 w-4" /> {t('own.keep')}
+			</button>
+			{#if someKept}
+				<button
+					class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+					onclick={(e) => run(e, () => letGo(which))}
+				>
+					<HugeiconsIcon icon={Delete02Icon} class="h-4 w-4" /> {t('own.let_go')}
+				</button>
+			{/if}
+		{/if}
 		{#if (onYouTube || api.isLocalPlaylist(item.id)) && (item.kind === 'album' || item.kind === 'playlist')}
 			<button
 				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
@@ -326,13 +366,16 @@
 				<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" /> {t('downloads.action')}
 			</button>
 		{/if}
-		<button
-			class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-			onclick={(e) => run(e, () => (isPick ? removePick(item.id) : addPick(item)))}
-		>
-			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" />
-			{isPick ? t('home.remove_shortcut') : t('player.add_to_shortcuts')}
-		</button>
+		<!-- A genre, a year and a folder have no page to open from Home. -->
+		{#if !own || item.kind !== 'playlist'}
+			<button
+				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => (isPick ? removePick(item.id) : addPick(item)))}
+			>
+				<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" />
+				{isPick ? t('home.remove_shortcut') : t('player.add_to_shortcuts')}
+			</button>
+		{/if}
 		{#if onYouTube}
 			<button
 				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"

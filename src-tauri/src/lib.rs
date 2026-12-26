@@ -3,6 +3,7 @@
 mod account_push;
 mod ai_music;
 mod appicon;
+mod artist_split;
 mod audioproxy;
 mod autopause;
 mod backup;
@@ -20,6 +21,7 @@ mod discography;
 mod discover;
 mod download_shelves;
 mod downloads;
+mod folder_art;
 mod guest;
 mod home_taste;
 mod hotkeys;
@@ -56,6 +58,9 @@ mod notify;
 mod open_files;
 mod orchestrator;
 mod own;
+mod own_lyrics;
+mod own_marks;
+mod own_moved;
 mod podcast;
 mod potoken;
 mod preview;
@@ -1444,6 +1449,7 @@ pub fn run() {
             cloud::init(&handle);
             cloud::spawn_auto_sync(app_state.clone());
             local_web::spawn_links(app_state.clone());
+            artist_split::apply(&app_state.db);
             own::spawn_news(app_state.clone());
             local_scan::spawn_at_launch(app_state.clone());
 
@@ -1896,6 +1902,17 @@ pub fn run() {
             local_scan::local_scan,
             local_scan::local_add_folder,
             local_scan::local_remove_folder,
+            local_scan::local_exclude,
+            local_scan::local_set_shortest,
+            local_scan::local_read_again,
+            local_scan::artist_split,
+            local_scan::set_artist_split,
+            own::own_keep,
+            own::own_let_go,
+            own::own_file,
+            own::own_kept,
+            own::own_save_copy,
+            own::own_songs,
             own::own_find,
             own::own_rows,
             own::own_play,

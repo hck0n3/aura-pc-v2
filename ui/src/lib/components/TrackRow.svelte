@@ -182,14 +182,15 @@
 	const got = $derived(columns?.includes('downloaded') ? downloads.any(song.video_id) : undefined);
 
 	const rated = $derived(ratingOf(song));
-	// A local file has no YouTube identity, so there is nothing to rate (the same guard the ⋯ menu
-	// applies to its like item). The compact variant has no room: it keeps its single heart.
-	const showRating = $derived(!compact && !hideRating && !api.isLocalId(song.video_id));
+	// The compact variant has no room: it keeps its single heart. A file of the user's own can be
+	// liked, not disliked: that is of what YouTube Music offers.
+	const showRating = $derived(!compact && !hideRating);
+	const isFile = $derived(api.isLocalId(song.video_id));
 
 	// Your own playlists holding this song, for the "saved" mark. Gated on `showRating` because it
 	// answers the same three questions: a local file is in no YTM playlist, and the compact and
 	// queue variants have no width left for another mark.
-	const inPlaylists = $derived(showRating ? savedPlaylists(song.video_id) : []);
+	const inPlaylists = $derived(showRating && !isFile ? savedPlaylists(song.video_id) : []);
 
 	// The whole row is a play target (role="button"), so mirror native button keyboard activation.
 	// Only when the key lands on the row itself — keydowns bubble up from nested interactive
@@ -560,7 +561,7 @@
 					: ''}"
 			>
 				{#if !columns?.includes('fav')}{@render rateButton(ThumbsUpIcon, 'like', t('common.like'))}{/if}
-				{@render rateButton(ThumbsDownIcon, 'dislike', t('common.dislike'))}
+				{#if !isFile}{@render rateButton(ThumbsDownIcon, 'dislike', t('common.dislike'))}{/if}
 			</div>
 		{/if}
 		<!-- Under a column header the checkmark sits by the duration, the thumbs that only show on

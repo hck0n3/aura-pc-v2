@@ -1304,6 +1304,7 @@ export async function setRating(song: SongItem, next: Rating): Promise<void> {
 	}
 	// The queue's copy when it has one: the player bar rates with a title and nothing else.
 	const full = playback.queue.items.find((i) => i.video_id === song.video_id) ?? song;
+	if (api.isLocalId(song.video_id)) return; // the rest is of the account, which knows no files
 	api.downloadLiked(full, next === 'like').catch(() => {});
 	// Keep the index in step: it outlives this override on a reload, and the crawl that would
 	// otherwise correct it runs at most every six hours.
@@ -2180,6 +2181,9 @@ export function initApp(mini = false): () => void {
 			}
 		}),
 		api.onOwnScanned(forgetMissing),
+		api.onOwnMoved((moved) => {
+			if (pl.moveIds(personal, moved)) savePersonal();
+		}),
 		api.onLocalChanged(forgetLocal), // a local file turned out to be gone — drop it everywhere
 		api.onAuthChanged((a) => {
 			auth.account = a;

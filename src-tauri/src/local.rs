@@ -42,9 +42,6 @@ const AUDIO_EXT: [&str; 17] = [
     "mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape",
     "wv", "mka", "dsf", "dff",
 ];
-/// Cover images sitting next to the tracks, in preference order (used when nothing is embedded).
-const COVER_FILES: [&str; 6] =
-    ["cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "album.jpg"];
 
 /// What an untagged file's artist reads as. Shared so the scrobbler can refuse to send it: a
 /// Last.fm profile full of "Unknown artist" is worse than a gap.
@@ -107,6 +104,38 @@ pub fn remove_folder(db: &Db, path: &str) {
     set_folders(db, &list);
 }
 
+// --- what is left out --------------------------------------------------------------------------
+
+const EXCLUDED_SETTING: &str = "local_excluded";
+const SHORTEST_SETTING: &str = "local_shortest";
+/// The longest a song can be asked to last to be in the library, in seconds.
+pub const MOST_SHORT: i64 = 180;
+
+/// Folders inside the watched ones whose files are not music of the user's.
+pub fn excluded(db: &Db) -> Vec<String> {
+    let saved = db.get_setting(EXCLUDED_SETTING);
+    saved.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+pub fn exclude(db: &Db, path: &str, out: bool) {
+    let mut list = excluded(db);
+    list.retain(|f| f != path && !(out && Path::new(f).starts_with(path)));
+    if out {
+        list.push(path.to_owned());
+    }
+    db.set_setting(EXCLUDED_SETTING, &serde_json::to_string(&list).unwrap_or_default());
+}
+
+/// Songs under this many seconds are left out: ringtones, voice notes, game sounds. 0 is none.
+pub fn shortest(db: &Db) -> i64 {
+    let saved = db.get_setting(SHORTEST_SETTING).and_then(|s| s.parse().ok());
+    saved.map_or(0, |s: i64| s.clamp(0, MOST_SHORT))
+}
+
+pub fn set_shortest(db: &Db, secs: i64) {
+    db.set_setting(SHORTEST_SETTING, &secs.clamp(0, MOST_SHORT).to_string());
+}
+
 /// Whether a watched folder can be read right now. A drive that is unplugged takes its folder with
 /// it, or on Linux leaves an empty one where it was mounted; its music is out of reach, not gone.
 pub fn is_online(folder: &str) -> bool {
@@ -156,12 +185,16 @@ pub fn scan(
     let known = db.local_mtimes(SCAN_VERSION);
     // A download in the folders of two playlists is one song.
     let copies = db.download_copies();
-    let mut w = Walk { stop, ..Default::default() };
+    let left_out: Vec<PathBuf> = excluded(db).into_iter().map(PathBuf::from).collect();
+    let mut w = Walk { stop, left_out: left_out.clone(), ..Default::default() };
     let mut found: HashSet<String> = HashSet::new();
     let mut fresh: Vec<Found> = Vec::new();
     let watched = folders(db);
     // The songs of a folder that is not watched any more go before anything is looked for.
-    let watches = |p: &str| watched.iter().any(|f| Path::new(p).starts_with(f));
+    let watches = |p: &str| {
+        let p = Path::new(p);
+        watched.iter().any(|f| p.starts_with(f)) && !left_out.iter().any(|f| p.starts_with(f))
+    };
     let mut gone: Vec<String> = known.keys().filter(|p| !watches(p)).cloned().collect();
     db.delete_local_tracks(&gone);
     let places = match only {
@@ -267,13 +300,14 @@ struct Walk<'a> {
     stop: &'a (dyn Fn() -> bool + Sync),
     /// Canonical paths of the folders already read.
     seen: HashSet<PathBuf>,
+    left_out: Vec<PathBuf>,
     /// The folders that wouldn't be read: what was in them is not gone.
     unread: Vec<PathBuf>,
 }
 
 impl Default for Walk<'_> {
     fn default() -> Self {
-        Walk { stop: &|| false, seen: HashSet::new(), unread: Vec::new() }
+        Walk { stop: &|| false, seen: HashSet::new(), left_out: Vec::new(), unread: Vec::new() }
     }
 }
 
@@ -286,7 +320,7 @@ impl Walk<'_> {
     /// link that points back up the tree from recursing forever; the depth cap is the backstop for
     /// paths that can't be canonicalized.
     fn dir(&mut self, dir: &Path, depth: usize, on_file: &mut dyn FnMut(&Path, i64)) {
-        if (self.stop)() || depth > MAX_DEPTH {
+        if (self.stop)() || depth > MAX_DEPTH || self.left_out.iter().any(|f| f == dir) {
             return;
         }
         if !self.seen.insert(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())) {
@@ -430,7 +464,31 @@ fn facts_of(tagged: Option<&lofty::file::TaggedFile>, file: &Path) -> Facts {
         hz: p.and_then(|p| p.sample_rate()).unwrap_or(0) as i64,
         bits,
         size: 0,
+        gain: tagged.map(|_| tag.and_then(gain_in).unwrap_or(0.0)),
     }
+}
+
+/// The ReplayGain a tag holds: the song's, or the album's for one tagged only as an album.
+fn gain_in(tag: &lofty::tag::Tag) -> Option<f64> {
+    [ItemKey::ReplayGainTrackGain, ItemKey::ReplayGainAlbumGain].iter().find_map(|k| {
+        let said = tag.get_string(k)?.trim().to_ascii_lowercase();
+        let gain: f64 = said.trim_end_matches("db").trim().parse().ok()?;
+        (gain.is_finite() && gain != 0.0 && gain.abs() < 60.0).then_some(gain)
+    })
+}
+
+/// A ReplayGain as YouTube's `loudnessDb`, which is what the volume is levelled by: one is the
+/// distance to -18 LUFS, the other how far from -14 the song is.
+pub fn loudness_of(gain: f64) -> Option<f64> {
+    (gain != 0.0).then_some(-4.0 - gain)
+}
+
+/// The ReplayGain of a file about to play, read from the file itself.
+fn loudness_in(path: &Path) -> Option<f64> {
+    let options = lofty::config::ParseOptions::new().read_properties(false).read_cover_art(false);
+    let read = || lofty::probe::Probe::open(path).ok()?.options(options).read().ok();
+    let tagged = std::panic::catch_unwind(read).ok()??;
+    loudness_of(gain_in(tagged.primary_tag().or_else(|| tagged.first_tag())?)?)
 }
 
 /// The year in "2013", "2013-05-17" or "17/05/2013".
@@ -662,11 +720,7 @@ fn cover_for(
 ) -> Option<String> {
     embedded_cover(album_key, tag, covers_dir).or_else(|| {
         let dir = dir?;
-        COVER_FILES
-            .iter()
-            .map(|name| dir.join(name))
-            .find(|p| p.exists())
-            .map(|p| p.to_string_lossy().to_string())
+        crate::folder_art::in_folder(dir)
     })
 }
 
@@ -715,24 +769,9 @@ fn songs_of(tracks: &[LocalTrack]) -> Vec<SongItem> {
     tracks.iter().map(to_song).collect()
 }
 
-/// Who a track counts under. A tag naming a collaboration ("Drake; 21 Savage", "Drake feat.
-/// Future") belongs to whoever it names first: a circle per guest list is one-song noise, and the
-/// track's row still shows the whole line.
-///
-/// ponytail: splits on ";" and the feat. markers only. "," and "&" are left alone on purpose —
-/// they sit inside real names ("Tyler, The Creator", "Earth, Wind & Fire") often enough that
-/// splitting on them invents worse artists than it merges.
+/// Who a song is filed under: the first of its artists (artist_split.rs).
 pub(crate) fn primary_artist(artist: &str) -> &str {
-    let mut cut = artist.find(';').unwrap_or(artist.len());
-    let lower = artist.to_lowercase();
-    for marker in [" feat.", " feat ", " ft.", " ft ", " featuring "] {
-        if let Some(i) = lower.find(marker) {
-            cut = cut.min(i);
-        }
-    }
-    // `get`, not a slice: lowercasing can shift byte offsets (İ and friends), and the safe way to
-    // be wrong is to leave the name whole.
-    artist.get(..cut).unwrap_or(artist).trim()
+    crate::artist_split::artists(artist).first().copied().unwrap_or(artist)
 }
 
 /// Who an album is by. The AlbumArtist tag wins when the files carry one and agree on it: an album
@@ -832,7 +871,9 @@ pub fn playback_data(video_id: &str, path: &str) -> Result<crate::orchestrator::
     if !Path::new(path).is_file() {
         return Err(());
     }
-    Ok(playback_of(video_id, path.to_owned(), "local"))
+    let data = playback_of(video_id, path.to_owned(), "local");
+    let loudness_db = loudness_in(Path::new(path));
+    Ok(crate::orchestrator::PlaybackData { loudness_db, ..data })
 }
 
 /// The same for the user's own file wherever it is read from: `url` is a path here, an address of
@@ -849,7 +890,7 @@ pub(crate) fn playback_of(
         headers: HashMap::new(),
         // Never expires, and never enters the URL cache (see `AppState::resolve`).
         expires_in_seconds: i64::MAX / 2,
-        // No loudness metadata in the general case; mpv plays the file as mastered.
+        // Its caller knows whether the file says.
         loudness_db: None,
         playback_ping: None,
         title: None,

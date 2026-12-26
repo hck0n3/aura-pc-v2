@@ -17,7 +17,7 @@
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { t } from '$lib/i18n.svelte';
-	import type { TrackSelection } from '$lib/selection.svelte';
+	import type { SelectionBar } from '$lib/selection.svelte';
 	import { liquid } from '$lib/liquid';
 
 	// `onRemove` is only given where the list is one the user can edit (a playlist page they own);
@@ -25,11 +25,14 @@
 	let {
 		selection,
 		from,
-		onRemove
+		onRemove,
+		onDownload
 	}: {
-		selection: TrackSelection;
+		selection: SelectionBar;
 		from?: string;
 		onRemove?: (songs: SongItem[]) => Promise<void>;
+		/** What downloading them is, where it isn't from YouTube Music. */
+		onDownload?: () => void;
 	} = $props();
 	let busy = $state(false);
 	// Second click confirms: a bulk removal is not undoable, and the button sits next to Clear.
@@ -140,11 +143,13 @@
 							<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" />
 						</Button>
 					{/if}
-					{#if selection.songs.some(downloadable)}
+					{#if onDownload || selection.songs.some(downloadable)}
 						<Button variant="ghost" size="icon" disabled={blocked} onkeydown={onKey}
 							title={t('downloads.action')} aria-label={t('downloads.action')}
-							onclick={() => openDownload([...selection.songs],
-								from ?? t('selection.count', { count: selection.count }))}>
+							onclick={() => onDownload
+								? onDownload()
+								: openDownload([...selection.songs],
+										from ?? t('selection.count', { count: selection.count }))}>
 							<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" />
 						</Button>
 					{/if}

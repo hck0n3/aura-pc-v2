@@ -12,6 +12,7 @@
 
 pub mod index;
 pub mod login;
+pub mod offline;
 pub mod rclone;
 
 use std::collections::BTreeMap;
@@ -369,6 +370,8 @@ pub fn sync(state: Arc<AppState>, plan: Plan) {
             let (songs, unread) = state.db.count_cloud_tracks();
             tracing::info!(outcome, walked, songs, unread, "cloud: library read");
             if walked {
+                let moved = crate::own_moved::adopt(&state.db, crate::own::Source::Cloud);
+                state.own_moved(moved).await;
                 state.db.set_setting(INDEXED_AT, &now_secs().to_string());
             }
             if outcome == "reconnect" {
@@ -385,6 +388,8 @@ pub fn sync(state: Arc<AppState>, plan: Plan) {
                 *c.indexing.lock().unwrap() = None;
                 c.changed(&state.db);
                 state.own.renew(&state, crate::own::Source::Cloud).await;
+                // Also what changed in the cloud since it was kept.
+                offline::start(state.clone());
                 let _ = c.app.emit("cloud-library", json!({ "outcome": outcome }));
                 return;
             }
@@ -398,6 +403,7 @@ pub fn sync(state: Arc<AppState>, plan: Plan) {
 pub fn spawn_auto_sync(state: Arc<AppState>) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_LOOK).await;
+        offline::start(state.clone());
         let mut left = i64::MAX;
         let mut pause = LOOK_AGAIN;
         let mut next = tokio::time::Instant::now();
@@ -436,8 +442,13 @@ pub struct Opened {
 }
 
 pub async fn open(remote: &str, path: &str) -> Result<Opened, &'static str> {
-    let c = CLOUD.get().ok_or("other")?;
     index::make_way();
+    open_file(remote, path).await
+}
+
+/// The same for what nobody is waiting to hear.
+async fn open_file(remote: &str, path: &str) -> Result<Opened, &'static str> {
+    let c = CLOUD.get().ok_or("other")?;
     let lease = c.rclone.lease().await.map_err(|_| "other")?;
     let serve: Serve =
         c.rclone.serve(&lease, remote, Use::Play).await.map_err(|e| login::classify(&e))?;
@@ -452,6 +463,12 @@ pub async fn playback_data(
     video_id: &str,
     id: &str,
 ) -> Result<crate::orchestrator::PlaybackData, &'static str> {
+    if let Some(kept) = offline::file_of(db, id) {
+        if let Ok(mut data) = crate::local::playback_data(video_id, &kept) {
+            data.loudness_db = data.loudness_db.or_else(|| db.own_loudness(id));
+            return Ok(data);
+        }
+    }
     let (remote, path) = db.cloud_file(id).ok_or("missing")?;
     let opened = open(&remote, &path).await;
     if let Ok(o) = opened {
@@ -464,24 +481,83 @@ pub async fn playback_data(
         if let Ok(Ok(first)) = first.map(|r| r.and_then(|r| r.error_for_status())) {
             mark(db, &remote, false);
             let url = crate::audioproxy::register_cloud(&remote, &path, first, o).ok_or("other")?;
-            return Ok(crate::local::playback_of(video_id, url, "cloud"));
+            let data = crate::local::playback_of(video_id, url, "cloud");
+            return Ok(crate::orchestrator::PlaybackData {
+                loudness_db: db.own_loudness(id),
+                ..data
+            });
         }
     }
-    // Why not: the folder says whether the file is gone, and its error whether the account is.
-    let lease = cloud().map_err(|_| "other")?.rclone.lease().await.map_err(|_| "other")?;
-    let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let code = match index::list(&lease, &remote, dir).await {
-        Ok(files) if files.iter().any(|f| f.path == path) => "other",
-        Ok(_) => "missing",
-        Err(e) if e.said.contains("directory not found") => "missing",
-        Err(e) => login::classify(&e),
-    };
+    let code = why_not(&remote, &path).await;
     if code == "reconnect" {
         mark(db, &remote, true);
         cloud().map_err(|_| "other")?.changed(db);
     }
     tracing::info!(code, "cloud: song not playable");
     Err(code)
+}
+
+/// Why a file doesn't open: its folder says whether it is gone, and its error whether the account
+/// is.
+async fn why_not(remote: &str, path: &str) -> &'static str {
+    let Some(c) = CLOUD.get() else { return "other" };
+    let Ok(lease) = c.rclone.lease().await else { return "other" };
+    let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    match index::list(&lease, remote, dir).await {
+        Ok(files) if files.iter().any(|f| f.path == path) => "other",
+        Ok(_) => "missing",
+        Err(e) if e.said.contains("directory not found") => "missing",
+        Err(e) => login::classify(&e),
+    }
+}
+
+/// The song that is playing is known by its file name alone, or was read before Aura looked at
+/// everything it does now: it goes before the others.
+pub async fn read_now(state: Arc<AppState>, id: String) {
+    let Some(c) = CLOUD.get() else { return };
+    let covers = crate::local::covers_dir(&c.app);
+    if index::read_song(&state.db, &c.rclone, &id, &covers).await {
+        state.own.renew(&state, crate::own::Source::Cloud).await;
+        state.own_song_read(&id).await;
+    }
+}
+
+/// The text file that goes with a song: the same name, and `.lrc`.
+pub async fn lyrics_beside(db: &Db, id: &str) -> Option<String> {
+    let (remote, path) = db.cloud_file(id)?;
+    let stem = path.strip_suffix(&format!(".{}", path.rsplit_once('.')?.1))?;
+    let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let lease = CLOUD.get()?.rclone.lease().await.ok()?;
+    // Asked of the folder first: an address that is not there takes the cloud longer to deny.
+    let files = index::list(&lease, &remote, dir).await.ok()?;
+    let beside = files.iter().find(|f| {
+        let name = f.path.rsplit_once('.');
+        !f.dir
+            && (1..=LYRICS_LIMIT).contains(&f.size)
+            && name.is_some_and(|(s, ext)| s == stem && ext.eq_ignore_ascii_case("lrc"))
+    })?;
+    let from = open_file(&remote, &beside.path).await.ok()?;
+    let answer = rclone::direct()
+        .get(&from.url)
+        .header("authorization", &from.authorization)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .ok()?;
+    let bytes = answer.error_for_status().ok()?.bytes().await.ok()?;
+    Some(crate::own_lyrics::decoded(&bytes))
+}
+
+const LYRICS_LIMIT: i64 = 512 * 1024;
+
+/// Save a cloud song's own file where the user says.
+pub async fn save_copy(db: &Db, id: &str, to: &std::path::Path) -> Result<(), &'static str> {
+    if let Some(kept) = offline::file_of(db, id) {
+        return tokio::fs::copy(kept, to).await.map(|_| ()).map_err(|_| "disk");
+    }
+    let (remote, file) = db.cloud_file(id).ok_or("missing")?;
+    let size = db.cloud_size(id).unwrap_or(0);
+    offline::fetch(&remote, &file, size, to, |_| {}).await
 }
 
 /// Where rclone lives, for a test that brings its own.

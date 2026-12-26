@@ -4,7 +4,7 @@
 	import { PlayIcon } from '@hugeicons/core-free-icons';
 	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
-	import type { BrowseItem } from '$lib/api';
+	import type { BrowseItem, OwnAsk } from '$lib/api';
 	import { thumb } from '$lib/thumb';
 	import { setDragItem } from '$lib/dnd';
 	import { openItem, opens, playItem } from '$lib/browse';
@@ -15,7 +15,19 @@
 	import { playlistLine } from '$lib/playlistline';
 	import { t } from '$lib/i18n.svelte';
 
-	let { item, compact = false }: { item: BrowseItem; compact?: boolean } = $props();
+	let {
+		item,
+		compact = false,
+		own,
+		onplay
+	}: {
+		item: BrowseItem;
+		compact?: boolean;
+		/** Its songs, where they are the user's own files: what the menu works with. */
+		own?: OwnAsk;
+		/** What playing it is, for a song out of a list. */
+		onplay?: () => void;
+	} = $props();
 
 	const round = $derived(item.kind === 'artist');
 	const subtitle = $derived(item.kind === 'playlist' ? playlistLine(item) : item.subtitle);
@@ -47,6 +59,7 @@
 	let playing = $state(false); // in-flight guard for the fetch-then-play path
 
 	async function playNow() {
+		if (onplay) return onplay();
 		if (playing) return;
 		playing = true;
 		try {
@@ -69,12 +82,13 @@
 		draggable="true"
 		ondragstart={(e) => setDragItem(e, item)}
 		data-open={opens(item)}
-		onclick={() => openItem(item)}
+		onclick={() => (onplay ? onplay() : openItem(item))}
 		onkeydown={(e) => {
 			if (e.target !== e.currentTarget) return;
 			if (e.key === 'Enter' || e.key === ' ') {
 				e.preventDefault();
-				openItem(item);
+				if (onplay) onplay();
+				else openItem(item);
 			}
 		}}
 		title={item.subtitle ? `${item.title} — ${item.subtitle}` : item.title}
@@ -168,6 +182,7 @@
 	     hovered. At 90% over artwork there is nothing left to blur that you can see. -->
 	<ItemMenu
 		{item}
+		{own}
 		triggerClass="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-background/90 text-foreground on-hover shadow-md hover:bg-background group-hover:visible cursor-pointer"
 	/>
 </div>

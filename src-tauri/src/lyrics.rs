@@ -269,9 +269,21 @@ pub async fn set_offset(state: &AppState, video_id: &str, offset_ms: i64) {
 async fn cached_or_fetched(state: &AppState, req: LyricsRequest) -> Option<Lyrics> {
     let now = now_secs();
     let video_id = req.video_id.clone();
+    let cached = state.db.get_lyrics(&video_id, now, MISS_TTL_SECS);
+    let cached = cached.map(|c| c.and_then(|json| serde_json::from_str::<Lyrics>(&json).ok()));
+    // The user's own come before anyone's, unless they picked others for this song.
+    let mut own = None;
+    if !cached.as_ref().is_some_and(|c| c.as_ref().is_some_and(|l| l.pinned)) {
+        own = crate::own_lyrics::find(state, &video_id).await.map(unsync_flat);
+        if own.as_ref().is_some_and(|l| l.synced) {
+            return own;
+        }
+    }
     let twin = song_of_video(state, &req).await;
-    if let Some(cached) = state.db.get_lyrics(&video_id, now, MISS_TTL_SECS) {
-        let cached = cached.and_then(|json| serde_json::from_str::<Lyrics>(&json).ok());
+    if let Some(cached) = cached {
+        if cached.is_none() && own.is_some() {
+            return own;
+        }
         let kept = twin.is_none() || cached.as_ref().is_some_and(kept_on_video);
         // Cached before `ask` caught one-cue lyrics (#539): ask the chain again, unless the
         // source was picked by hand, which stays and reads as plain.
@@ -287,7 +299,11 @@ async fn cached_or_fetched(state: &AppState, req: LyricsRequest) -> Option<Lyric
         let json = lyrics.as_ref().and_then(|l| serde_json::to_string(l).ok());
         state.db.put_lyrics(&video_id, json.as_deref(), now);
     }
-    lyrics
+    // Their words with no times are better than none, and not than some that follow the song.
+    match lyrics {
+        Some(l) if l.synced || own.is_none() => Some(l),
+        _ => own,
+    }
 }
 
 /// One provider on its own, uncached. `next()` only when that provider needs it (YouTube's browseId)

@@ -234,6 +234,19 @@ export function removePick(p: Personal, id: string): void {
 	if (!p.dismissedSeeds.includes(id)) p.dismissedSeeds.push(id);
 }
 
+/** Files that were moved, by their old id: what was kept of them follows. Answers if any was. */
+export function moveIds(p: Personal, moved: Record<string, string>): boolean {
+	const old = (id: string) => id in moved;
+	if (![...p.picks.map((x) => x.id), ...p.pins, ...Object.keys(p.recent)].some(old)) return false;
+	const to = (id: string) => moved[id] ?? id;
+	p.picks = p.picks.map((x) => ({ ...x, id: to(x.id) }));
+	p.pins = p.pins.map(to);
+	p.recent = Object.fromEntries(
+		Object.entries(p.recent).map(([id, r]) => [to(id), { ...r, id: to(id) }])
+	);
+	return true;
+}
+
 /**
  * Drop everything that points at something which no longer exists — local files the user deleted
  * off disk. Returns how many grid tiles went, so the caller can say so. Unlike `removePick` this
