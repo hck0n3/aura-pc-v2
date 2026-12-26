@@ -6,7 +6,7 @@
 import * as api from './api';
 import type { BrowseItem, HomeSection, SongItem } from './api';
 import { artistPage, asSong, playItem } from './browse';
-import { dayKey, dayQueue, dedupe, epochDay, fromToday, type TasteArtist } from './homehero';
+import { dayKey, dayLead, dayQueue, dedupe, epochDay, fromToday, type TasteArtist } from './homehero';
 import { auth, openPlayer, playback, toast } from './player.svelte';
 import {
 	MOOD_PARAMS,
@@ -171,10 +171,50 @@ export function loadForYou(): () => void {
 
 // --- playing --------------------------------------------------------------------------------------
 
-export function playToday(): void {
+const todayArtist = (): TasteArtist | null => {
 	const hero = todayHero();
-	const lead = hero ? forYou.taste.find((a) => a.id === hero.artist.id) : null;
-	const queue = dayQueue(lead ?? null, quickPicks());
+	return (hero && forYou.taste.find((a) => a.id === hero.artist.id)) ?? null;
+};
+
+/** What may move behind today's photo. */
+function todayMotion(): Omit<api.DayMotion, 'titles'> {
+	const hero = todayHero();
+	const artist = todayArtist();
+	// The photo of somebody whose plays are gone: there is no telling whose the first song is.
+	const song = hero && !artist ? undefined : dayLead(artist, quickPicks());
+	return {
+		channel: hero?.artist.id,
+		artist: hero?.artist.name ?? '',
+		lead: song && { title: song.title, artists: song.artists, album: song.album }
+	};
+}
+
+/** Says when that loop has to be looked for again: another photo, or a song where there was none. A
+ *  new first song by the same artist is not a reason, or the picture would restart as they listen. */
+export function todayMotionKey(): string | undefined {
+	if (!forYou.heroReady) return;
+	const { channel, lead } = todayMotion();
+	if (channel) return `${channel} ${!!lead}`;
+	return lead && `${lead.title} ${lead.artists}`;
+}
+
+/** The loop itself, once Quick picks have had a moment to land. */
+export async function loadTodayMotion(key: string): Promise<ArrayBuffer> {
+	await new Promise((done) => setTimeout(done, 1500));
+	if (todayMotionKey() !== key) return new ArrayBuffer(0);
+	const day = todayMotion();
+	// Without their page the artist can't be told from a namesake; the song's album still can.
+	const page = day.channel ? await artistPage(day.channel).catch(() => null) : null;
+	const items = page?.sections.flatMap((s) => s.items) ?? [];
+	const titles = [
+		...(page?.topSongs ?? []).map((s) => s.title),
+		...items.filter((i) => i.kind === 'song' || i.kind === 'album').map((i) => i.title)
+	];
+	return api.animatedDay({ ...day, titles });
+}
+
+export function playToday(): void {
+	const queue = dayQueue(todayArtist(), quickPicks());
 	if (queue.length) start(queue, t('home.today_title'));
 }
 

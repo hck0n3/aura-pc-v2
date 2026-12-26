@@ -1,17 +1,19 @@
 <script lang="ts">
-	import { fitName } from '$lib/fittitle.svelte';
 	// "Tu sonido de hoy": the day's artist across the top of Home, and one button that plays the day.
 	// The same section as Aura Android's (`AuraHomeHero.kt`). Without anybody to show it falls back a
 	// step at a time: the first quick pick's cover, then a plain greeting over an accent wash.
 	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
 	import { ChampionIcon, Download04Icon, FavouriteIcon, ShuffleIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
+	import { fitName } from '$lib/fittitle.svelte';
+	import ArtistMotion from '$lib/components/ArtistMotion.svelte';
 	import RequestTile from '$lib/components/RequestTile.svelte';
-	import { forYou, playToday, quickPicks, todayHero } from '$lib/foryou.svelte';
+	import { forYou, loadTodayMotion, playToday, quickPicks, todayHero, todayMotionKey } from '$lib/foryou.svelte';
 	import PlayBadge from '$lib/components/PlayBadge.svelte';
 	import { playTasteMix, smartHome } from '$lib/smarthome.svelte';
-	import { auth, library, personal } from '$lib/player.svelte';
+	import { auth, library, np, personal, ui } from '$lib/player.svelte';
 	import { thumb, wideThumb } from '$lib/thumb';
+	import { pageTop } from '$lib/topglass.svelte';
 	import { t, type TranslationKey } from '$lib/i18n.svelte';
 
 	// Fixed at mount — a greeting that flips mid-session is uncanny.
@@ -108,6 +110,14 @@
 					onerror={() => (missed += 1)}
 				/>
 			{/key}
+			<!-- Held as soon as Home is scrolled: from there the glass on top blurs whatever is under it,
+			     and over a moving picture it would do so on every frame. -->
+			<ArtistMotion
+				artist={todayMotionKey()}
+				load={loadTodayMotion}
+				still={pageTop.scrolled || np.open || ui.theaterOpen}
+				class="object-[center_22%]"
+			/>
 			<div
 				class="absolute inset-0 bg-gradient-to-b from-background/45 via-background/10 via-35% to-background"
 			></div>

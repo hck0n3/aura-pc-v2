@@ -5,6 +5,7 @@
 //! song of an album asks, the rest reuse it, and so does the next session. The video is kept on
 //! disk, so a loop is downloaded once.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -36,6 +37,8 @@ const FAILED_TTL: i64 = 20 * 60;
 /// here is 768, about 8 MB a loop, and the one after it weighs twice as much for a moving
 /// background.
 const SIDE: u32 = 700;
+/// The same across the top of Home, which is wider than any cover: Apple's largest in H.264.
+const WIDE_SIDE: u32 = 1080;
 const MAX_VIDEO: usize = 40 * 1024 * 1024;
 const CACHE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -469,9 +472,9 @@ fn join(base: &str, uri: &str) -> Option<String> {
     trusted(&url).then_some(url)
 }
 
-async fn download(playlist_url: &str) -> Option<Vec<u8>> {
+async fn download(playlist_url: &str, side: u32) -> Option<Vec<u8>> {
     let master = page(playlist_url).await?;
-    let media = match pick(renditions(&master), SIDE) {
+    let media = match pick(renditions(&master), side) {
         Some(r) => join(playlist_url, &r.uri)?,
         None => return None,
     };
@@ -562,7 +565,7 @@ pub async fn animated_cover(
     let Some(key) = album_key(artist, album, &title) else { return nothing() };
     // "2": the answers kept before `same_album` could be another album's cover.
     let kept = format!("2|{key}");
-    video_of(&state, &kept, find(&key, &title, artist, album)).await
+    video_of(&state, &kept, find(&key, &title, artist, album), SIDE).await
 }
 
 /// The moving picture of the artist at `artist` in Apple's catalogue (`us/471744`), as
@@ -587,7 +590,86 @@ pub async fn animated_artist(
         let found = catalog(&path).await?;
         Ok(found.pointer("/data/0/attributes").and_then(artist_motion))
     };
-    video_of(&state, &format!("artist|{artist}"), find).await
+    video_of(&state, &format!("artist|{artist}"), find, SIDE).await
+}
+
+/// The song that opens the day's mix, for its album's cover.
+#[derive(serde::Deserialize)]
+pub struct Lead {
+    title: String,
+    artists: String,
+    album: Option<String>,
+}
+
+/// The moving picture behind "Tu sonido de hoy": the day's artist's own, else the cover of the album
+/// the mix opens with, as [`animated_cover`] answers. `channel` is the artist's on YouTube Music and
+/// `titles` what their page lists.
+#[tauri::command]
+pub async fn animated_day(
+    state: State<'_, Arc<AppState>>,
+    channel: Option<String>,
+    artist: String,
+    titles: Vec<String>,
+    lead: Option<Lead>,
+) -> Result<tauri::ipc::Response, String> {
+    let nothing = || Ok(tauri::ipc::Response::new(Vec::new()));
+    if state.db.get_setting("animated_covers").as_deref() == Some("false") {
+        return nothing();
+    }
+    // Without titles there is nothing to know the artist by, and nothing to remember about them.
+    if let Some(channel) = channel.filter(|_| !titles.is_empty()) {
+        let key = format!("day|{channel}");
+        if let Some(url) = address(&state, &key, artist_of(&artist, &titles)).await {
+            return video_at(&state, &url, WIDE_SIDE).await;
+        }
+    }
+    let Some(lead) = lead else { return nothing() };
+    let artist = first_artist(&lead.artists);
+    let album = lead.album.as_deref().map(str::trim).filter(|a| !a.is_empty());
+    let Some(key) = album_key(artist, album, &lead.title) else { return nothing() };
+    video_of(&state, &format!("2|{key}"), find(&key, &lead.title, artist, album), WIDE_SIDE).await
+}
+
+/// Whether two catalogues are one artist's: two titles in common, or one when either has three or
+/// fewer. The rule of Aura on Android (`sameArtistCatalog`): a namesake's picture is worse than none.
+fn same_catalogue(theirs: &[String], ours: &[String]) -> bool {
+    let names = |list: &[String]| -> HashSet<String> {
+        list.iter()
+            .map(|t| norm(plain_title(t).trim_end_matches(" - Single").trim_end_matches(" - EP")))
+            .filter(|t| !t.is_empty())
+            .collect()
+    };
+    let (theirs, ours) = (names(theirs), names(ours));
+    let shared = theirs.intersection(&ours).count();
+    shared >= 2 || (shared == 1 && theirs.len().min(ours.len()) <= 3)
+}
+
+/// The moving picture of the artist of this name who has made `titles`.
+async fn artist_of(name: &str, titles: &[String]) -> Result<Option<String>, Unavailable> {
+    let path = format!("us/search?term={}&types=artists&limit=5", urlencoding::encode(name));
+    let found = catalog(&path).await?;
+    let rows = found.pointer("/results/artists/data").and_then(Value::as_array);
+    let named = rows.into_iter().flatten().filter(|r| {
+        let theirs = r.pointer("/attributes/name").and_then(Value::as_str);
+        theirs.is_some_and(|theirs| norm(theirs) == norm(name))
+    });
+    for id in named.filter_map(|r| r.get("id")?.as_str()).take(3) {
+        let views = "top-songs,full-albums,singles";
+        let path = format!("us/artists/{id}?extend=editorialVideo&views={views}");
+        let found = catalog(&path).await?;
+        let Some(artist) = found.pointer("/data/0") else { continue };
+        let Some(url) = artist.get("attributes").and_then(artist_motion) else { continue };
+        let theirs: Vec<String> = views
+            .split(',')
+            .filter_map(|v| artist.get("views")?.get(v)?.get("data")?.as_array())
+            .flatten()
+            .filter_map(|r| Some(r.pointer("/attributes/name")?.as_str()?.to_owned()))
+            .collect();
+        if same_catalogue(&theirs, titles) {
+            return Ok(Some(url));
+        }
+    }
+    Ok(None)
 }
 
 /// The video whose address is kept under `kept`, or that `find` finds, downloaded once.
@@ -595,9 +677,21 @@ async fn video_of(
     state: &AppState,
     kept: &str,
     find: impl std::future::Future<Output = Result<Option<String>, Unavailable>>,
+    side: u32,
 ) -> Result<tauri::ipc::Response, String> {
-    let nothing = || Ok(tauri::ipc::Response::new(Vec::new()));
-    let url = match state.db.get_canvas(kept, now_secs()) {
+    match address(state, kept, find).await {
+        Some(url) => video_at(state, &url, side).await,
+        None => Ok(tauri::ipc::Response::new(Vec::new())),
+    }
+}
+
+/// The address kept under `kept`, or the one `find` finds, kept from then on.
+async fn address(
+    state: &AppState,
+    kept: &str,
+    find: impl std::future::Future<Output = Result<Option<String>, Unavailable>>,
+) -> Option<String> {
+    match state.db.get_canvas(kept, now_secs()) {
         Some(known) => known,
         None => {
             let (url, ttl) = match find.await {
@@ -608,17 +702,22 @@ async fn video_of(
             state.db.put_canvas(kept, url.as_deref(), now_secs() + ttl);
             url
         }
-    };
-    let Some(url) = url else { return nothing() };
-    let path = cache_dir(&state.app).join(format!("{:x}.mp4", Md5::digest(url.as_bytes())));
+    }
+}
+
+/// The video at `url`, downloaded once for each `side`.
+async fn video_at(state: &AppState, url: &str, side: u32) -> Result<tauri::ipc::Response, String> {
+    let name = format!("{:x}", Md5::digest(url.as_bytes()));
+    let name = if side == SIDE { name } else { format!("{name}-{side}") };
+    let path = cache_dir(&state.app).join(format!("{name}.mp4"));
     let cached = path.clone();
     let read = tauri::async_runtime::spawn_blocking(move || read_cached(&cached)).await;
     if let Some(bytes) = read.ok().flatten() {
         return Ok(tauri::ipc::Response::new(bytes));
     }
-    let Some(bytes) = download(&url).await else {
+    let Some(bytes) = download(url, side).await else {
         tracing::debug!("animated cover: the video did not download");
-        return nothing();
+        return Ok(tauri::ipc::Response::new(Vec::new()));
     };
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         write_cached(&path, &bytes);
@@ -700,6 +799,18 @@ mod tests {
         assert_eq!(motion_url(&ev("motionDetailTall", "https://apple.com.evil.test/a")), None);
         assert_eq!(motion_url(&json!({})), None);
         assert!(!trusted("http://a.apple.com/x"));
+    }
+
+    #[test]
+    fn a_namesake_is_not_the_artist() {
+        let list = |titles: &[&str]| titles.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+        let ours = list(&["Pintándote", "MAYDAY", "Nadie Como Tú", "Hipotenusa"]);
+        let theirs = list(&["Pintándote - Single", "Mayday", "ABCD (feat. Alex Zurdo)", "DUAL"]);
+        assert!(same_catalogue(&theirs, &ours));
+        let namesake = list(&["Mayday", "Runaway", "Home", "Storm"]);
+        assert!(!same_catalogue(&namesake, &ours), "one title is chance");
+        assert!(same_catalogue(&list(&["Mayday - EP"]), &ours), "unless it is all they have");
+        assert!(!same_catalogue(&[], &ours));
     }
 
     #[test]
@@ -806,10 +917,15 @@ mod tests {
         ] {
             let key = album_key(artist, album, title).unwrap();
             let url = find(&key, title, artist, album).await.unwrap().expect("this one has a loop");
-            let bytes = download(&url).await.expect("it downloads");
+            let bytes = download(&url, SIDE).await.expect("it downloads");
             println!("{key}: {} KB", bytes.len() / 1024);
             assert_eq!(&bytes[4..8], b"ftyp");
         }
+        let titles = ["Pintándote", "MAYDAY", "Nadie Como Tú", "Hipotenusa"].map(str::to_owned);
+        let url = artist_of("Alex Zurdo", &titles).await.unwrap().expect("their loop");
+        println!("Alex Zurdo: {} KB", download(&url, WIDE_SIDE).await.unwrap().len() / 1024);
+        let namesake = ["Nothing", "Of", "His"].map(str::to_owned);
+        assert_eq!(artist_of("Alex Zurdo", &namesake).await.unwrap(), None);
         // Its own album has no loop; ABBA Gold, which has the song too, does.
         let (title, artist, album) = ("Super Trouper", "ABBA", Some("Super Trouper"));
         let key = album_key(artist, album, title).unwrap();
@@ -821,7 +937,7 @@ mod tests {
             let Some(url) = v.pointer("/data/0/attributes").and_then(artist_motion) else {
                 continue;
             };
-            println!("{id}: {url} {} KB", download(&url).await.map_or(0, |b| b.len() / 1024));
+            println!("{id}: {url} {} KB", download(&url, SIDE).await.map_or(0, |b| b.len() / 1024));
         }
     }
 }

@@ -53,6 +53,20 @@ export function dayQueue(artist: TasteArtist | null, quick: SongItem[]): SongIte
 	return dedupe([...(own.length ? own : artist.songs), ...quick]);
 }
 
+/** The song whose album's cover may move behind the day: one the artist heads, since a song they only
+ *  guest on would put somebody else over their photo; with no artist, the first of Quick picks, which
+ *  is the cover shown. */
+export function dayLead(artist: TasteArtist | null, quick: SongItem[]): SongItem | undefined {
+	const queue = dayQueue(artist, quick);
+	if (!artist) return queue[0];
+	const key = nameKey(artist.name);
+	return queue.find((s) => {
+		const head = s.artist_runs?.[0];
+		if (head?.id) return head.id === artist.id;
+		return !!key && nameKey(head?.text ?? s.artists.split(/,|&| y /)[0]) === key;
+	});
+}
+
 /** Android's play badge: a circle whose edge dips in and out `lobes` times. Path in a 100 box. */
 export function scallop(lobes = 9, dip = 0.12, steps = 180): string {
 	let d = '';

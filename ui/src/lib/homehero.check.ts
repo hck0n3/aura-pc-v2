@@ -2,7 +2,7 @@
 //
 //     node --experimental-strip-types ui/src/lib/homehero.check.ts
 import type { SongItem } from './api';
-import { dayKey, dayQueue, epochDay, fromToday, isBy, nameKey, scallop } from './homehero.ts';
+import { dayKey, dayLead, dayQueue, epochDay, fromToday, isBy, nameKey, scallop } from './homehero.ts';
 
 function ok(cond: boolean, what: string): void {
 	if (!cond) throw new Error(`FAIL: ${what}`);
@@ -33,6 +33,10 @@ const song = (id: string, artists: string, artist_id?: string): SongItem => ({
 	const none = [song('x', 'Other'), song('y', 'Other')];
 	ok(dayQueue(mar, none).map((s) => s.video_id).join() === 'top,x,y', 'else their most played');
 	ok(dayQueue(null, [...none, none[0]]).length === 2, 'no artist: Quick picks, each once');
+	ok(dayLead(mar, quick)?.video_id === 'm', 'the cover that may move is theirs');
+	ok(dayLead({ ...mar, songs: [song('g', 'Ana, Mar Sandoval'), song('h', 'Mar Sandoval, Ana')] }, none)?.video_id === 'h', 'not where they are the guest');
+	ok(dayLead({ ...mar, songs: [] }, none) === undefined, "nobody else's over their photo");
+	ok(dayLead(null, none)?.video_id === 'x', 'no artist: the cover shown');
 	ok(isBy(song('d', 'Ana, Mar Sandoval & Luz'), mar), 'one name of several');
 	ok(!isBy(song('d', 'Mar Sandoval Jr'), mar), 'not a name that only starts the same');
 	ok(nameKey(' Beyoncé! ') === 'beyoncé', 'punctuation and case drop, letters stay');

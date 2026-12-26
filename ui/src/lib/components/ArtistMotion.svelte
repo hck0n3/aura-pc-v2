@@ -4,10 +4,23 @@
 	// only moves while somebody can see it.
 	import { MediaQuery } from 'svelte/reactivity';
 	import * as api from '$lib/api';
+	import { loopUrl } from '$lib/loopurl';
 	import { prefs } from '$lib/player.svelte';
 
-	/** What the discography says of them (`appleArtist`), once it is known. */
-	let { artist }: { artist?: string } = $props();
+	let {
+		artist,
+		load = api.animatedArtist,
+		still = false,
+		class: klass = 'object-[center_25%]'
+	}: {
+		/** What the discography says of them (`appleArtist`), once it is known. */
+		artist?: string;
+		/** Who has the video, asked again whenever `artist` changes. */
+		load?: (artist: string) => Promise<ArrayBuffer>;
+		/** Something is over the photo: hold the picture where it is. */
+		still?: boolean;
+		class?: string;
+	} = $props();
 
 	const reducedMotion = new MediaQuery('prefers-reduced-motion: reduce');
 	const wanted = $derived(prefs.animatedCovers && !reducedMotion.current ? artist : undefined);
@@ -25,13 +38,14 @@
 		let gone = false;
 		let url: string | undefined;
 		// The still photo is the answer to a failure.
-		api.animatedArtist(wanted).then(
-			(bytes) => {
+		load(wanted)
+			.then(async (bytes) => {
 				if (gone || !bytes.byteLength) return;
-				src = url = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
-			},
-			() => {}
-		);
+				url = await loopUrl(bytes);
+				if (gone) URL.revokeObjectURL(url);
+				else src = url;
+			})
+			.catch(() => {});
 		return () => {
 			gone = true;
 			if (url) URL.revokeObjectURL(url);
@@ -47,7 +61,7 @@
 
 	$effect(() => {
 		if (!video) return;
-		if (seen && !hidden) video.play().catch(() => {});
+		if (seen && !hidden && !still) video.play().catch(() => {});
 		else video.pause();
 	});
 </script>
@@ -67,7 +81,7 @@
 		tabindex="-1"
 		onplaying={() => (ready = true)}
 		onerror={() => (src = null)}
-		class="pointer-events-none absolute inset-0 size-full object-cover object-[center_25%] transition-opacity duration-700 {ready
+		class="pointer-events-none absolute inset-0 size-full object-cover transition-opacity duration-700 {klass} {ready
 			? 'opacity-100'
 			: 'opacity-0'}"
 	></video>
