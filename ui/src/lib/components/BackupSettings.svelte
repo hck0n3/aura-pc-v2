@@ -80,7 +80,12 @@
 
 	const chooseCopy = () =>
 		run(async () => {
-			const path = await pick({ multiple: false, filters: filters() });
+			// `json` is the smaller export of Aura for Android.
+			const [{ name, extensions }] = filters();
+			const path = await pick({
+				multiple: false,
+				filters: [{ name, extensions: [...extensions, 'json'] }]
+			});
 			if (typeof path === 'string') chosen = { path, summary: await api.backupInspect(path) };
 		});
 
@@ -225,7 +230,12 @@
 				)}
 			</AlertDialog.Title>
 			<AlertDialog.Description>
-				{#if chosen?.summary.parts.length}
+				{#if chosen?.summary.android}
+					{t('settings.backup.confirm_android_desc', {
+						date: date(chosen.summary.createdAt),
+						parts: partNames
+					})}
+				{:else if chosen?.summary.parts.length}
 					{t('settings.backup.confirm_part_desc', {
 						date: date(chosen.summary.createdAt),
 						parts: partNames

@@ -1528,6 +1528,8 @@ export interface BackupSummary {
 	likes: number;
 	/** What was picked for it; empty when it holds everything. */
 	parts: BackupPart[];
+	/** Made by Aura for Android: `parts` is what of it has a place here, and is added. */
+	android: boolean;
 }
 export const BACKUP_PARTS = [
 	'playlists',

@@ -534,19 +534,7 @@ fn read_library(db: &Db, ids: &PlaylistIds, known: &Ledger) -> rusqlite::Result<
     }
 
     // A playlist made here gets the id it will travel under the first time it is looked at.
-    let unnamed: Vec<i64> = tx
-        .prepare(
-            "SELECT id FROM local_playlists
-             WHERE id NOT IN (SELECT local_id FROM devsync_playlists)",
-        )?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    for id in unnamed {
-        tx.execute(
-            "INSERT INTO devsync_playlists(local_id, sync_id) VALUES(?1, ?2)",
-            params![id, new_playlist_id()],
-        )?;
-    }
+    name_playlists(&tx)?;
     let lists: Vec<(i64, String, Row)> = tx
         .prepare(
             "SELECT p.id, p.title, s.sync_id, s.browse_id FROM local_playlists p
@@ -839,8 +827,26 @@ fn link_lists(
     Ok(())
 }
 
+/// Give each playlist made here the id it travels under, if it has none yet.
+fn name_playlists(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let unnamed: Vec<i64> = conn
+        .prepare(
+            "SELECT id FROM local_playlists
+             WHERE id NOT IN (SELECT local_id FROM devsync_playlists)",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in unnamed {
+        conn.execute(
+            "INSERT INTO devsync_playlists(local_id, sync_id) VALUES(?1, ?2)",
+            params![id, new_playlist_id()],
+        )?;
+    }
+    Ok(())
+}
+
 /// `LP` + 8 letters, how the app names a playlist of its own.
-fn new_playlist_id() -> String {
+pub fn new_playlist_id() -> String {
     use rand::Rng;
     let mut rng = rand::thread_rng();
     let tail: String =
@@ -874,6 +880,20 @@ pub const SCHEMA: &str = "
 ";
 
 impl Db {
+    /// What each playlist here is called on the other devices: its own id, and YouTube's if it has
+    /// one there.
+    pub fn playlist_names(&self) -> rusqlite::Result<HashMap<i64, (String, Option<String>)>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        name_playlists(&tx)?;
+        let names = tx
+            .prepare("SELECT local_id, sync_id, browse_id FROM devsync_playlists")?
+            .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+            .collect::<Result<_, _>>()?;
+        tx.commit()?;
+        Ok(names)
+    }
+
     fn sync_ledger(&self, room: &str) -> rusqlite::Result<(Ledger, i64)> {
         let conn = self.conn();
         let mut stmt = conn.prepare(

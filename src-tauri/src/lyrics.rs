@@ -844,6 +844,51 @@ fn from_parsed(source: &str, lines: Vec<LyricLine>) -> Option<Lyrics> {
     })
 }
 
+/// Lyrics from a copy of Aura for Android, which keeps them as text: LRC with or without word
+/// timing (and its marks for who sings), or plain.
+pub fn from_text(text: &str, source: &str) -> Option<Lyrics> {
+    let text = text.trim();
+    if text.is_empty() || text == "LYRICS_NOT_FOUND" {
+        return None;
+    }
+    let mut lines = parse_elrc(text);
+    if lines.is_empty() {
+        return plain_from_text(Some(text), source);
+    }
+    for line in &mut lines {
+        let Some(rest) = line.text.strip_prefix("{agent:") else { continue };
+        let Some((agent, rest)) = rest.split_once('}') else { continue };
+        let (agent, rest) = (agent.to_owned(), rest.trim_start().to_owned());
+        if let Some(words) = &mut line.words {
+            // The mark stands before the first word, where it read as one.
+            words[0].text = words[0].text.replace(&format!("{{agent:{agent}}}"), "");
+            words.retain(|w| !w.text.trim().is_empty());
+        }
+        line.agent = Some(agent);
+        line.text = rest;
+    }
+    from_parsed(source, lines)
+}
+
+/// [`from_text`] the other way, with the song's own nudge worked into the times.
+pub fn to_text(l: &Lyrics) -> String {
+    let stamp = |ms: u64| {
+        let cs = ms.saturating_add_signed(l.offset_ms) / 10;
+        format!("{:02}:{:02}.{:02}", cs / 6000, cs / 100 % 60, cs % 100)
+    };
+    let line = |line: &LyricLine| match (line.time_ms, &line.words) {
+        (Some(at), Some(words)) if !words.is_empty() => {
+            let agent = line.agent.as_ref().map(|a| format!("{{agent:{a}}}")).unwrap_or_default();
+            let words: String =
+                words.iter().map(|w| format!("<{}>{}", stamp(w.start_ms), w.text)).collect();
+            format!("[{}]{agent}{words}", stamp(at))
+        }
+        (Some(at), _) => format!("[{}]{}", stamp(at), line.text),
+        (None, _) => line.text.clone(),
+    };
+    l.lines.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
 // --- LRC parsing ----------------------------------------------------------------------------
 
 /// Parse LRC text (`[mm:ss.xx] line`) into sorted lines. Handles multiple timestamps per line
