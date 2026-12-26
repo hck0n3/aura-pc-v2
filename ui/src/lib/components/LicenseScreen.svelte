@@ -11,6 +11,7 @@
 	import RingsBackdrop from './RingsBackdrop.svelte';
 	import * as api from '$lib/api';
 	import { license, newLinkCode, settleActivation } from '$lib/license.svelte';
+	import { toast } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 
 	let { onClose }: { onClose?: () => void } = $props();
@@ -71,6 +72,14 @@
 			api.licenseLinkStop().catch(() => {});
 		};
 	});
+
+	async function otherAccount() {
+		try {
+			await api.loginWebview(true);
+		} catch (e) {
+			toast.error(String(e));
+		}
+	}
 
 	function subscribe() {
 		paying = true;
@@ -208,6 +217,12 @@
 							: offline || shared
 								? t('common.try_again')
 								: t('license.already_paid')}
+					</Button>
+				{/if}
+				{#if shared}
+					<!-- Whoever changed account on a computer of their own has no other way back from here. -->
+					<Button variant="outline" class="h-12 px-6 text-base" onclick={otherAccount}>
+						{t('license.other_account')}
 					</Button>
 				{:else if view === 'first_run'}
 					<Button
