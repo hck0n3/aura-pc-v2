@@ -323,9 +323,6 @@
 		"scanning": "กำลังสแกนโฟลเดอร์...",
 		"rescan": "สแกนใหม่",
 		"nothing_matches_device": "ไม่มีรายการในอุปกรณ์นี้ที่ตรงกับ “{query}”",
-		"albums_count": "อัลบั้ม ({count})",
-		"artists_count": "ศิลปิน ({count})",
-		"songs_count": "เพลง ({count})",
 		"add_folder": "เพิ่มโฟลเดอร์",
 		"pick_folder_dialog": "เพิ่มโฟลเดอร์เพลง",
 		"folders": "โฟลเดอร์",
@@ -1006,5 +1003,21 @@
 			"not_found": "ไม่พบรายการนั้นบน YouTube Music",
 			"cooldown": "YouTube Music ขอให้ Aura ช้าลง การนำเข้าจึงหยุดพักจนถึง {time} ทุกอย่างที่พบจนถึงตอนนี้ถูกบันทึกไว้แล้ว"
 		}
+	},
+	"own": {
+		"genres": "แนวเพลง",
+		"years": "ปี",
+		"quality": "คุณภาพ",
+		"size": "ขนาด",
+		"filter": "กรอง",
+		"search_in": "ค้นหาใน {count} เพลง",
+		"search_cloud": "ค้นหาในคลาวด์ของคุณ",
+		"hires_share": "{percent}% เป็น Hi-Res",
+		"lasts": "เพลงยาว {time}",
+		"unplugged": "ไม่ได้เชื่อมต่อไดรฟ์ เพลงจะกลับมาเองเมื่อคุณเชื่อมต่อ",
+		"drive_unplugged": "ไดรฟ์ที่เก็บเพลงนี้ไม่ได้เชื่อมต่ออยู่",
+		"cloud_kicker": "เพลงของคุณในคลาวด์",
+		"cloud_line": "{count} เพลงที่ฟังได้โดยไม่กินพื้นที่ดิสก์",
+		"up_to_date": "เป็นปัจจุบัน"
 	}
 }

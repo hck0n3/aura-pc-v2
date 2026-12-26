@@ -1,448 +1,289 @@
-<script module lang="ts">
-	import type { LocalView } from '$lib/localshelves';
-	// Module scope, so coming back lands on the shelf you left.
-	let lastView: LocalView | undefined;
-</script>
-
 <script lang="ts">
-	import { fitName } from '$lib/fittitle.svelte';
-	// The Library page's Local tab: the music that lives on this machine, sorted into albums, EPs,
-	// singles and playlists. What Aura downloaded is always here (Rust `download_shelves.rs`), next to
-	// the music of the folders the user adds (`local.rs`). Works signed out and offline.
+	// The Library page's Local tab: the music that lives on this machine, as a player of its own. What
+	// Aura downloaded is always here, next to the music of the folders the user adds, however much that
+	// is (`own.svelte.ts`). Works signed out, offline, and with a drive unplugged.
 	import { onMount, untrack } from 'svelte';
-	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
+	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { open } from '@tauri-apps/plugin-dialog';
 	import {
 		Add01Icon,
-		CdIcon,
 		Delete02Icon,
 		Folder01Icon,
-		MusicNote01Icon,
-		MusicNoteSquare02Icon,
 		PlayIcon,
 		Playlist02Icon,
 		RefreshIcon,
-		ShuffleIcon,
-		UserSharingIcon
+		ShuffleIcon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
-	import ErrorState from './ErrorState.svelte';
-	import MediaCard from './MediaCard.svelte';
-	import MediaCardSkeleton from './MediaCardSkeleton.svelte';
-	import SectionHeading from './SectionHeading.svelte';
-	import Shelf from './Shelf.svelte';
-	import TrackColumns, { ListColumns } from './TrackColumns.svelte';
-	import TrackFilter from './TrackFilter.svelte';
-	import TrackRow from './TrackRow.svelte';
-	import { artistPage, songCard } from '$lib/browse';
-	import { downloads } from '$lib/downloads.svelte';
-	import { seen } from '$lib/hidden.svelte';
-	import { indexCards, indexSongs, match } from '$lib/localsearch';
-	import { leadArtist, mergeShelves, type Merged, type ShelfKind } from '$lib/localshelves';
-	import { t, type TranslationKey } from '$lib/i18n.svelte';
+	import AuraLoader from './AuraLoader.svelte';
+	import OwnBrowse from './OwnBrowse.svelte';
+	import OwnTile from './OwnTile.svelte';
+	import { artistPage } from '$lib/browse';
+	import { t } from '$lib/i18n.svelte';
 	import {
-		addLocalFolder,
-		local,
-		openAddToPlaylist,
-		openPlayer,
-		playback,
-		removeLocalFolder,
-		scanLocal,
-		toast
-	} from '$lib/player.svelte';
+		bytes,
+		changeLocalFolders,
+		lasting,
+		localFolders,
+		many,
+		ownMusic,
+		songsLine,
+		watchOwn
+	} from '$lib/own.svelte';
+	import { toast } from '$lib/player.svelte';
 	import { thumb, wideThumb } from '$lib/thumb';
 
-	const EMPTY: api.LocalShelves = {
-		albums: [],
-		eps: [],
-		singles: [],
-		playlists: [],
-		songs: [],
-		bytes: 0,
-		covered: [],
-		files: {}
-	};
-	let down = $state.raw(EMPTY);
-	let ready = $state(false);
+	const music = ownMusic.local;
+	const all = $derived(music.overview);
+	const folders = $derived(localFolders.status?.folders ?? []);
+	const NAME = $derived(t('local.hero_title'));
 
-	// Files come and go while the app runs, so the tab rescans when you open it (a no-op scan is a
-	// stat per file). The startup scan is what keeps deleted music out of the home grid.
 	onMount(() => {
-		scanLocal();
+		// Files come and go while the app runs. Rust lets a while pass between two of these.
+		api.localScan(false).catch(() => {});
+		return watchOwn('local');
 	});
 
-	// Sorted again when a download ends or the folders change. A batch ends songs one after another,
-	// so only the last call of a burst asks, and an answer overtaken by a newer one is dropped.
-	const settled = $derived(downloads.rows.filter((d) => d.status === 'done'));
-	let turn = 0;
-	$effect(() => {
-		void settled;
-		void local.songs;
-		const mine = ++turn;
-		const wait = setTimeout(
-			() =>
-				api
-					.localShelves()
-					.then((s) => {
-						if (mine === turn) down = s;
-					})
-					.catch(() => {})
-					.finally(() => (ready = true)),
-			untrack(() => ready) ? 400 : 0
-		);
-		return () => clearTimeout(wait);
+	const progress = $derived.by(() => {
+		const p = localFolders.progress;
+		if (!p) return '';
+		return p.toRead
+			? t('cloud.reading', { done: many(p.read), total: many(p.toRead) })
+			: `${t('local.scanning')} ${p.found ? songsLine(p.found) : ''}`;
 	});
 
-	const all = $derived.by<Merged>(() => {
-		const { albums, eps, singles, playlists, artists, songs } = mergeShelves(down, local);
-		return {
-			albums: seen(albums),
-			eps: seen(eps),
-			singles: seen(singles),
-			playlists: seen(playlists),
-			artists: seen(artists),
-			songs: seen(songs)
-		};
+	const facts = $derived.by(() => {
+		if (!all) return [];
+		const share = Math.round((all.hires / all.songs) * 100);
+		return [
+			all.size ? bytes(all.size) : '',
+			share ? t('own.hires_share', { percent: share }) : '',
+			all.secs ? t('own.lasts', { time: lasting(all.secs) }) : ''
+		].filter(Boolean);
 	});
 
-	// --- the filter, as in `MusicCollection`: each keystroke scans plain strings made once ---------
-	let query = $state('');
-	const q = $derived(query.trim());
-	const ix = $derived({
-		albums: indexCards(all.albums),
-		eps: indexCards(all.eps),
-		singles: indexCards(all.singles),
-		playlists: indexCards(all.playlists),
-		artists: indexCards(all.artists),
-		songs: indexSongs(all.songs)
+	const tiles = $derived.by(() => {
+		if (!all) return [];
+		const { faces, years } = all;
+		const at = (view: api.OwnView) => music.view === view && !music.place;
+		return [
+			{
+				title: t('common.albums'),
+				line: many(all.albums),
+				faces: faces.albums,
+				colors: '#8B5CF6, #4C1D95',
+				on: at('albums'),
+				go: () => music.show('albums')
+			},
+			{
+				title: t('common.artists'),
+				line: many(all.artists),
+				faces: faces.artists,
+				colors: '#FF5C8A, #B3205C',
+				on: at('artists'),
+				go: () => music.show('artists')
+			},
+			{
+				title: t('own.genres'),
+				line: many(all.genres),
+				faces: faces.genres,
+				colors: '#FFB547, #B5620B',
+				on: at('genres'),
+				go: () => music.show('genres')
+			},
+			{
+				title: t('local.folders'),
+				line:
+					all.folders === 1 ? t('cloud.folder_one') : t('cloud.folder_count', { count: many(all.folders) }),
+				faces: faces.folders,
+				colors: '#2FA6F0, #114A86',
+				on: at('folders') || !!music.place?.folder,
+				go: () => music.show('folders')
+			},
+			{
+				title: 'Hi-Res',
+				line: many(all.hires),
+				faces: faces.hires,
+				colors: '#1FC9B0, #0B6E6E',
+				on: !!music.place?.hires,
+				go: () => music.enter({ name: 'Hi-Res', hires: true })
+			},
+			{
+				title: t('own.years'),
+				line: years ? (years[0] === years[1] ? `${years[0]}` : `${years[0]} – ${years[1]}`) : '0',
+				faces: faces.years,
+				colors: '#6A5BFF, #2A1F8F',
+				on: at('years'),
+				go: () => music.show('years')
+			}
+		];
 	});
-	const found = $derived<Merged>(
-		q
-			? {
-					albums: match(ix.albums, q),
-					eps: match(ix.eps, q),
-					singles: match(ix.singles, q),
-					playlists: match(ix.playlists, q),
-					artists: match(ix.artists, q),
-					songs: match(ix.songs, q)
-				}
-			: all
-	);
-
-	// --- what is shown -----------------------------------------------------------------------------
-	type Tile = { view: ShelfKind; title: TranslationKey; icon: IconSvgElement; colors: string };
-	const TILES: Tile[] = [
-		{ view: 'albums', title: 'common.albums', icon: MusicNoteSquare02Icon, colors: '#8B5CF6, #4C1D95' },
-		{ view: 'eps', title: 'local.eps', icon: CdIcon, colors: '#FF5C8A, #B3205C' },
-		{ view: 'singles', title: 'local.singles', icon: MusicNote01Icon, colors: '#FFB547, #B5620B' },
-		{ view: 'playlists', title: 'common.playlists', icon: Playlist02Icon, colors: '#1FC9B0, #0B6E6E' }
-	];
-	const MORE: { view: LocalView; title: TranslationKey; icon: IconSvgElement }[] = [
-		{ view: 'songs', title: 'common.songs', icon: MusicNote01Icon },
-		{ view: 'artists', title: 'common.artists', icon: UserSharingIcon }
-	];
-
-	let picked = $state(lastView);
-	const first = $derived(TILES.find((x) => found[x.view].length)?.view ?? 'albums');
-	const view = $derived(picked && (found[picked].length || !q) ? picked : first);
-	const heading = $derived([...TILES, ...MORE].find((x) => x.view === view)!);
-	function show(v: LocalView) {
-		picked = lastView = v;
-	}
-
-	const cards = $derived(view === 'songs' ? [] : found[view]);
-	// A few cards leave most of the page empty, so the other kinds follow them, each as wide as what
-	// it holds: several share a line. The songs close the page.
-	const SPARSE = 8;
-	const FEW = 4;
-	const isKind = $derived(view !== 'songs' && view !== 'artists');
-	const sparse = $derived(isKind && cards.length > 0 && cards.length <= SPARSE);
-	const together = $derived(sparse && cards.length <= FEW);
-	const groups = $derived(
-		!sparse
-			? []
-			: [...TILES.filter((x) => x.view === view), ...TILES.filter((x) => x.view !== view)].filter(
-					(x) => found[x.view].length && (together || x.view !== view)
-				)
-	);
-
-	// Thousands of rows or cards mount a page at a time.
-	const PAGE = 100;
-	let shown = $state(PAGE);
-	$effect(() => {
-		q;
-		view;
-		untrack(() => (shown = PAGE));
-	});
-	function sentinel(node: HTMLElement) {
-		const io = new IntersectionObserver(([e]) => e.isIntersecting && (shown += PAGE), {
-			rootMargin: '600px 0px'
-		});
-		io.observe(node);
-		return () => io.disconnect();
-	}
-	const cols = new ListColumns(() => found.songs);
-	const row = (s: api.SongItem): api.BrowseItem => ({
-		...songCard(s),
-		thumbnail: s.thumbnail,
-		duration: s.duration,
-		albumId: s.album_id,
-		explicit: s.explicit,
-		isUpload: s.is_upload
-	});
-	const nowId = $derived(playback.now?.videoId);
-	const SOURCE = 'Local music';
-
-	/** What the page shows: with a filter, only what matches it. */
-	function playAll(shuffle: boolean) {
-		if (!found.songs.length) return;
-		openPlayer();
-		api.playPlaylist(found.songs, null, undefined, SOURCE, shuffle);
-	}
 
 	// --- the photo on top --------------------------------------------------------------------------
-	const lead = $derived(leadArtist(all.songs));
+	/** Of the artist there is most of that has one. */
 	let photo = $state<{ of: string; url?: string }>();
+	const channels = $derived((all?.leads ?? []).flatMap((l) => l.channel ?? []));
 	$effect(() => {
-		const id = lead;
-		if (!id || untrack(() => photo?.of) === id) return;
-		artistPage(id).then((p) => {
-			if (lead === id) photo = { of: id, url: p?.thumbnail };
-		});
+		const of = channels.join();
+		if (!all || untrack(() => photo?.of) === of) return;
+		const ids = channels.slice(0, 3);
+		(async () => {
+			let url: string | undefined;
+			for (const id of ids) if ((url = (await artistPage(id))?.thumbnail)) break;
+			if (channels.join() === of) photo = { of, url };
+		})();
 	});
-	const cover = $derived(all.songs.find((s) => s.thumbnail)?.thumbnail);
+	const cover = $derived(all?.covers[0]);
 	// A size the CDN doesn't have steps down to the picture as it came. The cover waits for the photo,
 	// so one doesn't flash before the other.
 	const sources = $derived([
-		...(photo?.of === lead && photo?.url ? [wideThumb(photo.url, 1920), photo.url] : []),
-		...(cover && (!lead || photo) ? [thumb(cover, 1200)!, cover] : [])
+		...(photo?.url ? [wideThumb(photo.url, 1920), photo.url] : []),
+		...(cover && photo ? [thumb(cover, 1200)!] : [])
 	]);
 	let missed = $state(0);
-	/** A cover fills the page enlarged and may be all white: dimmed, the text over it reads. */
-	const dim = $derived(missed >= sources.length - (cover ? 2 : 0));
 	$effect(() => {
 		void sources[0];
 		missed = 0;
 	});
 
-	const size = (n: number) =>
-		n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`;
-	const facts = $derived(
-		(down.bytes
-			? all.songs.length === 1
-				? t('local.hero_line_one', { size: size(down.bytes) })
-				: t('local.hero_line', { songs: all.songs.length, size: size(down.bytes) })
-			: t(all.songs.length === 1 ? 'library.songs_count_one' : 'library.songs_count', {
-					count: all.songs.length
-				}))
-	);
-
 	// --- the folders -------------------------------------------------------------------------------
-	let folders = $state(false);
+	let managing = $state(false);
 	async function pickFolder() {
 		const dir = await open({ directory: true, multiple: false, title: t('local.pick_folder_dialog') });
-		if (typeof dir === 'string') await addLocalFolder(dir);
+		if (typeof dir === 'string') await changeLocalFolders(api.localAddFolder(dir));
 	}
 	async function forget(path: string) {
-		await removeLocalFolder(path);
-		toast.success(t('toasts.folder_removed'));
+		if (await changeLocalFolders(api.localRemoveFolder(path))) toast.success(t('toasts.folder_removed'));
 	}
 	const PILL = 'gap-2 rounded-full bg-background/60';
 </script>
 
 {#if sources[missed]}
-	<!-- Behind the page's own heading and tabs too, up to the window's top edge (`page-wash`). -->
-	<div
-		class="page-wash pointer-events-none absolute right-0 top-0 -z-10 h-[42rem] overflow-hidden"
-		aria-hidden="true"
-	>
+	<!-- Behind the page's own tabs too, up to the window's top edge (`page-wash`), and gone into the
+	     page before the text on the left. -->
+	<div class="page-wash pointer-events-none absolute right-0 top-0 -z-10 h-[38rem] overflow-hidden" aria-hidden="true">
 		{#key sources[missed]}
 			<img
 				src={sources[missed]}
 				alt=""
-				class="absolute inset-0 h-full w-full object-cover object-[center_22%] {dim
-					? 'opacity-50'
-					: ''}"
+				class="absolute right-0 top-0 h-full w-[62%] object-cover object-[center_22%]"
 				draggable="false"
 				onerror={() => (missed += 1)}
 			/>
 		{/key}
 		<div
-			class="absolute inset-0 bg-gradient-to-b from-background/45 via-background/10 via-35% to-background"
+			class="absolute inset-0 bg-gradient-to-r from-background from-38% via-background/45 via-60% to-transparent to-85%"
 		></div>
-		<div
-			class="absolute inset-0 bg-gradient-to-r from-background/80 via-background/35 via-40% to-transparent to-65%"
-		></div>
+		<div class="absolute inset-0 bg-gradient-to-b from-transparent from-45% to-background"></div>
 	</div>
 {/if}
 
 {#snippet folderButton()}
-	<Button variant="outline" size="sm" class={PILL} onclick={() => (folders = true)}>
+	<Button variant="outline" size="sm" class={PILL} onclick={() => (managing = true)}>
 		<HugeiconsIcon icon={Folder01Icon} class="h-4 w-4" /> {t('local.folders')}
 	</Button>
 {/snippet}
 
-<p class="text-xs font-bold uppercase tracking-[0.16em]">{t('local.hero_kicker')}</p>
-<h2 class="mt-2 font-heading text-5xl font-black leading-none tracking-[-0.04em] xl:text-6xl">
-	{t('local.hero_title')}
-</h2>
-
-{#if local.error && !all.songs.length}
-	<div class="mt-6"><ErrorState message={local.error} onRetry={() => scanLocal()} /></div>
-{:else if !all.songs.length && (!ready || !local.scanned)}
-	<div class="card-grid mt-8">
-		{#each Array(6) as _, i (i)}
-			<MediaCardSkeleton />
-		{/each}
-	</div>
-{:else if !all.songs.length}
-	<p class="mt-4 max-w-xl text-sm text-muted-foreground">
-		{local.folders.length ? t('local.nothing_playable') : t('local.nothing_yet')}
-	</p>
+<p class="text-xs font-bold uppercase tracking-[0.16em]">{t('local.hero_title')}</p>
+{#if !all}
+	<div class="flex justify-center py-20"><AuraLoader class="h-8 w-8" /></div>
+{:else if !all.songs}
+	<h2 class="mt-2 font-heading text-5xl font-black leading-none tracking-[-0.04em] xl:text-6xl">
+		{t('local.on_this_computer')}
+	</h2>
+	{#if progress}
+		<p class="mt-4 flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+			<AuraLoader class="h-4 w-4" />
+			{progress}
+		</p>
+	{:else}
+		<p class="mt-4 max-w-xl text-sm text-muted-foreground">
+			{folders.length ? t('local.nothing_playable') : t('local.nothing_yet')}
+		</p>
+	{/if}
 	<div class="mt-5">{@render folderButton()}</div>
 {:else}
-	<p class="mt-3 text-base text-foreground/75">{facts}</p>
+	<h2
+		class="mt-2 max-w-[9em] font-heading text-6xl font-black leading-[0.95] tracking-[-0.045em] xl:text-8xl"
+	>
+		{songsLine(all.songs)}
+	</h2>
+	<p class="mt-4 text-base text-foreground/85">{facts.join('  ·  ')}</p>
 	<div class="mt-5 flex flex-wrap items-center gap-2">
-		<Button
-			size="sm"
-			class="gap-2 rounded-full"
-			disabled={!found.songs.length}
-			onclick={() => playAll(false)}
-		>
+		<Button size="sm" class="gap-2 rounded-full" onclick={() => music.playAll(false, NAME, true)}>
 			<HugeiconsIcon icon={PlayIcon} class="h-4 w-4" /> {t('common.play_all')}
 		</Button>
-		<Button
-			size="sm"
-			variant="outline"
-			class={PILL}
-			disabled={!found.songs.length}
-			onclick={() => playAll(true)}
-		>
+		<Button size="sm" variant="outline" class={PILL} onclick={() => music.playAll(true, NAME, true)}>
 			<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t('common.shuffle')}
 		</Button>
-		{#each MORE as m (m.view)}
+		{@render folderButton()}
+		{#if all.playlists}
 			<Button
 				size="sm"
-				variant={view === m.view ? 'secondary' : 'outline'}
-				class={view === m.view ? 'gap-2 rounded-full' : PILL}
-				aria-pressed={view === m.view}
-				onclick={() => show(m.view)}
+				variant="outline"
+				class={PILL}
+				aria-pressed={music.view === 'playlists'}
+				onclick={() => music.show('playlists')}
 			>
-				<HugeiconsIcon icon={m.icon} class="h-4 w-4" />
-				{t(m.title)}
-				<span class="opacity-70">{found[m.view].length}</span>
+				<HugeiconsIcon icon={Playlist02Icon} class="h-4 w-4" />
+				{t('common.playlists')}
+				<span class="tabular-nums opacity-70">{many(all.playlists)}</span>
 			</Button>
-		{/each}
-		{@render folderButton()}
-		<div class="ml-auto"><TrackFilter bind:value={query} placeholder={t('common.search_your_music')} /></div>
+		{/if}
+		{#if progress}
+			<span class="ml-2 flex items-center gap-2 text-xs text-foreground/80" aria-live="polite">
+				<AuraLoader class="h-4 w-4" />
+				{progress}
+			</span>
+		{/if}
 	</div>
 
-	<div class="mb-7 mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-		{#each TILES as tile (tile.view)}
-			<button
-				class="flex cursor-pointer items-center gap-3 rounded-2xl px-5 py-4 text-left text-white transition-[filter] hover:brightness-110 {view ===
-				tile.view
-					? 'ring-2 ring-foreground'
-					: ''}"
-				style="background:linear-gradient(135deg, {tile.colors})"
-				aria-pressed={view === tile.view}
-				onclick={() => show(tile.view)}
-			>
-				<HugeiconsIcon icon={tile.icon} class="h-6 w-6 shrink-0" />
-				<span class="min-w-0 flex-1">
-					<span class="block text-base font-bold [overflow-wrap:anywhere]" {@attach fitName(t(tile.title))}>{t(tile.title)}</span>
-					<span class="block truncate text-xs text-white/85">
-						{t('local.in_total', { count: found[tile.view].length })}
-					</span>
-				</span>
-			</button>
+	<div class="mb-8 mt-8 grid grid-cols-2 gap-3 md:grid-cols-3 min-[70rem]:grid-cols-6">
+		{#each tiles as tile (tile.colors)}
+			<OwnTile
+				title={tile.title}
+				line={tile.line}
+				faces={tile.faces}
+				colors={tile.colors}
+				active={tile.on}
+				onclick={() => (tile.on ? music.show('songs') : tile.go())}
+			/>
 		{/each}
 	</div>
 
-	{#if q && !found.songs.length && !cards.length}
-		<p class="text-sm text-muted-foreground">{t('local.nothing_matches_device', { query: q })}</p>
-	{:else}
-		{#if !together}<SectionHeading title={t(heading.title)} icon={heading.icon} />{/if}
-		{#if view === 'songs'}
-			<div class="content-in" bind:clientWidth={cols.px}>
-				<TrackColumns available={cols.available} columns={cols.shown} />
-				{#each found.songs.slice(0, shown) as song, i (song.video_id)}
-					<TrackRow
-						{song}
-						index={i}
-						lazy
-						columns={cols.shown}
-						active={song.video_id === nowId}
-						onplay={() => {
-							openPlayer();
-							api.playPlaylist(found.songs, i, undefined, SOURCE);
-						}}
-						onAdd={() => openAddToPlaylist(song)}
-					/>
-				{/each}
-			</div>
-		{:else if together}
-			<!-- drawn with the others below -->
-		{:else if cards.length}
-			{#key view}
-				<div class="card-grid content-in">
-					{#each cards.slice(0, shown) as item (item.id)}
-						<MediaCard {item} />
-					{/each}
-				</div>
-			{/key}
-		{:else}
-			<p class="text-sm text-muted-foreground">{t('local.nothing_of_kind')}</p>
-		{/if}
-		{#if (view === 'songs' ? found.songs : cards).length > shown}<div {@attach sentinel}></div>{/if}
-		{#if groups.length}
-			<div class="flex flex-wrap gap-x-6 gap-y-8 {together ? '' : 'mt-8'}">
-				{#each groups as g (g.view)}
-					{@const items = found[g.view]}
-					<section class="min-w-0 max-w-full" style="flex:0 1 {Math.min(items.length, SPARSE) * 10.5}rem">
-						<SectionHeading
-							title={t(g.title)}
-							icon={g.icon}
-							onMore={items.length > SPARSE ? () => show(g.view) : undefined}
-						/>
-						<div class="flex flex-wrap gap-2">
-							{#each items.slice(0, SPARSE) as item (item.id)}
-								<div class="min-w-0" style="width:10rem"><MediaCard {item} /></div>
-							{/each}
-						</div>
-					</section>
-				{/each}
-			</div>
-			<div class="mt-8">
-				<Shelf
-					title={t('common.songs')}
-					items={found.songs.slice(0, 24).map(row)}
-					onMore={() => show('songs')}
-				/>
-			</div>
-		{/if}
-	{/if}
+	<OwnBrowse
+		source="local"
+		name={NAME}
+		placeholder={t('own.search_in', { count: many(all.songs) })}
+		nothing={(query) => t('local.nothing_matches_device', { query })}
+	/>
 {/if}
 
-<Dialog.Root bind:open={folders}>
-	<Dialog.Content>
+<Dialog.Root bind:open={managing}>
+	<Dialog.Content class="grid-cols-[minmax(0,1fr)]">
 		<Dialog.Header>
 			<Dialog.Title>{t('local.folders')}</Dialog.Title>
 			<Dialog.Description>{t('local.folders_hint')}</Dialog.Description>
 		</Dialog.Header>
-		{#if local.folders.length}
-			<ul class="flex max-h-72 flex-col gap-1 overflow-y-auto">
-				{#each local.folders as folder (folder)}
-					<li class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/10">
-						<span class="truncate font-mono text-xs text-muted-foreground" title={folder}>
-							{folder}
-						</span>
+		{#if folders.length}
+			<ul class="flex max-h-80 flex-col gap-1 overflow-y-auto">
+				{#each folders as folder (folder.path)}
+					<li class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-accent/10">
+						<div class="min-w-0">
+							<div class="font-mono text-xs [overflow-wrap:anywhere]">{folder.path}</div>
+							<div class="mt-0.5 text-xs text-muted-foreground">
+								{songsLine(folder.songs)}{folder.size ? ` · ${bytes(folder.size)}` : ''}
+							</div>
+							{#if !folder.online}
+								<div class="mt-0.5 text-xs text-primary">{t('own.unplugged')}</div>
+							{/if}
+						</div>
 						<button
 							class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
 							aria-label={t('a11y.remove_folder')}
-							onclick={() => forget(folder)}
+							onclick={() => forget(folder.path)}
 						>
 							<HugeiconsIcon icon={Delete02Icon} class="h-4 w-4" />
 						</button>
@@ -452,17 +293,22 @@
 		{:else}
 			<p class="text-sm text-muted-foreground">{t('local.no_folders')}</p>
 		{/if}
-		{#if local.error}<p class="text-sm text-destructive">{local.error}</p>{/if}
+		{#if progress}
+			<p class="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+				<AuraLoader class="h-4 w-4" />
+				{progress}
+			</p>
+		{/if}
 		<Dialog.Footer>
 			<Button
 				variant="ghost"
 				size="sm"
 				class="gap-2"
-				disabled={local.loading || !local.folders.length}
-				onclick={() => scanLocal()}
+				disabled={!!localFolders.progress || !folders.length}
+				onclick={() => api.localScan(true).catch((e) => toast.error(String(e)))}
 			>
 				<HugeiconsIcon icon={RefreshIcon} class="h-4 w-4" />
-				{local.loading ? t('local.scanning') : t('local.rescan')}
+				{localFolders.progress ? t('local.scanning') : t('local.rescan')}
 			</Button>
 			<Button variant="outline" size="sm" class="gap-2" onclick={pickFolder}>
 				<HugeiconsIcon icon={Add01Icon} class="h-4 w-4" /> {t('local.add_folder')}

@@ -4,7 +4,7 @@
     "targets": ["app", "dmg"],
     "fileAssociations": [
       {
-        "ext": ["mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape", "wv", "mka"],
+        "ext": ["mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "wma", "aiff", "aif", "ape", "wv", "mka", "dsf", "dff"],
         "name": "Audio",
         "role": "Viewer",
         "rank": "Alternate"

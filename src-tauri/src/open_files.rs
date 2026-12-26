@@ -180,6 +180,7 @@ mod tests {
             duration_secs: 1,
             cover: None,
             mtime: 1,
+            facts: Default::default(),
         };
         let mut tracks =
             [t("/m/z.mp3", 2, 1), t("/m/B.mp3", 1, 2), t("/m/x.mp3", 1, 1), t("/m/a.mp3", 1, 2)];

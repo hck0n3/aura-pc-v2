@@ -462,6 +462,7 @@ dependencies = [
  "notify",
  "notify-rust",
  "objc2",
+ "percent-encoding",
  "pinyin",
  "player",
  "quick-xml 0.39.4",

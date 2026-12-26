@@ -21,13 +21,19 @@ use super::rclone::{direct, Lease, RcError, Rclone, Serve};
 use super::{song_id, Accounts};
 use crate::db::{CloudTrack, Db};
 
-const AUDIO: [&str; 10] = ["mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "mka"];
+const AUDIO: [&str; 15] = [
+    "mp3", "flac", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "mka", "aiff", "aif", "ape",
+    "wv", "wma",
+];
 const COVERS: [&str; 6] = ["cover", "folder", "front", "album", "albumart", "albumartlarge"];
-const MAX_FOLDERS: usize = 10_000;
-const MAX_FILES: usize = 60_000;
+/// Only so that a walk ends some day: a cloud of two terabytes is under half of it.
+const MAX_FOLDERS: usize = 200_000;
+const MAX_FILES: usize = 1_000_000;
 const MAX_DEPTH: usize = 12;
 const PARALLEL: usize = 4;
 const BATCH: usize = 24;
+/// Songs found before they are stored.
+const STORE: usize = 500;
 /// The most one file's tags may cost: a header and a large embedded cover.
 const TAG_BUDGET: u64 = 8 * 1024 * 1024;
 const COVER_LIMIT: u64 = 4 * 1024 * 1024;
@@ -126,7 +132,7 @@ async fn walk(
     lease: &Lease,
     remote: &str,
     folder: &str,
-    mut seen: impl FnMut(usize, usize),
+    mut seen: impl FnMut(usize, &[Entry]),
 ) -> Walked {
     let mut w = Walked { files: Vec::new(), covers: HashMap::new(), failed: None };
     let mut queue = VecDeque::from([(folder.to_owned(), 0)]);
@@ -160,7 +166,7 @@ async fn walk(
                 }
             }
         }
-        seen(folders, w.files.len());
+        seen(folders, &w.files);
     }
     if !queue.is_empty() {
         // Cut short by a limit: what was not reached is not gone.
@@ -194,31 +200,45 @@ pub async fn run(
             .collect();
         for folder in &chosen {
             let before = (p.folders, p.songs);
-            let w = walk(&lease, remote, folder, |folders, songs| {
+            let mut seen = HashSet::new();
+            let mut stored = 0;
+            // What is new goes in as it is found: a big cloud takes long to walk, and it can be
+            // browsed and played meanwhile.
+            let mut store = |files: &[Entry]| {
+                let mut fresh = Vec::new();
+                for f in &files[stored..] {
+                    let id = song_id(remote, &f.path);
+                    let fingerprint = format!("{}:{}", f.size, f.modified);
+                    if known.get(&id).map(|(_, had)| had) != Some(&fingerprint) {
+                        let pseudo = PathBuf::from(format!("{remote}/{}", f.path));
+                        fresh.push(CloudTrack {
+                            remote: remote.clone(),
+                            file: f.path.clone(),
+                            size: f.size,
+                            fingerprint,
+                            tagged: false,
+                            track: crate::local::track_of(None, &pseudo, &id, 0, covers_dir),
+                        });
+                    }
+                    seen.insert(id);
+                }
+                stored = files.len();
+                if !fresh.is_empty() {
+                    db.put_cloud_tracks(&fresh);
+                }
+            };
+            let mut waiting = 0;
+            let w = walk(&lease, remote, folder, |folders, files| {
                 p.folders = before.0 + folders;
-                p.songs = before.1 + songs;
+                p.songs = before.1 + files.len();
                 progress(p.clone());
+                if files.len() - waiting >= STORE {
+                    waiting = files.len();
+                    store(files);
+                }
             })
             .await;
-            let mut fresh = Vec::new();
-            let mut seen = HashSet::new();
-            for f in &w.files {
-                let id = song_id(remote, &f.path);
-                let fingerprint = format!("{}:{}", f.size, f.modified);
-                if known.get(&id).map(|(_, had)| had) != Some(&fingerprint) {
-                    let pseudo = PathBuf::from(format!("{remote}/{}", f.path));
-                    fresh.push(CloudTrack {
-                        remote: remote.clone(),
-                        file: f.path.clone(),
-                        size: f.size,
-                        fingerprint,
-                        tagged: false,
-                        track: crate::local::track_of(None, &pseudo, &id, 0, covers_dir),
-                    });
-                }
-                seen.insert(id);
-            }
-            db.put_cloud_tracks(&fresh);
+            store(&w.files);
             covers.extend(w.covers.into_iter().map(|(dir, e)| ((remote.clone(), dir), e)));
             match w.failed {
                 Some(e) => failed = failed.or(Some(super::login::classify(&e))),
@@ -233,7 +253,7 @@ pub async fn run(
         db.delete_cloud_tracks(&gone.into_iter().map(str::to_owned).collect::<Vec<_>>());
     }
 
-    let mut pending = db.untagged_cloud_tracks();
+    let mut pending = db.untagged_cloud_tracks(crate::local::SCAN_VERSION);
     pending.truncate(limit);
     p.to_read = pending.len();
     progress(p.clone());

@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use innertube::{AlbumPage, BrowseItem, PlaylistPage, SongItem};
 use rusqlite::params;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
-use crate::db::{now_secs, Db, LocalTrack};
+use crate::db::{now_secs, Db};
 use crate::downloads::{Kind, List};
-use crate::local::{primary_artist, ALBUM_PREFIX, SONG_PREFIX};
+use crate::local::primary_artist;
 use crate::state::AppState;
 
 pub const SCHEMA: &str = r#"
@@ -42,7 +42,7 @@ const LIMIT: Duration = Duration::from_secs(20);
 /// Albums learnt between two updates of the screen.
 const TELL_EVERY: usize = 8;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Release {
     Album,
@@ -86,15 +86,15 @@ impl Release {
         }
     }
 
-    /// Of an album of the user's own files, by what its tags say. Its count says nothing: half an
-    /// album is still an album.
-    fn of_files(tracks: &[&LocalTrack]) -> Self {
-        let title = tracks[0].album.trim().to_lowercase();
+    /// Of an album of the user's own files, by what its tags say; `only` is the title of its one
+    /// song, if it has no more. Its count says nothing: half an album is still an album.
+    pub(crate) fn of_files(title: &str, only: Option<&str>) -> Self {
+        let title = title.trim().to_lowercase();
         let ends = |words: [&str; 2]| words.iter().any(|w| title.ends_with(w));
         if ends([" ep", "(ep)"]) {
             Release::Ep
         } else if ends(["- single", "(single)"])
-            || (tracks.len() == 1 && tracks[0].title.trim().to_lowercase() == title)
+            || only.is_some_and(|song| song.trim().to_lowercase() == title)
         {
             Release::Single
         } else {
@@ -103,9 +103,8 @@ impl Release {
     }
 }
 
-#[derive(Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Shelves {
+#[derive(Debug, Default)]
+pub(crate) struct Shelves {
     pub albums: Vec<BrowseItem>,
     pub eps: Vec<BrowseItem>,
     /// Songs, and the singles of more than one.
@@ -113,12 +112,11 @@ pub struct Shelves {
     pub playlists: Vec<BrowseItem>,
     /// Every downloaded song once, the newest first.
     pub songs: Vec<SongItem>,
-    /// What all of it takes on the disk, the user's own files included.
     pub bytes: i64,
-    /// The local library's songs and albums that are these same files.
-    pub covered: Vec<String>,
-    /// Which of the local library's other albums are not plain albums.
-    pub files: HashMap<String, Release>,
+    /// The songs of each album, EP and single, by its id.
+    pub members: HashMap<String, Vec<String>>,
+    /// The MP3s among them, which the scan of the folders finds as well.
+    pub paths: HashSet<String>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -337,7 +335,7 @@ fn common_artist(songs: &[&SongItem]) -> String {
 }
 
 /// The shelves, and the ids nothing is known about yet.
-fn build(db: &Db) -> (Shelves, Vec<String>) {
+pub(crate) fn build(db: &Db) -> (Shelves, Vec<String>) {
     let have = downloaded(db);
     let records = db.download_records();
     let mut out = Shelves { bytes: have.bytes, ..Default::default() };
@@ -400,8 +398,14 @@ fn build(db: &Db) -> (Shelves, Vec<String>) {
     }
 
     for (id, songs, asked) in groups {
+        let mut keep = |item: &BrowseItem| {
+            let ids = songs.iter().map(|s| s.video_id.clone()).collect();
+            out.members.insert(item.id.clone(), ids);
+        };
         if songs.len() == 1 && (!asked || !is_album(&id)) {
-            out.singles.push(song_card(songs[0]));
+            let one = song_card(songs[0]);
+            keep(&one);
+            out.singles.push(one);
             continue;
         }
         let r = records.get(&id).cloned().unwrap_or_else(|| {
@@ -413,6 +417,7 @@ fn build(db: &Db) -> (Shelves, Vec<String>) {
         if kind == Release::Single && songs.len() == 1 {
             let mut one = song_card(songs[0]);
             one.thumbnail = r.cover.or(one.thumbnail);
+            keep(&one);
             out.singles.push(one);
             continue;
         }
@@ -424,6 +429,7 @@ fn build(db: &Db) -> (Shelves, Vec<String>) {
             thumbnail: r.cover.or(r.thumbnail).or(face),
             ..card("album", &id, title, Some(format!("{artist} • {}", count(songs.len()))))
         };
+        keep(&item);
         match kind {
             Release::Album => out.albums.push(item),
             Release::Ep => out.eps.push(item),
@@ -431,40 +437,14 @@ fn build(db: &Db) -> (Shelves, Vec<String>) {
         }
     }
 
-    let tracks = db.local_tracks(None);
-    let mut files: HashMap<&str, Vec<&LocalTrack>> = HashMap::new();
-    for t in &tracks {
-        if !have.paths.contains(&t.path) {
-            out.bytes += std::fs::metadata(&t.path).map_or(0, |m| m.len() as i64);
-        }
-        files.entry(&t.album_key).or_default().push(t);
-    }
-    for (key, tracks) in files {
-        let id = format!("{ALBUM_PREFIX}{key}");
-        if tracks.iter().all(|t| have.paths.contains(&t.path)) {
-            out.covered.push(id);
-        } else if let kind @ (Release::Ep | Release::Single) = Release::of_files(&tracks) {
-            out.files.insert(id, kind);
-        }
-    }
-    out.covered.extend(have.paths.iter().map(|p| format!("{SONG_PREFIX}{p}")));
+    out.paths = have.paths;
     out.songs = have.songs;
     (out, unknown)
 }
 
-#[tauri::command]
-pub async fn local_shelves(state: tauri::State<'_, Arc<AppState>>) -> Result<Shelves, String> {
-    let st = state.inner().clone();
-    let (shelves, unknown) = tauri::async_runtime::spawn_blocking(move || build(&st.db))
-        .await
-        .map_err(|e| e.to_string())?;
-    learn(state.inner(), unknown);
-    Ok(shelves)
-}
-
 /// Ask YouTube Music about the albums and playlists nothing is known of, one at a time and once each
 /// while the app runs.
-fn learn(state: &Arc<AppState>, ids: Vec<String>) {
+pub(crate) fn learn(state: &Arc<AppState>, ids: Vec<String>) {
     static ASKED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
     let ids: Vec<String> = {
         let mut asked = ASKED.lock().unwrap();

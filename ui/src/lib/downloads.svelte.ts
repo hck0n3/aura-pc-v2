@@ -3,7 +3,7 @@
 import * as api from './api';
 import type { Download, DownloadKind, SongItem } from './api';
 import { t, type TranslationKey } from './i18n.svelte';
-import { applyLocal, toast } from './player.svelte';
+import { toast } from './player.svelte';
 
 class Downloads {
 	/** Newest first. */
@@ -207,7 +207,6 @@ export function initDownloads(): () => void {
 		.catch(() => {});
 	const listeners = [
 		api.onDownloadsChanged(refresh),
-		api.onLocalLibrary(applyLocal),
 		api.onDownloadProgress((p) => (downloads.progress[key(p.kind, p.videoId)] = p.progress))
 	];
 	return () => listeners.forEach((l) => l.then((off) => off()));

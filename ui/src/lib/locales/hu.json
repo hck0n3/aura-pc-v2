@@ -529,9 +529,6 @@
 		"scanning": "Mappa vizsgálata...",
 		"rescan": "Újravizsgálás",
 		"nothing_matches_device": "Ezen az eszközön semmi sem egyezik ezzel: „{query}”.",
-		"albums_count": "Albumok ({count})",
-		"artists_count": "Előadók ({count})",
-		"songs_count": "Dalok ({count})",
 		"add_folder": "Mappa hozzáadása",
 		"pick_folder_dialog": "Zenei mappa hozzáadása",
 		"folders": "Mappák",
@@ -1344,5 +1341,21 @@
 			"not_found": "Nem található a YouTube Musicon.",
 			"cooldown": "A YouTube Music lassításra kérte a Auraot, így az importálások szünetelnek eddig: {time}. Minden eddig megtalált dolog mentve van."
 		}
+	},
+	"own": {
+		"genres": "Műfajok",
+		"years": "Évek",
+		"quality": "Minőség",
+		"size": "Méret",
+		"filter": "Szűrés",
+		"search_in": "Keresés {count} dal között",
+		"search_cloud": "Keresés a felhődben",
+		"hires_share": "{percent}% Hi-Res",
+		"lasts": "{time} zene",
+		"unplugged": "A meghajtó nincs csatlakoztatva. A dalai maguktól visszatérnek, ha csatlakoztatod.",
+		"drive_unplugged": "A meghajtó, amelyen ez a dal van, nincs csatlakoztatva.",
+		"cloud_kicker": "A zenéd a felhőben",
+		"cloud_line": "{count} dal, amely a lemezed foglalása nélkül szól",
+		"up_to_date": "Naprakész"
 	}
 }

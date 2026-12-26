@@ -474,6 +474,15 @@ impl Db {
         // And the disc number (issue #315), refilled the same way.
         let _ = conn
             .execute("ALTER TABLE local_tracks ADD COLUMN disc_no INTEGER NOT NULL DEFAULT 0", []);
+        // What a big collection is browsed by (own/). `scan` is the SCAN_VERSION a row was read with:
+        // a row behind it is read again, one by one, so a long read goes on where it was left.
+        for table in ["local_tracks", "cloud_tracks"] {
+            for column in OWN_COLUMNS {
+                let _ = conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column}"), []);
+            }
+            let _ = conn
+                .execute(&format!("CREATE INDEX IF NOT EXISTS {table}_lead ON {table}(lead)"), []);
+        }
         // Same one-shot for the music-video verdict, except the rows that predate it have to go:
         // a cache hit skips `/player`, so a NULL there reads as "no music video" for as long as
         // the URL lives (hours). `execute` succeeds only on the launch that adds the column, so
@@ -2225,30 +2234,35 @@ impl Db {
 
     // --- local music library (local.rs) -------------------------------------------------------
 
-    /// Every known file with its recorded mtime — the scanner re-reads tags only where it differs.
-    pub fn local_mtimes(&self) -> std::collections::HashMap<String, i64> {
+    /// Every known file with its recorded mtime and whether it was read by the current rules: the
+    /// scanner re-reads tags only where either differs.
+    pub fn local_mtimes(&self, scan: i64) -> std::collections::HashMap<String, (i64, bool)> {
         let conn = self.0.lock().unwrap();
-        let mut out = std::collections::HashMap::new();
-        if let Ok(mut stmt) = conn.prepare("SELECT path, mtime FROM local_tracks") {
-            if let Ok(rows) = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))) {
-                out.extend(rows.flatten());
-            }
-        }
-        out
+        all(&conn, "SELECT path, mtime, scan >= ?1 FROM local_tracks", [scan], |r| {
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
+        })
+        .into_iter()
+        .collect()
     }
 
-    /// Upsert a batch in one transaction. SQLite fsyncs per statement otherwise, which is the
-    /// difference between a first scan taking a second and taking minutes.
+    #[cfg(test)]
     pub fn put_local_tracks(&self, tracks: &[LocalTrack]) {
+        self.put_scanned(tracks, 0);
+    }
+
+    /// Upsert a batch in one transaction, for rows read by the rules of `scan`. SQLite fsyncs per
+    /// statement otherwise, which is the difference between a first scan taking a second and taking
+    /// minutes.
+    pub fn put_scanned(&self, tracks: &[LocalTrack], scan: i64) {
         if tracks.is_empty() {
             return;
         }
         let mut conn = self.0.lock().unwrap();
         let Ok(tx) = conn.transaction() else { return };
         for t in tracks {
-            let _ = tx.execute(
-                LOCAL_TRACK_UPSERT,
-                rusqlite::params![
+            let f = &t.facts;
+            let _ = tx.prepare_cached(LOCAL_TRACK_UPSERT).and_then(|mut q| {
+                q.execute(rusqlite::params![
                     t.path,
                     t.title,
                     t.artist,
@@ -2259,11 +2273,30 @@ impl Db {
                     t.duration_secs,
                     t.cover,
                     t.mtime,
-                    t.disc_no
-                ],
-            );
-            // New or retagged: it may be another song now.
-            let _ = tx.execute("DELETE FROM local_twins WHERE path = ?1", [&t.path]);
+                    t.disc_no,
+                    f.genre,
+                    f.year,
+                    f.format,
+                    f.kbps,
+                    f.hz,
+                    f.bits,
+                    f.size,
+                    crate::own::lead_key(&t.artist),
+                    scan,
+                    t.mtime,
+                ])
+            });
+        }
+        let _ = tx.commit();
+        crate::own::changed(crate::own::Source::Local);
+    }
+
+    /// New or retagged files: they may be other songs now, so what the web said of them goes.
+    pub fn forget_twins(&self, paths: &[String]) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for p in paths {
+            let _ = tx.execute("DELETE FROM local_twins WHERE path = ?1", [p]);
         }
         let _ = tx.commit();
     }
@@ -2280,19 +2313,100 @@ impl Db {
             let _ = tx.execute("DELETE FROM local_twins WHERE path = ?1", [p]);
         }
         let _ = tx.commit();
+        crate::own::changed(crate::own::Source::Local);
     }
 
-    /// All tracks, or one album's, in album order. ponytail: loads the whole table — a personal
-    /// collection is thousands of rows, so paging it would buy nothing.
-    pub fn local_tracks(&self, album_key: Option<&str>) -> Vec<LocalTrack> {
+    /// The user's own songs, on disk and in the clouds, by one artist (`own::lead_key`), in album
+    /// order.
+    pub fn own_tracks_by(&self, lead: &str) -> Vec<LocalTrack> {
+        let mut out = self.read_local("WHERE lead = ?1", [lead]);
+        let mut cloud = self.read_cloud("lead = ?1", [lead]);
+        cloud.sort_by(|a, b| album_order(&a.track, &a.file).cmp(&album_order(&b.track, &b.file)));
+        out.extend(cloud.into_iter().map(|t| t.track));
+        out
+    }
+
+    /// One of the user's own songs, by its path or cloud id.
+    pub fn own_track(&self, path: &str) -> Option<LocalTrack> {
+        self.read_local("WHERE path = ?1", [path])
+            .pop()
+            .or_else(|| self.read_cloud("id = ?1", [path]).pop().map(|t| t.track))
+    }
+
+    /// Rows by their number, in no particular order; `cloud` says of which table.
+    pub fn own_rows(&self, cloud: bool, rows: &[i64]) -> Vec<(i64, LocalTrack)> {
+        let table = if cloud { "cloud_tracks" } else { "local_tracks" };
+        let path = if cloud { "id" } else { "path" };
         let conn = self.0.lock().unwrap();
-        let sql =
-            "SELECT path, title, artist, album, album_key, album_artist, track_no, duration_secs, cover, mtime, disc_no
-                   FROM local_tracks {WHERE}";
-        let sql =
-            sql.replace("{WHERE}", if album_key.is_some() { "WHERE album_key = ?1" } else { "" });
-        let mut out = Vec::new();
-        let row = |r: &rusqlite::Row| {
+        let numbers = |list: &[i64]| -> Vec<(i64, String)> {
+            let holes = vec!["?"; list.len()].join(",");
+            let sql = format!("SELECT rowid, {path} FROM {table} WHERE rowid IN ({holes})");
+            all(&conn, &sql, rusqlite::params_from_iter(list), |r| Ok((r.get(0)?, r.get(1)?)))
+        };
+        let of: std::collections::HashMap<String, i64> =
+            rows.chunks(500).flat_map(numbers).map(|(n, p)| (p, n)).collect();
+        drop(conn);
+        let mut out = Vec::with_capacity(rows.len());
+        for part in rows.chunks(500) {
+            let holes = vec!["?"; part.len()].join(",");
+            let args = rusqlite::params_from_iter(part);
+            let tracks: Vec<LocalTrack> = if cloud {
+                let read = self.read_cloud(&format!("cloud_tracks.rowid IN ({holes})"), args);
+                read.into_iter().map(|t| t.track).collect()
+            } else {
+                self.read_local(&format!("WHERE rowid IN ({holes})"), args)
+            };
+            out.extend(tracks.into_iter().filter_map(|t| Some((*of.get(&t.path)?, t))));
+        }
+        out
+    }
+
+    /// Every file of the local collection and its size.
+    pub fn each_local_file(&self, mut on: impl FnMut(&str, i64)) {
+        let conn = self.0.lock().unwrap();
+        let Ok(mut stmt) = conn.prepare("SELECT path, size FROM local_tracks") else { return };
+        let Ok(mut rows) = stmt.query([]) else { return };
+        while let Ok(Some(r)) = rows.next() {
+            if let (Ok(path), Ok(size)) = (r.get_ref(0).map(|p| p.as_str()), r.get(1)) {
+                on(path.unwrap_or_default(), size);
+            }
+        }
+    }
+
+    /// Whether this path or cloud id is still in the collection.
+    pub fn own_has(&self, path: &str) -> bool {
+        let conn = self.0.lock().unwrap();
+        ["SELECT 1 FROM local_tracks WHERE path = ?1", "SELECT 1 FROM cloud_tracks WHERE id = ?1"]
+            .iter()
+            .any(|sql| conn.query_row(sql, [path], |_| Ok(())).is_ok())
+    }
+
+    /// Whether any song is left of an album (by its key), and of an artist (by `lead_key`).
+    pub fn own_has_any(&self, column: &str, value: &str) -> bool {
+        let conn = self.0.lock().unwrap();
+        ["local_tracks", "cloud_tracks"].iter().any(|table| {
+            let sql = format!("SELECT 1 FROM {table} WHERE {column} = ?1 LIMIT 1");
+            conn.query_row(&sql, [value], |_| Ok(())).is_ok()
+        })
+    }
+
+    /// All tracks, or one album's, in album order. The whole table is for the background work and
+    /// the tests; what is on screen is read a page at a time (own/).
+    pub fn local_tracks(&self, album_key: Option<&str>) -> Vec<LocalTrack> {
+        match album_key {
+            Some(k) => self.read_local("WHERE album_key = ?1", [k]),
+            None => self.read_local("", []),
+        }
+    }
+
+    fn read_local(&self, filter: &str, args: impl rusqlite::Params) -> Vec<LocalTrack> {
+        let conn = self.0.lock().unwrap();
+        let sql = format!(
+            "SELECT path, title, artist, album, album_key, album_artist, track_no, duration_secs,
+                    cover, mtime, disc_no, genre, year, format, kbps, hz, bits, size
+             FROM local_tracks {filter}"
+        );
+        let mut out = all(&conn, &sql, args, |r| {
             Ok(LocalTrack {
                 path: r.get(0)?,
                 title: r.get(1)?,
@@ -2305,17 +2419,9 @@ impl Db {
                 cover: r.get(8)?,
                 mtime: r.get(9)?,
                 disc_no: r.get(10)?,
+                facts: facts_at(r, 11)?,
             })
-        };
-        if let Ok(mut stmt) = conn.prepare(&sql) {
-            let rows = match album_key {
-                Some(k) => stmt.query_map([k], row),
-                None => stmt.query_map([], row),
-            };
-            if let Ok(rows) = rows {
-                out.extend(rows.flatten());
-            }
-        }
+        });
         out.sort_by(|a, b| album_order(a, &a.path).cmp(&album_order(b, &b.path)));
         out
     }
@@ -2327,9 +2433,10 @@ impl Db {
         out.into_iter().map(|t| t.track).collect()
     }
 
-    /// The ones known by their file name alone, in the order they are laid out in the cloud.
-    pub fn untagged_cloud_tracks(&self) -> Vec<CloudTrack> {
-        self.read_cloud("tagged = 0 ORDER BY remote, file", [])
+    /// The ones known by their file name alone, in the order they are laid out in the cloud; then
+    /// those read before `scan`, which lack what is read since.
+    pub fn untagged_cloud_tracks(&self, scan: i64) -> Vec<CloudTrack> {
+        self.read_cloud("tagged = 0 OR scan < ?1 ORDER BY tagged, remote, file", [scan])
     }
 
     /// What the last run found in one cloud.
@@ -2369,8 +2476,10 @@ impl Db {
             let _ = tx.execute(
                 "INSERT OR REPLACE INTO cloud_tracks(id, remote, file, size, fingerprint, tagged,
                      title, artist, album, album_key, album_artist, track_no, disc_no,
-                     duration_secs, cover)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                     duration_secs, cover, genre, year, format, kbps, hz, bits, lead, scan, added)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                     ?18, ?19, ?20, ?21, ?22, ?23,
+                     COALESCE((SELECT NULLIF(added, 0) FROM cloud_tracks WHERE id = ?1), ?24))",
                 rusqlite::params![
                     t.path,
                     c.remote,
@@ -2387,10 +2496,20 @@ impl Db {
                     t.disc_no,
                     t.duration_secs,
                     t.cover,
+                    t.facts.genre,
+                    t.facts.year,
+                    t.facts.format,
+                    t.facts.kbps,
+                    t.facts.hz,
+                    t.facts.bits,
+                    crate::own::lead_key(&t.artist),
+                    crate::local::SCAN_VERSION,
+                    now_secs(),
                 ],
             );
         }
         let _ = tx.commit();
+        crate::own::changed(crate::own::Source::Cloud);
     }
 
     pub fn delete_cloud_tracks(&self, ids: &[String]) {
@@ -2400,13 +2519,15 @@ impl Db {
             let _ = tx.execute("DELETE FROM cloud_tracks WHERE id = ?1", [id]);
         }
         let _ = tx.commit();
+        crate::own::changed(crate::own::Source::Cloud);
     }
 
     fn read_cloud(&self, filter: &str, args: impl rusqlite::Params) -> Vec<CloudTrack> {
         let conn = self.0.lock().unwrap();
         let sql = format!(
             "SELECT id, title, artist, album, album_key, album_artist, track_no, duration_secs,
-                    cover, disc_no, remote, file, size, fingerprint, tagged
+                    cover, disc_no, remote, file, size, fingerprint, tagged,
+                    genre, year, format, kbps, hz, bits, size
              FROM cloud_tracks WHERE {filter}"
         );
         all(&conn, &sql, args, |r| {
@@ -2423,6 +2544,7 @@ impl Db {
                     cover: r.get(8)?,
                     disc_no: r.get(9)?,
                     mtime: 0,
+                    facts: facts_at(r, 15)?,
                 },
                 remote: r.get(10)?,
                 file: r.get(11)?,
@@ -2631,13 +2753,58 @@ pub struct Listening {
 }
 
 const LOCAL_TRACK_UPSERT: &str =
-    "INSERT INTO local_tracks(path, title, artist, album, album_key, album_artist, track_no, duration_secs, cover, mtime, disc_no)
-     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+    "INSERT INTO local_tracks(path, title, artist, album, album_key, album_artist, track_no, duration_secs, cover, mtime, disc_no,
+        genre, year, format, kbps, hz, bits, size, lead, scan, added)
+     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+        ?20, ?21)
      ON CONFLICT(path) DO UPDATE SET title = excluded.title, artist = excluded.artist,
         album = excluded.album, album_key = excluded.album_key,
         album_artist = excluded.album_artist, track_no = excluded.track_no,
         duration_secs = excluded.duration_secs, cover = excluded.cover, mtime = excluded.mtime,
-        disc_no = excluded.disc_no";
+        disc_no = excluded.disc_no, genre = excluded.genre, year = excluded.year,
+        format = excluded.format, kbps = excluded.kbps, hz = excluded.hz, bits = excluded.bits,
+        size = excluded.size, lead = excluded.lead, scan = excluded.scan,
+        added = CASE WHEN local_tracks.added = 0 THEN excluded.added ELSE local_tracks.added END";
+
+/// Read since the big collections (own/), on both tables of the user's own songs.
+const OWN_COLUMNS: [&str; 10] = [
+    "genre TEXT NOT NULL DEFAULT ''",
+    "year INTEGER NOT NULL DEFAULT 0",
+    "format TEXT NOT NULL DEFAULT ''",
+    "kbps INTEGER NOT NULL DEFAULT 0",
+    "hz INTEGER NOT NULL DEFAULT 0",
+    "bits INTEGER NOT NULL DEFAULT 0",
+    "size INTEGER NOT NULL DEFAULT 0",
+    "lead TEXT NOT NULL DEFAULT ''",
+    "scan INTEGER NOT NULL DEFAULT 0",
+    "added INTEGER NOT NULL DEFAULT 0",
+];
+
+/// [`Facts`] in seven columns from `at`.
+fn facts_at(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Facts> {
+    Ok(Facts {
+        genre: r.get(at)?,
+        year: r.get(at + 1)?,
+        format: r.get(at + 2)?,
+        kbps: r.get(at + 3)?,
+        hz: r.get(at + 4)?,
+        bits: r.get(at + 5)?,
+        size: r.get(at + 6)?,
+    })
+}
+
+/// What a file says of itself besides its title. Zero and empty are "it doesn't say".
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Facts {
+    pub genre: String,
+    pub year: i64,
+    /// `FLAC`, `MP3`, `DSD`…
+    pub format: String,
+    pub kbps: i64,
+    pub hz: i64,
+    pub bits: i64,
+    pub size: i64,
+}
 
 /// One file in the local library. Tag data as read at scan time; `mtime` is the change detector.
 #[derive(Debug, Clone)]
@@ -2658,6 +2825,7 @@ pub struct LocalTrack {
     /// Absolute path to the cover image (extracted or found next to the files).
     pub cover: Option<String>,
     pub mtime: i64,
+    pub facts: Facts,
 }
 
 /// One song in one of the user's clouds (cloud/). `track.path` is its id, never where it is.

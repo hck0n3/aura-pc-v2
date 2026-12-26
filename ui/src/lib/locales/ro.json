@@ -308,9 +308,6 @@
 		"scanning": "Se scanează folderul...",
 		"rescan": "Scanează din nou",
 		"nothing_matches_device": "Nimic de pe acest dispozitiv nu corespunde căutării „{query}”.",
-		"albums_count": "Albume ({count})",
-		"artists_count": "Artiști ({count})",
-		"songs_count": "Melodii ({count})",
 		"add_folder": "Adaugă folder",
 		"pick_folder_dialog": "Adaugă un folder cu muzică",
 		"folders": "Foldere",
@@ -1424,5 +1421,21 @@
 		"song_days": "Ascultată în zile",
 		"song_streak": "{days} zile consecutive, în perioada de vârf",
 		"again": "Vezi din nou"
+	},
+	"own": {
+		"genres": "Genuri",
+		"years": "Ani",
+		"quality": "Calitate",
+		"size": "Dimensiune",
+		"filter": "Filtrează",
+		"search_in": "Caută în {count} melodii",
+		"search_cloud": "Caută în cloudul tău",
+		"hires_share": "{percent}% în Hi-Res",
+		"lasts": "{time} de muzică",
+		"unplugged": "Discul nu este conectat. Melodiile lui revin singure când îl conectezi.",
+		"drive_unplugged": "Discul pe care se află această melodie nu este conectat.",
+		"cloud_kicker": "Muzica ta din cloud",
+		"cloud_line": "{count} melodii care se aud fără să-ți ocupe discul",
+		"up_to_date": "La zi"
 	}
 }

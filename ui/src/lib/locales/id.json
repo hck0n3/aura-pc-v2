@@ -299,9 +299,6 @@
 		"scanning": "Memindai folder...",
 		"rescan": "Pindai ulang",
 		"nothing_matches_device": "Tidak ada apa pun di perangkat ini yang cocok dengan “{query}”.",
-		"albums_count": "Album ({count})",
-		"artists_count": "Artis ({count})",
-		"songs_count": "Lagu ({count})",
 		"add_folder": "Tambah folder",
 		"pick_folder_dialog": "Tambah folder musik",
 		"folders": "Folder",
@@ -1390,5 +1387,21 @@
 		"song_days": "Dimainkan di {days}",
 		"song_streak": "{days} berturut-turut di puncaknya",
 		"again": "Tonton kembali"
+	},
+	"own": {
+		"genres": "Genre",
+		"years": "Tahun",
+		"quality": "Kualitas",
+		"size": "Ukuran",
+		"filter": "Filter",
+		"search_in": "Cari di {count} lagu",
+		"search_cloud": "Cari di cloud Anda",
+		"hires_share": "{percent}% dalam Hi-Res",
+		"lasts": "{time} musik",
+		"unplugged": "Drive tidak terhubung. Lagunya kembali sendiri saat Anda menghubungkannya.",
+		"drive_unplugged": "Drive tempat lagu ini berada tidak terhubung.",
+		"cloud_kicker": "Musik Anda di cloud",
+		"cloud_line": "{count} lagu yang diputar tanpa memenuhi disk Anda",
+		"up_to_date": "Sudah terbaru"
 	}
 }

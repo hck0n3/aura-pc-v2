@@ -331,9 +331,6 @@
 		"scanning": "Skanowanie folderu...",
 		"rescan": "Przeskanuj ponownie",
 		"nothing_matches_device": "Nic na tym urządzeniu nie pasuje do „{query}”.",
-		"albums_count": "Albumy ({count})",
-		"artists_count": "Wykonawcy ({count})",
-		"songs_count": "Utwory ({count})",
 		"add_folder": "Dodaj folder",
 		"pick_folder_dialog": "Dodaj folder z muzyką",
 		"folders": "Foldery",
@@ -1413,5 +1410,21 @@
 		"song_days": "Odtworzona na {days}",
 		"song_streak": "{days} pod rząd w najlepszych dniach",
 		"again": "Oglądaj ponownie"
+	},
+	"own": {
+		"genres": "Gatunki",
+		"years": "Lata",
+		"quality": "Jakość",
+		"size": "Rozmiar",
+		"filter": "Filtruj",
+		"search_in": "Szukaj wśród {count} utworów",
+		"search_cloud": "Szukaj w swojej chmurze",
+		"hires_share": "{percent}% w Hi-Res",
+		"lasts": "{time} muzyki",
+		"unplugged": "Dysk niepodłączony. Jego utwory wrócą same po podłączeniu.",
+		"drive_unplugged": "Dysk, na którym jest ten utwór, nie jest podłączony.",
+		"cloud_kicker": "Twoja muzyka w chmurze",
+		"cloud_line": "{count} utworów, które grają bez zajmowania dysku",
+		"up_to_date": "Aktualne"
 	}
 }
