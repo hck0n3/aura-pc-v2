@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// "Your year in Aura" (/wrapped/2026) and "Your month" (/wrapped/2026-12), after Android's hub
 	// (`AuraWrappedScreen.kt`): the number one artist's photo with the way into the story, the figures as
 	// tiles that open it at their card, and under them the period's songs, artists and records. All of
@@ -132,7 +133,10 @@
 		{/if}
 		<span class="absolute inset-0 -z-10 bg-gradient-to-t from-black/85 via-black/25 to-transparent"></span>
 		<span class={kicker}>{label}</span>
-		<span class="mt-1 line-clamp-2 font-heading font-black leading-tight tracking-tight {detail ? 'text-3xl' : 'text-xl'}">{title}</span>
+		<span
+			class="mt-1 block font-heading font-black leading-tight tracking-tight [overflow-wrap:anywhere] {detail ? 'text-3xl' : 'text-xl'}"
+			{@attach fitName(title, 2)}>{title}</span
+		>
 		{#if detail}<span class="mt-1 font-semibold text-white/90">{detail}</span>{/if}
 	</button>
 {/snippet}

@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// Listening stats (#396): how much, what and when, from the plays this device has counted. One
 	// local query per visit, range switch or new song (`listening_stats` in Rust); the only network
 	// is the top artists' photos, through the same cache as the artist pages.
@@ -388,9 +389,9 @@
 								<div class="h-28 w-28 shrink-0 overflow-hidden rounded-full bg-muted shadow-lg">
 									{@render avatar(top)}
 								</div>
-								<div class="min-w-0">
+								<div class="min-w-0 flex-1">
 									<div class="text-xs font-semibold tabular-nums text-primary">01</div>
-									<div class="truncate font-heading text-2xl font-bold tracking-tight">{top.name}</div>
+									<div class="font-heading text-2xl font-bold tracking-tight [overflow-wrap:anywhere]" {@attach fitName(top.name)}>{top.name}</div>
 									<div class="mt-1 text-sm text-muted-foreground">
 										{listened(top.secs, tag)} · {t('library.play_count', {
 											count: num.format(top.plays)
@@ -420,7 +421,7 @@
 												{@render avatar(a)}
 											</div>
 											<div class="min-w-0 flex-1">
-												<div class="truncate text-sm font-medium">{a.name}</div>
+												<div class="text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(a.name)}>{a.name}</div>
 												<!-- Measured against #1, so the bars read as how close each one came. -->
 												<div class="mt-1.5 h-1 overflow-hidden rounded-full bg-foreground/[0.06]">
 													<div

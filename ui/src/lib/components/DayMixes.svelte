@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The day's mixes side by side: each is a handful of songs around one the listener loves, so all of
 	// it fits on the page and there is nothing to open.
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -21,7 +22,7 @@
 			{@const title = shelfTitle(mix)}
 			<div class="min-w-0 rounded-2xl bg-card/60 p-3">
 				<div class="mb-1 flex items-center gap-2 px-2">
-					<h3 class="min-w-0 flex-1 truncate font-heading text-base font-bold">{title}</h3>
+					<h3 class="min-w-0 flex-1 font-heading text-base font-bold [overflow-wrap:anywhere]" {@attach fitName(title)}>{title}</h3>
 					<button
 						onclick={() => playShelf(mix)}
 						aria-label={t('a11y.play_item', { title })}

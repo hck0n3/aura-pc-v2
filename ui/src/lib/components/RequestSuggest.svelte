@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The text field of "Ask for music", with the artists and songs that fit the name being typed. A
 	// pick is written into the sentence ("something like " + "Marc Anthony"), which can go on.
 	import { onMount } from 'svelte';
@@ -229,8 +230,8 @@
 							? 'rounded-full'
 							: 'rounded-md'}"
 					/>
-					<span class="min-w-0">
-						<span class="block truncate text-sm font-medium">{name.title}</span>
+					<span class="min-w-0 flex-1">
+						<span class="block text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(name.title)}>{name.title}</span>
 						{#if name.artists}
 							<span class="block truncate text-xs text-muted-foreground">{name.artists}</span>
 						{/if}

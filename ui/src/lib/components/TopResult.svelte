@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The search page's top result, drawn as the answer rather than as one card among many: the
 	// artwork large, the title at display size, a play button that does the right thing for the
 	// kind, and the few rows YouTube pairs with it (an artist's hits, a song's other takes).
@@ -108,12 +109,10 @@
 					<CoverFallback />
 				{/if}
 			</div>
-			<div class="min-w-0">
+			<div class="min-w-0 flex-1">
 				<div
-					class="line-clamp-2 font-heading font-bold leading-tight tracking-tight {item.title
-						.length > 28
-						? 'text-2xl'
-						: 'text-3xl'}"
+					class="font-heading text-3xl font-bold leading-tight tracking-tight [overflow-wrap:anywhere]"
+					{@attach fitName(item.title, 2)}
 				>
 					{item.title}
 				</div>

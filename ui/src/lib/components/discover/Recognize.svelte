@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	import { coverMissed } from '$lib/cover';
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -143,8 +144,8 @@
 	{#if found}
 		<p class="text-sm font-medium text-primary">{t('discover.listen.found')}</p>
 		{@render cover(found, 'h-40 w-40 shadow-lg')}
-		<div class="max-w-full">
-			<h2 class="truncate font-heading text-2xl font-bold tracking-tight">{found.title}</h2>
+		<div class="w-full">
+			<h2 class="font-heading text-2xl font-bold tracking-tight [overflow-wrap:anywhere]" {@attach fitName(found.title)}>{found.title}</h2>
 			<p class="truncate text-sm text-muted-foreground">
 				{[found.artist, found.album].filter(Boolean).join(' · ')}
 			</p>
@@ -236,8 +237,8 @@
 			onclick={() => play(song)}
 		>
 			{@render cover(song, 'h-11 w-11')}
-			<span class="min-w-0">
-				<span class="block truncate text-sm font-medium">{song.title}</span>
+			<span class="min-w-0 flex-1">
+				<span class="block text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(song.title)}>{song.title}</span>
 				<span class="block truncate text-xs text-muted-foreground">
 					{[song.artist, when(song.at)].filter(Boolean).join(' · ')}
 				</span>

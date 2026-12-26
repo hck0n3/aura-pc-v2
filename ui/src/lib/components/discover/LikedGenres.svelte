@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// "What music do you like?": a start for the recommendations before there is any history. The
 	// genres count from the moment they are picked; the artists of those genres can be followed.
 	import { onMount } from 'svelte';
@@ -121,7 +122,7 @@
 							</span>
 						{/if}
 					</span>
-					<span class="mt-2 block truncate text-sm font-medium">{artist.title}</span>
+					<span class="mt-2 block text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(artist.title)}>{artist.title}</span>
 				</button>
 			{/each}
 		</div>

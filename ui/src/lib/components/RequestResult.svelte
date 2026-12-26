@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// What a request found: this list and another option, searched for the first time it is opened.
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
@@ -110,7 +111,8 @@
 			{t('request.result_kicker')}
 		</p>
 		<h1
-			class="mt-3 line-clamp-3 text-balance pb-[0.12em] first-letter:uppercase font-heading text-5xl font-black leading-[1.02] tracking-[-0.035em] xl:text-6xl 2xl:text-7xl"
+			{@attach fitName(tab === 'other' ? t('request.other_option_title', { name: found.title }) : found.title, 3)}
+			class="mt-3 text-balance pb-[0.12em] first-letter:uppercase font-heading text-5xl font-black leading-[1.02] tracking-[-0.035em] xl:text-6xl 2xl:text-7xl"
 		>
 			{tab === 'other' ? t('request.other_option_title', { name: found.title }) : found.title}
 		</h1>

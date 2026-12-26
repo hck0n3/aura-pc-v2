@@ -2,7 +2,7 @@
 // to the element holding the text; its parent sets the full size. The words are measured on a
 // canvas and the box by a ResizeObserver, which reports after layout, so neither asks the page for
 // one (docs/UI-PERFORMANCE.md): a list pays one write per long title, and nothing for the others.
-import { bigScale, pieces, ROW, rowFit, type Piece } from './fittitle';
+import { bigScale, cardFit, pieces, ROW, rowFit, type Piece } from './fittitle';
 
 interface Fit {
 	text: string;
@@ -10,6 +10,8 @@ interface Fit {
 	/** Of the list row, or null for a big title. */
 	row: HTMLElement | null;
 	width: number;
+	/** A card's title: the lines it is given. */
+	card?: number;
 }
 
 // The canvas and the page round a word differently, and by more at another size of the same font.
@@ -23,10 +25,10 @@ let canvas: CanvasRenderingContext2D | null | undefined;
 let widths = new Map<string, number>();
 
 function measured(fit: Fit): { list: Piece[]; size: number; spacing: number } {
-	const css = getComputedStyle(fit.node.parentElement!);
+	const css = getComputedStyle(fit.card ? fit.node : fit.node.parentElement!);
 	const size = parseFloat(css.fontSize);
 	const spacing = parseFloat(css.letterSpacing) || 0;
-	const font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+	const font = `${css.fontWeight} ${size}px ${css.fontFamily}`;
 	canvas ??= document.createElement('canvas').getContext('2d');
 	if (canvas && canvas.font !== font) canvas.font = font;
 	const list = pieces(fit.text, (s) => {
@@ -44,9 +46,19 @@ function measured(fit: Fit): { list: Piece[]; size: number; spacing: number } {
 
 /** All the reads first, then all the writes: a write between two reads costs a style pass each. */
 function apply(todo: Fit[]) {
+	// A card's title sets its full size itself, so what an earlier fit wrote there goes first.
+	for (const { card, node } of todo) if (card && node.style.fontSize) node.style.fontSize = '';
 	const writes = todo.map((fit) => {
 		const { list, size, spacing } = measured(fit);
 		const width = fit.width * SLACK;
+		if (fit.card) {
+			const f = cardFit(list, width, size, fit.card);
+			const { style } = fit.node;
+			return () => {
+				style.fontSize = f.size === size ? '' : `${f.size / 16}rem`;
+				style.lineHeight = f.lines > 1 && size < 20 ? '1.25' : '';
+			};
+		}
 		if (fit.row) {
 			const f = rowFit(list, width);
 			return () => {
@@ -102,6 +114,18 @@ function watch(box: Element, fit: Fit) {
 /** The title of a list row: `node` fills the width there is, inside a `[data-title-box]`. */
 export const fitRow = (text: string) => (node: HTMLElement) =>
 	watch(node, { text, node, row: node.closest<HTMLElement>('[data-title-box]')!, width: 0 });
+
+/** The name on a card, a tile or a page's heading, in the `lines` the design gives it. The element
+ *  has to be as wide as the room it has, not as its text: a block, or `flex-1`. */
+export const fitName =
+	(text: string, lines = 1) =>
+	(node: HTMLElement) => {
+		const off = watch(node, { text, node, row: null, width: 0, card: lines });
+		return () => {
+			off();
+			node.style.fontSize = node.style.lineHeight = '';
+		};
+	};
 
 /** The big title of a player: within the height of two full-size lines, in the `[data-fit-box]`
  *  around it, or in its own box when there is none. */

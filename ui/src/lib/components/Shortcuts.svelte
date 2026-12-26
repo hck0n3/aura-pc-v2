@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The home grid the user curates (was "Quick Picks" — renamed: YouTube Music has a shelf by that
 	// name and it isn't this one). It holds what was put in it, in the order it was dragged into, plus
 	// On Repeat once that has enough songs (the only tile the app suggests, and removing it is
@@ -227,7 +228,7 @@
 							</div>
 							<!-- pr-14 keeps the title clear of the ⋯ and remove buttons in the corner. -->
 							<div class="min-w-0 flex-1 pr-14">
-								<div class="truncate text-sm font-medium">{item.title}</div>
+								<div class="text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(item.title)}>{item.title}</div>
 								{#if item.subtitle}
 									<div class="truncate text-xs text-muted-foreground">{item.subtitle}</div>
 								{/if}

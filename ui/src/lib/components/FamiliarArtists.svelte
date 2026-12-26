@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The artists you actually play, ranked by the plays the stats page counts (#497).
 	//
 	// What makes this section worth a slot is the one number no YouTube shelf has, your own play
@@ -198,7 +199,8 @@
 									{rank(i)}
 								</div>
 								<div
-									class="mt-0.5 line-clamp-2 font-heading text-base font-bold leading-tight text-white"
+									class="mt-0.5 font-heading text-base font-bold leading-tight text-white [overflow-wrap:anywhere]"
+									{@attach fitName(a.name ?? t('common.unknown_artist'), 2)}
 								>
 									{a.name ?? t('common.unknown_artist')}
 								</div>

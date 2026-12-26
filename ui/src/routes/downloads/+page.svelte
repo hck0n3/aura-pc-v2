@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// Everything downloaded and everything on its way: the songs kept offline, the MP3s, the videos.
 	import { untrack } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -122,7 +123,7 @@
 {#snippet line(d: Download)}
 	<HugeiconsIcon icon={ICON[d.kind]} class="h-5 w-5 shrink-0 text-muted-foreground" />
 	<div class="min-w-0 flex-1">
-		<p class="truncate text-sm font-medium">{d.song.title}</p>
+		<p class="text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(d.song.title)}>{d.song.title}</p>
 		<p class="truncate text-xs text-muted-foreground">
 			{#if d.status === 'failed'}
 				<span class="text-destructive">{failureReason(d)}</span>

@@ -68,7 +68,7 @@
 {#snippet bar(name: string, percent: number)}
 	<div class="mb-3">
 		<div class="mb-1 flex justify-between gap-3 text-sm">
-			<span class="truncate">{name}</span>
+			<span class="min-w-0 [overflow-wrap:anywhere]">{name}</span>
 			<span class="text-muted-foreground tabular-nums">{percent}%</span>
 		</div>
 		<div class="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -96,10 +96,10 @@
 						{#if artist.id}
 							<a
 								href="/artist/{encodeURIComponent(artist.id)}"
-								class="truncate text-sm font-medium hover:underline">{artist.name}</a
+								class="min-w-0 text-sm font-medium [overflow-wrap:anywhere] hover:underline">{artist.name}</a
 							>
 						{:else}
-							<span class="truncate text-sm font-medium">{artist.name}</span>
+							<span class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{artist.name}</span>
 						{/if}
 						{#if artist.pinned || artist.less}
 							<span

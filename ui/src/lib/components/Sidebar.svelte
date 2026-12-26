@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { scale } from 'svelte/transition';
@@ -360,7 +361,10 @@
 								</span>
 							{/if}
 							<div class="min-w-0 flex-1">
-								<div class="truncate text-[13px] font-medium {current ? 'text-primary' : ''}">
+								<div
+									class="text-[13px] font-medium [overflow-wrap:anywhere] {current ? 'text-primary' : ''}"
+									{@attach fitName(pl.title)}
+								>
 									{pl.title}
 								</div>
 								{#if current}

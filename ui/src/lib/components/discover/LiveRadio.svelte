@@ -216,7 +216,7 @@
 		<div class="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2">
 			{#each shownCountries as c (c.code)}
 				<button
-					class="cursor-pointer truncate rounded-xl border bg-card/40 px-3 py-2.5 text-left text-sm font-medium transition hover:bg-accent/10"
+					class="cursor-pointer [overflow-wrap:anywhere] rounded-xl border bg-card/40 px-3 py-2.5 text-left text-sm font-medium transition hover:bg-accent/10"
 					onclick={() => (country = c.code)}
 				>
 					{c.name}

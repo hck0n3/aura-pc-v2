@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// Recently played playlists/albums/artists, as a list you scan rather than a row you page
 	// through. Recents are re-entry points — you already know what they are, you just want the one
 	// you want — so a title you can read beats a wall of identical squares.
@@ -93,7 +94,7 @@
 					{/if}
 				</div>
 				<div class="min-w-0 flex-1">
-					<div class="truncate text-sm font-medium">{item.title}</div>
+					<div class="text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(item.title)}>{item.title}</div>
 					<!-- Subtitle when there is one (a creator or an artist tells you more than the kind
 					     does); the kind is the fallback so the second line never collapses. -->
 					<div class="truncate text-xs capitalize text-muted-foreground">
