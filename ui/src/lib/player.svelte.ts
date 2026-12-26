@@ -2341,7 +2341,8 @@ export function initApp(mini = false): () => void {
 			// playlists on this machine.
 			loadSavedIndex();
 		})
-		.catch(() => {});
+		// Without an answer the app would wait for one: the sign-in screen can still be used.
+		.catch(() => (auth.account ??= { signedIn: false }));
 	// Scan the local folders once at startup: it seeds the Library's Local tab and, more to the
 	// point, prunes shortcuts for music that was deleted while the app was closed.
 	scanLocal();

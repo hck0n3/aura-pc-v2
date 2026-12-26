@@ -1973,9 +1973,19 @@
 		"so_far_minutes": "{n} of {total} minutes",
 		"explore": "Find music"
 	},
+	"signin": {
+		"title": "Sign in with your Google account",
+		"body": "That is how Aura brings your playlists, artists and likes, and recommends music you will like.",
+		"phone_title": "Sign in with my phone",
+		"phone_body": "Scan it with the camera, or in Aura on your phone open Settings, Accounts, Sign in on the TV.",
+		"continue_as": "Continue as {name}",
+		"other": "Use another account",
+		"window_hint": "Finish signing in in the window that opened.",
+		"phone_without": "Your phone has no Google account signed in. Use the button on this computer."
+	},
 	"license": {
 		"activated": "Aura license activated on this computer.",
-		"sign_in_failed": "Your phone's Google session could not be confirmed. Sign in from the account menu.",
+		"sign_in_failed": "Your phone's Google session could not be confirmed. Try a new code or sign in on this computer.",
 		"first_run_title": "Welcome to Aura",
 		"first_run_body": "Choose your plan, or use the license you already have on your phone or TV.",
 		"demo_expired_title": "Your trial has ended",

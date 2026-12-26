@@ -59,6 +59,8 @@
 	import NowPlaying from '$lib/components/NowPlaying.svelte';
 	import TheaterMode from '$lib/components/TheaterMode.svelte';
 	import WrappedStory from '$lib/components/WrappedStory.svelte';
+	import SignInScreen from '$lib/components/SignInScreen.svelte';
+	import { isGuest } from '$lib/guest';
 	import LicenseScreen from '$lib/components/LicenseScreen.svelte';
 	import AuraLoader from '$lib/components/AuraLoader.svelte';
 	import { initLicense, license } from '$lib/license.svelte';
@@ -237,7 +239,13 @@
 
 	// Without a license the app is the license screen: no page, player or dialog behind it. Rust
 	// refuses to play on its own (license.rs), so this is only about what is on screen.
-	const locked = $derived(!license.status?.entitled);
+	const unlicensed = $derived(!license.status?.entitled);
+	// Then a Google account, which nobody uses Aura without (AppState::may_play). A guest is let in
+	// on the owner's (guest.rs). A stored session is enough: being offline locks nobody out.
+	const signedOut = $derived(
+		!isGuest && (!auth.account?.signedIn || !!auth.account.selectionRequired)
+	);
+	const locked = $derived(unlicensed || signedOut);
 	$effect(() => {
 		if (locked) ui.theaterOpen = false;
 	});
@@ -352,8 +360,10 @@
 		<ResizeBorders />
 		<Titlebar bare={locked} />
 		{#if locked}
-			{#if license.status}
+			{#if license.status && unlicensed}
 				<LicenseScreen />
+			{:else if license.status && auth.account}
+				<SignInScreen />
 			{:else}
 				<div class="flex flex-1 items-center justify-center"><AuraLoader /></div>
 			{/if}
@@ -418,6 +428,8 @@
 	<!-- Theater mode covers everything, titlebar included, and puts the window in fullscreen for as
 	     long as it is mounted. Nothing playing means nothing to show, and that guard is also what
 	     closes it (and leaves fullscreen) when the queue runs out. -->
+	<!-- Choosing the channel is part of signing in, so it opens over that screen too. -->
+	{#if !unlicensed}<ChannelPicker />{/if}
 	{#if !locked}
 	{#if ui.theaterOpen && playback.now}<TheaterMode />{/if}
 	{#if ui.wrappedStory}<WrappedStory story={ui.wrappedStory} />{/if}
@@ -432,7 +444,6 @@
 	<DislikeDialog />
 	<SettingsDialog />
 	<TempoPitchDialog bind:open={ui.tempoPitchOpen} />
-	<ChannelPicker />
 	<LinkDialog />
 	<ShuffleMemoryDialog />
 	<ImportDialog />

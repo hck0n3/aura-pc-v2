@@ -785,6 +785,13 @@ impl AppState {
 
     // --- auth (context/15) ------------------------------------------------------------------
 
+    /// Whether anything may start playing: a license, and a Google account signed in. A guest has
+    /// no account of its own, and only a signed-in owner opens that profile (guest.rs). The stored
+    /// session answers, so being offline changes nothing.
+    fn may_play(&self) -> bool {
+        self.license.entitled() && (crate::guest::active() || self.it.is_logged_in())
+    }
+
     /// Sign in with the Cookie header captured from the login webview (context/15 Path A).
     ///
     /// `account_menu` validates the cookie and provides the active header. `accounts_list` then
@@ -1251,8 +1258,10 @@ impl AppState {
         }
     }
 
-    /// Drop the live session back to guest, leaving the saved rows alone.
+    /// Drop the live session, leaving the saved rows alone. Aura needs an account, so the music
+    /// stops with it and the UI goes to the sign-in screen.
     fn clear_session(&self) {
+        let _ = self.player.pause();
         self.it.set_cookie(None);
         self.it.set_data_sync_id(None);
         self.db.delete_setting("session_cookie");
@@ -2296,7 +2305,7 @@ impl AppState {
                 return;
             }
         }
-        if self.player.is_paused() && !self.license.entitled() {
+        if self.player.is_paused() && !self.may_play() {
             return;
         }
         let _ = self.player.toggle();
@@ -2836,7 +2845,7 @@ impl AppState {
         // Resolve the current track, auto-skipping any that no client can play (dead / region-locked
         // videos — context/06 "no client could resolve") instead of stalling the queue on them.
         // Bounded: each failure advances current by one, so the loop terminates at the queue tail.
-        if !self.license.entitled() {
+        if !self.may_play() {
             return false;
         }
         let (mut item, data) = loop {
@@ -3034,7 +3043,8 @@ impl AppState {
         self.latest_position.store(seek.unwrap_or(0.0).to_bits(), Ordering::SeqCst);
         // On the new file, before it makes a sound: a podcast at its show's speed, music at its own.
         self.podcast_started(&item, &data).await;
-        if resume && !sleep_now {
+        // Asked again: the account can be signed out while a track loads.
+        if resume && !sleep_now && self.may_play() {
             let _ = self.player.play();
         }
         // Items played from cards/radio can arrive without a duration; the player response knows
@@ -4452,7 +4462,7 @@ impl AppState {
         } else if self.auto_paused.swap(false, Ordering::Relaxed)
             && self.player.is_paused()
             && !crate::devicesync::remote_in_charge()
-            && self.license.entitled()
+            && self.may_play()
         {
             let _ = self.player.play();
         }

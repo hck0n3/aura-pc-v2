@@ -1974,9 +1974,19 @@
 		"so_far_minutes": "{n} de {total} minutos",
 		"explore": "Buscar música"
 	},
+	"signin": {
+		"title": "Entra con tu cuenta de Google",
+		"body": "Así Aura trae tus listas, tus artistas y tus me gusta, y te recomienda música a tu gusto.",
+		"phone_title": "Entrar con mi teléfono",
+		"phone_body": "Escanéalo con la cámara, o en Aura en tu teléfono abre Ajustes, Cuentas, Iniciar sesión en la TV.",
+		"continue_as": "Continuar como {name}",
+		"other": "Usar otra cuenta",
+		"window_hint": "Termina de entrar en la ventana que se abrió.",
+		"phone_without": "Tu teléfono no tiene una cuenta de Google iniciada. Entra con el botón de esta computadora."
+	},
 	"license": {
 		"activated": "Licencia de Aura activada en esta computadora.",
-		"sign_in_failed": "No se pudo comprobar la sesión de Google de tu teléfono. Inicia sesión desde el menú de cuenta.",
+		"sign_in_failed": "No se pudo comprobar la sesión de Google de tu teléfono. Prueba con un código nuevo o entra en esta computadora.",
 		"first_run_title": "Bienvenido a Aura",
 		"first_run_body": "Elige tu plan, o usa la licencia que ya tienes en tu teléfono o tu TV.",
 		"demo_expired_title": "Tu prueba terminó",
