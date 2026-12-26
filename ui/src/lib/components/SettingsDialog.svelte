@@ -974,9 +974,7 @@
 									desc:
 										license.status?.state === 'demo'
 											? t('settings.general.license_demo', { days: license.status.demoDaysLeft })
-											: license.status?.master
-												? t('settings.general.license_master')
-												: t('settings.general.license_active', { hint: license.status?.keyHint ?? '' }),
+											: t('settings.general.license_active', { hint: license.status?.keyHint ?? '' }),
 									control: licenseButton
 								})}
 							</div>
