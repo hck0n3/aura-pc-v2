@@ -1047,7 +1047,9 @@ pub async fn switch_account(
 #[tauri::command]
 pub async fn sign_out(state: St<'_>) -> Result<(), String> {
     let state = state.inner().clone();
-    state.sign_out().await;
+    if let Some(id) = state.sign_out().await {
+        crate::session::forget_google(&state.app, &id).await;
+    }
     Ok(())
 }
 

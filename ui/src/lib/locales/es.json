@@ -1988,6 +1988,7 @@
 		"explore": "Buscar música"
 	},
 	"signin": {
+		"signed_out": "Cerraste la sesión de Google. Tu música y tus ajustes siguen guardados en esta computadora.",
 		"title": "Entra con tu cuenta de Google",
 		"body": "Así Aura trae tus listas, tus artistas y tus me gusta, y te recomienda música a tu gusto.",
 		"phone_title": "Entrar con mi teléfono",
