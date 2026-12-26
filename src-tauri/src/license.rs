@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Listener, Manager};
 
 use crate::db::Db;
-use crate::state::AppState;
+use crate::state::{AppState, SignInOutcome};
 
 const KEY: &str = "license_key";
 const EMAIL: &str = "license_email";
@@ -370,7 +370,8 @@ impl License {
         // Only an email the server matched with the purchase is worth sending again.
         if v.email_ok {
             self.db.set_setting(EMAIL, &vault::seal(&email));
-        } else {
+        } else if !email.is_empty() || !same_key {
+            // The key alone, sent again, does not take away the email already here.
             self.db.delete_setting(EMAIL);
         }
         *self.offered.lock().unwrap() = None;
@@ -465,17 +466,30 @@ impl License {
             license = Some(status);
         }
         let mut signed_in = None;
+        // Signed in on the library open now, and not in one the app is about to start again in.
+        let mut here = false;
         let state = self.app.try_state::<Arc<AppState>>().map(|s| s.inner().clone());
         if let Some(state) = state.filter(|_| !guest) {
             state.hold_pairing(pairing_settings(&session.pairing));
             if !session.cookie.is_empty() {
                 let result = state.sign_in(session.cookie, None).await;
+                here = matches!(
+                    result,
+                    Ok(SignInOutcome::Complete | SignInOutcome::SelectionRequired)
+                );
                 if let Err(e) = &result {
                     tracing::warn!(error = %e, "license: the phone's session did not sign in");
                 }
                 signed_in = Some(result.is_ok());
             }
             state.settle_pairing(signed_in != Some(false));
+            // Turned away as nobody's computer: the account that came in the same QR may say it is one
+            // more of the same person's.
+            let full = matches!(license, Some(Status::DeviceMismatch | Status::DeviceShared));
+            if full && here {
+                license = Some(self.activate("", "").await);
+                let _ = self.app.emit("license-changed", self.snapshot());
+            }
             let _ = self.app.emit("device-sync-refresh", ());
         }
         let done = LinkEvent { from, license, signed_in, ..LinkEvent::step(code, "done") };
