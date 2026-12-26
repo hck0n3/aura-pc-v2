@@ -16,6 +16,7 @@
 	import * as api from '$lib/api';
 	import type { BrowseItem } from '$lib/api';
 	import { coverMissed } from '$lib/cover';
+	import { recapWithoutHidden } from '$lib/hidden.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import { openAddToPlaylist, openNewPlaylist, openPlayer, playback, ui } from '$lib/player.svelte';
 	import { genreLabel } from '$lib/songfacts.svelte';
@@ -39,15 +40,16 @@
 
 	const period = $derived(parsePeriod(page.params.period ?? '') ?? yearNow());
 	const tag = $derived(tagOf(currentLocale.id));
-	let recap = $state.raw<api.Recap | null>(null);
+	let counted = $state.raw<api.Recap | null>(null);
+	const recap = $derived(counted && recapWithoutHidden(counted));
 	let error = $state<string | null>(null);
 
 	async function load(p: Period) {
-		recap = null;
+		counted = null;
 		error = null;
 		try {
 			const r = await api.wrapped(...rangeOf(p), rangeBefore(p));
-			if (p === period) recap = r;
+			if (p === period) counted = r;
 		} catch (e) {
 			if (p === period) error = String(e);
 		}

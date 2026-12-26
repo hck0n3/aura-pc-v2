@@ -21,6 +21,7 @@
 	import * as api from '$lib/api';
 	import type { SongItem } from '$lib/api';
 	import { expectVideo, openAddToPlaylist, playback, toast } from '$lib/player.svelte';
+	import { seen as withoutHidden } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
 	import { liquid } from '$lib/liquid';
@@ -62,6 +63,7 @@
 
 	// Raw: every write reassigns, and the rows go to TrackRow and `onadd` as plain objects.
 	let items = $state.raw<SongItem[]>([]);
+	const shown = $derived(withoutHidden(items));
 	// Fetched and not shown yet, so Refresh deals out the rest of a radio window before it asks
 	// YouTube for another.
 	let pool: SongItem[] = [];
@@ -213,7 +215,7 @@
 	// A batch plays as a queue of its own, so you can listen down the shelf and pick as you go.
 	function play(i: number) {
 		expectVideo();
-		api.playPlaylist(items, i, undefined, t('library.suggestions')).catch((e) => toast.error(String(e)));
+		api.playPlaylist(shown, i, undefined, t('library.suggestions')).catch((e) => toast.error(String(e)));
 	}
 </script>
 
@@ -281,11 +283,11 @@
 {/snippet}
 
 {#snippet body(docked: boolean)}
-	{#if items.length}
+	{#if shown.length}
 		<!-- The old batch stays put, dimmed, until the new one is here to replace it. -->
 		<div class="transition-opacity {loading ? 'opacity-50' : ''}">
 			{#key batch}
-				{#each items as song, i (song.video_id)}
+				{#each shown as song, i (song.video_id)}
 					{@const added = picked.has(song.video_id)}
 					<div
 						in:fade|global={{ duration: ms(220), delay: ms(i * 35) }}
@@ -408,11 +410,11 @@
 		onclick={() => (open = true)}
 		transition:fade={{ duration: ms(150) }}
 	>
-		{#if items.length}
+		{#if shown.length}
 			<span class="flex -space-x-3">
 				<!-- |global so they also deal in when the batch lands and when a pick brings the next
 				     cover up, not only when the pill itself appears. -->
-				{#each items.slice(0, 3) as song, i (song.video_id)}
+				{#each shown.slice(0, 3) as song, i (song.video_id)}
 					<img
 						src={thumb(song.thumbnail, 96)}
 						alt=""

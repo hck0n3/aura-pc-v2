@@ -11,9 +11,10 @@
 	import { reveal } from '$lib/reveal.svelte';
 	import { asSong } from '$lib/browse';
 	import { playVideos } from '$lib/playvideos';
+	import { isHidden, seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 
-	let items = $state<BrowseItem[]>([]);
+	let read = $state<BrowseItem[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	// A browse grid is however many things YouTube sends; reveal it in chunks past a couple of
@@ -24,18 +25,20 @@
 	const params = $derived(page.url.searchParams.get('params') ?? undefined);
 	/** Set when an artist's shelf opened this list, which is then completed. */
 	const artist = $derived(page.url.searchParams.get('artist'));
+	/** The list of a hidden artist, opened from their own page, is whole. */
+	const items = $derived(isHidden('artist', artist ?? undefined) ? read : seen(read));
 	const title = $derived(page.url.searchParams.get('title') ?? 'More');
 
 	async function load(browseId: string, p?: string) {
 		const key = `list:${browseId}:${p ?? ''}`;
 		const hit = getCached<BrowseItem[]>(key);
 		if (hit) {
-			items = hit;
+			read = hit;
 			rv.reset();
 			loading = false;
 		} else {
 			loading = true;
-			items = [];
+			read = [];
 			rv.reset();
 		}
 		error = null;
@@ -44,7 +47,7 @@
 			const asked = api.getBrowseGrid(browseId, p);
 			const kept = hit ? null : await keptUntil(key, asked);
 			if (kept && browseId === id && p === params) {
-				items = kept.data;
+				read = kept.data;
 				loading = false;
 				shown = true;
 			}
@@ -52,14 +55,14 @@
 			if (browseId !== id || p !== params) return; // superseded by navigation
 			// A completed list stays up until the next completion has its say, not cut back meanwhile.
 			if (!shown || !artist) {
-				items = fresh;
+				read = fresh;
 				rv.reset();
 				putCached(key, fresh);
 			}
 			if (artist && !left) {
 				run?.stop();
 				run = api.completeList(artist, title, fresh, (all) => {
-					items = all;
+					read = all;
 					putCached(key, all);
 				});
 				// A failure leaves the list as YouTube Music has it.

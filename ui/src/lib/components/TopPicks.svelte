@@ -6,15 +6,16 @@
 	import SectionHeading from './SectionHeading.svelte';
 	import TopPickCard from './TopPickCard.svelte';
 	import TrackMenu from './TrackMenu.svelte';
-	import { forYou, pickId, playPick, playQuickPicks } from '$lib/foryou.svelte';
+	import { forYou, pickId, playPick, playQuickPicks, quickPicks, topPicks } from '$lib/foryou.svelte';
 	import { openAddToPlaylist, playSong } from '$lib/player.svelte';
 	import type { Pick } from '$lib/toppicks';
 	import { t } from '$lib/i18n.svelte';
 
+	const quick = $derived(quickPicks());
 	/** The station needs songs to play; every other card fetches its own. */
-	const picks = $derived(forYou.picks.filter((p) => p.type !== 'station' || forYou.quick.length));
+	const picks = $derived(topPicks().filter((p) => p.type !== 'station' || quick.length));
 	const stationCovers = $derived(
-		[...new Set(forYou.quick.flatMap((s) => (s.thumbnail ? [s.thumbnail] : [])))].slice(0, 3)
+		[...new Set(quick.flatMap((s) => (s.thumbnail ? [s.thumbnail] : [])))].slice(0, 3)
 	);
 
 	function words(p: Pick): { eyebrow?: string; title: string; subtitle?: string } {
@@ -69,10 +70,10 @@
 		row?.scrollBy({ left: dir * Math.round(row.clientWidth * 0.85), behavior: 'smooth' });
 </script>
 
-{#if picks.length || forYou.quick.length}
+{#if picks.length || quick.length}
 	<section>
 		<SectionHeading title={t('home.top_picks')}>
-			{#if forYou.quick.length}
+			{#if quick.length}
 				<button
 					onclick={playQuickPicks}
 					class="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
@@ -121,7 +122,7 @@
 					/>
 				</div>
 			{/each}
-			{#each forYou.quick as song (song.video_id)}
+			{#each quick as song (song.video_id)}
 				<div class="group relative w-[12.75rem] shrink-0 [contain-intrinsic-size:auto_17rem] [content-visibility:auto]" data-ctx>
 					<TopPickCard
 						{song}

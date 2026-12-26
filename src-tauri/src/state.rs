@@ -39,7 +39,7 @@ use crate::request::targets;
 use crate::smart_queue::SmartQueue;
 use crate::watchtime::{Target, Watch};
 use endless::{Leaving, Need, SongRadio};
-use repeats::{once_each, Present, Same};
+use repeats::{once_each, without_hidden, Present, Same};
 
 /// Synthetic browseId for the On Repeat playlist. Not a YouTube id: `get_playlist` intercepts it
 /// and builds the page from local play counts, so it must never collide with a real browseId
@@ -1673,6 +1673,7 @@ impl AppState {
         if items.is_empty() {
             return;
         }
+        start = without_hidden(&mut items, start, &crate::taste::hidden_from_home(&self.db));
         let at = once_each(&mut items, start, Same::in_queue_of(source_id.as_deref()));
         start = start.map(|_| at);
         if crate::devicesync::remote_in_charge() {
@@ -2209,6 +2210,8 @@ impl AppState {
                 break; // an empty page is the end, token or not
             }
             let mut items = page.items;
+            let hidden = crate::taste::hidden_from_home(&self.db);
+            items.retain(|song| !hidden.leaves_out(song));
             // The rest of an added playlist belongs to the same block: same markers, same heading,
             // and its order left alone (shuffle is about the playlist that's playing).
             if let Fill::Queued(from) = &fill {
@@ -5422,7 +5425,7 @@ impl AppState {
     /// Shared body of "Play next" / "Add to queue".
     async fn enqueue(
         self: &std::sync::Arc<Self>,
-        items: Vec<SongItem>,
+        mut items: Vec<SongItem>,
         next: bool,
         from: Option<String>,
         continuation: Option<String>,
@@ -5430,6 +5433,7 @@ impl AppState {
         if items.is_empty() {
             return;
         }
+        without_hidden(&mut items, None, &crate::taste::hidden_from_home(&self.db));
         self.insert_queued(items, next, from.clone()).await;
         if let Some(token) = continuation {
             // After `insert_queued`: an add to an empty queue starts playback, which bumps the
@@ -5599,18 +5603,15 @@ impl AppState {
     /// `lookahead_loaded`, the mpv gapless entry) is written correctly. Write a
     /// bulk version only if a real queue makes this visibly slow.
     pub async fn purge_blocked(self: &std::sync::Arc<Self>, bl: &BlockList) -> usize {
-        if bl.is_empty() {
-            return 0;
-        }
         let (upcoming, playing_blocked) = {
             let q = self.queue.lock().await;
             let upcoming: Vec<usize> = q.items[q.current.min(q.items.len())..]
                 .iter()
                 .enumerate()
-                .filter(|(off, item)| *off > 0 && bl.blocks_song(item))
+                .filter(|(off, item)| *off > 0 && bl.leaves_out(item))
                 .map(|(off, _)| q.current + off)
                 .collect();
-            (upcoming, q.items.get(q.current).is_some_and(|i| bl.blocks_song(i)))
+            (upcoming, q.items.get(q.current).is_some_and(|i| bl.leaves_out(i)))
         };
         // Descending: every removal shifts everything after it.
         for i in upcoming.iter().rev() {
@@ -5625,7 +5626,7 @@ impl AppState {
             // honest end of a queue that now holds nobody the user still wants to hear.
             let stuck = {
                 let q = self.queue.lock().await;
-                q.items.get(q.current).is_some_and(|i| bl.blocks_song(i))
+                q.items.get(q.current).is_some_and(|i| bl.leaves_out(i))
             };
             if stuck {
                 let _ = self.player.pause();

@@ -16,17 +16,30 @@
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import * as api from '$lib/api';
 	import type { LearnedArtist, TasteCorrection } from '$lib/api';
+	import { hiddenArtist } from '$lib/hidden.svelte';
 	import { toast } from '$lib/player.svelte';
 	import { t } from '$lib/i18n.svelte';
 
-	let taste = $state.raw<api.MyTaste | null>(null);
+	let read = $state.raw<api.MyTaste | null>(null);
+	const allowed = (a: { id?: string | null; name: string }) => !hiddenArtist(a.id, a.name);
+	const taste = $derived(
+		read && {
+			...read,
+			artists: read.artists.filter(allowed),
+			summary: read.summary && {
+				...read.summary,
+				artists: read.summary.artists.filter(allowed),
+				newArtist: read.summary.newArtist && allowed(read.summary.newArtist) ? read.summary.newArtist : null
+			}
+		}
+	);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 
 	async function load() {
 		error = null;
 		try {
-			taste = await api.myTaste();
+			read = await api.myTaste();
 		} catch (e) {
 			error = String(e);
 		}
@@ -38,7 +51,7 @@
 		busy = true;
 		try {
 			const now = await api.correctTaste(artist, correction);
-			if (now) taste = now;
+			if (now) read = now;
 			else toast(t('discover.taste.pins_full', { count: taste?.maxPins ?? 0 }));
 		} catch (e) {
 			toast.error(String(e));

@@ -4,7 +4,8 @@
 import * as api from './api';
 import type { SmartGroup, SmartShelf } from './api';
 import { asSong } from './browse';
-import { forYou } from './foryou.svelte';
+import { quickPicks } from './foryou.svelte';
+import { hiddenArtist, seen } from './hidden.svelte';
 import { currentLocale, t, type TranslationKey } from './i18n.svelte';
 import { openPlayer, playback, toast } from './player.svelte';
 import { blockOf, countryOf, isSmartKey, SMART_BLOCKS, type SmartKey } from './smarthome';
@@ -38,14 +39,21 @@ export function loadSmartHome(hidden: { has(key: string): boolean }): () => void
 	return () => (gone = true);
 }
 
+/** The shelves without what is hidden, nor one about an artist who is. */
+const allowed = (shelves: SmartShelf[] = []): SmartShelf[] =>
+	shelves
+		.filter((s) => !hiddenArtist(null, s.name))
+		.map((s) => ({ ...s, items: seen(s.items) }))
+		.filter((s) => s.items.length);
+
 export const shelvesOf = (key: string): SmartShelf[] =>
 	isSmartKey(key)
-		? (smartHome.groups[SMART_BLOCKS[key]] ?? []).filter((s) => blockOf(s) === key)
+		? allowed(smartHome.groups[SMART_BLOCKS[key]]).filter((s) => blockOf(s) === key)
 		: [];
 
 /** Ours of the forgotten songs, for a feed that brings none. */
 export const ownForgotten = (): SmartShelf | undefined =>
-	smartHome.groups.local?.find((s) => s.id === 'forgotten');
+	allowed(smartHome.groups.local).find((s) => s.id === 'forgotten');
 
 export const smartTitle = (key: SmartKey): string =>
 	t(`home.smart.${key.slice(1)}` as TranslationKey);
@@ -113,11 +121,11 @@ export async function playTasteMix(): Promise<void> {
 	}
 }
 
-let seen = '';
+let lastShown = '';
 /** The quick picks on screen count as shown once a visit. */
 export function noteShown(): void {
-	const ids = forYou.quick.slice(0, 8).map((s) => s.video_id);
-	if (!ids.length || ids.join() === seen) return;
-	seen = ids.join();
+	const ids = quickPicks().slice(0, 8).map((s) => s.video_id);
+	if (!ids.length || ids.join() === lastShown) return;
+	lastShown = ids.join();
 	api.homeShown(ids).catch(() => {});
 }

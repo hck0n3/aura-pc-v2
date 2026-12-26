@@ -7,7 +7,7 @@
 	import { ChampionIcon, Download04Icon, FavouriteIcon, ShuffleIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import RequestTile from '$lib/components/RequestTile.svelte';
-	import { forYou, playToday } from '$lib/foryou.svelte';
+	import { forYou, playToday, quickPicks, todayHero } from '$lib/foryou.svelte';
 	import PlayBadge from '$lib/components/PlayBadge.svelte';
 	import { playTasteMix, smartHome } from '$lib/smarthome.svelte';
 	import { auth, library, personal } from '$lib/player.svelte';
@@ -26,12 +26,14 @@
 					: 'home.good_evening';
 	const firstName = $derived(auth.account?.name?.split(' ')[0]);
 
-	const first = $derived(forYou.quick[0]);
-	const queued = $derived(forYou.quick.length > 0 || !!forYou.hero);
-	const lead = $derived(forYou.hero?.artist.name ?? first?.artists);
+	const quick = $derived(quickPicks());
+	const hero = $derived(todayHero());
+	const first = $derived(quick[0]);
+	const queued = $derived(quick.length > 0 || !!hero);
+	const lead = $derived(hero?.artist.name ?? first?.artists);
 	const faces = $derived(
-		forYou.hero?.faces ??
-			[...new Set(forYou.quick.flatMap((s) => (s.thumbnail ? [s.thumbnail] : [])))].slice(0, 3)
+		hero?.faces ??
+			[...new Set(quick.flatMap((s) => (s.thumbnail ? [s.thumbnail] : [])))].slice(0, 3)
 	);
 
 	// Google's CDN doesn't serve every rewritten size, so a miss steps down to the URL as it came and
@@ -39,8 +41,8 @@
 	const sources = $derived(
 		!personal.home.backdrop
 			? []
-			: forYou.hero
-				? [wideThumb(forYou.hero.photo, 1920), forYou.hero.photo]
+			: hero
+				? [wideThumb(hero.photo, 1920), hero.photo]
 				: forYou.heroReady && first?.thumbnail
 					? [thumb(first.thumbnail, 1200)!, first.thumbnail]
 					: []

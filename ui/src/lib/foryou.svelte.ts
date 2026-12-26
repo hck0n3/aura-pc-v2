@@ -22,6 +22,7 @@ import {
 	type Mood,
 	type Pick
 } from './toppicks';
+import { hiddenArtist, seen } from './hidden.svelte';
 import { t } from './i18n.svelte';
 
 export interface Hero {
@@ -43,6 +44,17 @@ export const forYou = $state({
 	/** The card whose songs are being fetched. */
 	starting: null as string | null
 });
+
+/** The three of them without what is hidden since they were drawn. */
+export const quickPicks = (): SongItem[] => seen(forYou.quick);
+export const todayHero = (): Hero | null => {
+	const { hero } = forYou;
+	return hero && !hiddenArtist(hero.artist.id, hero.artist.name) ? hero : null;
+};
+const allowed = (p: Pick): boolean =>
+	!('artist' in p && p.artist && hiddenArtist(p.artist.id, p.artist.name)) &&
+	!('item' in p && p.item && !seen([p.item]).length);
+export const topPicks = (): Pick[] => forYou.picks.filter(allowed);
 
 const HERO_KEY = 'home_hero';
 const PICKS_KEY = 'home_top_picks';
@@ -86,7 +98,7 @@ let mixes: ReturnType<typeof findMixes> = {};
 
 async function loadHero(): Promise<void> {
 	const kept = recall<Hero>(HERO_KEY);
-	if (kept) {
+	if (kept && !hiddenArtist(kept.artist.id, kept.artist.name)) {
 		forYou.hero = kept;
 		return;
 	}
@@ -107,7 +119,7 @@ async function loadHero(): Promise<void> {
 /** Whether today's row is complete enough to keep. */
 async function loadPicks(): Promise<boolean> {
 	const kept = recall<Pick[]>(PICKS_KEY);
-	if (kept?.length) {
+	if (kept?.length && kept.every(allowed)) {
 		forYou.picks = kept;
 		return true;
 	}
@@ -160,12 +172,13 @@ export function loadForYou(): () => void {
 // --- playing --------------------------------------------------------------------------------------
 
 export function playToday(): void {
-	const lead = forYou.hero ? forYou.taste.find((a) => a.id === forYou.hero!.artist.id) : null;
-	const queue = dayQueue(lead ?? null, forYou.quick);
+	const hero = todayHero();
+	const lead = hero ? forYou.taste.find((a) => a.id === hero.artist.id) : null;
+	const queue = dayQueue(lead ?? null, quickPicks());
 	if (queue.length) start(queue, t('home.today_title'));
 }
 
-export const playQuickPicks = () => start(forYou.quick, t('home.kinds.quick_picks'));
+export const playQuickPicks = () => start(quickPicks(), t('home.kinds.quick_picks'));
 
 function start(songs: SongItem[], title: string): void {
 	openPlayer();

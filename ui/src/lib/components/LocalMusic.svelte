@@ -38,6 +38,7 @@
 	import TrackRow from './TrackRow.svelte';
 	import { artistPage, songCard } from '$lib/browse';
 	import { downloads } from '$lib/downloads.svelte';
+	import { seen } from '$lib/hidden.svelte';
 	import { indexCards, indexSongs, match } from '$lib/localsearch';
 	import { leadArtist, mergeShelves, type Merged, type ShelfKind } from '$lib/localshelves';
 	import { t, type TranslationKey } from '$lib/i18n.svelte';
@@ -94,7 +95,17 @@
 		return () => clearTimeout(wait);
 	});
 
-	const all = $derived(mergeShelves(down, local));
+	const all = $derived.by<Merged>(() => {
+		const { albums, eps, singles, playlists, artists, songs } = mergeShelves(down, local);
+		return {
+			albums: seen(albums),
+			eps: seen(eps),
+			singles: seen(singles),
+			playlists: seen(playlists),
+			artists: seen(artists),
+			songs: seen(songs)
+		};
+	});
 
 	// --- the filter, as in `MusicCollection`: each keystroke scans plain strings made once ---------
 	let query = $state('');

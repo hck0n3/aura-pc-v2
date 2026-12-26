@@ -40,7 +40,7 @@
 	import { keptUntil } from '$lib/pagekeep';
 	import { take } from '$lib/ahead';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
-	import { askHideArtist, isHidden, unhide } from '$lib/hidden.svelte';
+	import { askHideArtist, hiddenArtist, isHidden, seen, unhide } from '$lib/hidden.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
 	let artist = $state<ArtistPage | null>(null);
@@ -52,7 +52,11 @@
 	let appearsOn = $state<BrowseItem[]>([]);
 	/** Their own list of songs, of which YouTube Music's page shows the first five. */
 	let popular = $state<SongItem[] | null>(null);
-	let liked = $state<SongItem[]>([]);
+	/** Their own page is whole, hidden or not; anyone else hidden isn't on it. */
+	const allowed = <T extends SongItem | BrowseItem>(items: T[]): T[] =>
+		hiddenArtist(id, artist?.name) ? items : seen(items);
+	let likedAll = $state<SongItem[]>([]);
+	const liked = $derived(allowed(likedAll));
 	// What the other stores list and YouTube Music doesn't show, once found.
 	let found = $state<Discography | null>(null);
 	let foundAll = $state(false);
@@ -66,7 +70,7 @@
 		// An order kept from before the whole list was read has only the first of them.
 		const ordered = found?.topSongs ?? [];
 		const all = popular ?? artist?.topSongs ?? [];
-		return ordered.length >= all.length ? ordered : all;
+		return allowed(ordered.length >= all.length ? ordered : all);
 	});
 	// After the records and the videos. Until the shelves are in their final order, nowhere.
 	const library = $derived(found?.library ?? (foundAll ? sections.length : -1));
@@ -108,7 +112,7 @@
 		const shown = getCached<Awaited<ReturnType<typeof api.getArtistAppearsOn>>>(`appears:${cid}`);
 		appearsOn = shown?.appearsOn ?? [];
 		popular = shown?.songs ?? null;
-		liked = [];
+		likedAll = [];
 		found = getCached<Discography>(`discography:${cid}`);
 		foundAll = false;
 		let old = !!hit;
@@ -156,7 +160,7 @@
 	async function loadLiked(cid: string, a: ArtistPage) {
 		if (!a.name) return;
 		const songs = await api.artistLikedSongs(cid, a.name).catch(() => []);
-		if (cid === id) liked = songs;
+		if (cid === id) likedAll = songs;
 	}
 
 	// Add what YouTube Music leaves out of the discography, as it is found. Last, because it asks
@@ -296,12 +300,13 @@
 	const shelves = $derived.by<ShelfRow[]>(() => {
 		const own: ShelfRow[] = sections.map((s) => ({
 			...s,
+			items: allowed(s.items),
 			onMore: s.moreBrowseId ? () => showMore(s) : undefined
 		}));
 		if (!guests.length) return own;
 		return own.toSpliced(tail, 0, {
 			title: t('artist.appears_on'),
-			items: guests,
+			items: allowed(guests),
 			onMore: foundAll && found?.moreGuests ? moreGuests : undefined
 		});
 	});
@@ -413,7 +418,7 @@
 			/>
 		{/if}
 
-		{#if found?.latest}
+		{#if found?.latest && allowed([found.latest]).length}
 			<section>
 				<SectionHeading title={t('artist.latest_release')} />
 				<ArtistPinned item={found.latest} above={found.latest.subtitle} />

@@ -21,6 +21,7 @@
 	import { thumb } from '$lib/thumb';
 	import { auth, openAddToPlaylist, openPlayer, playback } from '$lib/player.svelte';
 	import { isGuest } from '$lib/guest';
+	import { seen } from '$lib/hidden.svelte';
 	import * as Tabs from '$lib/components/ui/tabs';
 	import { byDay } from '$lib/days';
 	import { currentLocale, t } from '$lib/i18n.svelte';
@@ -31,7 +32,8 @@
 
 	// `$state.raw` for the same reason the playlist page uses it: a deep proxy puts every read of
 	// every row through a trap, and a year of listening is a lot of rows.
-	let groups = $state.raw<HistoryGroup[]>([]);
+	let read = $state.raw<HistoryGroup[]>([]);
+	const groups = $derived(read.map((g) => ({ ...g, items: seen(g.items) })));
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let query = $state('');
@@ -87,7 +89,7 @@
 		const cached = from === 'youtube' ? getCached<HistoryGroup[]>(key) : undefined;
 		error = null;
 		if (cached) {
-			groups = cached;
+			read = cached;
 			loading = false;
 			return;
 		}
@@ -98,7 +100,7 @@
 					? await api.getHistory()
 					: byDay(await api.listenLog(), currentLocale.id);
 			if (from === 'youtube') putCached(key, found);
-			if (from === source) groups = found;
+			if (from === source) read = found;
 		} catch (e) {
 			if (from === source) error = String(e);
 		} finally {
@@ -109,7 +111,7 @@
 	function show(from: Source) {
 		if (from === source) return;
 		source = from;
-		groups = [];
+		read = [];
 		load();
 	}
 
