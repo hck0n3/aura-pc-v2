@@ -7,6 +7,8 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { ArrowTurnBackwardIcon, InfinityIcon } from '@hugeicons/core-free-icons';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import QueueSteering from '$lib/components/QueueSteering.svelte';
+	import SuggestionMark from '$lib/components/discover/SuggestionMark.svelte';
 	import NowPlayingPill from '$lib/components/NowPlayingPill.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
@@ -22,7 +24,8 @@
 	import { blockWindows, fullWindow, type RowWindow } from '$lib/rows';
 	import { rowScroller } from '$lib/rows.svelte';
 	import { dragScroll, QUEUE_ROW_MIME } from '$lib/dnd';
-	import { playback, prefs, setAutoplay, openAddToPlaylist } from '$lib/player.svelte';
+	import { expectVideo, playback, prefs, setAutoplay, openAddToPlaylist } from '$lib/player.svelte';
+	import { reasonText } from '$lib/hidden.svelte';
 	import { appearance } from '$lib/theme.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
@@ -60,8 +63,28 @@
 		dropAt = null;
 	}
 
+	// Why Aura chose each of its songs. Asked again when the list changes: that is when it chose.
+	let reasons = $state.raw<Record<string, api.QueueReason>>({});
+	$effect(() => {
+		if (!playback.queue.items.some((i) => i.autoplay)) return;
+		api.queueReasons()
+			.then((r) => (reasons = r))
+			.catch(() => {});
+	});
+
 	// One list in play order, autoplay's continuation under its own divider (`queue.ts`).
 	const view = $derived(queueView(playback.queue));
+	/** A song the smart mix brought in is not brought for that list again. */
+	function remove(item: api.SongItem, index: number) {
+		const list = playback.queue.sourceId;
+		if (item.suggested != null && list)
+			api.suggestionRejected(list, item.video_id).catch(() => {});
+		return api.removeFromQueue(index);
+	}
+	/** The smart mix still has suggestions coming up. */
+	const suggestions = $derived(
+		playback.queue.items.some((s, i) => s.suggested != null && i > playback.queue.currentIndex)
+	);
 	// The tail of the queue, for the one drop position no row can mark from its own top edge.
 	const lastIndex = $derived((view.autoplay.at(-1) ?? view.rows.at(-1))?.i ?? -1);
 
@@ -75,7 +98,23 @@
 	// 40px on the first shifts which slice is picked, never where a row lands, and the overscan
 	// absorbs it.
 	const counts = $derived([view.rows.length, view.autoplay.length]);
-	const windowed = $derived(playback.queue.items.length > WINDOW_ABOVE);
+	// A shorter list opens windowed too, and gets the rest of its rows once the browser is idle:
+	// the player view mounts this as it opens, and a hundred rows nobody sees yet were a quarter of
+	// that click's script.
+	let whole = $state(untrack(() => playback.queue.items.length) <= 30);
+	$effect(() => {
+		if (whole) return;
+		let idle = 0;
+		const timer = setTimeout(() => {
+			if ('requestIdleCallback' in window) idle = requestIdleCallback(() => (whole = true));
+			else whole = true; // WebKit
+		}, 700);
+		return () => {
+			clearTimeout(timer);
+			if (idle) cancelIdleCallback(idle);
+		};
+	});
+	const windowed = $derived(!whole || playback.queue.items.length > WINDOW_ABOVE);
 	const wins = $derived(
 		windowed
 			? blockWindows(sc.scrollTop, sc.viewportPx, counts, sc.rowPx)
@@ -237,6 +276,7 @@
 
 	function play(i: number) {
 		clicked = i;
+		expectVideo();
 		api.playIndex(i);
 	}
 </script>
@@ -286,12 +326,17 @@
 					onplay={() => play(i)}
 					onAdd={() => openAddToPlaylist(item)}
 					onRemove={i !== playback.queue.currentIndex
-						? () => api.removeFromQueue(i)
+						? () => remove(item, i)
 						: undefined}
-					removeLabel={t('player.remove_from_queue')}
+					removeLabel={item.suggested != null
+						? t('discover.mix.remove_one')
+						: t('player.remove_from_queue')}
 					playlistId={playback.queue.sourceId}
 					queueIndex={i}
+					trailing={item.suggested != null ? mark : undefined}
+					note={item.autoplay ? reasonText(reasons[item.video_id]) : undefined}
 				/>
+				{#snippet mark()}<SuggestionMark song={item} />{/snippet}
 			</div>
 		{/each}
 	</div>
@@ -313,7 +358,7 @@
 		<div class="min-w-0 flex-1">
 			{#if playback.queue.sourceName}
 				<p class="text-xs text-muted-foreground">{t('player.playing_from')}</p>
-				<p class="truncate text-sm font-semibold" title={playback.queue.sourceName}>
+				<p class="text-sm font-semibold [overflow-wrap:anywhere]">
 					{playback.queue.sourceName}
 				</p>
 			{/if}
@@ -330,7 +375,7 @@
 			<Switch size="sm" checked={playback.queue.autoplay ?? prefs.autoplay} onCheckedChange={setAutoplay} />
 		</label>
 	</div>
-	{#if playback.queue.prevTrack || view.queued}
+	{#if playback.queue.prevTrack || view.queued || suggestions}
 		<div class="flex shrink-0 items-center gap-2 px-2 pb-1">
 			<!-- Clicking a song throws the queue away, so the tracks that were actually just played
 			     are in the queue we kept. One line for the whole of it: they are not rows of this
@@ -339,14 +384,27 @@
 				<Button
 					variant="ghost"
 					size="xs"
-					class="h-7 min-w-0 shrink cursor-pointer gap-1.5 rounded-md px-2 text-muted-foreground hover:text-foreground"
+					class="h-auto min-h-7 min-w-0 shrink cursor-pointer gap-1.5 rounded-md px-2 py-1 text-left whitespace-normal text-muted-foreground hover:text-foreground"
 					onkeydown={(event) => {
 						if (event.key === ' ') event.stopPropagation();
 					}}
 					onclick={() => api.backToPrevious()}
 				>
 					<HugeiconsIcon icon={ArrowTurnBackwardIcon} class="size-3.5 shrink-0" />
-					<span class="truncate">{t('player.back_to', { title: playback.queue.prevTrack })}</span>
+					<span class="min-w-0 [overflow-wrap:anywhere]">{t('player.back_to', { title: playback.queue.prevTrack })}</span>
+				</Button>
+			{/if}
+			{#if suggestions}
+				<Button
+					variant="ghost"
+					size="xs"
+					class="ml-auto h-7 min-w-0 shrink cursor-pointer rounded-md px-2 text-muted-foreground hover:text-foreground"
+					onkeydown={(event) => {
+						if (event.key === ' ') event.stopPropagation();
+					}}
+					onclick={() => api.removeSuggestions()}
+				>
+					<span class="truncate">{t('discover.mix.remove_all')}</span>
 				</Button>
 			{/if}
 			{#if view.queued}
@@ -354,7 +412,7 @@
 				<Button
 					variant="ghost"
 					size="xs"
-					class="ml-auto h-7 shrink-0 cursor-pointer rounded-md px-2 text-muted-foreground hover:text-foreground"
+					class="{suggestions ? '' : 'ml-auto'} h-7 shrink-0 cursor-pointer rounded-md px-2 text-muted-foreground hover:text-foreground"
 					onkeydown={(event) => {
 						if (event.key === ' ') event.stopPropagation();
 					}}
@@ -393,6 +451,11 @@
 					<HugeiconsIcon icon={InfinityIcon} class="h-3.5 w-3.5" />
 					<span class="text-xs font-medium">{t('player.autoplay')}</span>
 				</div>
+			{/if}
+			{#if playback.queue.autoplay ?? prefs.autoplay}
+				<QueueSteering />
+			{/if}
+			{#if view.autoplay.length}
 				{@render rows(view.autoplay, wins[1])}
 			{/if}
 		{:else}

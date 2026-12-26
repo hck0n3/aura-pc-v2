@@ -47,7 +47,8 @@ if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   # The 64-bit time_t rename (trixie on) left bookworm with the old name.
-  ALSA=libasound2t64; apt-cache show "$ALSA" >/dev/null 2>&1 || ALSA=libasound2
+  # policy and not show: Ubuntu 22.04 knows the new name without having it.
+  ALSA=libasound2t64; apt-cache policy "$ALSA" | grep 'Candidate: [0-9]' >/dev/null || ALSA=libasound2
   apt-get install -y -qq --no-install-recommends \
     xvfb xauth dbus dbus-x11 python3 weston \
     libegl-mesa0 libgl1-mesa-dri libglx-mesa0 libgles2 libgl1 libegl1 \
@@ -63,6 +64,8 @@ elif command -v pacman >/dev/null; then
     mesa libglvnd harfbuzz harfbuzz-icu krb5 pango alsa-lib fribidi libusb \
     expat fontconfig ttf-dejavu ca-certificates gvfs gnutls libxkbcommon
 elif command -v dnf >/dev/null; then
+  # RHEL and its rebuilds keep weston in EPEL. Fedora has no such package, and needs none.
+  dnf install -y -q epel-release >/dev/null 2>&1 || true
   dnf install -y -q \
     xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon dbus-x11 python3 weston \
     mesa-libEGL mesa-libGL mesa-libGLES libglvnd harfbuzz krb5-libs pango alsa-lib \
@@ -70,8 +73,9 @@ elif command -v dnf >/dev/null; then
 elif command -v zypper >/dev/null; then
   # openSUSE spells half of these differently: xvfb-run is its own package, dbus-run-session comes
   # from dbus-1-daemon, and there is no dbus-1-x11 at all.
+  DBUS=dbus-1-daemon; zypper -q --non-interactive se -x "$DBUS" >/dev/null 2>&1 || DBUS=dbus-1 # Leap
   zypper -q --non-interactive in -y \
-    xvfb-run xauth dbus-1-daemon python3 \
+    xvfb-run xauth "$DBUS" python3 \
     Mesa-libEGL1 Mesa-libGL1 Mesa-libGLESv2-2 libglvnd harfbuzz-tools libharfbuzz0 krb5 \
     libpango-1_0-0 alsa-lib libfribidi0 libusb-1_0-0 libcom_err2 libgpg-error0 libexpat1 \
     fontconfig dejavu-fonts ca-certificates gvfs libgnutls30 libxkbcommon0
@@ -105,9 +109,33 @@ APPDIR_LD="$(set +u
   . "$APPDIR/apprun-hooks/linuxdeploy-plugin-gtk.sh" >/dev/null 2>&1
   echo "$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")"
 
+# On a distro older than the build host the app runs on the glibc in the bundle, through its loader
+# (scripts/bundle-compat-libs.sh), so everything below has to be probed the same way.
+COMPAT="$(set +u
+  export APPDIR="$APPDIR"
+  . "$APPDIR/apprun-hooks/linuxdeploy-plugin-gtk.sh" >/dev/null 2>&1
+  echo "${AURA_COMPAT_LIBS:-}")"
+LOADER="$APPDIR/usr/lib/compat/ld-linux-x86-64.so.2"
+[ -z "$COMPAT" ] || APPDIR_LD="$COMPAT"
+app_ldd() { # app_ldd <file>: ldd -r as the app would load it
+  if [ -n "$COMPAT" ]; then
+    LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=yes "$LOADER" --library-path "$COMPAT" "$1"
+  else
+    LD_LIBRARY_PATH="$APPDIR_LD" ldd -r "$1"
+  fi
+}
+app_python() { # app_python <script>: python with the libraries the app would get
+  if [ -n "$COMPAT" ]; then
+    "$LOADER" --library-path "$COMPAT" "$(readlink -f "$(command -v python3)")" "$1"
+  else
+    LD_LIBRARY_PATH="$APPDIR_LD" python3 "$1"
+  fi
+}
+
 step "ldd -r: every load-time symbol resolves"
 echo "   library path: $APPDIR_LD"
-LD_LIBRARY_PATH="$APPDIR_LD" ldd -r "$BIN" 2>&1 \
+echo "   glibc: $([ -n "$COMPAT" ] && echo "the bundled one" || echo "the host's")"
+app_ldd "$BIN" 2>&1 \
   | grep -E 'not found|undefined symbol' | sort -u > /tmp/ldd.txt
 if [ -s /tmp/ldd.txt ]; then sed 's/^/   /' /tmp/ldd.txt; bad "unresolved symbols in $BIN"
 else echo "   clean"; fi
@@ -126,7 +154,7 @@ for d in /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib; do
   for f in "$d"/libEGL_*.so.[0-9] "$d"/libGLX_*.so.[0-9] "$d"/libgbm.so.[0-9] "$d"/dri/*.so; do
     [ -f "$f" ] || continue
     [ -e "$APPDIR/usr/lib/$(basename "$f")" ] && continue
-    with=$(LD_LIBRARY_PATH="$APPDIR_LD" ldd -r "$f" 2>&1 | grep -E 'undefined symbol|not found' | sort -u)
+    with=$(app_ldd "$f" 2>&1 | grep -E 'undefined symbol|not found' | sort -u)
     [ -n "$with" ] || continue
     without=$(ldd -r "$f" 2>&1 | grep -E 'undefined symbol|not found' | sort -u)
     [ "$with" = "$without" ] && continue   # already broken on its own; not something we caused
@@ -160,10 +188,10 @@ n = g.gnutls_x509_trust_list_add_system_trust(tl, 0, 0)
 print(f"   system trust anchors: {n}")
 sys.exit(0 if n > 0 else 1)
 PROBE
-LD_LIBRARY_PATH="$APPDIR_LD" python3 /tmp/trustprobe.py \
+app_python /tmp/trustprobe.py \
   || bad "the webview's TLS stack finds no trust anchors on this host — every https:// load fails as \"Unacceptable TLS certificate\""
 
-step "the bundled GStreamer can decode a music video"
+step "the bundled GStreamer can decode a music video and record the microphone"
 # Sources the AppRun hook rather than setting GST_PLUGIN_SYSTEM_PATH_1_0 by hand, because half of
 # what broke in v0.5.0 was that nothing set it at all. Loads our libgstreamer by absolute path and
 # leaves LD_LIBRARY_PATH alone: the bundled libs carry RUNPATH $ORIGIN, so they resolve on their
@@ -176,7 +204,10 @@ gst.gst_element_factory_find.restype = ctypes.c_void_p
 # A muted, video-only VP9/WebM stream, plus the audio sink WebKit builds whether or not the
 # stream has any audio in it.
 need = ["typefind", "matroskademux", "vp9dec", "videoconvert", "videoscale", "audioconvert",
-        "audioresample", "queue2", "appsink", "decodebin", "autoaudiosink"]
+        "audioresample", "queue2", "appsink", "decodebin", "autoaudiosink",
+        # Dictation and song recognition: the microphone, by either sound server, and the element
+        # Web Audio reads it through. Without the last one it records silence, with no error.
+        "pulsesrc", "alsasrc", "decodebin3", "deinterleave"]
 missing = [e for e in need if not gst.gst_element_factory_find(e.encode())]
 print("   elements missing: " + (", ".join(missing) if missing else "none"))
 sys.exit(1 if missing else 0)
@@ -189,8 +220,8 @@ PROBE
   mkdir -p "$HOME"
   . "$APPDIR/apprun-hooks/linuxdeploy-plugin-gtk.sh" >/dev/null 2>&1
   echo "   GST_PLUGIN_SYSTEM_PATH_1_0=${GST_PLUGIN_SYSTEM_PATH_1_0:-<unset>}"
-  python3 /tmp/gstprobe.py
-) || bad "the bundled GStreamer cannot build a video pipeline, so the webview aborts on a music video"
+  if [ -n "$COMPAT" ]; then app_python /tmp/gstprobe.py; else python3 /tmp/gstprobe.py; fi
+) || bad "the bundled GStreamer is missing elements: the webview aborts on a music video, or the microphone records silence"
 
 WEBVIEW_OK='webview bridge OK|webview Mozilla/5\.0'
 step "launching the app under Xvfb"
@@ -211,7 +242,7 @@ kill "$RUNPID" 2>/dev/null
 wait "$RUNPID" 2>/dev/null
 # The app is killed rather than exiting, so its status says nothing; the log is the verdict.
 grep -viE 'dbind|StatusNotifier|libEGL warning|DRI3' /tmp/run.log | head -40 | sed 's/^/   /'
-if grep -qE 'Could not create .*EGL display|undefined symbol|cannot open shared object file|Failed to load module|webview never became ready|symbol lookup error|core dumped' /tmp/run.log; then
+if grep -qE 'Could not create .*EGL display|undefined symbol|cannot open shared object file|Failed to load module|webview never became ready|symbol lookup error|version .* not found|core dumped' /tmp/run.log; then
   bad "startup log contains a loader or webview failure (see above)"
 fi
 # Either line means a WebKit web process came up and round-tripped JS, which is what separated a
@@ -254,7 +285,7 @@ else
     kill "$RUNPID" 2>/dev/null
     wait "$RUNPID" 2>/dev/null
     grep -viE 'dbind|StatusNotifier|libEGL warning|DRI3' /tmp/run-wl.log | head -40 | sed 's/^/   /'
-    if grep -qE 'Could not create .*EGL display|undefined symbol|cannot open shared object file|Failed to load module|webview never became ready|symbol lookup error|core dumped|cannot open display' /tmp/run-wl.log; then
+    if grep -qE 'Could not create .*EGL display|undefined symbol|cannot open shared object file|Failed to load module|webview never became ready|symbol lookup error|version .* not found|core dumped|cannot open display' /tmp/run-wl.log; then
       bad "the Wayland startup log contains a loader or webview failure (see above)"
     fi
     grep -qE "$WEBVIEW_OK" /tmp/run-wl.log || bad "no webview ever became usable on Wayland"

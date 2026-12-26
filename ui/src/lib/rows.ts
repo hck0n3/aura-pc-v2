@@ -57,14 +57,15 @@ export function rowWindow(
 	scrollTop: number,
 	viewportPx: number,
 	total: number,
-	rowPx: number = ROW_PX
+	rowPx: number = ROW_PX,
+	overscan: number = OVERSCAN
 ): RowWindow {
 	if (total <= 0 || rowPx <= 0) return { start: 0, end: 0, padTop: 0, padBottom: 0 };
 	// Both ends clamp to the list. `scrollTop` can sit past it: removing a track from a playlist
 	// scrolled to its end shortens the list under the viewport, and an unclamped start would then
 	// reserve more space above the (empty) slice than the whole list is tall.
-	const start = Math.min(total, Math.max(0, Math.floor(scrollTop / rowPx) - OVERSCAN));
-	const end = Math.min(total, Math.max(start, Math.ceil((scrollTop + viewportPx) / rowPx) + OVERSCAN));
+	const start = Math.min(total, Math.max(0, Math.floor(scrollTop / rowPx) - overscan));
+	const end = Math.min(total, Math.max(start, Math.ceil((scrollTop + viewportPx) / rowPx) + overscan));
 	// Both paddings use the same rowPx, so the scroll height stays exactly total * rowPx however
 	// the window moves. Anything else makes the scrollbar twitch as you drag it.
 	return {

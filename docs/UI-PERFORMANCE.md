@@ -74,26 +74,42 @@ open from 87 ms per 2 s to 24. Closing the view pays the rebuild instead, its fi
 139. `content-visibility: hidden` is no substitute: WebKitGTK still resolves style under it, 157-160
 ms against 140-159 with the page shown.
 
-**Something that appears on hover goes to `shown`, never `opacity-100`.** Write
+**Hover controls on a repeated card or row switch with `visibility`, with no fade.** Write
+`on-hover group-hover:visible`: the play button, the menu button, the hover shadow, a shelf's arrows.
+`on-hover` (`layout.css`) is `invisible` that the keyboard can still reach. A
+card used to fade three of them, and on Chromium an opacity transition is a composited animation:
+each one starting or ending re-layerizes the whole page (`PaintArtifactCompositor::Update`), also
+while scrolling under a resting pointer. Home with 5 900 elements, WebView2's engine at 4x CPU,
+together with the other hover animations taken off repeated cards (2026-12-25): sweeping the pointer
+over the cards 14-15% of frames over 25 ms to 1-3% and 1 800 ms of main thread to 800; scrolling
+3 600 ms to 2 100-2 700, and the re-layerizing itself 1 660 ms to 740.
+
+**The lens of a floating pane is for what opens and closes, never for a repeated or fixed one.**
+`liquid.ts` gives a window or a menu (`data-glass`) an SVG filter as its backdrop, on Chromium only.
+Making one takes about 10 ms for a 900x700 pane, once per size, and the backdrop is filtered again
+whenever something under the pane repaints. The chips over Home are drawn as glass with a gradient
+and an inset shadow (`.glass-pill`) for that reason. What it costs on a real graphics card has not
+been measured.
+
+**A single element that fades in goes to `shown`, never `opacity-100`.** Write
 `opacity-0 group-hover:shown`. WebKit gives an element below full opacity a layer of its own, and
 the style change that creates or destroys that layer asks for a layout, which runs from the
-document root: twice per card the pointer crosses, more with a play button and a menu button
-fading too. `shown` is opacity 0.999 (`layout.css`), so the element never leaves its layer and the
-pixels are the same. WebKitGTK, hovering along a shelf: 8.0% of the main thread to 6.4%; scrolling
-under a resting pointer: 42% to 34%, frames over 20 ms 23% to 13%. Not for an element that is on
-screen at rest, which would paint through an offscreen group every time.
+document root. `shown` is opacity 0.999 (`layout.css`), so the element never leaves its layer and
+the pixels are the same. Not for an element that is on screen at rest, which would paint through an
+offscreen group every time.
 
 **Nothing is inserted under the pointer.** A control that shows on hover is mounted from the start
 and shown with `invisible`/`visible` or opacity. An insert dirties layout from the root, and a
 shelf's arrows used to be inserted the first time each shelf was hovered or scrolled past.
 
-**Hover animates colour.** `transition-colors` on hover is always fine. A transform animation
+**Hover animates colour.** `transition-colors` on hover is fine on a control; a card or a row
+changes at once. A transform animation
 (`scale`, `translate`, `rotate`) on hover belongs only on a single element the pointer is directly
 on, like one play button (`hover:scale-105`). On anything repeated (cards, rows, sidebar items, a
 `group-hover:` target) the pointer starts one per item it crosses, and on Chromium each start and
 end re-layerizes the whole page. Removing the card zoom, the stacked-sheet lift and the sidebar icon
 zoom, together with the `.art-wash` change below, took Home from 46-52% of frames over 20 ms to 7-9%
-(#341). Cards may keep a `transition-opacity` fade.
+(#341).
 
 **Rows in a scrolling list carry no transition at all.** Reveal a row's buttons with `invisible
 group-hover:visible group-focus-within:visible`. Rows stream under a stationary pointer while
@@ -105,7 +121,10 @@ controls were each about 30% of the queue's dropped frames, and together about 9
 (`thumb(url, 96)`: a 40px blur discards everything finer). The image and the gradient that fades
 it out sit together in one clipped wrapper that carries the `.art-wash` class; promoted separately,
 the two layers land a pixel apart while scrolling and a line of raw wash flickers at the fade's
-edge (`HomeHero.svelte`). `.art-wash` puts that wrapper on its own layer on WebKit only, because
+edge (`HomeHero.svelte`). Inside it, the image is clipped a few rem above the wrapper's bottom,
+where the fade is already opaque: clipped at the same edge as the fade, a zoom like 90% puts that
+edge on a fractional pixel, both half-cover the last row, and a steady line of artwork shows
+through. `.art-wash` puts that wrapper on its own layer on WebKit only, because
 the same promotion made the lyrics panel drop every frame on Chromium (#341, `layout.css`). A
 full-screen blur is baked into a small canvas once per track and upscaled (`artroom.svelte.ts`,
 the backdrop of theater mode and the player view).
@@ -115,10 +134,19 @@ anything under it repaints. Over the whole window that means four times a second
 which is why dialog overlays are plain `bg-black/80` (#341: Settings, idle with a song playing, from
 15% of frames over 20 ms to 0%). A sticky header over scrolling content turns opaque when pinned (`routes/+page.svelte`).
 
-**Shadows on repeated cards fade in as a layer.** Cards have no resting shadow, and the hover shadow
-is a pre-blurred element whose opacity changes (`MediaCard.svelte`). WebKit rasterizes in tiles and
-re-blurs every shadow in a tile when one card in it repaints; a resting `shadow-sm` was three
-quarters of the hover cost.
+**Repeated cards have no resting shadow.** The hover shadow is an element of its own that hover makes
+visible (`MediaCard.svelte`). WebKit rasterizes in tiles and re-blurs every shadow in a tile when one
+card in it repaints; a resting `shadow-sm` was three quarters of the hover cost.
+
+**A long page builds what is on screen first.** Home builds its first four sections in the frame of
+the click and the rest in the frames after it (`built`, `routes/+page.svelte`), and the player view
+opens with the queue rows near the playing one (`whole`, `QueueList.svelte`). Chromium, 1x: click to
+Home painted 139-189 ms to 70-77; click to the player view 90-115 ms to 69-75. At 4x: 540 ms to
+320-420 for the player.
+
+**Only the language in use is loaded.** The other catalogs are a file each (`locales/index.ts`), and
+`+layout.ts` waits for the one chosen. All 26 used to be in the start-up script: 3.5 MB of it to
+1.6, first screen 337 ms to 244 at 1x, 926 to 721 at 4x.
 
 **Per-track and per-tick writes land on a leaf element.** Writing a custom property on `<html>`
 restyles the whole document: 160-200 ms and about 10 MB that WebKitGTK never gives back, per write
@@ -234,8 +262,9 @@ Home and Library p95 40 ms against 21-34 ms, opening the player 14% of frames ov
 4-6%, while hovering a shelf costs 31% of a core against 42%. A transition tuned in dev is untested
 for NVIDIA AppImage users until it has run in the bundled stack. `WEBKIT_FORCE_DMABUF_RENDERER=1`
 turns acceleration back on in a patched build and means nothing to an unpatched one; `run()` sets it
-under NVIDIA on Wayland, which is also where the AppImage now runs on a Wayland session. On an X11
-session it still paints in software.
+under NVIDIA on Wayland, which is also where the AppImage now runs on a Wayland session, and on X11
+since #936: painted in software, a music video flickers wherever the page repaints over it. That
+costs the 25 points of a core on a steady animation noted in `UI-PERF-COMPLAINTS.md`.
 
 ## Engine-specific CSS
 

@@ -237,13 +237,15 @@ done
 #     libv4l2, libdv, libshout, libwavpack and a camera stack into the bundle for a feature that
 #     plays one muted video-only VP9 stream. The set below is that pipeline, plus mp4 and the audio
 #     decoders in case a stream ever carries sound, plus an audio sink because WebKit builds one
-#     either way. If WebKit turns out to want something else, the element check in
+#     either way. interleave is the microphone's: WebKit splits a captured stream into channels with
+#     its deinterleave before Web Audio reads it, and without it the microphone opens, says nothing
+#     is wrong and delivers silence. If WebKit turns out to want something else, the element check in
 #     scripts/appdir-foreign-check.sh is what will say so.
 GST_PLUGINS="libgstcoreelements.so libgsttypefindfunctions.so libgstplayback.so libgstapp.so
              libgstaudioconvert.so libgstaudioresample.so libgstvolume.so
              libgstvideoconvertscale.so libgstmatroska.so libgstisomp4.so libgstvpx.so
              libgstopus.so libgstvorbis.so libgstogg.so libgstaudioparsers.so
-             libgstautodetect.so libgstalsa.so libgstpulseaudio.so libgstopengl.so libgstlibav.so"
+             libgstinterleave.so libgstautodetect.so libgstalsa.so libgstpulseaudio.so libgstopengl.so libgstlibav.so"
 GSTDIR="$APPDIR/usr/lib/gstreamer-1.0"
 if ls "$GSTDIR"/libgst*.so >/dev/null 2>&1; then
   echo "==> GStreamer plugins already bundled"
@@ -450,6 +452,9 @@ if grep -q 'GDK_BACKEND' "$HOOK"; then
   echo "the GTK hook still sets GDK_BACKEND: did linuxdeploy-plugin-gtk change how it writes it?"
   exit 1
 fi
+
+# 2d. Older distros: carry glibc along and use it only there.
+scripts/bundle-compat-libs.sh "$APPDIR"
 
 # 3. Repack with the packer Tauri already downloaded for the original bundle.
 # Globbed, not hardcoded: the exact filename is Tauri's business and CI runs a different CLI version.

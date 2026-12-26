@@ -195,8 +195,7 @@
 		"add_to_playlist": "プレイリストに追加",
 		"pin_to_top": "先頭に固定",
 		"unpin": "固定を解除",
-		"edit_scrobble": "Scrobble情報を編集",
-		"comments": "コメント"
+		"edit_scrobble": "Scrobble情報を編集"
 	},
 	"home": {
 		"good_morning": "おはようございます",
@@ -258,7 +257,6 @@
 		"albums_tab": "アルバム",
 		"artists_tab": "アーティスト",
 		"local_tab": "ローカル",
-		"uploads_tab": "アップロード",
 		"matching_songs": "一致: {count}曲",
 		"matching_songs_so_far": "現在の一致: {count}曲",
 		"sync_idle_tooltip": "このデバイスに保存されている{count}件をYouTube Musicライブラリに追加",
@@ -282,10 +280,6 @@
 		"saved_to_library": "ライブラリに保存しました",
 		"removed_from_library": "ライブラリから削除しました",
 		"every_song_saved": "保存したすべての曲を1つのリストで表示",
-		"every_upload": "YouTube Musicにアップロードしたすべてのトラック",
-		"no_uploads": "アップロードされた曲はまだありません。music.youtube.com でアップロードした曲がここに表示されます。",
-		"no_upload_albums": "アップロードされたアルバムはまだありません。music.youtube.com でアップロードしたアルバムがここに表示されます。",
-		"uploads_signed_out": "YouTube Musicにアップロードした曲を表示するにはログインしてください。",
 		"songs_signed_out": "YouTube Musicライブラリに保存した曲を表示するにはログインしてください。このPC上の音楽は「ローカル」タブにあります。",
 		"no_library_songs": "ライブラリに曲がまだありません。曲の「⋯」から保存するか、高く評価するとここに追加されます。",
 		"empty_signed_out": "保存された項目はまだありません。プレイリストやアルバムを開いて「ライブラリに保存」をクリックするか、ログインしてアカウントの項目を表示してください。",
@@ -314,9 +308,6 @@
 		"scanning": "フォルダーをスキャン中...",
 		"rescan": "再スキャン",
 		"nothing_matches_device": "このデバイス上で「{query}」に一致する項目はありません。",
-		"albums_count": "アルバム ({count})",
-		"artists_count": "アーティスト ({count})",
-		"songs_count": "曲 ({count})",
 		"add_folder": "フォルダーを追加",
 		"pick_folder_dialog": "音楽フォルダーを追加",
 		"folders": "フォルダー",
@@ -671,9 +662,6 @@
 			"pitch": "ピッチ（キー）"
 		},
 		"link": {
-			"title": "リンクを開く",
-			"desc": "曲、プレイリスト、アルバム、アーティストのYouTube MusicまたはSpotifyのリンクを貼り付けてください。",
-			"open": "開く",
 			"invalid_link": "YouTube MusicまたはSpotifyのリンクではありません"
 		},
 		"new_playlist": {
@@ -780,7 +768,6 @@
 		"translation": "翻訳",
 		"translation_hint": "一部の提供元が提供する各行の下の対訳を表示",
 		"about": {
-			"boidu": "Better Lyricsデータベース。検索実績のある楽曲の単語単位の同期歌詞を提供します。",
 			"lyricsplus": "Apple Musicの歌詞。単語単位の同期とApple独自のローマ字表記に対応しています。",
 			"lrclib": "同期歌詞のオープンライブラリ。最も幅広い楽曲を網羅しています。",
 			"youtube": "ライセンス許諾されたYouTube Music公式の歌詞。",
@@ -996,5 +983,21 @@
 		"busiest_month": "最もよく聴いた月",
 		"busiest_weekday": "最もよく聴いた曜日",
 		"busiest_hour": "最もよく聴いた時間帯"
+	},
+	"own": {
+		"genres": "ジャンル",
+		"years": "年",
+		"quality": "音質",
+		"size": "サイズ",
+		"filter": "絞り込み",
+		"search_in": "{count}曲から検索",
+		"search_cloud": "クラウドを検索",
+		"hires_share": "{percent}%がハイレゾ",
+		"lasts": "{time}分の音楽",
+		"unplugged": "ドライブが接続されていません。接続すると曲が自動的に戻ります。",
+		"drive_unplugged": "この曲があるドライブが接続されていません。",
+		"cloud_kicker": "クラウドの音楽",
+		"cloud_line": "ディスクを使わずに聴ける{count}曲",
+		"up_to_date": "最新"
 	}
 }

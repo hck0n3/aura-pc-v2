@@ -14,10 +14,14 @@
 	import { Switch } from '$lib/components/ui/switch';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { formatClock, parseClock } from '$lib/timecode';
 	import { playback, ui, toast } from '$lib/player.svelte';
 	import { windowCorners } from '$lib/win.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
+	import { liquid } from '$lib/liquid';
 
 	// Playlist browseIds carry a `VL` prefix that the watch/playlist URLs don't take.
 	function shareUrl(item: BrowseItem, start?: number | null): string {
@@ -114,7 +118,7 @@
 		const before = privacy;
 		privacy = next ? 'PUBLIC' : 'PRIVATE';
 		try {
-			await api.editPlaylistDetails(item.id, { public: next });
+			await api.editPlaylistDetails(item.id, { privacy: next ? 'PUBLIC' : 'PRIVATE' });
 			// ponytail: the playlist page keeps its own copy of `privacy` for the edit dialog, so drop
 			// the cached page rather than plumbing a patch through. Worst case its Public switch reads
 			// stale until the next visit, and a Save that doesn't touch it sends nothing.
@@ -134,6 +138,7 @@
 		copyText(url).then(
 			() => {
 				copied = true;
+				if (ui.share?.kind === 'song') void api.noteSoftLike(ui.share.id, 'share');
 				setTimeout(() => (copied = false), 1500);
 			},
 			() => toast.error(t('toasts.could_not_copy_link'))
@@ -158,6 +163,8 @@
 	>
 		<div
 			transition:scale={{ duration: 180, start: 0.96, easing: cubicOut }}
+			data-glass
+			{@attach liquid}
 			class="w-full max-w-md rounded-xl border bg-card p-4 shadow-xl"
 		>
 			<div class="mb-4 flex items-center justify-between">
@@ -172,21 +179,24 @@
 			</div>
 
 			<div class="flex items-center gap-4">
-				{#if ui.share.thumbnail}
+				{#if ui.share.kind === 'playlist'}
+					<div class="h-20 w-20 shrink-0 rounded-lg"><PlaylistCover item={ui.share} px={80} /></div>
+				{:else if ui.share.thumbnail}
 					<img
 						src={thumb(ui.share.thumbnail, 400)}
 						alt=""
+						onerror={coverMissed}
 						class="h-20 w-20 shrink-0 object-cover {ui.share.kind === 'artist'
 							? 'rounded-full'
 							: 'rounded-lg'}"
 					/>
 				{:else}
-					<div class="h-20 w-20 shrink-0 rounded-lg bg-muted"></div>
+					<div class="h-20 w-20 shrink-0 rounded-lg"><CoverFallback /></div>
 				{/if}
 				<div class="min-w-0">
-					<div class="truncate font-medium">{ui.share.title}</div>
+					<div class="wrap-anywhere font-medium">{ui.share.title}</div>
 					{#if ui.share.subtitle}
-						<div class="truncate text-sm text-muted-foreground">{ui.share.subtitle}</div>
+						<div class="wrap-anywhere text-sm text-muted-foreground">{ui.share.subtitle}</div>
 					{/if}
 				</div>
 			</div>

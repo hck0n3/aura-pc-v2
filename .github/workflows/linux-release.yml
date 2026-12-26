@@ -1,7 +1,7 @@
 name: Linux release binaries
 
-# Builds and signs the Linux AppImage and builds the .deb for a release that ALREADY EXISTS,
-# attaches both, adds the `linux-x86_64` entry to latest.json, and marks the release "Latest" if
+# Builds and signs the Linux AppImage, wraps it in a .deb and an .rpm, for a release that ALREADY
+# EXISTS, attaches all three, adds the `linux-x86_64` entry to latest.json, and marks the release "Latest" if
 # Windows and macOS are already in it (see the end of the upload step).
 #
 # WHY THIS EXISTS: an AppImage bundles the *build host's* system libraries but cannot bundle glibc,
@@ -21,14 +21,11 @@ name: Linux release binaries
 # it to 16, so a 2.13+ host overwrote Skia's stack on every COLRv1 gradient glyph (Fedora's default
 # emoji font is COLRv1). A build host whose FreeType predates its users' breaks the AppImage.
 #
-# The .deb is here for exactly the same reason, and needs it more. Tauri writes a deb's Depends
-# verbatim from tauri.conf.json and never runs dpkg-shlibdeps, so nothing in the package records a
-# glibc floor at all: a Fedora-built deb installs cleanly on Debian and then dies at startup on a
-# missing GLIBC symbol. Built here it matches the AppImage's 2.39, which is what the hand-written
-# `libc6 (>= 2.39)` in tauri.conf.json claims.
+# Distros below that floor (Linux Mint 21, Ubuntu 22.04, Debian 12, RHEL 9) run it on a glibc that
+# travels inside: scripts/bundle-compat-libs.sh. The floor still matters, for everyone else.
 #
-# scripts/release.sh (run on Fedora) still builds and publishes the .rpm — an rpm links against the
-# host's system libs, so Fedora is the correct place to build it.
+# The .deb and .rpm hold that same AppImage (scripts/linux-packages.sh), so they work wherever it
+# does and update themselves like it does.
 #
 # It can also be run by hand against an older tag to backfill:
 #   Actions ▸ Linux release binaries ▸ Run workflow ▸ tag = v0.2.9
@@ -56,9 +53,19 @@ on:
         required: false
         default: false
         type: boolean
+      beta_commit:
+        description: Create the tag as a beta's prerelease on this commit first (scripts/publish-beta.sh)
+        required: false
+        default: ""
+        type: string
+      notes:
+        description: What that prerelease says, in Markdown
+        required: false
+        default: ""
+        type: string
 
 permissions:
-  contents: write # upload assets onto the release
+  contents: write # create a beta's prerelease, upload assets onto the release
 
 # Per-workflow, NOT shared with windows-release.yml any more: the two now run in parallel, and the
 # only thing they contend for is latest.json, which the upload step merges with a read-back retry.
@@ -74,7 +81,9 @@ jobs:
     # The headroom over 12 is for the upload step: GitHub's asset endpoint had a bad afternoon
     # during v0.7.3 and the AppImage that normally goes up in 18 seconds took 4m45s, after an
     # attempt that moved nothing at all. Uploads retry, so the budget has to cover a few of those.
-    timeout-minutes: 45
+    # Aura's build with the .deb and .rpm takes about 25 min, and in 1.6.0-rc.21 two stalled .rpm
+    # uploads took the other 20 and killed the job, so it gets 80.
+    timeout-minutes: 80
     env:
       # mold instead of GNU ld: linking is the one part of a warm-cache build that isn't cached, so
       # it's most of what a release run actually spends time on. No clang needed, GCC 12.1+ resolves
@@ -90,6 +99,39 @@ jobs:
           TAG="${{ inputs.tag }}"
           [ -n "$TAG" ] || { echo "::error::no tag to build for"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      # How Aura for Android publishes its betas too (gradle.yml, `beta_tag`). Betas only, never
+      # Latest, so nobody gets one without having asked for them: a release for everyone is still
+      # made by the owner. Only the owner's account may start this.
+      - name: Create the beta's prerelease
+        if: ${{ inputs.beta_commit != '' && !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+          COMMIT: ${{ inputs.beta_commit }}
+          NOTES: ${{ inputs.notes }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$*"; exit 1; }
+          [ "$ACTOR" = "$GITHUB_REPOSITORY_OWNER" ] || stop "only the owner publishes betas, not $ACTOR"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || stop "$TAG is not a beta"
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || stop "beta_commit is not a full commit SHA"
+          [ -n "$NOTES" ] || stop "a beta needs notes"
+          VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$COMMIT" \
+            -H "Accept: application/vnd.github.raw" | jq -r .version)"
+          [ "v$VERSION" = "$TAG" ] || stop "the app at $COMMIT is $VERSION, not $TAG"
+          # A failed run started again finds the one it made.
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then
+            jq -n --arg t "$TAG" --arg c "$COMMIT" --arg b "$NOTES" \
+              '{tag_name: $t, target_commitish: $c, name: $t, body: $b, prerelease: true, make_latest: "false"}' \
+              | gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input - --jq '"created " + .html_url'
+          fi
+          for _ in 1 2 3 4 5 6; do
+            SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null)" && break
+            sleep 5
+          done
+          [ "${SHA:-}" = "$COMMIT" ] || stop "$TAG points at ${SHA:-nothing}, not $COMMIT"
 
       # Actions are pinned to commit SHAs, not tags: `@v4` and `@v2` are mutable, and
       # `dtolnay/rust-toolchain@stable` is a *branch*. This job holds TAURI_SIGNING_PRIVATE_KEY and
@@ -137,8 +179,33 @@ jobs:
         run: |
           nohup docker pull debian:sid      > /tmp/pull-debian.log 2>&1 &
           nohup docker pull archlinux:latest > /tmp/pull-arch.log  2>&1 &
-          nohup docker pull ubuntu:24.04     > /tmp/pull-ubuntu.log 2>&1 &
-          echo "pulling debian:sid, archlinux:latest and ubuntu:24.04 in the background"
+          nohup docker pull ubuntu:22.04     > /tmp/pull-ubuntu.log 2>&1 &
+          echo "pulling debian:sid, archlinux:latest and ubuntu:22.04 in the background"
+
+      # A beta is published with `scripts/publish-beta.sh`, which creates the release and leaves the
+      # manifest to the builds. Done here, long before the merge at the end, so that the merge never
+      # has to tell a manifest that is missing from one the other job is replacing. The two jobs can
+      # race: the loser's upload is refused because the name is taken, which is just as good.
+      - name: Make sure the release has an updater manifest
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          set -euo pipefail
+          has_manifest() {
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              --jq '[.assets[] | select(.name == "latest.json")] | length')" != 0 ]
+          }
+          if ! has_manifest; then
+            mkdir -p seed
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+              | jq --arg v "$VERSION" '{version: $v, notes: (.body // ""), pub_date: .published_at, platforms: {}}' \
+              > seed/latest.json
+            gh release upload "$TAG" seed/latest.json --repo "$GITHUB_REPOSITORY" || { sleep 10; has_manifest; }
+            rm -rf seed
+          fi
 
       # Bake a snapshot of the community player-cipher registry into src-tauri/cipher_configs.json,
       # which is `include_str!`d into the binary. Nothing needing a deciphered stream URL plays
@@ -182,7 +249,7 @@ jobs:
             libssl-dev libdbus-1-dev libmpv-dev patchelf file \
             libjack-jackd2-0 glib-networking dconf-gsettings-backend mold \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-gl \
-            gstreamer1.0-libav gstreamer1.0-alsa
+            gstreamer1.0-libav gstreamer1.0-alsa rpm
           # libjack: linuxdeploy excludes it, so fix-appdir-tls.sh copies it in by hand.
           # glib-networking: supplies the gio TLS module that gets bundled. Without it the webview
           # has no TLS backend at all, which is the bug that started this whole saga.
@@ -241,7 +308,7 @@ jobs:
             echo "::warning::LASTFM_API_KEY / LASTFM_API_SECRET secrets not set — this Linux build ships without Last.fm scrobbling"
           fi
 
-      - name: Build + sign the AppImage, build the deb
+      - name: Build + sign the AppImage
         env:
           # Scoped to this step only — no other step (or third-party action) sees the signing key.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -263,10 +330,14 @@ jobs:
           # frontend packages (ui/, website/) pnpm picks is up to the filesystem: Windows resolved
           # it to ui, Linux to website, whose deps this job never installs. It only works locally
           # because you run it from ui/.
-          # A release candidate builds only what the updater installs. The beta channel is its whole
-          # audience, and a deb install can't take an update from it anyway.
-          BUNDLES=appimage,deb; [ "$PRERELEASE" = false ] || BUNDLES=appimage
-          tauri build --bundles "$BUNDLES" --config '{"build":{"beforeBuildCommand":""}}'
+          # Again when it fails: the bundler downloads its tools from GitHub, which now and then answers
+          # 503 (rc.12, rc.19), and by then everything is compiled, so another go is cheap.
+          for i in 1 2 3; do
+            tauri build --bundles appimage --config '{"build":{"beforeBuildCommand":""}}' && break
+            [ "$i" -lt 3 ] || exit 1
+            echo "::warning::the AppImage build failed, attempt $i of 3"
+            sleep 30
+          done
           # Strip the bundled TLS trust stack + gio modules out of the AppDir and repack: they are
           # coupled to the build host's config and leave the webview with no TLS backend anywhere
           # else. Repacking invalidates the bundler's signature, so the script re-signs — which is
@@ -291,7 +362,10 @@ jobs:
           for f in "$APPDIR"/usr/lib/*.so* "$APPDIR"/usr/lib64/*.so* \
                    "$APPDIR"/usr/lib/gstreamer-1.0/*.so "$APPDIR"/usr/bin/*; do
             [ -e "$f" ] || continue
-            objdump -p "$f" 2>/dev/null | awk '/NEEDED/{print $2}'
+            # A file objdump can't read has no DT_NEEDED to check: name it and go on. Without the
+            # `||`, pipefail ended the step with exit 1 and no message at all (1.5.0).
+            objdump -p "$f" 2>/dev/null | awk '/NEEDED/{print $2}' \
+              || echo "::warning::objdump could not read $f" >&2
           done | sort -u > /tmp/needed.txt
           # `find`, not `ls dirA dirB`: ls exits nonzero if either path is missing, and an Ubuntu
           # AppDir has no usr/lib64 — under pipefail that fails the step for no reason.
@@ -316,7 +390,8 @@ jobs:
       # The static guards above only see this runner. Every failure in this family (v0.2.10's
       # undefined symbol, v0.2.11's missing libnettle.so.8 on Arch, v0.2.14's dead webviews on
       # Mesa) looked fine on Ubuntu and only appeared on someone else's distro. So run the app on
-      # three of them: Debian sid for the newest GLib and Mesa, Arch because its sonames differ from
+      # four of them: Ubuntu 22.04 (which is Linux Mint 21) for the bundled glibc, Debian sid for the
+      # newest GLib and Mesa, Arch because its sonames differ from
       # everyone else's, openSUSE Tumbleweed because it is the one mainstream family that does not
       # keep its CA bundle at /etc/ssl/certs/ca-certificates.crt — which is what shipped 0.6.8 with
       # a webview that trusted no certificate at all (#164). The script resolves every symbol, counts
@@ -324,7 +399,7 @@ jobs:
       # break the host libraries the app dlopens, and then actually starts the thing under Xvfb —
       # v0.2.14 passed both static checks and still could not open a single webview.
       #
-      # All three containers run at once and their output is buffered to a file so the logs don't
+      # All four containers run at once and their output is buffered to a file so the logs don't
       # interleave into something unreadable. Everything the script touches (/tmp, Xvfb, the
       # packages it installs) is inside its own container, so they cannot collide.
       - name: Verify it loads and runs on foreign distros
@@ -332,7 +407,7 @@ jobs:
           set -euo pipefail
           APPDIR="$PWD/target/release/bundle/appimage/aura.AppDir"
           CHECK="$PWD/scripts/appdir-foreign-check.sh"
-          IMAGES="debian:sid archlinux:latest opensuse/tumbleweed"
+          IMAGES="ubuntu:22.04 debian:sid archlinux:latest opensuse/tumbleweed"
 
           pids=""
           for image in $IMAGES; do
@@ -374,35 +449,27 @@ jobs:
             exit 1
           fi
 
-      # The .deb gets no dependency detection whatsoever: Tauri copies Depends straight out of
-      # tauri.conf.json and never runs dpkg-shlibdeps, so a library the binary links but the config
-      # forgets installs perfectly and then fails at startup. dpkg is the only thing that can tell
-      # us that list is right, so let it: install the real package on the oldest release the floor
-      # claims to support and resolve every DT_NEEDED against whatever apt pulled in. This catches a
-      # too-new glibc too, since ldd reports a missing GLIBC_x.yz the same way.
-      # continue-on-error, and the attach step below skips the upload if this failed. The AppImage
-      # is how every Linux user gets updates; the deb is a convenience. A broken deb must not take
-      # the release down with it, so a failure here costs the deb and nothing else.
-      - name: Verify the .deb installs and resolves its libraries
-        id: deb_check
-        if: ${{ env.PRERELEASE == 'false' }}
+      # continue-on-error, and the attach step below skips both if this failed. The AppImage is what
+      # every installed Aura updates from, so a broken installer must not take the release with it.
+      - name: Build the .deb and .rpm, install them and open Aura
+        id: packages
         continue-on-error: true
         run: |
           set -euo pipefail
-          DEB="$(ls target/release/bundle/deb/aura_${VERSION}_*.deb | head -1)"
-          docker run --rm -v "$PWD/$DEB:/aura.deb:ro" ubuntu:24.04 bash -c '
-            set -eu
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update -qq
-            apt-get install -y --no-install-recommends /aura.deb
-            BIN="$(dpkg -L aura | grep "^/usr/bin/" | head -1)"
-            echo "installed $BIN, declared: $(dpkg-query -f "\${Depends}" -W aura)"
-            if ldd "$BIN" | grep "not found"; then
-              echo "the deb declares nothing that provides the libraries above"
-              exit 1
-            fi
-            echo "every library the binary needs came from the declared Depends"
-          '
+          APPIMAGE="$(ls target/release/bundle/appimage/aura_"${VERSION}"_*.AppImage | head -1)"
+          scripts/linux-packages.sh "$APPIMAGE" target/release/bundle/appimage/aura.AppDir "$VERSION" \
+            target/release/bundle/linux
+          fail=0
+          for image in ubuntu:22.04 debian:sid fedora:latest; do
+            docker run --rm -v "$PWD/target/release/bundle/linux:/pkgs:ro" \
+              -v "$PWD/scripts/linux-packages-check.sh:/check.sh:ro" "$image" bash /check.sh || fail=1
+          done
+          [ "$fail" = 0 ] || { echo "::error::an installer does not work, see above"; exit 1; }
+
+      # GPL-3.0 §6: whoever gets the binaries gets the source they were built from, in the same place.
+      - name: Pack the source to go with the download
+        shell: bash
+        run: scripts/source-archive.sh target/release/bundle/source
 
       - name: Dry run — built and verified, attaching nothing
         if: ${{ inputs.dry_run }}
@@ -412,20 +479,23 @@ jobs:
       # it over as a workflow artifact, as the Windows workflow does with its installer: a branch
       # can then be run for a day as the build users would get (this runner's WebKitGTK, not the
       # developer's) before it is tagged. Artifacts are not release assets, so no user sees this
-      # and latest.json is untouched. One day, because it is an unreleased build and an artifact on
-      # a public repository can be downloaded by anyone.
-      - name: Dry run, keep the AppImage as an artifact
+      # and latest.json is untouched. Seven days, like the Windows and macOS dry runs, so one beta
+      # can be tried on all three systems in the same week.
+      - name: Dry run, keep the AppImage and the installers as an artifact
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aura-dry-run-${{ steps.rel.outputs.tag }}
-          path: target/release/bundle/appimage/*.AppImage
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/linux/*
+            target/release/bundle/source/*.tar.gz
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
           # Already squashfs: zipping it again buys nothing and costs a minute.
           compression-level: 0
 
-      - name: Attach the AppImage + deb, teach latest.json about Linux
+      - name: Attach the AppImage and the installers, teach latest.json about Linux
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -518,21 +588,18 @@ jobs:
             echo "::error::no .sig next to the AppImage — signing key missing, or createUpdaterArtifacts got turned off"; exit 1
           fi
 
+          # The source first: a binary is never on the release without it. This leg does it for the
+          # Windows one too, since a release is not promoted until both are in.
+          retry 5 upload "target/release/bundle/source/aura_${VERSION}_source.tar.gz"
           retry 5 upload "$APPIMAGE" "$SIG"
 
-          # The deb rides along unsigned and stays out of latest.json: Tauri's updater has no deb
-          # support, so there is nothing for a signature to be checked by. Debian users update by
-          # downloading the next one. Skipped entirely if it failed its check, which is a warning
-          # rather than an error: the release is complete without it.
-          DEB="$(ls target/release/bundle/deb/aura_${VERSION}_*.deb 2>/dev/null | head -1 || true)"
-          if [ "$PRERELEASE" = true ]; then
-            echo "release candidate: no deb"
-          elif [ "${{ steps.deb_check.outcome }}" != "success" ]; then
-            echo "::warning::the deb failed its install check and was NOT attached — fix bundle.linux.deb.depends and re-dispatch"
-          elif [ -z "$DEB" ]; then
-            echo "::warning::no deb for $VERSION in target/release/bundle/deb — nothing attached"
+          # The installers stay out of latest.json: they start a copy of the AppImage, and that is
+          # what the updater replaces.
+          if [ "${{ steps.packages.outcome }}" = success ]; then
+            retry 5 upload "target/release/bundle/linux/aura_${VERSION}_amd64.deb" \
+              "target/release/bundle/linux/aura_${VERSION}_x86_64.rpm"
           else
-            retry 3 upload "$DEB"
+            echo "::warning::the .deb and .rpm failed their check and were NOT attached"
           fi
 
           # latest.json is the one thing both release workflows write, and they now run in parallel.
@@ -565,7 +632,7 @@ jobs:
           #
           # The updater resolves through /releases/latest/download/latest.json, so whatever is
           # Latest is what every installed client reads. This block runs identically at the end of
-          # all three release workflows, and only the leg that finds all three keys present flips
+          # all three release workflows, and only the leg that finds every required key present flips
           # the flag. Which leg that is depends on who finishes last, and it does not matter.
           #
           # Linux used to own this flip and checked only for its own key, which promoted incomplete
@@ -595,10 +662,14 @@ jobs:
           # signature: after 1.2.0's Windows installer was swapped (#436), the stale copy failed every
           # beta install's signature check. The pointer never moves backwards here, so a re-dispatch
           # against an old tag cannot roll the beta channel back; that is done by hand (RELEASING.md §8).
-          REQUIRED_PLATFORMS='["darwin-aarch64","linux-x86_64","windows-x86_64"]'
+          #
+          # macOS is published too, but nobody waits for it: GitHub is often short of Mac runners, and
+          # Windows and Linux should not be held back by that. Its leg joins the manifest, and moves
+          # the beta pointer again, whenever it finishes.
+          REQUIRED_PLATFORMS='["linux-x86_64","windows-x86_64"]'
           retry 3 fetch_manifest final
           HAVE="$(jq -c '.platforms | keys' final/latest.json)"
-          if [ "$HAVE" != "$REQUIRED_PLATFORMS" ]; then
+          if ! jq -ne --argjson have "$HAVE" --argjson need "$REQUIRED_PLATFORMS" '$need - $have == []' > /dev/null; then
             echo "::notice::not promoting yet, latest.json carries $HAVE and needs $REQUIRED_PLATFORMS"
             exit 0
           fi
@@ -606,7 +677,7 @@ jobs:
             echo "$TAG is a release candidate: never Latest, beta channel only"
           else
             retry 3 gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
-            echo "All three platforms present, marked $TAG as Latest: $HAVE"
+            echo "Every platform present, marked $TAG as Latest: $HAVE"
           fi
 
           # semver_gt A B: A ranks above B. x.y.z numerically, then a release above its own

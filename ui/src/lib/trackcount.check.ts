@@ -3,7 +3,7 @@
 //     node --experimental-strip-types ui/src/lib/trackcount.check.ts
 //
 // Prints "ok" and exits 0, or throws on the first broken invariant.
-import { subtitleCount, withSubtitleCount } from './trackcount.ts';
+import { subtitleCount, withSubtitleCount, lastCount } from './trackcount.ts';
 
 function eq<T>(got: T, want: T, what: string): void {
 	if (got !== want) throw new Error(`FAIL: ${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
@@ -24,5 +24,8 @@ eq(withSubtitleCount('601 views • 305 tracks • 18+ hours', 300), '601 views 
 eq(withSubtitleCount('2 tracks • 6 minutes', 1), '1 track • 6 minutes', 'singular');
 eq(withSubtitleCount('1 song • 3 minutes', 2), '2 songs • 3 minutes', 'plural');
 eq(withSubtitleCount('12 views • 트랙 305개 • 18시간 이상', 300), '12 views • 트랙 300개 • 18시간 이상', 'words left alone');
+
+if (lastCount('DJ 3000 • 1,084 songs') !== 1084 || lastCount('Aura') !== undefined)
+	throw new Error('FAIL: the count a library card ends in');
 
 console.log('ok');

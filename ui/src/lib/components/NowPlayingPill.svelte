@@ -8,6 +8,7 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { ArrowDown01Icon, ArrowUp01Icon } from '@hugeicons/core-free-icons';
 	import { t } from '$lib/i18n.svelte';
+	import { liquid } from '$lib/liquid';
 
 	let { above, onclick }: { above: boolean; onclick: () => void } = $props();
 
@@ -20,6 +21,8 @@
 	transition:fade={{ duration: reducedMotion.current ? 0 : 150 }}
 >
 	<button
+		data-glass
+		{@attach liquid}
 		class="pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-full border bg-popover px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-lg hover:bg-accent"
 		{onclick}
 	>

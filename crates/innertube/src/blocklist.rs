@@ -14,17 +14,39 @@ use crate::models::metadata::SongItem;
 /// Both keys, because neither is sufficient on its own: the channel id survives a rename, and the
 /// name survives a re-upload under a fresh channel, which is exactly what the AI-slop channels the
 /// feature exists for keep doing.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BlockList {
     ids: HashSet<String>,
     /// Normalized with [`norm`] on the way in, so lookups can be plain `contains`.
     names: HashSet<String>,
+    /// Songs, albums and playlists that are not to be recommended. See [`Self::recommends`].
+    items: HashSet<String>,
 }
 
 /// Trimmed and lowercased. Nothing cleverer: a fuzzy match here is a false positive on a real
 /// artist, which is a worse bug than a leak.
 fn norm(s: &str) -> String {
     s.trim().to_lowercase()
+}
+
+/// The names in a line that links none of them: "Foo, Bar & Baz", "Foo y Bar", "Foo feat. Bar".
+/// Kept in step with `ui/src/lib/traceless.ts`.
+fn names_in(line: &str) -> impl Iterator<Item = &str> {
+    const WORDS: [&str; 6] = ["y", "and", "feat", "feat.", "ft", "ft."];
+    let mut names = Vec::new();
+    for part in line.split([',', '&', ';']) {
+        let mut from = 0;
+        let mut at = 0;
+        for word in part.split(' ') {
+            if WORDS.contains(&word.to_lowercase().as_str()) {
+                names.push(&part[from..at]);
+                from = at + word.len();
+            }
+            at += word.len() + 1;
+        }
+        names.push(&part[from..]);
+    }
+    names.into_iter()
 }
 
 impl BlockList {
@@ -42,13 +64,24 @@ impl BlockList {
         bl
     }
 
+    /// Leave these songs, albums and playlists out of what is recommended.
+    pub fn hiding(mut self, items: impl IntoIterator<Item = String>) -> Self {
+        self.items.extend(items);
+        self
+    }
+
+    /// Whether a card may be on Home. Everywhere else these are found as usual: an album hidden
+    /// from Home is still on its artist's page.
+    pub fn recommends(&self, c: &BrowseItem) -> bool {
+        !self.items.contains(&c.id) && !self.blocks_card(c)
+    }
+
+    /// No artist is blocked.
     pub fn is_empty(&self) -> bool {
         self.ids.is_empty() && self.names.is_empty()
     }
 
-    /// ponytail: an unlinked collab byline ("Foo & Bar" as one run with no channel) only matches
-    /// when the whole string matches, so blocking "Bar" alone misses it. Splitting on separators
-    /// would over-match real names; revisit only if that leak is actually reported.
+    /// A row that links nobody is matched on its whole line and on each name in it.
     pub fn blocks_song(&self, s: &SongItem) -> bool {
         if self.is_empty() {
             return false;
@@ -56,10 +89,28 @@ impl BlockList {
         if s.artist_id.as_deref().is_some_and(|id| self.ids.contains(id)) {
             return true;
         }
-        if s.artist_runs.iter().any(|r| self.matches_run(r.id.as_deref(), &r.text)) {
+        if s.artist_runs.iter().any(|r| self.blocks_artist(r.id.as_deref(), &r.text)) {
             return true;
         }
-        s.artist_runs.is_empty() && self.names.contains(&norm(&s.artists))
+        s.artist_runs.is_empty() && self.blocks_line(&s.artists)
+    }
+
+    /// An artist line as text, whole or by one of the names in it.
+    pub fn blocks_line(&self, line: &str) -> bool {
+        !self.names.is_empty()
+            && (self.names.contains(&norm(line))
+                || names_in(line).any(|name| self.names.contains(&norm(name))))
+    }
+
+    /// A song, album or playlist hidden by itself.
+    pub fn hides(&self, id: &str) -> bool {
+        self.items.contains(id)
+    }
+
+    /// Whether a song stays out of a queue it was not picked for: by a hidden artist, or off a
+    /// hidden album.
+    pub fn leaves_out(&self, s: &SongItem) -> bool {
+        s.album_id.as_ref().is_some_and(|id| self.items.contains(id)) || self.blocks_song(s)
     }
 
     /// Cards carry less. An artist card is identified by its own browseId; a song card by its
@@ -74,11 +125,11 @@ impl BlockList {
         {
             return true;
         }
-        c.artist_runs.iter().any(|r| self.matches_run(r.id.as_deref(), &r.text))
+        c.artist_runs.iter().any(|r| self.blocks_artist(r.id.as_deref(), &r.text))
     }
 
-    fn matches_run(&self, id: Option<&str>, text: &str) -> bool {
-        id.is_some_and(|i| self.ids.contains(i)) || self.names.contains(&norm(text))
+    pub fn blocks_artist(&self, id: Option<&str>, name: &str) -> bool {
+        id.is_some_and(|i| self.ids.contains(i)) || self.names.contains(&norm(name))
     }
 }
 
@@ -161,6 +212,15 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_album_is_only_left_out_of_home() {
+        let bl = BlockList::default().hiding(["MPRE1".to_owned()]);
+        let album = card("album", "MPRE1", "A", vec![]);
+        assert!(!bl.recommends(&album));
+        assert!(!bl.blocks_card(&album));
+        assert!(bl.recommends(&BrowseItem { id: "MPRE2".into(), ..album }));
+    }
+
+    #[test]
     fn a_collab_is_blocked_when_any_run_is() {
         let bl = list(&[(Some("UCbar"), "Bar")]);
         let s = song(
@@ -175,8 +235,21 @@ mod tests {
     fn a_row_with_no_runs_matches_on_the_whole_artists_string() {
         let bl = list(&[(None, "Foo")]);
         assert!(bl.blocks_song(&song("v", "Foo", vec![])));
-        // Whole string only: an unlinked collab does not match a single blocked name.
-        assert!(!bl.blocks_song(&song("v", "Foo & Bar", vec![])));
+        // And on each name of an unlinked collab, but never on part of a name.
+        for line in ["Foo & Bar", "Bar, Foo", "Bar y foo", "Bar feat. Foo", "Bar, Baz and Foo"] {
+            assert!(bl.blocks_song(&song("v", line, vec![])), "{line}");
+        }
+        for line in ["Foo Fighters", "Bar & Food", "Foot, Bar", "Bar"] {
+            assert!(!bl.blocks_song(&song("v", line, vec![])), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_queue_leaves_out_a_hidden_album() {
+        let bl = BlockList::default().hiding(["MPRE1".to_owned()]);
+        let on =
+            |album: &str| SongItem { album_id: Some(album.into()), ..song("v", "Foo", vec![]) };
+        assert!(bl.leaves_out(&on("MPRE1")) && !bl.leaves_out(&on("MPRE2")));
     }
 
     #[test]

@@ -288,6 +288,34 @@ pub fn pick_hls_variant(master: &str, quality: AudioQuality) -> Option<&str> {
     lc.or_else(|| variants.iter().min_by_key(|v| v.0)).map(|v| v.2)
 }
 
+/// The audio-only rendition of a recording's HLS master playlist, as `(itag, media playlist URL)`
+/// (#802). VISIONOS lists two: 234, the AAC-LC of itag 140, and 233, HE-AAC at about a third of
+/// the bytes, which `Low` takes. Any audio rendition beats none, so an unknown group is the last
+/// pick rather than a miss. Within a group the `DEFAULT=YES` one goes first, in case a master ever
+/// lists a dub beside the original the way `adaptiveFormats` does.
+pub fn hls_audio_rendition(master: &str, quality: AudioQuality) -> Option<(i32, &str)> {
+    fn attr<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+        let at = line.find(&format!("{key}=\""))? + key.len() + 2;
+        line[at..].split('"').next()
+    }
+    let mut renditions: Vec<(i32, &str, bool)> = master
+        .lines()
+        .filter(|l| l.starts_with("#EXT-X-MEDIA:") && l.contains("TYPE=AUDIO"))
+        .filter_map(|l| {
+            let itag = attr(l, "GROUP-ID").and_then(|g| g.parse().ok()).unwrap_or(0);
+            Some((itag, attr(l, "URI")?, l.contains("DEFAULT=YES")))
+        })
+        .collect();
+    // Stable, so the master's own order decides between equals.
+    renditions.sort_by_key(|r| !r.2);
+    let first = if quality == AudioQuality::Low { [233, 234] } else { [234, 233] };
+    first
+        .iter()
+        .find_map(|want| renditions.iter().find(|r| r.0 == *want))
+        .or(renditions.first())
+        .map(|r| (r.0, r.1))
+}
+
 /// Pick the best audio format for the requested quality. Port of `YTPlayerUtils.findFormat`,
 /// context/03. Returns a reference into `adaptive_formats`, or into `formats` when there is no
 /// adaptive audio: a podcast added to the library by RSS feed is not hosted by YouTube, and WEB_REMIX
@@ -325,26 +353,60 @@ pub fn find_format(data: &StreamingData, quality: AudioQuality) -> Option<&Forma
     }
 }
 
+/// The heights a picture is offered in, tallest first. Same list as Aura for Android's.
+pub const VIDEO_HEIGHTS: [i32; 8] = [2160, 1440, 1080, 720, 480, 360, 240, 144];
+
+/// The quality a frame of this size goes by, either way up: 1920x800 is 1080p, as YouTube names it.
+/// `None` without a size, and for anything past 4K, which is not offered.
+pub fn video_quality(width: i32, height: i32) -> Option<i32> {
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let frame = width.min(height).max(width.max(height) * 9 / 16);
+    (frame <= 2400).then(|| VIDEO_HEIGHTS.into_iter().min_by_key(|h| (h - frame).abs()))?
+}
+
+/// The pictures [`find_video_format`] picks from, each with its quality.
+fn pictures(data: &StreamingData) -> impl Iterator<Item = (i32, &Format)> {
+    data.adaptive_formats
+        .iter()
+        .filter(|f| f.mime_type.contains("vp9"))
+        .filter_map(|f| Some((video_quality(f.width?, f.height?)?, f)))
+}
+
+/// The qualities this video can be watched in, tallest first.
+pub fn video_heights(data: &StreamingData) -> Vec<i32> {
+    let has: Vec<i32> = pictures(data).map(|(h, _)| h).collect();
+    VIDEO_HEIGHTS.into_iter().filter(|h| has.contains(h)).collect()
+}
+
 /// Best VP9 video-only format at or below `max_height`, for the player view's music-video mode.
 ///
 /// Video-only: the audio still comes from mpv, which is playing the same videoId. VP9 rather than
 /// MP4 because a stock Fedora only ships openh264 (constrained baseline) and YouTube's 720p/1080p
 /// MP4 is High profile, so itag 137 would fail for those users. context/03.
 pub fn find_video_format(data: &StreamingData, max_height: i32) -> Option<&Format> {
-    data.adaptive_formats
-        .iter()
-        .filter(|f| {
-            !f.is_audio()
-                && f.mime_type.contains("vp9")
-                && f.height.is_some_and(|h| h <= max_height)
-        })
+    pictures(data)
+        .filter(|(h, _)| *h <= max_height)
         // Biggest picture that fits, then the smoother of a 30/60fps pair, then the better encode.
-        .max_by(|a, b| {
-            a.height
-                .cmp(&b.height)
-                .then(a.fps.unwrap_or(30).cmp(&b.fps.unwrap_or(30)))
-                .then(a.bitrate.cmp(&b.bitrate))
-        })
+        .max_by_key(|(h, f)| (*h, f.fps.unwrap_or(30), f.bitrate))
+        .map(|(_, f)| f)
+}
+
+/// The picture and the sound for a video saved to a file: H.264 at or below `max_height` and AAC,
+/// the pair every phone, TV and editor opens. A player's own picks ([`find_video_format`],
+/// [`find_format`]) are VP9 and Opus, which an MP4 can hold and half of them can't play.
+pub fn find_mp4_formats(data: &StreamingData, max_height: i32) -> Option<(&Format, &Format)> {
+    let mp4 = |codec: &'static str| {
+        data.adaptive_formats.iter().filter(move |f| f.mime_type.contains(codec))
+    };
+    let video = mp4("avc1")
+        .filter(|f| !f.is_audio() && f.height.is_some_and(|h| h <= max_height))
+        .max_by_key(|f| (f.height, f.fps.unwrap_or(30), f.bitrate))?;
+    let audio = mp4("mp4a")
+        .filter(|f| f.is_audio() && f.audio_channels.unwrap_or(2) <= 2)
+        .max_by_key(|f| (f.is_original(), f.bitrate))?;
+    Some((video, audio))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -400,6 +462,27 @@ pub struct Thumbnail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_video_is_h264_and_aac_in_the_original_language() {
+        let json = r#"{ "expiresInSeconds": "1", "adaptiveFormats": [
+            { "itag": 401, "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"", "bitrate": 9, "width": 3840, "height": 2160 },
+            { "itag": 137, "mimeType": "video/mp4; codecs=\"avc1.640028\"", "bitrate": 4, "width": 1920, "height": 1080, "fps": 25 },
+            { "itag": 248, "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 8, "width": 1920, "height": 1080, "fps": 25 },
+            { "itag": 136, "mimeType": "video/mp4; codecs=\"avc1.4d401f\"", "bitrate": 5, "width": 1280, "height": 720, "fps": 25 },
+            { "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 160, "audioQuality": "AUDIO_QUALITY_MEDIUM" },
+            { "itag": 139, "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"", "bitrate": 48, "audioQuality": "AUDIO_QUALITY_LOW" },
+            { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 128, "audioQuality": "AUDIO_QUALITY_MEDIUM",
+              "audioTrack": { "displayName": "Spanish original", "id": "es.4", "audioIsDefault": true } },
+            { "itag": 141, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 256, "audioQuality": "AUDIO_QUALITY_HIGH",
+              "audioTrack": { "displayName": "English", "id": "en.3", "audioIsDefault": false } }
+        ] }"#;
+        let sd: StreamingData = serde_json::from_str(json).unwrap();
+        let itags = |max| find_mp4_formats(&sd, max).map(|(v, a)| (v.itag, a.itag));
+        assert_eq!(itags(1080), Some((137, 140)));
+        assert_eq!(itags(720), Some((136, 140)));
+        assert_eq!(itags(144), None);
+    }
 
     /// Regression: YouTube sends `expiresInSeconds` as a STRING ("21540") on every client.
     /// Parsing it as i64 rejected the whole response and exhausted all direct clients.
@@ -460,6 +543,33 @@ mod tests {
         let sd = serde_json::from_str::<PlayerResponse>(json).unwrap().streaming_data.unwrap();
         assert_eq!(find_format(&sd, AudioQuality::High).unwrap().itag, 15);
         assert_eq!(find_format(&sd, AudioQuality::Low).unwrap().itag, 15);
+    }
+
+    /// Widescreen, upright and square-ish pictures go by the name YouTube gives them, and what is
+    /// offered is what can be picked.
+    #[test]
+    fn a_picture_goes_by_its_quality() {
+        assert_eq!(video_quality(1920, 1080), Some(1080));
+        assert_eq!(video_quality(1920, 800), Some(1080));
+        assert_eq!(video_quality(1080, 1920), Some(1080));
+        assert_eq!(video_quality(1440, 1080), Some(1080));
+        assert_eq!(video_quality(854, 480), Some(480));
+        assert_eq!(video_quality(3840, 1604), Some(2160));
+        assert_eq!(video_quality(7680, 4320), None);
+        assert_eq!(video_quality(0, 0), None);
+        let json = r#"{ "playabilityStatus": { "status": "OK" }, "streamingData": { "adaptiveFormats": [
+            { "itag": 137, "url": "avc", "mimeType": "video/mp4; codecs=\"avc1\"", "bitrate": 9, "width": 1920, "height": 1080 },
+            { "itag": 271, "url": "2k", "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 5, "width": 2560, "height": 1066 },
+            { "itag": 247, "url": "hd", "mimeType": "video/webm; codecs=\"vp9\"", "bitrate": 2, "width": 1280, "height": 534 },
+            { "itag": 251, "url": "a", "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 1 }
+        ] } }"#;
+        let sd = serde_json::from_str::<PlayerResponse>(json).unwrap().streaming_data.unwrap();
+        assert_eq!(video_heights(&sd), [1440, 720]);
+        let picked = |h| find_video_format(&sd, h).and_then(|f| f.url.as_deref());
+        // 1066 lines tall, but it is the 1440p one.
+        assert_eq!(picked(1080), Some("hd"));
+        assert_eq!(picked(1440), Some("2k"));
+        assert_eq!(picked(360), None);
     }
 
     /// Video-only picker (plan 031): VP9 only, capped by height, 60fps preferred over the 30fps
@@ -546,6 +656,36 @@ mod tests {
             format!("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"https://x/a.m3u8\"\n{master}");
         assert_eq!(pick_hls_variant(&split, AudioQuality::Auto), None);
         assert_eq!(pick_hls_variant("#EXTM3U\n", AudioQuality::Auto), None);
+    }
+
+    /// A VISIONOS recording's master (captured 2026-11-30, URLs scrubbed, variants trimmed): two
+    /// audio renditions, then muxed variants that point at them.
+    #[test]
+    fn recording_master_picks_the_audio_rendition() {
+        let master = include_str!("../../tests/fixtures/hls_master_visionos_vod.m3u8");
+        let pick = |q| {
+            hls_audio_rendition(master, q)
+                .map(|(itag, url)| (itag, url.contains("/itag/") && url.ends_with(".m3u8")))
+        };
+        assert_eq!(pick(AudioQuality::Auto), Some((234, true)));
+        assert_eq!(pick(AudioQuality::High), Some((234, true)));
+        assert_eq!(pick(AudioQuality::Low), Some((233, true)));
+        let (_, url) = hls_audio_rendition(master, AudioQuality::Auto).unwrap();
+        assert!(url.contains("/itag/234/"), "{url}");
+        // A group this doesn't know is still audio, so it is played rather than nothing.
+        let odd = "#EXT-X-MEDIA:URI=\"https://x/a.m3u8\",TYPE=AUDIO,GROUP-ID=\"aac\"\n";
+        assert_eq!(hls_audio_rendition(odd, AudioQuality::Auto), Some((0, "https://x/a.m3u8")));
+        // Subtitles and a live master's muxed variants have no audio rendition.
+        let dub = "#EXT-X-MEDIA:URI=\"https://x/dub.m3u8\",TYPE=AUDIO,GROUP-ID=\"234\"\n\
+                   #EXT-X-MEDIA:URI=\"https://x/orig.m3u8\",TYPE=AUDIO,GROUP-ID=\"234\",DEFAULT=YES\n";
+        assert_eq!(
+            hls_audio_rendition(dub, AudioQuality::Auto),
+            Some((234, "https://x/orig.m3u8"))
+        );
+        let subs = "#EXT-X-MEDIA:URI=\"https://x/s.m3u8\",TYPE=SUBTITLES,GROUP-ID=\"234\"\n";
+        assert_eq!(hls_audio_rendition(subs, AudioQuality::Auto), None);
+        let live = include_str!("../../tests/fixtures/hls_master_web_remix_live.m3u8");
+        assert_eq!(hls_audio_rendition(live, AudioQuality::Auto), None);
     }
 
     /// Audio-only response (the ordinary case for a song): no video, so the view keeps the artwork.

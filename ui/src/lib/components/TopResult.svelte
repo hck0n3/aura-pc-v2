@@ -1,13 +1,15 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// The search page's top result, drawn as the answer rather than as one card among many: the
 	// artwork large, the title at display size, a play button that does the right thing for the
 	// kind, and the few rows YouTube pairs with it (an artist's hits, a song's other takes).
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon } from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import AuraLoader from './AuraLoader.svelte';
 	import type { BrowseItem } from '$lib/api';
-	import { asSong, openItem, playItem } from '$lib/browse';
+	import { asSong, openItem, opens, playItem } from '$lib/browse';
 	import { openAddToPlaylist, playSong, playback, startRadio } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
 	import { t } from '$lib/i18n.svelte';
@@ -77,6 +79,7 @@
 			role="button"
 			tabindex="0"
 			class="flex min-w-0 flex-1 cursor-pointer items-center gap-5"
+			data-open={opens(item)}
 			onclick={() => openItem(item)}
 			onkeydown={(e) => {
 				if (e.target !== e.currentTarget) return;
@@ -88,11 +91,13 @@
 			title={item.subtitle ? `${item.title} • ${item.subtitle}` : item.title}
 		>
 			<div
-				class="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden bg-muted text-muted-foreground/20 shadow-xl {round
+				class="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden bg-muted shadow-xl {round
 					? 'rounded-full'
 					: 'rounded-xl'}"
 			>
-				{#if item.thumbnail && attempt < 2}
+				{#if item.kind === 'playlist'}
+					<PlaylistCover {item} px={112} />
+				{:else if item.thumbnail && attempt < 2}
 					<img
 						{src}
 						alt=""
@@ -101,15 +106,13 @@
 						onerror={() => (attempt = attempt === 0 && sized !== item.thumbnail ? 1 : 2)}
 					/>
 				{:else}
-					<LogoMark class="size-3/4" />
+					<CoverFallback />
 				{/if}
 			</div>
-			<div class="min-w-0">
+			<div class="min-w-0 flex-1">
 				<div
-					class="line-clamp-2 font-heading font-bold leading-tight tracking-tight {item.title
-						.length > 28
-						? 'text-2xl'
-						: 'text-3xl'}"
+					class="font-heading text-3xl font-bold leading-tight tracking-tight [overflow-wrap:anywhere]"
+					{@attach fitName(item.title, 2)}
 				>
 					{item.title}
 				</div>

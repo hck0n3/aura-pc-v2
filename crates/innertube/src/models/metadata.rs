@@ -30,6 +30,10 @@ pub struct SongItem {
     /// The album's browseId (`MPRE…`), when the row links one — lets the UI navigate to the album.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub album_id: Option<String>,
+    /// The release year ("2025"), from the queue byline's last segment or the album page header.
+    /// Absent on rows that don't carry one (search, playlists, local files).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<String>,
     /// The row's play count as YouTube abbreviates it ("53M"), from an album page's plays column.
@@ -85,6 +89,15 @@ pub struct SongItem {
     /// 15-second skips (#500). Set by the episode rows and by `/player`'s `musicVideoType`.
     #[serde(default)]
     pub is_episode: bool,
+    /// YouTube Music does not say this row is music ([`is_music_row`]): a lesson, a talk or some
+    /// other upload. Only rows read from YouTube are marked, and it is not kept.
+    #[serde(skip)]
+    pub not_music: bool,
+    /// Woven into the queue by a smart mix, not a song of the list that is playing: the title of
+    /// the list's song it is related to, or empty when that isn't known. Pure queue metadata,
+    /// never parsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<String>,
     /// The same song's other version: the music video for an audio track, or the audio track for
     /// a video. What the player's Song/Video switch swaps to (#442). Known only where YouTube
     /// pairs them: an album row we swapped to its audio id, and the wrapper rows of a signed-in
@@ -166,6 +179,23 @@ pub(crate) const AUDIO_TRACK_TYPE: &str = "MUSIC_VIDEO_TYPE_ATV";
 /// video mode on a track that has no video at all. Issue #71.
 pub(crate) const UPLOADED_TRACK_TYPE: &str = "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK";
 
+/// The artist's own music video, and a video a user uploaded.
+pub(crate) const OFFICIAL_VIDEO_TYPE: &str = "MUSIC_VIDEO_TYPE_OMV";
+pub(crate) const USER_VIDEO_TYPE: &str = "MUSIC_VIDEO_TYPE_UGC";
+
+/// The ids `root` links to as videos of type `kind`.
+pub(crate) fn videos_of_type(root: &Value, kind: &str) -> Vec<String> {
+    find_all(root, "watchEndpoint")
+        .into_iter()
+        .filter(|e| {
+            e.pointer("/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType")
+                .and_then(Value::as_str)
+                == Some(kind)
+        })
+        .filter_map(|e| e.get("videoId")?.as_str().map(str::to_owned))
+        .collect()
+}
+
 /// A podcast episode. Still a "video" to [`is_video_type`]: a video podcast has a picture.
 pub(crate) const PODCAST_EPISODE_TYPE: &str = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE";
 
@@ -215,6 +245,12 @@ pub(crate) fn is_episode_row(node: &Value) -> bool {
     row_video_type(node) == Some(PODCAST_EPISODE_TYPE)
 }
 
+/// True when YouTube Music says what kind of music a row links: a song or a music video, never an
+/// episode or an upload nobody labelled as music.
+pub(crate) fn is_music_row(node: &Value) -> bool {
+    row_video_type(node).is_some_and(|t| t != PODCAST_EPISODE_TYPE)
+}
+
 /// The `musicVideoType` a row claims, from the overlay play button when it carries one.
 fn row_video_type(node: &Value) -> Option<&str> {
     let overlay = node
@@ -240,6 +276,52 @@ pub(crate) fn is_explicit(node: &Value) -> bool {
     ["badges", "subtitleBadges", "subtitleBadge"].into_iter().filter_map(|key| node.get(key)).any(
         |b| find_all(b, "iconType").into_iter().any(|t| t.as_str() == Some("MUSIC_EXPLICIT_BADGE")),
     )
+}
+
+/// The names in an artist line that links none of them. YouTube joins the last two in the language
+/// it answers in ("Bad Bunny y Chencho Corleone"), so a duo that is written with that word
+/// ("Wisin y Yandel") comes apart too.
+pub fn split_artists(line: &str) -> Vec<&str> {
+    line.split([',', '&', '•'])
+        .flat_map(|part| part.split(" y "))
+        .flat_map(|part| part.split(" and "))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+impl SongItem {
+    /// Who the song credits, in order. The linked names are the real artists; the text between
+    /// them only joins them.
+    pub fn artist_names(&self) -> Vec<&str> {
+        let linked = self.artist_runs.iter().filter(|r| r.id.is_some()).map(|r| r.text.trim());
+        let linked: Vec<&str> = linked.filter(|name| !name.is_empty()).collect();
+        if linked.is_empty() {
+            return split_artists(&self.artists);
+        }
+        linked
+    }
+
+    /// Take who sings this from `full`, YouTube's own row of the same song, when this one does not
+    /// link the artist: a card can carry a bare name, or only the length or the kind of the result.
+    pub fn adopt_credit(&mut self, full: &SongItem) {
+        let is_channel = |id: Option<&str>| id.is_some_and(|id| id.starts_with("UC"));
+        let first = self.artist_runs.iter().find(|r| r.id.is_some()).map(|r| r.id.as_deref());
+        if full.video_id != self.video_id
+            || is_channel(first.unwrap_or(self.artist_id.as_deref()))
+            || !full.artists.chars().any(char::is_alphabetic)
+        {
+            return;
+        }
+        let line = self.artists.trim();
+        let is_name = line.chars().any(char::is_alphabetic) && !is_type_label(line);
+        if is_name && !full.artist_runs.iter().any(|r| is_channel(r.id.as_deref())) {
+            return;
+        }
+        self.artists.clone_from(&full.artists);
+        self.artist_id.clone_from(&full.artist_id);
+        self.artist_runs.clone_from(&full.artist_runs);
+    }
 }
 
 /// One run of an artist line: the literal text plus its channel browseId when it links one
@@ -638,6 +720,7 @@ pub(crate) fn parse_list_item(node: &Value) -> Option<SongItem> {
         artist_runs: subtitle_runs.map(|r| artist_runs(r)).unwrap_or_default(),
         album,
         album_id: album_id(node),
+        year: None,
         duration,
         play_count: play_count(node),
         thumbnail: last_thumbnail(node),
@@ -656,6 +739,8 @@ pub(crate) fn parse_list_item(node: &Value) -> Option<SongItem> {
         counterpart_segments: Vec::new(),
         is_upload: is_upload_row(node),
         is_episode: is_episode_row(node),
+        not_music: !is_music_row(node),
+        suggested: None,
         explicit: is_explicit(node),
         library: library_toggle(node),
     })
@@ -692,23 +777,92 @@ pub(crate) fn parse_episode_item(node: &Value) -> Option<SongItem> {
         // otherwise drop. Video mode still reads the player response, so video podcasts keep it.
         is_video: false,
         is_episode: true,
+        suggested: None,
         library: library_toggle(node),
         ..Default::default()
     })
 }
 
-/// " • 1 hr 4 min" → "1:04:00", " • 55 min" → "55:00": the colon form every other row uses.
-/// ponytail: numbers only, so it survives a localized unit word; a lone number is read as minutes,
-/// which makes an exact "2 hr" episode "2:00". The player's own duration corrects it on play.
+/// " • 1 hr 4 min" → "1:04:00", " • 4 min 37 sec" → "4:37", " • 55 min" → "55:00": the colon
+/// form every other row uses. Issue #955.
+///
+/// Two numbers are either hours and minutes or, under an hour, minutes and seconds (live
+/// 2026-12-10: "4 min 37 sec", "18 min"). The units are localized, so the word after the first
+/// number decides: an hour word makes it h:mm, anything else m:ss.
+/// shortcut: an hour word missing from [`HOUR_WORDS`] shows "1 hr 4 min" as "1:04"; the player's
+/// own duration corrects it on play. Add the word when a locale reports it.
 fn episode_duration(text: &str) -> Option<String> {
-    let n: Vec<u32> =
-        text.split(|c: char| !c.is_ascii_digit()).filter_map(|s| s.parse().ok()).collect();
-    match n[..] {
-        [m] => Some(format!("{m}:00")),
-        [h, m] => Some(format!("{h}:{m:02}:00")),
+    // (number, the unit word that follows it), e.g. [(4, "min"), (37, "sec")]. Japanese writes no
+    // spaces ("1時間4分"), so a unit is whatever sits between one number and the next.
+    let mut parts = Vec::new();
+    let mut rest = text.trim_start_matches(|c: char| !c.is_ascii_digit());
+    while !rest.is_empty() {
+        let (num, after) =
+            rest.split_at(rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len()));
+        let (unit, next) =
+            after.split_at(after.find(|c: char| c.is_ascii_digit()).unwrap_or(after.len()));
+        parts.push((num.parse::<u32>().ok()?, unit.trim().trim_end_matches('.').to_lowercase()));
+        rest = next;
+    }
+    let hour = |u: &str| HOUR_WORDS.contains(&u);
+    match &parts[..] {
+        [(h, u)] if hour(u) => Some(format!("{h}:00:00")),
+        [(m, _)] => Some(format!("{m}:00")),
+        [(h, u), (m, _)] if hour(u) => Some(format!("{h}:{m:02}:00")),
+        [(m, _), (s, _)] => Some(format!("{m}:{s:02}")),
+        [(h, _), (m, _), (s, _)] => Some(format!("{h}:{m:02}:{s:02}")),
         _ => None,
     }
 }
+
+/// The hour unit in the languages the UI ships, lowercased with any trailing dot dropped, in the
+/// short form YouTube writes durations in ("hr", "Std.", "時間").
+const HOUR_WORDS: &[&str] = &[
+    "h",
+    "hr",
+    "hrs",
+    "hour",
+    "hours",
+    "std",
+    "ч",
+    "час",
+    "часа",
+    "часов",
+    "год",
+    "س",
+    "ساعة",
+    "ساعات",
+    "שע׳",
+    "שעה",
+    "שעות",
+    "時間",
+    "時",
+    "小时",
+    "小時",
+    "시간",
+    "t",
+    "tim",
+    "tunti",
+    "tund",
+    "ó",
+    "óra",
+    "godz",
+    "sa",
+    "saat",
+    "ore",
+    "ora",
+    "orë",
+    "oras",
+    "jam",
+    "giờ",
+    "ชม",
+    "ชั่วโมง",
+    "മ",
+    "മണിക്കൂർ",
+    "மணி",
+    "ம.நே",
+    "පැය",
+];
 
 /// The play count from an album row's third flex column ("53M plays" → "53M"). Playlist and
 /// library rows put the album name in that column instead, so the two have to be told apart.
@@ -814,6 +968,19 @@ pub(crate) fn album_from_runs(runs: &[Value]) -> Option<String> {
         let text = r.get("text")?.as_str()?.trim();
         (id.starts_with("MPRE") && !text.is_empty()).then(|| text.to_owned())
     })
+}
+
+/// The release year off a byline ("Artist • Album • 2025"): its last segment, when that is a bare
+/// unlinked four-digit number. Unlinked, so an album named "1989" never reads as one.
+fn year_from_runs(runs: &[Value]) -> Option<String> {
+    let last = runs.last()?;
+    let text = last.get("text")?.as_str()?.trim();
+    (runs.len() > 1 && last.get("navigationEndpoint").is_none() && is_year(text))
+        .then(|| text.to_owned())
+}
+
+pub(crate) fn is_year(s: &str) -> bool {
+    s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// The track's rating from its menu's `likeStatus` (`LIKE` / `INDIFFERENT` / `DISLIKE`).
@@ -949,6 +1116,7 @@ fn parse_panel_video(node: &Value) -> Option<SongItem> {
         artist_runs: byline_runs.map(|r| artist_runs(r)).unwrap_or_default(),
         album: byline_runs.and_then(|r| album_from_runs(r)),
         album_id: album_id(node),
+        year: byline_runs.and_then(|r| year_from_runs(r)),
         duration,
         play_count: None,
         thumbnail: last_thumbnail(node),
@@ -967,6 +1135,8 @@ fn parse_panel_video(node: &Value) -> Option<SongItem> {
         counterpart_segments: Vec::new(),
         is_upload: is_upload_row(node),
         is_episode: is_episode_row(node),
+        not_music: !is_music_row(node),
+        suggested: None,
         // Queue-panel rows carry no badges today; asking anyway costs a map lookup and picks the
         // flag up for free if YouTube ever adds one.
         explicit: is_explicit(node),
@@ -1246,6 +1416,27 @@ pub(crate) fn find_first_str(root: &Value, key: &str) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // #955: under an hour the two numbers are minutes and seconds, and were read as h:mm.
+    #[test]
+    fn episode_duration_tells_minutes_from_hours() {
+        for (text, want) in [
+            (" • 4 min 37 sec", "4:37"),
+            (" • 18 min", "18:00"),
+            (" • 1 hr 4 min", "1:04:00"),
+            (" • 2 hr", "2:00:00"),
+            (" • 1 hr 4 min 9 sec", "1:04:09"),
+            (" • 1 Std. 4 Min.", "1:04:00"),
+            (" • 4 Min. 37 Sek.", "4:37"),
+            (" • 1時間4分", "1:04:00"),
+            (" • 4分37秒", "4:37"),
+            (" • 1 h 4 min", "1:04:00"),
+            (" • 4 min 37 s", "4:37"),
+        ] {
+            assert_eq!(episode_duration(text).as_deref(), Some(want), "{text}");
+        }
+        assert_eq!(episode_duration(" • "), None);
+    }
 
     // The whole "hide music videos" feature is this predicate, and the way it fails is silent: a
     // wrong JSON path reads `None` everywhere, the filter quietly becomes a no-op, and the setting
@@ -1945,6 +2136,16 @@ mod tests {
         let items = parse_next(&root).items;
         assert_eq!(items[0].album.as_deref(), Some("Sjelen"));
         assert_eq!(items[1].album, None);
+        // #664: the byline's last segment is the year; a video's view count is not one.
+        assert_eq!(items[0].year.as_deref(), Some("2026"));
+        assert_eq!(items[1].year, None);
+        // A lone linked "1989" is the album, not a year.
+        let named = row(
+            "named",
+            json!([{ "text": "1989", "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_1989" } } }]),
+        );
+        let root = json!({ "contents": { "playlistPanelRenderer": { "contents": [named] } } });
+        assert_eq!(parse_next(&root).items[0].year, None);
     }
 
     #[test]
@@ -2137,5 +2338,73 @@ mod tests {
             .added_by,
             None
         );
+    }
+
+    #[test]
+    fn the_word_that_joins_two_artists_is_not_part_of_a_name() {
+        let line = "Bad Bunny y Chencho Corleone";
+        let song = SongItem { artists: line.into(), ..SongItem::default() };
+        assert_eq!(song.artist_names(), ["Bad Bunny", "Chencho Corleone"]);
+        assert_eq!(split_artists("A, B & C"), ["A", "B", "C"]);
+        assert_eq!(split_artists("Yandel"), ["Yandel"]);
+        // The links know that this one is a single artist.
+        let run =
+            |text: &str, id: Option<&str>| ArtistRun { text: text.into(), id: id.map(Into::into) };
+        let linked = SongItem {
+            artists: "Jowell y Randy y Ozuna".into(),
+            artist_runs: vec![
+                run("Jowell y Randy", Some("UC1")),
+                run(" y ", None),
+                run("Ozuna", Some("UC2")),
+            ],
+            ..SongItem::default()
+        };
+        assert_eq!(linked.artist_names(), ["Jowell y Randy", "Ozuna"]);
+    }
+
+    #[test]
+    fn a_song_learns_its_singer_from_youtubes_own_row() {
+        let row = |artists: &str, id: Option<&str>| SongItem {
+            video_id: "v".into(),
+            artists: artists.into(),
+            artist_id: id.map(Into::into),
+            artist_runs: id
+                .map(|id| ArtistRun { text: artists.into(), id: Some(id.into()) })
+                .into_iter()
+                .collect(),
+            ..SongItem::default()
+        };
+        let full = row("Marcos Witt", Some("UC1"));
+        for bare in ["", "3:45", "Song", "marcos witt"] {
+            let mut card = row(bare, None);
+            card.adopt_credit(&full);
+            assert_eq!(card.artist_names(), ["Marcos Witt"], "{bare:?}");
+            assert_eq!(card.artist_id.as_deref(), Some("UC1"));
+        }
+        let mut known = row("Maná", Some("UC2"));
+        known.adopt_credit(&full);
+        assert_eq!(known.artists, "Maná");
+        let mut named = row("Maná", None);
+        named.adopt_credit(&row("Maná MX", None));
+        assert_eq!(named.artists, "Maná");
+        let mut other = SongItem { video_id: "w".into(), ..row("", None) };
+        other.adopt_credit(&full);
+        assert_eq!(other.artists, "");
+    }
+
+    #[test]
+    fn an_upload_that_is_not_labelled_as_music_is_marked() {
+        let row = |kind: Option<&str>| {
+            let config = json!({ "watchEndpointMusicConfig": { "musicVideoType": kind } });
+            let watch = json!({ "videoId": "v", "watchEndpointMusicSupportedConfigs": config });
+            parse_panel_video(&json!({
+                "videoId": "v", "title": { "runs": [{ "text": "T" }] },
+                "navigationEndpoint": { "watchEndpoint": watch },
+            }))
+            .unwrap()
+        };
+        assert!(row(None).not_music);
+        assert!(!row(Some("MUSIC_VIDEO_TYPE_ATV")).not_music);
+        assert!(!row(Some(USER_VIDEO_TYPE)).not_music);
     }
 }

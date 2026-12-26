@@ -13,6 +13,8 @@ export const MAX_PICKS = 18;
 export const MAX_PINS = 3;
 const MAX_RECENT = 100;
 export const MAX_SEARCHES = 10;
+/** Removals kept so a linked device that still has the search learns it went. */
+const MAX_REMOVED = 50;
 
 /**
   * A Shortcuts tile — always something the user added by hand. Array order in `picks` IS display
@@ -51,8 +53,20 @@ export type Personal = {
 	dismissedSeeds: string[];
 	home: HomeLayout;
 	/** Queries run on the search page, newest first, at most MAX_SEARCHES. */
-	searches: string[];
+	searches: SearchMark[];
+	/** Searches taken out, newest first, and when the list was last cleared (unix ms): what a
+	 *  linked device merges with, so a search removed here goes there too. */
+	searchesRemoved: SearchMark[];
+	searchesClearedAt: number;
 };
+
+/** A recent search, or the removal of one, and when (unix ms). */
+export type SearchMark = { q: string; at_ms: number };
+
+const isMark = (m: unknown): m is SearchMark =>
+	!!m &&
+	typeof (m as SearchMark).q === 'string' &&
+	typeof (m as SearchMark).at_ms === 'number';
 
 export type CardSize = 'small' | 'medium' | 'large';
 export const CARD_SIZES: CardSize[] = ['small', 'medium', 'large'];
@@ -86,7 +100,9 @@ export function empty(): Personal {
 		recent: {},
 		dismissedSeeds: [],
 		home: defaultHome(),
-		searches: []
+		searches: [],
+		searchesRemoved: [],
+		searchesClearedAt: 0
 	};
 }
 
@@ -114,8 +130,17 @@ export function hydrate(raw: unknown): Personal {
 		base.dismissedSeeds = o.dismissedSeeds.filter((id) => typeof id === 'string');
 	}
 	if (Array.isArray(o.searches)) {
-		base.searches = o.searches.filter((q) => typeof q === 'string').slice(0, MAX_SEARCHES);
+		// Before linked devices a search was its text alone: kept in order, as if run just now.
+		const now = Date.now();
+		base.searches = (o.searches as unknown[])
+			.map((s, i) => (typeof s === 'string' ? { q: s, at_ms: now - i } : s))
+			.filter(isMark)
+			.slice(0, MAX_SEARCHES);
 	}
+	if (Array.isArray(o.searchesRemoved)) {
+		base.searchesRemoved = o.searchesRemoved.filter(isMark).slice(0, MAX_REMOVED);
+	}
+	if (typeof o.searchesClearedAt === 'number') base.searchesClearedAt = o.searchesClearedAt;
 	if (o.home && typeof o.home === 'object') {
 		const h = o.home as Partial<HomeLayout>;
 		const keys = (v: unknown) =>
@@ -137,6 +162,8 @@ export function hydrate(raw: unknown): Personal {
 		}
 		// Shortcuts sat above the arrangement until it became a section of its own; it stays on top.
 		if (order.length && !order.includes('@shortcuts')) order.unshift('@shortcuts');
+		// "Destacados para ti" opens Home, as it does on Android.
+		if (order.length && !order.includes('@picks')) order.unshift('@picks');
 	}
 	return base;
 }
@@ -205,6 +232,19 @@ export function removePick(p: Personal, id: string): void {
 	// ponytail: grows one string per distinct tile ever removed, so it's bounded by how many times
 	// a human clicks the ✕. Cap it if that ever stops being true.
 	if (!p.dismissedSeeds.includes(id)) p.dismissedSeeds.push(id);
+}
+
+/** Files that were moved, by their old id: what was kept of them follows. Answers if any was. */
+export function moveIds(p: Personal, moved: Record<string, string>): boolean {
+	const old = (id: string) => id in moved;
+	if (![...p.picks.map((x) => x.id), ...p.pins, ...Object.keys(p.recent)].some(old)) return false;
+	const to = (id: string) => moved[id] ?? id;
+	p.picks = p.picks.map((x) => ({ ...x, id: to(x.id) }));
+	p.pins = p.pins.map(to);
+	p.recent = Object.fromEntries(
+		Object.entries(p.recent).map(([id, r]) => [to(id), { ...r, id: to(id) }])
+	);
+	return true;
 }
 
 /**
@@ -428,16 +468,62 @@ export function adoptKinds(p: Personal, sections: { title: string; kind?: string
  * Put a query at the front of the search history. The same words typed with different case or
  * spacing are one search, kept as last typed. Returns false for a blank query, which writes nothing.
  */
-export function noteSearch(p: Personal, query: string): boolean {
+export function noteSearch(p: Personal, query: string, now = Date.now()): boolean {
 	const q = query.trim().replace(/\s+/g, ' ');
 	if (!q) return false;
 	const key = q.toLowerCase();
-	p.searches = [q, ...p.searches.filter((s) => s.toLowerCase() !== key)].slice(0, MAX_SEARCHES);
+	p.searches = [{ q, at_ms: stamp(p, now) }, ...p.searches.filter((s) => searchKey(s.q) !== key)].slice(
+		0,
+		MAX_SEARCHES
+	);
 	return true;
 }
 
-export function forgetSearch(p: Personal, query: string): void {
-	p.searches = p.searches.filter((s) => s !== query);
+/** One search however it was typed: the same words with other case or spacing are one. */
+export const searchKey = (q: string) => q.trim().replace(/\s+/g, ' ').toLowerCase();
+
+const bare = (q: string) =>
+	searchKey(q)
+		.normalize('NFD')
+		.replace(/\p{Diacritic}/gu, '');
+
+/** Searches made before that `typed` could be the start of: any word of them, accents or not. */
+export function searchesLike(p: Personal, typed: string, most = 3): string[] {
+	const key = bare(typed);
+	if (!key) return [];
+	const like = p.searches.map((s) => s.q).filter((q) => bare(q) !== key);
+	return like.filter((q) => ` ${bare(q)}`.includes(` ${key}`)).slice(0, most);
+}
+
+/**
+ * The time for a change made here: now, or just after anything already seen if a linked device's
+ * clock runs ahead of ours (a dual-boot clock off by an hour), or a newer search would lose the
+ * next merge to an older clear or removal.
+ */
+function stamp(p: Personal, now: number): number {
+	const seen = Math.max(
+		p.searchesClearedAt,
+		...p.searches.map((s) => s.at_ms),
+		...p.searchesRemoved.map((r) => r.at_ms)
+	);
+	return Math.max(now, seen + 1);
+}
+
+export function forgetSearch(p: Personal, query: string, now = Date.now()): void {
+	const key = searchKey(query);
+	const at = stamp(p, now);
+	p.searches = p.searches.filter((s) => s.q !== query);
+	p.searchesRemoved = [
+		{ q: query, at_ms: at },
+		...p.searchesRemoved.filter((r) => searchKey(r.q) !== key)
+	].slice(0, MAX_REMOVED);
+}
+
+export function clearSearches(p: Personal, now = Date.now()): void {
+	const at = stamp(p, now);
+	p.searches = [];
+	p.searchesRemoved = [];
+	p.searchesClearedAt = at;
 }
 
 // --- Recency + artist counts -------------------------------------------------------------------

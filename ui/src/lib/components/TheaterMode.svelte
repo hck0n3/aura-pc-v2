@@ -19,6 +19,8 @@
 	//   - nothing full-screen animates. A moving viewport-sized layer damages the whole viewport
 	//     every frame and drags every other repaint with it.
 	// Depth comes from radial gradients, which are painted fills and cost nothing.
+	import { fitBig } from '$lib/fittitle.svelte';
+	import { songLinks } from '$lib/songlinks.svelte';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -44,9 +46,10 @@
 		VolumeHighIcon,
 		VolumeMute02Icon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import * as api from '$lib/api';
 	import {
+		coverDrawn,
 		commitVolume,
 		cycleRepeat,
 		dragVolume,
@@ -70,7 +73,8 @@
 		setHole,
 		showVideo,
 		video,
-		videoSide
+		videoSide,
+		view as windowView
 	} from '$lib/video.svelte';
 	import { artRoom } from '$lib/artroom.svelte';
 	import { appearance, setAppearance } from '$lib/theme.svelte';
@@ -83,9 +87,11 @@
 	import M3SeekWave from './M3SeekWave.svelte';
 	import QueueList from './QueueList.svelte';
 	import SpeedPicker from './SpeedPicker.svelte';
+	import CanvasCover from './CanvasCover.svelte';
 	import TrackMenu from './TrackMenu.svelte';
 	import Ambient from './Ambient.svelte';
 	import TheaterClock from './TheaterClock.svelte';
+	import VideoQuality from './VideoQuality.svelte';
 
 	const close = () => (ui.theaterOpen = false);
 
@@ -132,7 +138,8 @@
 		wake();
 		return () => clearTimeout(idleTimer);
 	});
-	const calm = $derived(idle && !playback.paused && !overDock);
+	let qualityOpen = $state(false);
+	const calm = $derived(idle && !playback.paused && !overDock && !qualityOpen);
 	// Cinema: the picture fills the screen, the title, lyrics and queue step aside and the header
 	// and dock float over it.
 	const cinema = $derived(cinemaOn());
@@ -196,7 +203,7 @@
 		playback.now?.thumbnail; // re-arm on every track change
 		attempt = 0;
 	});
-	const srcs = $derived([720, 400, 120].map((px) => thumb(playback.now?.thumbnail, px)));
+	const srcs = $derived([1200, 400, 120].map((px) => thumb(playback.now?.thumbnail, px)));
 	const src = $derived(srcs[attempt]);
 
 	// The cover's colour and its baked wash (`artroom.svelte.ts`, shared with the player view).
@@ -233,6 +240,8 @@
 	});
 	const album = $derived(playback.now?.album ?? currentSong?.album);
 	const albumId = $derived(!local ? currentSong?.album_id : undefined);
+	const links = songLinks();
+	const year = $derived(currentSong?.year);
 
 	// Lyrics and queue, each a sticky switch (lyrics on by default). Below lg there is no room for
 	// either beside a picture this size, so the spotlight is all there is and the switches hide.
@@ -304,19 +313,16 @@
 	// and its title is set larger, so it budgets more for it.
 	// ponytail: 8rem / 6.5rem are the title blocks at their largest, measured, not computed. Raise
 	// them if the block under the picture grows.
-	// A title too long for one line gets a second instead of an ellipsis (the "feat." credits are
-	// what the ellipsis used to eat), and only then does the picture give up a line's height for it:
-	// 2.25rem / 3rem at leading 1.15. Measured at one line (does it overflow?) or at two (did it
-	// wrap?), so the answer can't flip back and forth: the room it takes only narrows the line.
+	// A title too long for one line wraps, and gets smaller past two lines' height (`fitBig`), so it
+	// always shows whole. Only then does the picture give up a line's height for it: 2.25rem / 3rem
+	// at leading 1.15.
 	let titleEl: HTMLElement | undefined = $state();
 	let twoLines = $state(false);
 	$effect(() => {
 		const el = titleEl;
 		if (!el) return;
 		const ro = new ResizeObserver(() => {
-			twoLines = twoLines
-				? el.scrollHeight > parseFloat(getComputedStyle(el).lineHeight) * 1.5
-				: el.scrollWidth > el.clientWidth + 1;
+			twoLines = el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) * 1.1;
 		});
 		ro.observe(el);
 		return () => ro.disconnect();
@@ -404,7 +410,7 @@
 		if (holding) setHole(null);
 	}
 	function holeFor(el: HTMLElement) {
-		if (!settled) return;
+		if (!settled || !windowView.visible) return;
 		holding = true;
 		const measure = () => {
 			if (released) return;
@@ -437,13 +443,15 @@
      Transparent while mpv's picture shows through it; `inert:` is the fade out, when Svelte stops
      updating classes here and the background has to come back on its own.
      Calm hides the pointer on everything inside, not just here: a `cursor-pointer` child (a lyrics
-     line, the cover, cinema's play/pause) overrides an inherited `cursor-none` (#573). -->
+     line, the cover, cinema's play/pause) overrides an inherited `cursor-none` (#573).
+     `select-none`: Ctrl+A painted a selection over the whole overlay, and nothing in theater is text
+     anyone copies. Dragging that selection crashed the app (#976); `blockStrayDrag` stops that. -->
 <section
 	bind:this={view}
 	transition:fade={{ duration: 220 }}
 	onintroend={() => (settled = pageCover.theater = true)}
 	onoutrostart={leave}
-	class="fixed inset-0 z-40 flex flex-col overflow-hidden text-foreground inert:bg-background {video.hole
+	class="fixed inset-0 z-40 flex flex-col overflow-hidden text-foreground select-none inert:bg-background {video.hole
 		? ''
 		: cinema
 			? 'bg-black'
@@ -506,7 +514,7 @@
 					{playback.queue.sourceName ? t('player.playing_from') : t('player.now_playing')}
 				</p>
 				{#if playback.queue.sourceName}
-					<p class="mt-1 truncate text-sm font-medium">{playback.queue.sourceName}</p>
+					<p class="mt-1 text-sm font-medium [overflow-wrap:anywhere]">{playback.queue.sourceName}</p>
 				{/if}
 			{/if}
 		</div>
@@ -612,17 +620,18 @@
 												{src}
 												alt=""
 												onerror={() => attempt++}
-												onload={(e) => isMissingThumb(e) && attempt++}
+												onload={(e) => (isMissingThumb(e) ? attempt++ : coverDrawn(e))}
 												style={srcs[2] ? `background-image:url(${srcs[2]})` : undefined}
 												class="aspect-square w-full rounded-2xl bg-cover object-cover"
 											/>
 										{:else}
 											<div
-												class="flex aspect-square w-full items-center justify-center rounded-2xl bg-muted text-muted-foreground/20"
+												class="flex aspect-square w-full items-center justify-center rounded-2xl bg-muted"
 											>
-												<LogoMark class="size-3/4" />
+												<CoverFallback large />
 											</div>
 										{/if}
+										<CanvasCover />
 										<!-- A hairline round the edge, so a cover that is mostly the background's
 										     colour still has one. A ring, not a shadow. -->
 										<div
@@ -643,15 +652,30 @@
 						>
 							<h1
 								bind:this={titleEl}
-								class="font-heading leading-[1.15] font-bold tracking-tight {twoLines
-									? 'line-clamp-2 [overflow-wrap:anywhere]'
-									: 'truncate'}"
+								class="font-heading leading-[1.15] font-bold tracking-tight [overflow-wrap:anywhere]"
 								style="font-size:clamp(1.5rem, var(--side) * {columns ? 0.065 : 0.07}, {columns
 									? '2.25rem'
 									: '3rem'})"
 								title={playback.now?.title}
 							>
-								{playback.now?.title ?? t('player.not_playing')}
+								{#if links.song}
+									<button
+										type="button"
+										onclick={links.openAlbum}
+										class="group block w-full cursor-pointer {columns ? 'text-left' : 'text-center'}"
+									>
+										<span
+											class="block text-balance decoration-2 underline-offset-4 group-hover:underline"
+											{@attach fitBig(playback.now?.title ?? '')}
+										>
+											{playback.now?.title}
+										</span>
+									</button>
+								{:else}
+									<span class="block text-balance" {@attach fitBig(playback.now?.title ?? '')}>
+										{playback.now?.title ?? t('player.not_playing')}
+									</span>
+								{/if}
 							</h1>
 							<p
 								class="mt-2 flex min-w-0 items-baseline gap-2 {columns
@@ -659,12 +683,13 @@
 									: 'justify-center text-lg'}"
 							>
 								<ArtistLine
-									runs={playback.now?.artistRuns}
+									runs={links.runs}
+									onopen={playback.now?.live ? undefined : links.openArtists}
 									text={playback.now?.artists ?? ''}
 									class="text-foreground/75"
 								/>
 								{#if album}
-									<span class="shrink-0 text-muted-foreground/60" aria-hidden="true">·</span>
+									<span class="shrink-0 text-muted-foreground/60" aria-hidden="true">•</span>
 									<!-- There is no page per song, so the album is where "more about this" goes. -->
 									{#if albumId}
 										<button
@@ -676,6 +701,10 @@
 										</button>
 									{:else}
 										<span class="min-w-0 truncate text-muted-foreground">{album}</span>
+									{/if}
+									{#if year}
+										<span class="shrink-0 text-muted-foreground/60" aria-hidden="true">•</span>
+										<span class="shrink-0 text-muted-foreground">{year}</span>
 									{/if}
 								{/if}
 							</p>
@@ -746,7 +775,7 @@
 						<p class="text-[10px] font-semibold uppercase tracking-[0.2em] text-primary">
 							{t('player.up_next')}
 						</p>
-						<p class="truncate text-sm font-semibold">{upNext.title}</p>
+						<p class="text-sm leading-tight font-semibold [overflow-wrap:anywhere]">{upNext.title}</p>
 						<p class="truncate text-xs text-muted-foreground">{upNext.artists}</p>
 					</div>
 				</button>
@@ -853,7 +882,7 @@
 		>
 			<!-- What's playing: like, the player bar's own ⋮ menu, and Song/Video. -->
 			<div class="flex min-w-0 items-center gap-1">
-				{#if playback.now && !local}
+				{#if playback.now}
 					<button
 						type="button"
 						onclick={toggleLike}
@@ -1048,6 +1077,11 @@
 				</div>
 				<!-- Last, where every video player keeps it. -->
 				{#if showVideo()}
+					<VideoQuality
+						bind:open={qualityOpen}
+						side="top"
+						class="h-9 shrink-0 rounded-full px-3 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+					/>
 					<button
 						type="button"
 						onclick={toggleCinema}

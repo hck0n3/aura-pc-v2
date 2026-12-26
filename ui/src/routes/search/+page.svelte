@@ -2,13 +2,14 @@
 	// Survive remounts (module scope), so coming back to /search, from a result you clicked or from
 	// the sidebar, shows the last search on the tab it was on instead of a blank page. The results
 	// themselves come back from the page cache, so the rerun paints instantly and just revalidates.
-	type Cat = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
+	type Cat = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists' | 'podcasts';
 	let lastQuery = '';
 	let lastCat: Cat = 'all';
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { pinned } from '$lib/topglass.svelte';
+	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -17,6 +18,7 @@
 		Clock01Icon,
 		GuitarIcon,
 		MusicNote01Icon,
+		PodcastIcon,
 		Search01Icon,
 		SmileIcon,
 		SparklesIcon,
@@ -27,18 +29,22 @@
 	import ErrorState from '$lib/components/ErrorState.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
+	import PodcastCard from '$lib/components/PodcastCard.svelte';
+	import PodcastRail from '$lib/components/PodcastRail.svelte';
 	import SearchSuggest from '$lib/components/SearchSuggest.svelte';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import Shelf from '$lib/components/Shelf.svelte';
 	import TopResult from '$lib/components/TopResult.svelte';
 	import TrackRow from '$lib/components/TrackRow.svelte';
+	import TrackColumns, { ListColumns } from '$lib/components/TrackColumns.svelte';
 	import TrackRowSkeleton from '$lib/components/TrackRowSkeleton.svelte';
 	import TrackSelectionBar from '$lib/components/TrackSelectionBar.svelte';
 	import TrackSelectButton from '$lib/components/TrackSelectButton.svelte';
 	import { trackSelection, type TrackSelection } from '$lib/selection.svelte';
 	import * as api from '$lib/api';
-	import type { BrowseItem, Mood, MoodSection, SearchResults, SongItem } from '$lib/api';
+	import type { BrowseItem, Mood, MoodSection, PodcastShow, SearchResults, SongItem } from '$lib/api';
 	import { getCached, putCached } from '$lib/pagecache';
+	import { keptPage } from '$lib/pagekeep';
 	import {
 		auth,
 		clearSearches,
@@ -49,12 +55,17 @@
 		playSong,
 		playback
 	} from '$lib/player.svelte';
-	import { asSong } from '$lib/browse';
+	import { asSong, learnFromSearch, songCard } from '$lib/browse';
 	import { appIcon } from '$lib/appicon.svelte';
 	import { thumb } from '$lib/thumb';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
-	type Cached = { res: SearchResults; songs: SongItem[]; videos: SongItem[] };
+	type Cached = {
+		res: SearchResults;
+		songs: SongItem[];
+		videos: SongItem[];
+		shows: PodcastShow[];
+	};
 	type CardCat = 'albums' | 'artists' | 'playlists';
 
 	let query = $state(lastQuery);
@@ -66,10 +77,17 @@
 	// Videos have no unfiltered fallback: the mixed response's video rows are the ones YouTube
 	// already folded into `res.songs`, so an empty list here just hides the section and its chip.
 	let videos = $state<SongItem[]>([]);
+	// Apple's podcast directory, asked alongside YouTube.
+	let shows = $state<PodcastShow[]>([]);
 	let searched = $state('');
 	let searching = $state(false);
 	let error = $state<string | null>(null);
 	let cat = $state<Cat>(lastCat);
+
+	// The searches from before the search learnt from them; Rust takes them once.
+	onMount(() => {
+		api.searchSeed(personal.searches.map((s) => [s.q, s.at_ms])).catch(() => {});
+	});
 
 	// The query of the most recent runSearch call, so an older in-flight one can't clobber it.
 	let latest = '';
@@ -86,6 +104,7 @@
 			res = hit.res;
 			songs = hit.songs;
 			videos = hit.videos;
+			shows = hit.shows;
 			searched = q;
 			searching = false;
 		} else {
@@ -95,21 +114,23 @@
 		try {
 			// In parallel, and the filtered one may fail on its own: the list falls back to the
 			// unfiltered rows rather than the whole search erroring out.
-			const [fresh, freshSongs, freshVideos] = await Promise.all([
+			const [fresh, freshSongs, freshVideos, freshShows] = await Promise.all([
 				// The one search the user actually asked for, so this is the one that goes to
 				// YouTube signed in and lands in their search history (#203).
 				api.searchAll(q, true),
 				// Not recorded: the unfiltered search above already wrote this query to the
 				// account's history, and recording it twice is two entries for one search.
 				api.search(q, false).catch(() => [] as SongItem[]),
-				api.searchVideos(q).catch(() => [] as SongItem[])
+				api.searchVideos(q).catch(() => [] as SongItem[]),
+				api.podcastSearch(q).catch(() => [] as PodcastShow[])
 			]);
 			if (latest !== q) return; // a newer search superseded this one
 			res = fresh;
 			songs = freshSongs;
 			videos = freshVideos;
+			shows = freshShows;
 			searched = q;
-			putCached(key, { res: fresh, songs: freshSongs, videos: freshVideos });
+			putCached(key, { res: fresh, songs: freshSongs, videos: freshVideos, shows: freshShows });
 		} catch (e) {
 			if (latest !== q) return;
 			if (!hit) error = String(e);
@@ -140,6 +161,7 @@
 		res = null;
 		songs = [];
 		videos = [];
+		shows = [];
 		error = null;
 		searching = false;
 		setCat('all');
@@ -206,7 +228,7 @@
 		cardsLoading = !hit;
 		cardsError = null;
 		try {
-			const fresh = await api.searchCards(q, c);
+			const fresh = await api.searchCards(q, c, true);
 			if (q !== searched || c !== cat) return; // the tab or the query moved on
 			cards = fresh;
 			putCached(key, fresh);
@@ -235,13 +257,14 @@
 		if (res || searching || moods || moodsAsked) return;
 		moodsAsked = true;
 		const key = moodsKey();
+		keptPage<MoodSection[]>(key).then((kept) => (moods ??= kept?.data ?? null));
 		api
 			.getMoods()
 			.then((m) => {
 				moods = m;
 				putCached(key, m);
 			})
-			.catch(() => (moods = [])); // the tiles just don't show; recent searches still do
+			.catch(() => (moods ??= [])); // the tiles just don't show; recent searches still do
 	});
 
 	// Which section is which, by position: the titles are in the user's language, and "For you"
@@ -303,9 +326,9 @@
 		untrack(() => loadArt(sections));
 	});
 
-	function openMood(m: Mood) {
-		const q = new URLSearchParams({ id: api.MOODS_CATEGORY_ID, params: m.params, title: m.title });
-		goto(`/list?${q.toString()}`);
+	function openMood(m: Mood, kind: MoodKind) {
+		const q = new URLSearchParams({ params: m.params, title: m.title, color: m.color, kind });
+		goto(`/genre?${q.toString()}`);
 	}
 
 	// --- Results ----------------------------------------------------------------------------------
@@ -331,19 +354,21 @@
 			!top &&
 			!songRows.length &&
 			!videos.length &&
+			!shows.length &&
 			!res.albums.length &&
 			!res.artists.length &&
 			!res.playlists.length
 	);
 
-	const CATS: Cat[] = ['all', 'songs', 'videos', 'albums', 'artists', 'playlists'];
+	const CATS: Cat[] = ['all', 'songs', 'videos', 'albums', 'artists', 'playlists', 'podcasts'];
 	const LABEL = $derived<Record<Cat, string>>({
 		all: t('common.all'),
 		songs: t('common.songs'),
 		videos: t('common.videos'),
 		albums: t('common.albums'),
 		artists: t('common.artists'),
-		playlists: t('common.playlists')
+		playlists: t('common.playlists'),
+		podcasts: t('podcasts.title')
 	});
 	const chipClass = (active: boolean) =>
 		`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors ${
@@ -352,34 +377,33 @@
 				: 'bg-foreground/5 text-foreground/75 hover:bg-foreground/10 hover:text-foreground'
 		}`;
 
-	// The field sits on the header's wash until it pins to the top, and only then needs a
-	// background of its own (home's chip bar does the same).
-	let stuck = $state(false);
-	function stickWatch(node: HTMLElement) {
-		const io = new IntersectionObserver(
-			([e]) => (stuck = !e.isIntersecting && e.boundingClientRect.top < (e.rootBounds?.top ?? 0)),
-			{ root: node.closest('main') }
-		);
-		io.observe(node);
-		return () => io.disconnect();
-	}
+	const songCols = new ListColumns(() => songList);
+	const videoCols = new ListColumns(() => videoList);
 </script>
 
-{#snippet rows(list: SongItem[], sel: TrackSelection)}
+{#snippet rows(list: SongItem[], sel: TrackSelection, cols: ListColumns)}
 	<TrackSelectionBar selection={sel} />
-	{#each list as song, i (JSON.stringify([song.video_id, i]))}
-		<TrackRow
-			{song}
-			selection={sel}
-			selectionKey={sel.visibleKeys[i]}
-			showPlayCount
-			active={playback.now?.videoId === song.video_id}
-			onplay={() => playSong(song)}
-			onAdd={() => openAddToPlaylist(song)}
-		/>
-	{:else}
-		<p class="text-sm text-muted-foreground">{t('common.nothing_found')}</p>
-	{/each}
+	<div bind:clientWidth={cols.px}>
+		{#if list.length}
+			<TrackColumns available={cols.available} columns={cols.shown} selecting={sel.active} numbered={false} sticky={false} />
+		{/if}
+		{#each list as song, i (JSON.stringify([song.video_id, i]))}
+			<TrackRow
+				{song}
+				selection={sel}
+				selectionKey={sel.visibleKeys[i]}
+				columns={cols.shown}
+				active={playback.now?.videoId === song.video_id}
+				onplay={() => {
+					learnFromSearch(songCard(song));
+					playSong(song);
+				}}
+				onAdd={() => openAddToPlaylist(song)}
+			/>
+		{:else}
+			<p class="text-sm text-muted-foreground">{t('common.nothing_found')}</p>
+		{/each}
+	</div>
 {/snippet}
 
 {#snippet cover(params: string)}
@@ -404,7 +428,7 @@
      you were when you return from a result. isolate: the wash below sits at -z-10 inside it. -->
 <div class="relative isolate" bind:this={root}>
 	<div
-		class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 overflow-hidden"
+		class="page-wash pointer-events-none absolute right-0 top-0 -z-10 h-72 overflow-hidden"
 		aria-hidden="true"
 	>
 		<div
@@ -416,15 +440,13 @@
 
 	<h1 class="px-6 pt-10 font-heading text-4xl font-bold tracking-tight">{t('common.search')}</h1>
 
-	<div class="h-px" {@attach stickWatch}></div>
 	<div
-		class="sticky top-0 z-20 px-6 pb-3 pt-4 transition-colors duration-200 {stuck
-			? 'bg-background'
-			: ''}"
+		{@attach pinned}
+		class="top-glass sticky top-0 z-20 px-6 pb-3 pt-4"
 	>
 		<form
 			id="search-form"
-			class="relative max-w-2xl"
+			class="relative max-w-[67.5rem]"
 			onsubmit={(e) => {
 				e.preventDefault();
 				submitSearch();
@@ -463,7 +485,7 @@
 				<div class="rail flex min-w-0 flex-1 gap-2 overflow-x-auto" role="group" aria-label={t('search.filters')}>
 					{#each CATS as c (c)}
 						<!-- Hidden with music videos off: there is no such thing as a video search then. -->
-						{#if c !== 'videos' || videos.length}
+						{#if (c !== 'videos' || videos.length) && (c !== 'podcasts' || shows.length)}
 							<button
 								class={chipClass(cat === c)}
 								aria-pressed={cat === c}
@@ -480,11 +502,6 @@
 					<TrackSelectButton selection={videoSelection} />
 				{/if}
 			</div>
-		{/if}
-		{#if stuck}
-			<div
-				class="pointer-events-none absolute inset-x-0 top-full h-5 bg-gradient-to-b from-background to-transparent"
-			></div>
 		{/if}
 	</div>
 
@@ -533,7 +550,7 @@
 								>
 									<TrackSelectButton {selection} />
 								</SectionHeading>
-								{@render rows(songList, selection)}
+								{@render rows(songList, selection, songCols)}
 							</section>
 						{/if}
 					</div>
@@ -553,7 +570,7 @@
 						>
 							<TrackSelectButton selection={videoSelection} />
 						</SectionHeading>
-						{@render rows(videoList, videoSelection)}
+						{@render rows(videoList, videoSelection, videoCols)}
 					</section>
 				{/if}
 				{#if res.playlists.length}
@@ -563,11 +580,27 @@
 						onMore={() => pickCat('playlists')}
 					/>
 				{/if}
+				{#if shows.length}
+					<PodcastRail
+						title={t('podcasts.title')}
+						icon={PodcastIcon}
+						{shows}
+						onMore={() => pickCat('podcasts')}
+					/>
+				{/if}
 			</div>
 		{:else if res && cat === 'songs'}
-			<div class="content-in">{@render rows(songList, selection)}</div>
+			<div class="content-in">{@render rows(songList, selection, songCols)}</div>
 		{:else if res && cat === 'videos'}
-			<div class="content-in">{@render rows(videoList, videoSelection)}</div>
+			<div class="content-in">{@render rows(videoList, videoSelection, videoCols)}</div>
+		{:else if res && cat === 'podcasts'}
+			<div class="card-grid content-in">
+				{#each shows as show (show.feedUrl)}
+					<PodcastCard {show} />
+				{:else}
+					<p class="text-sm text-muted-foreground">{t('common.nothing_found')}</p>
+				{/each}
+			</div>
 		{:else if res}
 			{#if cardsLoading}
 				<div class="card-grid">
@@ -599,7 +632,7 @@
 							</button>
 						</SectionHeading>
 						<div class="flex flex-wrap gap-2">
-							{#each personal.searches as q (q)}
+							{#each personal.searches as { q } (q)}
 								<div
 									class="flex items-center rounded-full bg-foreground/5 text-sm transition-colors hover:bg-foreground/10"
 								>
@@ -639,7 +672,7 @@
 							<SectionHeading title={sec.title} icon={MOOD_ICON[kind]} />
 							<div class="mood-grid {kind}">
 								{#each sec.items as m (m.params)}
-									<button class="mood" style="--mood: {m.color}" onclick={() => openMood(m)}>
+									<button class="mood" style="--mood: {m.color}" onclick={() => openMood(m, kind)}>
 										<span class="mood-title">
 											{#if kind === 'genres'}<span class="mood-dot"></span>{/if}{m.title}
 										</span>

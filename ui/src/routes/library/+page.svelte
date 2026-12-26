@@ -5,18 +5,19 @@
 </script>
 
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		Add01Icon,
+		CloudIcon,
 		CloudSyncIcon,
-		CloudUploadIcon,
 		DriveIcon,
+		FileImportIcon,
 		MusicNote01Icon,
 		MusicNoteSquare02Icon,
 		Playlist02Icon,
-		SpotifyIcon,
+		PodcastIcon,
 		SquareStackIcon,
 		UserCheck01Icon,
 		UserSharingIcon
@@ -25,6 +26,7 @@
 	import * as Tabs from '$lib/components/ui/tabs';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import LibrarySongs from '$lib/components/LibrarySongs.svelte';
+	import CloudMusic from '$lib/components/CloudMusic.svelte';
 	import LocalMusic from '$lib/components/LocalMusic.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
@@ -37,12 +39,13 @@
 		library,
 		loadLibrary,
 		loadLibraryExtras,
-		loadUploadAlbums,
 		openNewPlaylist,
 		syncSavedToYouTube
 	} from '$lib/player.svelte';
 	import { mergeSaved, unsynced } from '$lib/personal';
 	import { reveal } from '$lib/reveal.svelte';
+	import { isGuest } from '$lib/guest';
+	import { seen } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { openImport } from '$lib/import.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
@@ -53,9 +56,6 @@
 	$effect(() => {
 		lastTab = tab;
 	});
-	// Uploads splits three ways (all / songs / albums): YouTube Music takes uploaded albums too, and
-	// they are a card grid rather than rows, so they can't just join the track list.
-	let uploadTab = $state('all');
 	// Artists splits like YouTube Music's: the artists behind your songs, or the ones you subscribe
 	// to. Only the second can be taken out of the library (an unsubscribe); the first leaves with
 	// its songs.
@@ -64,10 +64,10 @@
 	// Everything here lives in the shared `library` store, so a revisit renders the cached grid
 	// immediately and the forced refresh below swaps in fresh data behind it. What was saved on this
 	// machine merges in per tab (`mergeSaved`), which is the whole library when signed out.
-	const playlists = $derived(mergeSaved(personal, library.items, 'playlist'));
-	const albums = $derived(mergeSaved(personal, library.albums, 'album'));
-	const artists = $derived(mergeSaved(personal, library.artists, 'artist'));
-	const subscriptions = $derived(mergeSaved(personal, library.subscriptions, 'artist'));
+	const playlists = $derived(seen(mergeSaved(personal, library.items, 'playlist')));
+	const albums = $derived(seen(mergeSaved(personal, library.albums, 'album')));
+	const artists = $derived(seen(mergeSaved(personal, library.artists, 'artist')));
+	const subscriptions = $derived(seen(mergeSaved(personal, library.subscriptions, 'artist')));
 	const all = $derived([...playlists, ...albums, ...artists]);
 	// One per tab rather than one shared instance reset on switch: an `$effect` reset lands
 	// after the render it is meant to govern, so switching tabs would build the new tab's grid
@@ -78,8 +78,6 @@
 	const rvAlbums = reveal();
 	const rvArtists = reveal();
 	const rvSubscriptions = reveal();
-	const rvUploadsAll = reveal();
-	const rvUploadAlbums = reveal();
 	const loading = $derived((library.loading || library.extrasLoading) && !all.length);
 	const error = $derived(library.error ?? library.extrasError);
 	// Only the empty states differ: signed out there is no account library to be missing yet.
@@ -89,13 +87,6 @@
 	const toSync = $derived(unsynced(personal));
 
 	onMount(load);
-
-	// Only when the tab is opened: most accounts have no uploads at all, so this stays off the
-	// Library's own load. `untrack` because the loader writes the very state it reads to decide
-	// whether to run, which would otherwise re-trigger this effect forever.
-	$effect(() => {
-		if (tab === 'uploads') untrack(() => loadUploadAlbums());
-	});
 
 	function load() {
 		loadLibrary(true);
@@ -138,7 +129,7 @@
 			class="mt-4 flex max-w-md cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition-colors hover:bg-accent/10"
 			onclick={() => openImport()}
 		>
-			<HugeiconsIcon icon={SpotifyIcon} class="h-8 w-8 shrink-0 text-primary" />
+			<HugeiconsIcon icon={FileImportIcon} class="h-8 w-8 shrink-0 text-primary" />
 			<span>
 				<span class="flex items-center gap-2 text-sm font-medium">
 					{t('import.nudge_title')}
@@ -151,7 +142,7 @@
 	{/if}
 {/snippet}
 
-<div class="p-6">
+<div class="relative isolate p-6">
 	<div class="mb-6 flex items-center justify-between">
 		<h1 class="font-heading text-2xl font-bold">{t('library.title')}</h1>
 		<div class="flex items-center gap-2">
@@ -198,6 +189,9 @@
 					</Tooltip.Root>
 				</Tooltip.Provider>
 			{/if}
+			<Button variant="outline" size="sm" class="gap-2" href="/podcasts">
+				<HugeiconsIcon icon={PodcastIcon} class="h-4 w-4" /> {t('podcasts.title')}
+			</Button>
 			<Button
 				variant="outline"
 				size="sm"
@@ -205,7 +199,7 @@
 				title={t('import.button_tooltip')}
 				onclick={() => openImport()}
 			>
-				<HugeiconsIcon icon={SpotifyIcon} class="h-4 w-4" /> {t('import.button')}
+				<HugeiconsIcon icon={FileImportIcon} class="h-4 w-4" /> {t('import.button')}
 				<ExperimentalBadge />
 			</Button>
 			<!-- Signed out too: a playlist can live on this machine with no account (#251). -->
@@ -234,87 +228,31 @@
 			<Tabs.Trigger value="songs">
 				<HugeiconsIcon icon={MusicNote01Icon} class="h-4 w-4" /> {t('library.songs_tab')}
 			</Tabs.Trigger>
-			<Tabs.Trigger value="uploads">
-				<HugeiconsIcon icon={CloudUploadIcon} class="h-4 w-4" /> {t('library.uploads_tab')}
-			</Tabs.Trigger>
 			<Tabs.Trigger value="local">
 				<HugeiconsIcon icon={DriveIcon} class="h-4 w-4" /> {t('library.local_tab')}
+			</Tabs.Trigger>
+			<Tabs.Trigger value="cloud">
+				<HugeiconsIcon icon={CloudIcon} class="h-4 w-4" /> {t('cloud.tab')}
 			</Tabs.Trigger>
 		</Tabs.List>
 		<!-- Every branch below is gated on `tab`, because bits-ui never unmounts an inactive panel: it
 		     renders every one and hides the inactive ones. Left alone, opening Library builds each card twice
 		     (once for All, once for its own tab) and mounts the whole Local tab, disk scan included,
 		     for a panel you cannot see. -->
-		<!-- Songs, Uploads and Local stand apart: two are track lists rather than card grids, the
-		     third needs neither an account nor a connection, and the states below fit none of them. -->
+		<!-- Songs, Local and Cloud stand apart: they are lists of their own rather than card grids from
+		     the account, and the states below fit none of them. -->
 		<Tabs.Content value="songs">
 			{#if tab === 'songs'}
 				{#if signedOut}
-					<p class="text-sm text-muted-foreground">{t('library.songs_signed_out')}</p>
+					<p class="text-sm text-muted-foreground">{isGuest ? t('guest.not_available') : t('library.songs_signed_out')}</p>
 				{:else}
 					<LibrarySongs />
 				{/if}
 			{/if}
 		</Tabs.Content>
-		<Tabs.Content value="uploads">
-			{#if tab === 'uploads'}
-				{#if signedOut}
-					<p class="text-sm text-muted-foreground">{t('library.uploads_signed_out')}</p>
-				{:else}
-					<!-- `line` rather than the pill row above it: two identical pill rows stacked read as
-					     one control drawn twice. -->
-					<Tabs.Root bind:value={uploadTab}>
-						<Tabs.List variant="line" class="mb-4">
-							<Tabs.Trigger value="all">
-								<HugeiconsIcon icon={SquareStackIcon} class="h-4 w-4" /> {t('common.all')}
-							</Tabs.Trigger>
-							<Tabs.Trigger value="songs">
-								<HugeiconsIcon icon={MusicNote01Icon} class="h-4 w-4" /> {t('common.songs')}
-							</Tabs.Trigger>
-							<Tabs.Trigger value="albums">
-								<HugeiconsIcon icon={MusicNoteSquare02Icon} class="h-4 w-4" /> {t('common.albums')}
-							</Tabs.Trigger>
-						</Tabs.List>
-						<Tabs.Content value="all">
-							{#if uploadTab === 'all'}
-								<LibrarySongs uploads limit={20} onSeeAll={() => (uploadTab = 'songs')} />
-								{#if library.uploadAlbums.length}
-									<h2 class="mb-3 mt-8 font-heading text-lg font-semibold">{t('common.albums')}</h2>
-									{@render grid(library.uploadAlbums, '', rvUploadsAll)}
-								{/if}
-							{/if}
-						</Tabs.Content>
-						<Tabs.Content value="songs">
-							{#if uploadTab === 'songs'}<LibrarySongs uploads />{/if}
-						</Tabs.Content>
-						<Tabs.Content value="albums">
-							{#if uploadTab === 'albums'}
-								{#if library.uploadAlbumsLoading && !library.uploadAlbums.length}
-									<div class="card-grid">
-										{#each Array(6) as _, i (i)}
-											<MediaCardSkeleton />
-										{/each}
-									</div>
-								{:else if library.uploadAlbumsError && !library.uploadAlbums.length}
-									<ErrorState
-										message={library.uploadAlbumsError}
-										onRetry={() => loadUploadAlbums(true)}
-									/>
-								{:else}
-									{@render grid(
-										library.uploadAlbums,
-										t('library.no_upload_albums'),
-										rvUploadAlbums
-									)}
-								{/if}
-							{/if}
-						</Tabs.Content>
-					</Tabs.Root>
-				{/if}
-			{/if}
-		</Tabs.Content>
 		<Tabs.Content value="local">{#if tab === 'local'}<LocalMusic />{/if}</Tabs.Content>
-		{#if tab === 'local' || tab === 'songs' || tab === 'uploads'}
+		<Tabs.Content value="cloud">{#if tab === 'cloud'}<CloudMusic />{/if}</Tabs.Content>
+		{#if tab === 'local' || tab === 'cloud' || tab === 'songs'}
 			<!-- nothing else: the grid states below have no bearing on these three -->
 		{:else if loading}
 			<div class="card-grid">
@@ -331,7 +269,7 @@
 				{#if tab === 'all'}
 					{@render grid(
 						all,
-						signedOut ? t('library.empty_signed_out') : t('library.empty'),
+						signedOut && !isGuest ? t('library.empty_signed_out') : t('library.empty'),
 						rvAll,
 						true
 					)}
@@ -360,7 +298,7 @@
 				{#if tab === 'artists' && signedOut}
 					{@render grid(artists, t('library.no_saved_artists'), rvArtists)}
 				{:else if tab === 'artists'}
-					<!-- `line`, same as Uploads: a second pill row would read as the first drawn twice. -->
+					<!-- `line`: a second pill row would read as the first drawn twice. -->
 					<Tabs.Root bind:value={artistTab}>
 						<Tabs.List variant="line" class="mb-4">
 							<Tabs.Trigger value="artists">

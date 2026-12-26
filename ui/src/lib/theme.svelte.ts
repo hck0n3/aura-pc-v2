@@ -13,6 +13,8 @@
 // and survives switching presets. Anything the user hasn't touched stays null and the preset shows
 // through — the customization is a set of overrides, not a rival theme to maintain.
 
+import { setMode } from 'mode-watcher';
+import { setWebPref } from './webprefs';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { logUi } from './errlog';
 import { hexToHsv, hexToOklch, isLight } from './color';
@@ -26,6 +28,7 @@ import {
 } from './api';
 
 export type ThemeId =
+	| 'aura'
 	| 'default'
 	| 'catppuccin'
 	| 'tokyonight'
@@ -39,6 +42,7 @@ export type ThemeId =
 type Theme = { id: ThemeId; label: string; color: string };
 
 export const THEMES: Theme[] = [
+	{ id: 'aura', label: 'Aura', color: '#3fe7ce' },
 	{ id: 'default', label: 'Default', color: 'oklch(0.514 0.222 16.935)' },
 	{ id: 'catppuccin', label: 'Catppuccin', color: 'oklch(0.5547 0.2503 297.0156)' },
 	{ id: 'tokyonight', label: 'Tokyo Night', color: 'oklch(0.3593 0.0513 273.1802)' },
@@ -62,6 +66,7 @@ const LEGACY_ACCENTS: Record<string, string | null> = {
 
 /** Font stacks bundled with the app (imported in layout.css). "System" needs no download. */
 export const FONTS: { label: string; value: string }[] = [
+	{ label: 'Inter', value: "'Inter Variable', sans-serif" },
 	{ label: 'Oxanium', value: "'Oxanium Variable', sans-serif" },
 	{ label: 'IBM Plex Sans', value: "'IBM Plex Sans Variable', sans-serif" },
 	{ label: 'Montserrat', value: "'Montserrat Variable', sans-serif" },
@@ -84,6 +89,7 @@ export type Custom = {
 };
 
 const KEY = 'primary-theme';
+const DESIGN_KEY = 'aura_design';
 const CUSTOM_KEY = 'custom-theme';
 const APPEARANCE_KEY = 'appearance';
 const PALETTE_CLASSES = THEMES.map((t) => `theme-${t.id}`);
@@ -98,7 +104,7 @@ const ON_DARK = 'oklch(0.985 0 0)';
 const ON_LIGHT = 'oklch(0.205 0 0)';
 
 /** Reactive current selection, so the picker reflects it. */
-export const theme = $state<{ id: ThemeId }>({ id: 'default' });
+export const theme = $state<{ id: ThemeId }>({ id: 'aura' });
 export const custom = $state<Custom>({
 	accent: null,
 	hue: null,
@@ -127,7 +133,7 @@ export const appearance = $state({
 	artworkBackground: true,
 	/** Blur the cover behind a playlist's header. Sharp, a square cover stretched to the page's
 	 *  width is often too small for it and shows its pixels (#461). */
-	blurPlaylistHeader: false,
+	blurPlaylistHeader: true,
 	/** The "Now playing" pill a list floats over its rows while the playing one is off screen, in
 	 *  the queue and on a playlist (#366). Off for whoever finds it in the way. */
 	nowPlayingPill: true,
@@ -143,19 +149,23 @@ export const appearance = $state({
 	 *  script. Apart from the lyrics tab's Romanized switch: that one adds a reading under each line,
 	 *  this one swaps a line that only has room for one. */
 	coverLyricRomanized: false,
+	/** The new layout's album and release year after the artists (#664). */
+	playerAlbum: true,
 	/**
 	 * The now-playing view carries queue and lyrics itself, as tabs, and the player bar's two
 	 * buttons switch between them while it's open. Off, those buttons only ever open the floating
 	 * side panels, which then sit over the now-playing view like they sit over a page (#62).
 	 */
 	tabbedPlayer: true,
-	/** Starting playback opens the now-playing view. Off, it plays and leaves you where you are (#64). */
-	openPlayerOnPlay: true,
-	/** A click on empty player-bar space toggles the now-playing view, and one around the artwork
-	 *  closes it (#302). Off, only the buttons and shortcuts do, for whoever trips it by accident. */
-	emptyClickTogglesPlayer: true,
+	/** Starting playback opens the now-playing view. Off, it plays and leaves you where you are (#64).
+	 *  It was on by default as `openPlayerOnPlay`, which every saved copy holds as `true` whether or
+	 *  not anyone chose it. That name is no longer read, so nobody keeps the old default. */
+	showPlayerOnPlay: false,
+	/** A click around the artwork closes the now-playing view (#302). Off, only the arrow, Esc and the
+	 *  shortcut do. Saved as `emptyClickTogglesPlayer` while it covered the player bar too. */
+	emptyClickClosesPlayer: true,
 	/** Take the accent colour from the playing track's cover, crossfading on each change. */
-	artworkAccent: false,
+	artworkAccent: true,
 	/** Theater mode's second and third columns (#297). Sticky, like every view toggle. */
 	theaterLyrics: true,
 	theaterQueue: false,
@@ -166,7 +176,10 @@ export const appearance = $state({
 	theaterClockSide: 'right' as 'left' | 'right',
 	theaterClockFormat: 'auto' as 'auto' | '12' | '24',
 	enhancedLyrics: false,
-	...LYRICS_DEFAULTS
+	...LYRICS_DEFAULTS,
+	/** Lyrics highlight the whole line as it is sung instead of sweeping word by word. For anyone
+	 *  who reads better without the words lighting up one at a time, whatever the style above. */
+	lyricsWholeLine: false
 });
 
 export type LyricsAnim = 'bounce' | 'float' | 'wave' | 'pop' | 'slide' | 'none';
@@ -176,7 +189,7 @@ export const LYRICS_STYLES: LyricsStyle[] = ['feather', 'accent', 'crisp', 'word
 
 export function setAppearance(patch: Partial<typeof appearance>): void {
 	Object.assign(appearance, patch);
-	localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance));
+	setWebPref(APPEARANCE_KEY, JSON.stringify(appearance));
 }
 
 /**
@@ -271,6 +284,9 @@ function apply(): void {
 		root.style.removeProperty(v)
 	);
 	root.classList.remove(...PALETTE_CLASSES, TINT_CLASS);
+	// The Aura palette is a dark one with no light half, so the parts of the app that ask for the
+	// mode rather than for a token have to hear the same answer.
+	if (t.id === 'aura') setMode('dark');
 	root.classList.add(`theme-${t.id}`); // 'default' has no rule: :root/.dark are its tokens
 
 	// The Matugen palette brings its own accent (its stylesheet sets it), so the custom one steps aside.
@@ -290,10 +306,10 @@ function apply(): void {
 export function applyTheme(id: ThemeId): void {
 	theme.id = THEMES.some((t) => t.id === id) ? id : THEMES[0].id;
 	apply();
-	localStorage.setItem(KEY, theme.id);
+	setWebPref(KEY, theme.id);
 }
 
-const persist = () => localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom));
+const persist = () => setWebPref(CUSTOM_KEY, JSON.stringify(custom));
 
 export function setCustom(patch: Partial<Custom>): void {
 	Object.assign(custom, patch);
@@ -560,7 +576,14 @@ export function syncMatugen(): Promise<void> {
 /** Apply the stored theme + customization on startup (defaults to the default palette, no overrides). */
 export function initTheme(): void {
 	const stored = localStorage.getItem(KEY);
-	theme.id = THEMES.some((t) => t.id === stored) ? (stored as ThemeId) : 'default';
+	theme.id = THEMES.some((t) => t.id === stored) ? (stored as ThemeId) : 'aura';
+	// The Aura design arrived after people had been using the app: everyone starts on it once, and
+	// whatever they pick from there on is theirs.
+	if (!localStorage.getItem(DESIGN_KEY)) {
+		theme.id = 'aura';
+		localStorage.setItem(KEY, theme.id);
+		localStorage.setItem(DESIGN_KEY, 'cine');
+	}
 	try {
 		const saved = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '{}');
 		// Only keys we know about, only the shape we expect: a hand-edited or older localStorage
@@ -583,7 +606,7 @@ export function initTheme(): void {
 			custom.accent = hex;
 			persist();
 		}
-		localStorage.setItem(KEY, theme.id); // migrated once, not on every launch
+		setWebPref(KEY, theme.id); // migrated once, not on every launch
 	}
 	try {
 		const saved = JSON.parse(localStorage.getItem(APPEARANCE_KEY) ?? '{}');
@@ -594,19 +617,23 @@ export function initTheme(): void {
 			'classicPlayer',
 			'coverLyric',
 			'coverLyricRomanized',
+			'playerAlbum',
 			'tabbedPlayer',
-			'openPlayerOnPlay',
-			'emptyClickTogglesPlayer',
+			'showPlayerOnPlay',
+			'emptyClickClosesPlayer',
 			'artworkAccent',
 			'theaterLyrics',
 			'theaterQueue',
 			'matugen',
 			'theaterClock',
 			'enhancedLyrics',
-			'enhancedLyricsLineSync'
+			'enhancedLyricsLineSync',
+			'lyricsWholeLine'
 		] as const) {
 			if (typeof saved?.[k] === 'boolean') appearance[k] = saved[k];
 		}
+		if (typeof saved?.emptyClickTogglesPlayer === 'boolean' && saved.emptyClickClosesPlayer === undefined)
+			appearance.emptyClickClosesPlayer = saved.emptyClickTogglesPlayer;
 		// Not booleans, so they are not in the list above: one value each, checked on its own.
 		if (saved?.theaterClockSide === 'left' || saved?.theaterClockSide === 'right')
 			appearance.theaterClockSide = saved.theaterClockSide;

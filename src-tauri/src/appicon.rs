@@ -18,7 +18,7 @@ use tauri::{AppHandle, Manager};
 /// Where the copy lives. `None` only if the platform has no app data dir, in which case the
 /// feature is simply off.
 pub fn path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| d.join("app-icon.png"))
+    crate::guest::app_dir(app).map(|d| d.join("app-icon.png"))
 }
 
 /// The picked icon, if there is one. Its existence on disk is the whole setting.
@@ -43,13 +43,14 @@ pub fn current(app: &AppHandle) -> Option<Image<'static>> {
 /// `default_window_icon` is fine everywhere but Windows, where tauri's codegen builds it from the
 /// *first* entry of `icons/icon.ico` rather than the biggest, and that entry is 32x32. Every
 /// Windows install was therefore feeding a 32px source to a notification area that draws at 16 to
-/// 32px depending on DPI, which is the ragged tray icon in #225. The 256px PNG is the same artwork.
+/// 32px depending on DPI, which is the ragged tray icon in #225. `small.png` is the framing made for
+/// those sizes (scripts/generate-icons.py): the rings alone, as the lettering is lost there.
 fn bundled(app: &AppHandle) -> Option<Image<'static>> {
     #[cfg(target_os = "windows")]
     {
-        match Image::from_bytes(include_bytes!("../icons/128x128@2x.png")) {
+        match Image::from_bytes(include_bytes!("../icons/small.png")) {
             Ok(img) => return Some(img),
-            Err(e) => tracing::warn!(error = %e, "bundled 256px icon unreadable"),
+            Err(e) => tracing::warn!(error = %e, "bundled small icon unreadable"),
         }
     }
     app.default_window_icon().map(|i| i.clone().to_owned())
