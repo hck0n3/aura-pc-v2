@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { FavouriteIcon, RadioIcon } from '@hugeicons/core-free-icons';
 	import type { Station } from '$lib/api';
@@ -61,8 +62,11 @@
 				<HugeiconsIcon icon={RadioIcon} class="h-5 w-5" />
 			{/if}
 		</span>
-		<span class="min-w-0">
-			<span class="block truncate text-sm font-medium {active ? 'text-primary' : ''}">
+		<span class="min-w-0 flex-1">
+			<span
+				class="block text-sm font-medium [overflow-wrap:anywhere] {active ? 'text-primary' : ''}"
+				{@attach fitName(station.name)}
+			>
 				{station.name}
 			</span>
 			<span class="block truncate text-xs text-muted-foreground">{about}</span>

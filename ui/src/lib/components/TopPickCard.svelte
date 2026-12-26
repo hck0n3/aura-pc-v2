@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// One 3:4 card of "Destacados para ti". What is on it is a picture (a cover, some faces, a mood's
 	// emblem) with up to three lines over its foot, so its colours are the card's own and stay put
 	// in every theme; only the frame and the focus ring are the app's.
@@ -167,7 +168,7 @@
 		{#if eyebrow}
 			<span class="block truncate text-xs font-medium" style:color={eyebrowColor}>{eyebrow}</span>
 		{/if}
-		<span class="mt-0.5 line-clamp-2 font-heading text-base font-bold leading-tight">{title}</span>
+		<span class="mt-0.5 block font-heading text-base font-bold leading-tight [overflow-wrap:anywhere]" {@attach fitName(title, 2)}>{title}</span>
 		{#if subtitle}
 			<span class="mt-0.5 line-clamp-2 text-xs text-white/85">{subtitle}</span>
 		{/if}

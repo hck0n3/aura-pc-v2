@@ -53,6 +53,34 @@ export function bigScale(list: Piece[], width: number, min: number, room = 2): n
 	return Math.min(1, min);
 }
 
+/**
+ * The size of a card's title, px, and its lines. `size` is its full one and `room` the lines the
+ * design gives it. The card may grow, so a small title takes another line before it gets hard to
+ * read; a heading gets smaller first, like the player's.
+ */
+export function cardFit(list: Piece[], width: number, size: number, room: number) {
+	if (size >= 20) {
+		const k = bigScale(list, width, Math.max(15 / size, 0.45), room);
+		return { size: size * k, lines: linesIn(list, width / k, true) };
+	}
+	const steps = [
+		[1, room],
+		[0.93, room],
+		[0.93, room + 1],
+		[0.86, room + 1]
+	];
+	for (const [k, lines] of steps) {
+		const got = linesIn(list, width / k);
+		if (got <= lines) return { size: size * k, lines: got };
+	}
+	// More lines from here on. A long word is only split when it would not fit a size smaller either.
+	for (const k of [0.86, 0.78]) {
+		const lines = linesIn(list, width / k);
+		if (lines < Infinity) return { size: size * k, lines };
+	}
+	return { size: size * 0.86, lines: linesIn(list, width / 0.86, true) };
+}
+
 /** A title's size in a list row, px at the default text size. */
 export interface RowFit {
 	size: number;

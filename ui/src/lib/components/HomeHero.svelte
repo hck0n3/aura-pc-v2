@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// "Tu sonido de hoy": the day's artist across the top of Home, and one button that plays the day.
 	// The same section as Aura Android's (`AuraHomeHero.kt`). Without anybody to show it falls back a
 	// step at a time: the first quick pick's cover, then a plain greeting over an accent wash.
@@ -173,8 +174,8 @@
 						style="background:linear-gradient(135deg, {tile.colors})"
 					>
 						<HugeiconsIcon icon={tile.icon} class="h-5 w-5 shrink-0" />
-						<span class="min-w-0">
-							<span class="block truncate text-sm font-bold">{tile.title}</span>
+						<span class="min-w-0 flex-1">
+							<span class="block text-sm font-bold [overflow-wrap:anywhere]" {@attach fitName(tile.title)}>{tile.title}</span>
 							<span class="block truncate text-xs text-white/85">{tile.note}</span>
 						</span>
 					</a>
@@ -187,8 +188,8 @@
 						style="background:linear-gradient(135deg, #9B6BFF, #5A2BB8)"
 					>
 						<HugeiconsIcon icon={ShuffleIcon} class="h-5 w-5 shrink-0" />
-						<span class="min-w-0">
-							<span class="block truncate text-sm font-bold">{t('home.smart.taste_mix')}</span>
+						<span class="min-w-0 flex-1">
+							<span class="block text-sm font-bold [overflow-wrap:anywhere]" {@attach fitName(t('home.smart.taste_mix'))}>{t('home.smart.taste_mix')}</span>
 							<span class="block truncate text-xs text-white/85">{t('home.smart.taste_mix_note')}</span>
 						</span>
 					</button>

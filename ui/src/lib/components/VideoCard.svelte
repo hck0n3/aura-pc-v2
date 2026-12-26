@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	// A music video: its own wide frame, the title and the artists under it.
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlayIcon } from '@hugeicons/core-free-icons';
@@ -64,7 +65,10 @@
 				>
 			{/if}
 		</div>
-		<div class="line-clamp-2 text-sm font-medium {active ? 'text-primary' : ''}" title={item.title}>
+		<div
+			class="text-sm font-medium [overflow-wrap:anywhere] {active ? 'text-primary' : ''}"
+			{@attach fitName(item.title, 2)}
+		>
 			{item.title}
 		</div>
 		{#if item.subtitle}

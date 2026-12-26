@@ -43,7 +43,7 @@
 	<div class="min-w-0">
 		{#if above}<p class="text-xs text-muted-foreground">{above}</p>{/if}
 		<p class="flex items-center gap-1.5 font-semibold">
-			<span class="line-clamp-2">{item.title}</span>
+			<span class="min-w-0 [overflow-wrap:anywhere]">{item.title}</span>
 			{#if item.explicit}<ExplicitIcon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />{/if}
 		</p>
 		{#if below}<p class="mt-1 line-clamp-3 text-sm text-muted-foreground">{below}</p>{/if}

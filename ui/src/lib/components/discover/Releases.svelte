@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fitName } from '$lib/fittitle.svelte';
 	import { coverMissed } from '$lib/cover';
 	import { onMount } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -163,8 +164,8 @@
 						{:else}
 							<div class="h-12 w-12 rounded-lg bg-muted"></div>
 						{/if}
-						<div class="min-w-0">
-							<p class="truncate text-sm font-medium">{r.title}</p>
+						<div class="min-w-0 flex-1">
+							<p class="text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(r.title)}>{r.title}</p>
 							<p class="truncate text-xs text-muted-foreground">{about(r)}</p>
 						</div>
 					</div>
@@ -188,7 +189,7 @@
 						{:else}
 							<div class="aspect-square w-full rounded-lg bg-muted"></div>
 						{/if}
-						<p class="mt-2 truncate text-sm font-medium">{r.title}</p>
+						<p class="mt-2 text-sm font-medium [overflow-wrap:anywhere]" {@attach fitName(r.title)}>{r.title}</p>
 						<p class="truncate text-xs text-muted-foreground">{about(r)}</p>
 					</a>
 				{/if}

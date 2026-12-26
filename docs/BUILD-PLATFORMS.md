@@ -39,20 +39,17 @@ cargo tauri build --bundles deb   # → target/release/bundle/deb/aura_*.deb
 
 - libmpv is system-provided (`mpv-libs`), found on the default linker path — no bundling needed.
 - Media keys use **MPRIS** over D-Bus (needs a running session bus — normal on a desktop session).
-- **Neither the release AppImage nor the release .deb is built here.** Both inherit their build
-  host's glibc floor, and Fedora's is the newest that exists, so one built on this machine starts on
-  almost nothing else. `.github/workflows/linux-release.yml` builds both on a pinned `ubuntu-24.04`
-  runner (glibc 2.39) and fails the build if anything bundled needs newer. A local
-  `cargo tauri build` still emits them into `target/release/bundle/` for testing; never upload those
-  to a release.
-- **A .deb declares only what `bundle.linux.deb.depends` in `tauri.conf.json` says it does.** Tauri
-  copies that list verbatim and never runs `dpkg-shlibdeps`, so nothing about the package is derived
-  from the binary: not the libraries it links, not its glibc floor. That is why the list is
-  `libwebkit2gtk-4.1-0` (which drags in gtk3, glib, cairo, libsoup and JavaScriptCore), `libmpv2`,
-  and a hand-written `libc6 (>= 2.39)` matching the CI runner. If a future build links something
-  new, add it there by hand. A forgotten entry produces a package that installs cleanly and then
-  refuses to start, so the workflow's `Verify the .deb installs and resolves its libraries` step
-  installs it on a clean Ubuntu 24.04 and fails on the first unresolved `ldd` line.
+- **Nothing for Linux in a release is built here.** The AppImage inherits its build host's glibc
+  floor, and Fedora's is the newest that exists, so one built on this machine starts on almost
+  nothing else. `.github/workflows/linux-release.yml` builds it on a pinned `ubuntu-24.04` runner
+  (glibc 2.39) and fails if anything bundled needs newer. A local `cargo tauri build` still emits
+  packages into `target/release/bundle/` for testing; never upload those to a release.
+- **Distros older than that floor** (Linux Mint 21, Ubuntu 22.04, Debian 12, RHEL 9) run the
+  AppImage on the glibc it carries, started by its own loader: `scripts/bundle-compat-libs.sh`. In
+  that mode `/proc/self/exe` is the loader, so `current_exe()` is not Aura.
+- **The release .deb and .rpm are that same AppImage** plus a menu entry and a launcher
+  (`scripts/linux-packages.sh`), not Tauri's. The launcher runs the copy it keeps in
+  `~/.local/share/aura-app`, which is how an installed Aura still updates itself.
 - A freshly bundled AppDir is **not portable** until `scripts/fix-appdir-tls.sh` has run over it —
   linuxdeploy bundles the host's TLS trust stack (whose CA anchors live outside the bundle) and
   writes a `GIO_EXTRA_MODULES` containing a literal newline and a path into your own `target/` dir,
