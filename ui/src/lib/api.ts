@@ -415,8 +415,12 @@ export interface SuggestionPicture {
 export const suggestionPicture = (text: string) =>
 	invoke<SuggestionPicture | null>('suggestion_picture', { text });
 /** Filtered "Show more" card search for one category (albums / artists / playlists). */
-export const searchCards = (query: string, category: 'albums' | 'artists' | 'playlists') =>
-	invoke<BrowseItem[]>('search_cards', { query, category });
+/** `asked`: the user searched for this and is waiting for it (see the Rust command). */
+export const searchCards = (
+	query: string,
+	category: 'albums' | 'artists' | 'playlists',
+	asked = false
+) => invoke<BrowseItem[]>('search_cards', { query, category, asked });
 export const play = (item: SongItem) => invoke<void>('play', { item });
 /** `start` (seconds) opens the track that far in, for a timecode link. */
 export const playIndex = (index: number, start?: number) =>

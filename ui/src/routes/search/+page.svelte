@@ -228,7 +228,7 @@
 		cardsLoading = !hit;
 		cardsError = null;
 		try {
-			const fresh = await api.searchCards(q, c);
+			const fresh = await api.searchCards(q, c, true);
 			if (q !== searched || c !== cat) return; // the tab or the query moved on
 			cards = fresh;
 			putCached(key, fresh);
