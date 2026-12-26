@@ -2006,6 +2006,7 @@
 		"needs_connection_body": "Aura necesita verificar tu suscripción. Conéctate a internet para continuar.",
 		"device_blocked_title": "Licencia en uso en otro equipo",
 		"device_blocked_body": "Sin el correo de la compra, una licencia funciona en un solo equipo a la vez. Escribe el correo con el que la compraste para usarla en hasta 3.",
+		"other_account": "Entrar con otra cuenta de Google",
 		"shared_title": "Esta licencia está compartida",
 		"shared_body": "La usan dos personas, con un equipo cada una. Para usar Aura en esta PC, deja de usarla 2 días en tu otro equipo o suscríbete.",
 		"activate_title": "Activa tu licencia",

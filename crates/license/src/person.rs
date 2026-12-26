@@ -8,7 +8,7 @@
 use sha2::{Digest, Sha256};
 
 fn tag(key: &str, kind: &str, value: &str) -> Option<String> {
-    let value = value.split("||").next().unwrap_or("").trim().to_lowercase();
+    let value = value.trim().to_lowercase();
     if value.is_empty() || value == "undefined" || value == "null" {
         return None;
     }
@@ -24,13 +24,12 @@ pub fn tags(key: &str, names: &[String]) -> Vec<String> {
     ["email", "sync", "handle"]
         .into_iter()
         .flat_map(|wanted| {
-            names.iter().filter_map(move |name| {
-                let (kind, value) = name.split_once(':')?;
-                let kind =
-                    (kind == wanted).then_some(if kind == "email" { "mail" } else { kind })?;
-                tag(key, kind, value)
-            })
+            names.iter().filter_map(move |name| name.split_once(':').filter(|(k, _)| *k == wanted))
         })
+        // `channel||user` on a brand channel, `user||` on the personal one: both go, or one account
+        // would be two people.
+        .flat_map(|(kind, value)| value.split("||").map(move |value| (kind, value)))
+        .filter_map(|(kind, value)| tag(key, if kind == "email" { "mail" } else { kind }, value))
         .take(8)
         .collect()
 }
@@ -54,6 +53,14 @@ mod tests {
             ]
         );
         assert_ne!(tags("KEY-2", &names), tags("KEY-1", &names));
+    }
+
+    #[test]
+    fn a_brand_channel_is_the_same_person_as_the_account_behind_it() {
+        let personal = tags("KEY-1", &["sync:123||".to_owned()]);
+        let brand = tags("KEY-1", &["sync:777||123".to_owned()]);
+        assert_eq!((personal.len(), brand.len()), (1, 2));
+        assert!(brand.contains(&personal[0]));
     }
 
     #[test]

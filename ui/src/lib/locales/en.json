@@ -2005,6 +2005,7 @@
 		"needs_connection_body": "Aura needs to verify your subscription. Connect to the internet to continue.",
 		"device_blocked_title": "License in use on another device",
 		"device_blocked_body": "Without the purchase email, a license works on one device at a time. Enter the email you bought it with to use it on up to 3.",
+		"other_account": "Sign in with another Google account",
 		"shared_title": "This license is shared",
 		"shared_body": "Two people use it, with one device each. To use Aura on this PC, stop using it on your other device for 2 days, or subscribe.",
 		"activate_title": "Activate your license",
