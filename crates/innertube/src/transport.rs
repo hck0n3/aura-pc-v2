@@ -271,6 +271,27 @@ impl InnerTube {
         self.is_logged_in().then(|| InnerTube { account_locale: Some(locale), ..self.clone() })
     }
 
+    /// The same client signed in as somebody else, to find out whose a session is before the app
+    /// uses it. Nothing asked here touches the session in use: neither its cookie, nor the signals
+    /// the app listens to about it.
+    pub fn signed_in_as(
+        &self,
+        cookie: String,
+        data_sync_id: Option<String>,
+        visitor_data: Option<String>,
+    ) -> InnerTube {
+        let locale = self.session.read().unwrap().locale.clone();
+        let session =
+            Session { locale, visitor_data, data_sync_id, cookie: Some(cookie), page_id: None };
+        InnerTube {
+            session: Arc::new(RwLock::new(session)),
+            session_rejected: Arc::new(Notify::new()),
+            cookie_changed: Arc::new(Notify::new()),
+            account_locale: None,
+            ..self.clone()
+        }
+    }
+
     pub(crate) fn searches_as_account(&self) -> bool {
         self.account_locale.is_some()
     }
@@ -1200,6 +1221,28 @@ mod tests {
             assert_eq!(err.is_not_found(), gone, "{status}: {err:?}");
         }
         assert!(!Error::ActionRejected.is_not_found() && !Error::WriteUncertain.is_not_found());
+    }
+
+    /// Asking whose a new session is must not change the one a running sync is using.
+    #[tokio::test]
+    async fn another_session_is_asked_about_without_being_put_in_use() {
+        let server = crate::test_server::MockServer::start(|_| (200, "{}".into()));
+        let it = signed_in_against(&server);
+        let (cookie, dsid, visitor) = (it.cookie(), it.data_sync_id(), it.visitor_data());
+        let clients = crate::clients::Clients::bundled();
+        let web = clients.get(crate::clients::METADATA_CLIENT).unwrap();
+
+        let other = it.signed_in_as("SAPISID=other; SID=o".into(), Some("other-id".into()), None);
+        let _ = other.post("account/account_menu", web, &serde_json::json!({}), true).await;
+        other.set_visitor_data(Some("other-visitor".into()));
+        let mut rotated = HeaderMap::new();
+        rotated.insert(SET_COOKIE, HeaderValue::from_static("SID=rotated; Path=/"));
+        other.absorb_cookies(&rotated);
+
+        assert!(other.cookie().unwrap().contains("SID=rotated"));
+        assert_eq!((it.cookie(), it.data_sync_id(), it.visitor_data()), (cookie, dsid, visitor));
+        assert!(!Arc::ptr_eq(&it.cookie_changed(), &other.cookie_changed()));
+        assert!(!Arc::ptr_eq(&it.session_rejected(), &other.session_rejected()));
     }
 
     #[test]
