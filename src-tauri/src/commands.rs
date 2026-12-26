@@ -617,6 +617,11 @@ pub async fn get_settings(state: St<'_>) -> Result<serde_json::Value, String> {
         .filter(|(k, _)| UI_SETTINGS.contains(&k.as_str()))
         .map(|(k, v)| (k, serde_json::Value::String(v)))
         .collect();
+    for (key, value) in crate::db::FACTORY {
+        if UI_SETTINGS.contains(&key) {
+            map.entry(key).or_insert_with(|| value.into());
+        }
+    }
     map.insert("native_chrome".into(), native_chrome(&state.db).into());
     // Windows 11 rounds an undecorated window with a shadow (our main window) by itself, so the
     // SPA's own rounding would leave transparent slivers inside DWM's curve (#504). Windows 10
@@ -793,7 +798,7 @@ pub async fn reset_global_hotkeys(
     state: St<'_>,
     hotkeys: State<'_, Arc<crate::hotkeys::HotkeysManager>>,
 ) -> Result<crate::hotkeys::HotkeyRegisterResult, String> {
-    // Resets the bindings only: the default has hotkeys off, and the button is on the enabled page.
+    // Resets the bindings only, not the switch beside them.
     let prev = hotkeys.get_config();
     let default_config = crate::hotkeys::HotkeysConfig {
         enabled: prev.enabled,

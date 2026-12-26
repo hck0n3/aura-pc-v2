@@ -86,7 +86,7 @@ impl AppState {
         if !is_video
             || !native_video()
             || (crate::local::off_youtube(video_id) && !crate::podcast::is_url_id(video_id))
-            || self.db.get_setting("music_videos").as_deref() != Some("true")
+            || !self.db.is_on("music_videos")
         {
             return;
         }

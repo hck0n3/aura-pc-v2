@@ -158,7 +158,7 @@ fn header(app: &AppHandle, db: &Db) -> String {
         db.get_setting("quality").unwrap_or_else(|| "HIGH".into()),
         yes_no(db.get_setting("normalize_volume").as_deref() != Some("false")),
         crate::state::saved_crossfade(db).map_or_else(|| "off".into(), |s| format!("{s}s")),
-        yes_no(db.get_setting("music_videos").as_deref() == Some("true")),
+        yes_no(db.is_on("music_videos")),
         yes_no(db.get_setting("hide_videos").as_deref() == Some("true")),
         if disabled.is_empty() { "none".into() } else { disabled },
     );

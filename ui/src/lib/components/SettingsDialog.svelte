@@ -392,7 +392,8 @@
 	// On unless turned off: loudness matching is what YTM does, and it's what most people want.
 	// Off gives the untouched master, limiter included (#298, #300).
 	const normalizeOn = $derived(settings.normalize_volume !== 'false');
-	// Off by default: experimental, and it runs a second decoder while tracks overlap.
+	// On by default (`FACTORY` in db.rs, like the others below that `getSettings` always answers).
+	// Experimental, and it runs a second decoder while tracks overlap.
 	const crossfadeOn = $derived(settings.crossfade === 'true');
 	// On by itself it mixes every change, with crossfade's length. The player bar has the same switch.
 	const djOn = $derived(prefs.djTransition);
@@ -402,23 +403,22 @@
 	// Clamped like the player clamps it (`set_crossfade`), so a stored value from anywhere but this
 	// slider cannot show a number the audio will not use.
 	const crossfadeSecs = $derived.by(() => {
-		const secs = Number(settings.crossfade_secs ?? '5');
-		return Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : 5;
+		const secs = Number(settings.crossfade_secs ?? '8');
+		return Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : 8;
 	});
 	const hideVideosOn = $derived(settings.hide_videos === 'true');
 	const preferWordsOn = $derived(settings.lyrics_prefer_words === 'true');
-	// Off until the setting is turned on: still experimental, so nobody gets video they didn't ask
-	// for. Same test in `player.svelte.ts`, which hydrates `prefs` at launch.
+	// On by default. Same test in `player.svelte.ts`, which hydrates `prefs` at launch.
 	const musicVideosOn = $derived(settings.music_videos === 'true');
 	// On by default, and only offered with music videos on: album songs that have a video start as
 	// it, with the song on the Song/Video switch (#442, #464). Rust reads it in `get_album`.
 	const videosFirstOn = $derived(settings.videos_first !== 'false');
-	// Off by default, and only offered with music videos on: it costs real GPU time on every frame.
+	// On by default, and only offered with music videos on: it costs real GPU time on every frame.
 	const ambientOn = $derived(settings.ambient_light === 'true');
 	const animatedCoversOn = $derived(settings.animated_covers !== 'false');
 	const sponsorblockOn = $derived(settings.sponsorblock !== 'false');
 	const preventDuplicatesOn = $derived(settings.prevent_duplicates === 'true');
-	// Off by default: pause when other apps play media.
+	// On by default: pause when other apps play media.
 	const autoPauseOn = $derived(settings.auto_pause_other_audio === 'true');
 	// Off by default: shuffle applies to the queue it was turned on for (issue #117).
 	const stickyShuffleOn = $derived(settings.sticky_shuffle === 'true');
