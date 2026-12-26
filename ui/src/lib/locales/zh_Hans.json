@@ -343,9 +343,6 @@
 		"scanning": "正在扫描文件夹...",
 		"rescan": "重新扫描",
 		"nothing_matches_device": "此设备上没有与“{query}”匹配的内容。",
-		"albums_count": "专辑（{count}）",
-		"artists_count": "艺人（{count}）",
-		"songs_count": "歌曲（{count}）",
 		"add_folder": "添加文件夹",
 		"pick_folder_dialog": "添加音乐文件夹",
 		"folders": "文件夹",
@@ -1438,5 +1435,21 @@
 	"recovery": {
 		"crashed": "Aura 的窗口停止响应并已重新加载。你的音乐仍在继续播放。",
 		"unresponsive": "Aura 的窗口停止响应并已重新加载。你的音乐仍在继续播放。"
+	},
+	"own": {
+		"genres": "流派",
+		"years": "年份",
+		"quality": "音质",
+		"size": "大小",
+		"filter": "筛选",
+		"search_in": "在 {count} 首歌曲中搜索",
+		"search_cloud": "搜索你的云端",
+		"hires_share": "{percent}% 为 Hi-Res",
+		"lasts": "{time}的音乐",
+		"unplugged": "硬盘未连接。接上后歌曲会自动恢复。",
+		"drive_unplugged": "这首歌所在的硬盘未连接。",
+		"cloud_kicker": "你的云端音乐",
+		"cloud_line": "{count} 首歌曲随时播放，不占用硬盘",
+		"up_to_date": "已是最新"
 	}
 }

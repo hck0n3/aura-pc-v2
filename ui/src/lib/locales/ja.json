@@ -313,9 +313,6 @@
 		"scanning": "フォルダーをスキャン中...",
 		"rescan": "再スキャン",
 		"nothing_matches_device": "このデバイス上で「{query}」に一致する項目はありません。",
-		"albums_count": "アルバム ({count})",
-		"artists_count": "アーティスト ({count})",
-		"songs_count": "曲 ({count})",
 		"add_folder": "フォルダーを追加",
 		"pick_folder_dialog": "音楽フォルダーを追加",
 		"folders": "フォルダー",
@@ -991,5 +988,21 @@
 		"busiest_month": "最もよく聴いた月",
 		"busiest_weekday": "最もよく聴いた曜日",
 		"busiest_hour": "最もよく聴いた時間帯"
+	},
+	"own": {
+		"genres": "ジャンル",
+		"years": "年",
+		"quality": "音質",
+		"size": "サイズ",
+		"filter": "絞り込み",
+		"search_in": "{count}曲から検索",
+		"search_cloud": "クラウドを検索",
+		"hires_share": "{percent}%がハイレゾ",
+		"lasts": "{time}分の音楽",
+		"unplugged": "ドライブが接続されていません。接続すると曲が自動的に戻ります。",
+		"drive_unplugged": "この曲があるドライブが接続されていません。",
+		"cloud_kicker": "クラウドの音楽",
+		"cloud_line": "ディスクを使わずに聴ける{count}曲",
+		"up_to_date": "最新"
 	}
 }

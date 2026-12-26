@@ -299,9 +299,6 @@
 		"scanning": "Analyse du dossier…",
 		"rescan": "Réanalyser",
 		"nothing_matches_device": "Aucun fichier sur cet appareil ne correspond à « {query} ».",
-		"albums_count": "Albums ({count})",
-		"artists_count": "Artistes ({count})",
-		"songs_count": "Titres ({count})",
 		"add_folder": "Ajouter un dossier",
 		"pick_folder_dialog": "Ajouter un dossier de musique",
 		"folders": "Dossiers",
@@ -1438,5 +1435,21 @@
 	"recovery": {
 		"crashed": "La fenêtre de Aura a cessé de répondre et a été rechargée. Votre musique a continué d'être lue.",
 		"unresponsive": "La fenêtre de Aura a cessé de répondre et a été rechargée. Votre musique a continué d'être lue."
+	},
+	"own": {
+		"genres": "Genres",
+		"years": "Années",
+		"quality": "Qualité",
+		"size": "Taille",
+		"filter": "Filtrer",
+		"search_in": "Rechercher dans {count} titres",
+		"search_cloud": "Rechercher dans votre cloud",
+		"hires_share": "{percent} % en Hi-Res",
+		"lasts": "{time} de musique",
+		"unplugged": "Disque non connecté. Ses titres reviennent tout seuls dès que vous le branchez.",
+		"drive_unplugged": "Le disque où se trouve ce titre n'est pas connecté.",
+		"cloud_kicker": "Votre musique dans le cloud",
+		"cloud_line": "{count} titres à écouter sans remplir votre disque",
+		"up_to_date": "À jour"
 	}
 }

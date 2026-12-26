@@ -25,7 +25,7 @@ use tauri::State;
 
 use crate::db::{now_secs, Db, LocalTrack};
 use crate::local::{
-    self, primary_artist, LocalLibrary, ALBUM_PREFIX, ARTIST_PREFIX, SONG_PREFIX, UNKNOWN_ARTIST,
+    self, primary_artist, ALBUM_PREFIX, ARTIST_PREFIX, SONG_PREFIX, UNKNOWN_ARTIST,
 };
 use crate::lookup;
 use crate::state::AppState;
@@ -67,6 +67,8 @@ const ALBUM_READS: usize = 6;
 /// Songs looked for one by one when a page opens. The rest wait for [`spawn_links`].
 const SONGS_AT_ONCE: usize = 12;
 const BETWEEN_LINKS: Duration = Duration::from_secs(8);
+/// Albums, and artists, asked about in one pass.
+const LINKS_A_PASS: usize = 100;
 const LINK_PASS: Duration = Duration::from_secs(30 * 60);
 
 /// YouTube Music did not answer. Not the same as having no such thing.
@@ -139,23 +141,38 @@ impl Web {
 // --- the tables ----------------------------------------------------------------------------------
 
 impl Db {
-    fn twins(&self) -> HashMap<String, Option<SongItem>> {
+    /// What is known of these files. `None` is one looked for a while ago and not found; one that is
+    /// not in the answer has yet to be looked for.
+    pub(crate) fn twins_of(&self, paths: &[&str]) -> HashMap<String, Option<SongItem>> {
         let conn = self.conn();
-        let Ok(mut stmt) = conn.prepare("SELECT path, video_id, song_json, at FROM local_twins")
-        else {
-            return HashMap::new();
-        };
         let now = now_secs();
-        let rows = stmt.query_map([], |r| {
-            let (path, id): (String, String) = (r.get(0)?, r.get(1)?);
-            let (json, at): (String, i64) = (r.get(2)?, r.get(3)?);
-            Ok((path, id, json, at))
-        });
-        let Ok(rows) = rows else { return HashMap::new() };
-        rows.flatten()
-            .filter(|(_, id, _, at)| !id.is_empty() || now - at < NOT_FOUND)
-            .map(|(path, _, json, _)| (path, serde_json::from_str(&json).ok()))
-            .collect()
+        let mut out = HashMap::with_capacity(paths.len());
+        for part in paths.chunks(500) {
+            let holes = vec!["?"; part.len()].join(",");
+            let sql = format!(
+                "SELECT path, video_id, song_json, at FROM local_twins WHERE path IN ({holes})"
+            );
+            let Ok(mut stmt) = conn.prepare(&sql) else { continue };
+            let rows = stmt.query_map(rusqlite::params_from_iter(part), |r| {
+                let (path, id): (String, String) = (r.get(0)?, r.get(1)?);
+                let (json, at): (String, i64) = (r.get(2)?, r.get(3)?);
+                Ok((path, id, json, at))
+            });
+            let Ok(rows) = rows else { continue };
+            let known =
+                rows.flatten().filter(|(_, id, _, at)| !id.is_empty() || now - at < NOT_FOUND);
+            out.extend(known.map(|(path, _, json, _)| (path, serde_json::from_str(&json).ok())));
+        }
+        out
+    }
+
+    fn twins_in(&self, tracks: &[LocalTrack]) -> HashMap<String, Option<SongItem>> {
+        self.twins_of(&tracks.iter().map(|t| t.path.as_str()).collect::<Vec<_>>())
+    }
+
+    fn twins_for(&self, rows: &[SongItem]) -> HashMap<String, Option<SongItem>> {
+        let paths = rows.iter().filter_map(|r| local::song_path(&r.video_id));
+        self.twins_of(&paths.collect::<Vec<_>>())
     }
 
     /// `None` is a song that was looked for and not found.
@@ -206,21 +223,45 @@ impl Db {
         );
     }
 
-    /// The covers and photos found, by local id.
-    fn web_pictures(&self) -> HashMap<String, String> {
+    /// The cover or photo found for a local album or artist.
+    pub(crate) fn web_picture(&self, id: &str) -> Option<String> {
         let conn = self.conn();
-        let sql = "SELECT id, json_extract(json, '$.thumbnail') FROM local_web WHERE web_id != ''";
-        let Ok(mut stmt) = conn.prepare(sql) else { return HashMap::new() };
-        let rows =
-            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)));
-        rows.map(|rows| rows.flatten().filter_map(|(id, t)| Some((id, t?))).collect())
-            .unwrap_or_default()
+        let sql = "SELECT json_extract(json, '$.thumbnail') FROM local_web
+                   WHERE id = ?1 AND web_id != ''";
+        let mut stmt = conn.prepare_cached(sql).ok()?;
+        stmt.query_row([id], |r| r.get(0)).ok().flatten()
     }
 
-    fn all_own_tracks(&self) -> Vec<LocalTrack> {
-        let mut tracks = self.local_tracks(None);
-        tracks.extend(self.cloud_tracks(None));
-        tracks
+    /// The YouTube Music id found for a local album or artist.
+    pub(crate) fn web_id(&self, id: &str) -> Option<String> {
+        self.web_of(id).map(|w| w.id).filter(|id| !id.is_empty())
+    }
+
+    /// The user's albums, by their key, and their artists, that are not known on the web and were
+    /// not asked about lately: `n` of each at most, those with most songs first.
+    fn unlinked(&self, n: usize) -> (Vec<String>, Vec<String>) {
+        let most = |column: &str| -> Vec<String> {
+            let conn = self.conn();
+            let sql = format!(
+                "SELECT {column} FROM (
+                    SELECT {column} FROM local_tracks UNION ALL SELECT {column} FROM cloud_tracks
+                 ) GROUP BY {column} ORDER BY COUNT(*) DESC"
+            );
+            let Ok(mut stmt) = conn.prepare(&sql) else { return Vec::new() };
+            stmt.query_map([], |r| r.get(0)).map(|r| r.flatten().collect()).unwrap_or_default()
+        };
+        let pending = |id: String| {
+            let web = self.web_of(&id);
+            web.is_none_or(|w| w.id.is_empty() && now_secs() - w.at >= NOT_FOUND)
+        };
+        let albums = most("album_key").into_iter();
+        let albums = albums.filter(|key| pending(format!("{ALBUM_PREFIX}{key}"))).take(n);
+        let albums = albums.collect();
+        let mut seen = HashSet::new();
+        let artists = most("artist").into_iter().map(|line| primary_artist(&line).to_owned());
+        let artists = artists.filter(|name| name != UNKNOWN_ARTIST && seen.insert(name.clone()));
+        let artists = artists.filter(|name| pending(format!("{ARTIST_PREFIX}{name}"))).take(n);
+        (albums, artists.collect())
     }
 }
 
@@ -553,7 +594,7 @@ fn linked(own: SongItem, web: &SongItem) -> SongItem {
 
 /// Put the web's identity on the rows that have one. The second file of the same song keeps its own:
 /// lists are keyed by it.
-fn link_rows(rows: &mut [SongItem], twins: &HashMap<String, Option<SongItem>>) {
+pub(crate) fn link_rows(rows: &mut [SongItem], twins: &HashMap<String, Option<SongItem>>) {
     let mut seen = HashSet::new();
     for row in rows {
         let twin = local::song_path(&row.video_id).and_then(|p| twins.get(p)?.as_ref());
@@ -563,32 +604,17 @@ fn link_rows(rows: &mut [SongItem], twins: &HashMap<String, Option<SongItem>>) {
     }
 }
 
-/// What the Local and cloud tabs show, with what is known of it from the web.
-pub fn link_library(db: &Db, lib: &mut LocalLibrary) {
-    link_downloads(db);
-    link_rows(&mut lib.songs, &db.twins());
-    let pictures = db.web_pictures();
-    for album in lib.albums.iter_mut().filter(|a| a.thumbnail.is_none()) {
-        album.thumbnail = pictures.get(&album.id).cloned();
-    }
-    for artist in &mut lib.artists {
-        // A photo of them over the cover of one of their albums.
-        if let Some(photo) = pictures.get(&artist.id) {
-            artist.thumbnail = Some(photo.clone());
-        }
-    }
-}
-
 /// A file Aura wrote is the song it was asked for: nothing to look up.
-fn link_downloads(db: &Db) {
-    let twins = db.twins();
+pub(crate) fn link_downloads(db: &Db) {
     let songs = downloaded_songs(db);
-    let new = db.local_tracks(None).into_iter().filter_map(|t| {
-        let song = songs.get(&t.path)?;
-        let known = twins.get(&t.path).is_some_and(|s| s.is_some());
-        (!known).then(|| (t.path, Some(song.clone())))
-    });
-    db.put_twins(&new.collect::<Vec<_>>());
+    let paths: Vec<&str> = songs.keys().map(String::as_str).collect();
+    let twins = db.twins_of(&paths);
+    let known = |path: &str| twins.get(path).is_some_and(|s| s.is_some());
+    let new = songs.iter().filter(|(path, _)| !known(path) && db.own_has(path));
+    let new: Vec<_> = new.map(|(path, song)| (path.clone(), Some(song.clone()))).collect();
+    if !new.is_empty() {
+        db.put_twins(&new);
+    }
 }
 
 fn downloaded_songs(db: &Db) -> HashMap<String, SongItem> {
@@ -604,7 +630,8 @@ fn album_page(db: &Db, key: &str, web: Option<&Web>) -> AlbumPage {
     let mut page = local::album_page(db, key);
     let kept = web.and_then(|w| Some((w.id.clone(), w.album()?)));
     let Some((web_id, kept)) = kept else {
-        link_rows(&mut page.items, &db.twins());
+        let twins = db.twins_for(&page.items);
+        link_rows(&mut page.items, &twins);
         return page;
     };
     let tracks = album_tracks(db, key);
@@ -682,7 +709,8 @@ fn merge(
 
 fn artist_page(db: &Db, name: &str, web: Option<&Web>) -> AlbumPage {
     let mut page = local::artist_page(db, name);
-    link_rows(&mut page.items, &db.twins());
+    let twins = db.twins_for(&page.items);
+    link_rows(&mut page.items, &twins);
     if let Some(web) = web.filter(|w| !w.id.is_empty()) {
         page.artist_id = Some(web.id.clone());
         page.web_id = Some(web.id.clone());
@@ -721,7 +749,7 @@ async fn link_album(state: &Arc<AppState>, key: &str, again: i64) -> Result<(), 
         }
         _ if age.is_some_and(|a| a < again) => None,
         _ => {
-            let twins = db.twins();
+            let twins = db.twins_in(&tracks);
             let songs: Vec<SongItem> =
                 tracks.iter().filter_map(|t| twins.get(&t.path)?.clone()).collect();
             let found = finder.find_album(&tracks, &songs).await?;
@@ -759,7 +787,7 @@ async fn link_songs(
     most: usize,
 ) -> Result<(), NoAnswer> {
     let db = &finder.state.db;
-    let twins = db.twins();
+    let twins = db.twins_in(tracks);
     for t in tracks.iter().filter(|t| !twins.contains_key(&t.path)).take(most) {
         let song = finder.song(t).await?;
         db.put_twins(&[(t.path.clone(), song)]);
@@ -782,8 +810,7 @@ async fn link_artist(state: &Arc<AppState>, name: &str, again: i64) -> Result<()
         return Ok(());
     }
     let finder = Finder::new(state).map_err(|_| NoAnswer)?;
-    let tracks: Vec<LocalTrack> =
-        db.all_own_tracks().into_iter().filter(|t| primary_artist(&t.artist) == name).collect();
+    let tracks = db.own_tracks_by(&crate::own::lead_key(name));
     let channel = |song: &SongItem| {
         let run = song.artist_runs.iter().find(|r| credits(name, &r.text, &[]));
         run.and_then(|r| r.id.clone())
@@ -792,10 +819,10 @@ async fn link_artist(state: &Arc<AppState>, name: &str, again: i64) -> Result<()
     let known = |twins: &HashMap<String, Option<SongItem>>| {
         tracks.iter().find_map(|t| channel(twins.get(&t.path)?.as_ref()?))
     };
-    let mut found = known(&db.twins());
+    let mut found = known(&db.twins_in(&tracks));
     if found.is_none() {
         link_songs(&finder, &tracks, ALBUM_SONGS).await?;
-        found = known(&db.twins());
+        found = known(&db.twins_in(&tracks));
     }
     let Some(channel) = found.filter(|c| c.starts_with("UC")) else {
         db.put_web(&id, "", "");
@@ -833,12 +860,11 @@ pub async fn complete_local(state: St<'_>, id: String) -> Result<AlbumPage, Stri
 #[tauri::command]
 pub async fn local_song_on_web(state: St<'_>, id: String) -> Result<Option<SongItem>, String> {
     let Some(path) = local::song_path(&id) else { return Ok(None) };
-    if let Some(known) = state.db.twins().remove(path) {
+    if let Some(known) = state.db.twins_of(&[path]).remove(path) {
         return Ok(known);
     }
-    let tracks = state.db.all_own_tracks();
-    if let Some(track) = tracks.iter().find(|t| t.path == path) {
-        return song_of(&state, track).await;
+    if let Some(track) = state.db.own_track(path) {
+        return song_of(&state, &track).await;
     }
     // Opened from outside the Local folders (open_files.rs): only the file itself knows it.
     let (file, covers) = (path.to_owned(), local::covers_dir(&state.app));
@@ -855,7 +881,7 @@ pub async fn song_of(
     state: &Arc<AppState>,
     track: &LocalTrack,
 ) -> Result<Option<SongItem>, String> {
-    if let Some(known) = state.db.twins().remove(&track.path) {
+    if let Some(known) = state.db.twins_of(&[&track.path]).remove(&track.path) {
         return Ok(known);
     }
     let Ok(song) = Finder::new(state)?.song(track).await else { return Ok(None) };
@@ -874,28 +900,24 @@ pub fn spawn_links(state: Arc<AppState>) {
     });
 }
 
+/// A pass asks about so many, the albums and artists there is most of first: a collection of twenty
+/// thousand albums is known in days, and never makes YouTube Music tired of the user.
 async fn link_all(state: &Arc<AppState>) {
-    link_downloads(&state.db);
-    let tracks = state.db.all_own_tracks();
-    let mut seen = HashSet::new();
-    let pending = |id: String| {
-        let web = state.db.web_of(&id);
-        web.is_none_or(|w| w.id.is_empty() && now_secs() - w.at >= NOT_FOUND)
-    };
-    for t in &tracks {
-        if seen.insert(format!("a{}", t.album_key))
-            && pending(format!("{ALBUM_PREFIX}{}", t.album_key))
-        {
-            if link_album(state, &t.album_key, NOT_FOUND).await.is_err() {
+    let st = state.clone();
+    let pending = tauri::async_runtime::spawn_blocking(move || {
+        link_downloads(&st.db);
+        st.db.unlinked(LINKS_A_PASS)
+    });
+    let Ok((albums, artists)) = pending.await else { return };
+    // Side by side: the songs of an album tell who its artist is.
+    for i in 0..albums.len().max(artists.len()) {
+        if let Some(key) = albums.get(i) {
+            if link_album(state, key, NOT_FOUND).await.is_err() {
                 return; // offline, or asked too much: the next pass goes on from here
             }
             tokio::time::sleep(BETWEEN_LINKS).await;
         }
-        let name = primary_artist(&t.artist);
-        if name != UNKNOWN_ARTIST
-            && seen.insert(format!("b{name}"))
-            && pending(format!("{ARTIST_PREFIX}{name}"))
-        {
+        if let Some(name) = artists.get(i) {
             if link_artist(state, name, NOT_FOUND).await.is_err() {
                 return;
             }
@@ -921,6 +943,7 @@ mod tests {
             duration_secs: secs,
             cover: Some("/covers/k.jpg".into()),
             mtime: 0,
+            facts: Default::default(),
         }
     }
 
@@ -1026,13 +1049,16 @@ mod tests {
         db.put_local_tracks(std::slice::from_ref(&track));
         db.put_twins(&[(track.path.clone(), Some(song("a", "Ben", "Michael Jackson", "2:46")))]);
         assert_eq!(db.files_of("a"), [track.path.clone()]);
-        assert!(db.twins()[&track.path].is_some());
-        db.put_local_tracks(std::slice::from_ref(&track));
+        assert!(db.twins_of(&[&track.path])[&track.path].is_some());
+        db.forget_twins(std::slice::from_ref(&track.path));
         assert!(db.files_of("a").is_empty());
         db.put_twins(&[(track.path.clone(), Some(song("a", "Ben", "Michael Jackson", "2:46")))]);
         db.distrust_own_files("a");
         assert!(db.files_of("a").is_empty(), "a file that would not play");
-        assert!(db.twins()[&track.path].is_none(), "and it is not looked for at once");
+        assert!(
+            db.twins_of(&[&track.path])[&track.path].is_none(),
+            "and it is not looked for at once"
+        );
     }
 
     #[test]

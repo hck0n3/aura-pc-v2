@@ -531,9 +531,6 @@
 		"scanning": "A analisar a pasta…",
 		"rescan": "Analisar novamente",
 		"nothing_matches_device": "Nada neste dispositivo corresponde a «{query}».",
-		"albums_count": "Álbuns ({count})",
-		"artists_count": "Artistas ({count})",
-		"songs_count": "Músicas ({count})",
 		"add_folder": "Adicionar pasta",
 		"pick_folder_dialog": "Adicionar uma pasta de música",
 		"folders": "Pastas",
@@ -1438,5 +1435,21 @@
 		"song_days": "Reproduzida em {days}",
 		"song_streak": "{days} seguidos no topo",
 		"again": "Ver outra vez"
+	},
+	"own": {
+		"genres": "Géneros",
+		"years": "Anos",
+		"quality": "Qualidade",
+		"size": "Tamanho",
+		"filter": "Filtrar",
+		"search_in": "Pesquisar em {count} músicas",
+		"search_cloud": "Pesquisar na sua nuvem",
+		"hires_share": "{percent}% em Hi-Res",
+		"lasts": "{time} de música",
+		"unplugged": "Disco não ligado. As músicas dele voltam sozinhas quando o ligar.",
+		"drive_unplugged": "O disco onde está esta música não está ligado.",
+		"cloud_kicker": "A sua música na nuvem",
+		"cloud_line": "{count} músicas que tocam sem ocupar o seu disco",
+		"up_to_date": "Em dia"
 	}
 }

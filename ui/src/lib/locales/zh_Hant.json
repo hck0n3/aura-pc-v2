@@ -331,9 +331,6 @@
 		"scanning": "正在掃描資料夾…",
 		"rescan": "重新掃描",
 		"nothing_matches_device": "這部電腦上沒有符合「{query}」的項目。",
-		"albums_count": "專輯 ({count})",
-		"artists_count": "演出者 ({count})",
-		"songs_count": "歌曲 ({count})",
 		"add_folder": "新增資料夾",
 		"pick_folder_dialog": "選取音樂資料夾",
 		"folders": "資料夾",
@@ -1438,5 +1435,21 @@
 	"recovery": {
 		"crashed": "Aura 視窗停止回應，已重新載入。您的音樂仍在持續播放。",
 		"unresponsive": "Aura 視窗停止回應，已重新載入。您的音樂仍在持續播放。"
+	},
+	"own": {
+		"genres": "曲風",
+		"years": "年份",
+		"quality": "音質",
+		"size": "大小",
+		"filter": "篩選",
+		"search_in": "在 {count} 首歌曲中搜尋",
+		"search_cloud": "搜尋你的雲端",
+		"hires_share": "{percent}% 為 Hi-Res",
+		"lasts": "{time}的音樂",
+		"unplugged": "硬碟未連接。接上後歌曲會自動恢復。",
+		"drive_unplugged": "這首歌所在的硬碟未連接。",
+		"cloud_kicker": "你的雲端音樂",
+		"cloud_line": "{count} 首歌曲隨時播放，不佔用硬碟",
+		"up_to_date": "已是最新"
 	}
 }

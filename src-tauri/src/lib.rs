@@ -11,6 +11,7 @@ mod canvas;
 mod cipher;
 mod cloud;
 mod commands;
+mod covers;
 mod db;
 mod devicesync;
 mod diagnostics;
@@ -38,6 +39,7 @@ mod liked_genres;
 mod listenbrainz;
 mod listenbrainz_taste;
 mod local;
+mod local_scan;
 mod local_web;
 mod lookup;
 mod lyrics;
@@ -53,6 +55,7 @@ mod nativevideo;
 mod notify;
 mod open_files;
 mod orchestrator;
+mod own;
 mod podcast;
 mod potoken;
 mod preview;
@@ -1144,6 +1147,8 @@ pub fn run() {
                 .body(webview::HARNESS_HTML.as_bytes())
                 .expect("static harness response")
         })
+        // Covers of the user's own music, at the size a grid draws them (covers.rs).
+        .register_asynchronous_uri_scheme_protocol(covers::SCHEME, covers::answer)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         // Folder picker for the local-music library (local.rs).
@@ -1434,6 +1439,8 @@ pub fn run() {
             cloud::init(&handle);
             cloud::spawn_auto_sync(app_state.clone());
             local_web::spawn_links(app_state.clone());
+            own::spawn_news(app_state.clone());
+            local_scan::spawn_at_launch(app_state.clone());
 
             // Local music artwork reaches the webview over the asset protocol, whose configured
             // scope is empty — the folders it may read are the ones the user picked (local.rs).
@@ -1748,7 +1755,6 @@ pub fn run() {
             commands::set_karaoke,
             commands::get_queue,
             commands::get_playback,
-            download_shelves::local_shelves,
             downloads::downloads_list,
             downloads::downloads_add,
             downloads::downloads_remove,
@@ -1880,9 +1886,15 @@ pub fn run() {
             commands::set_queue_faith,
             commands::set_queue_moment,
             commands::block_artist,
-            commands::get_local_library,
-            commands::add_local_folder,
-            commands::remove_local_folder,
+            local_scan::local_status,
+            local_scan::local_scan,
+            local_scan::local_add_folder,
+            local_scan::local_remove_folder,
+            own::own_find,
+            own::own_rows,
+            own::own_play,
+            own::own_overview,
+            own::own_missing,
             commands::allow_font_file,
             commands::get_artist,
             discography::complete_artist,
@@ -1958,7 +1970,6 @@ pub fn run() {
             commands::save_diagnostics,
             commands::log_ui,
             commands::cloud_status,
-            commands::cloud_library,
             commands::cloud_connect,
             commands::cloud_cancel,
             commands::cloud_disconnect,
@@ -2077,6 +2088,7 @@ pub fn run() {
                     state.flush_position();
                 }
                 mini::save_position(handle);
+                local_scan::shutdown();
                 cloud::shutdown();
             }
         });

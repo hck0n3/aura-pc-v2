@@ -408,9 +408,6 @@
 		"scanning": "Po skanohet dosja...",
 		"rescan": "Risko",
 		"nothing_matches_device": "Asgjë në këtë pajisje nuk përputhet me “{query}”.",
-		"albums_count": "Albume ({count})",
-		"artists_count": "Artistë ({count})",
-		"songs_count": "Këngë ({count})",
 		"add_folder": "Shto dosje",
 		"pick_folder_dialog": "Shto një dosje muzike",
 		"folders": "Dosjet",
@@ -1180,5 +1177,21 @@
 			"not_found": "Nuk mund të gjendej në YouTube Music.",
 			"cooldown": "YouTube Music kërkoi ngadalësim, ndaj importimet janë pezulluar deri në orën {time}. Gjithçka e gjetur deri tani është ruajtur."
 		}
+	},
+	"own": {
+		"genres": "Zhanret",
+		"years": "Vitet",
+		"quality": "Cilësia",
+		"size": "Madhësia",
+		"filter": "Filtro",
+		"search_in": "Kërko në {count} këngë",
+		"search_cloud": "Kërko në renë tënde",
+		"hires_share": "{percent}% në Hi-Res",
+		"lasts": "{time} muzikë",
+		"unplugged": "Disku nuk është i lidhur. Këngët e tij kthehen vetë kur ta lidhësh.",
+		"drive_unplugged": "Disku ku ndodhet kjo këngë nuk është i lidhur.",
+		"cloud_kicker": "Muzika jote në re",
+		"cloud_line": "{count} këngë që luhen pa zënë diskun tënd",
+		"up_to_date": "E përditësuar"
 	}
 }

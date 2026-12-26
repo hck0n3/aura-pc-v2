@@ -264,16 +264,6 @@ export const isLocalId = (id: string | undefined | null): boolean =>
 		// A podcast episode's id is the address of its audio (podcast.rs).
 		/^https?:\/\//i.test(id));
 
-export interface LocalLibrary {
-	/** Watched folders, as absolute paths. */
-	folders: string[];
-	albums: BrowseItem[];
-	artists: BrowseItem[];
-	songs: SongItem[];
-	/** Song/album/artist ids that were in the library but are gone from disk since the last scan. */
-	removed: string[];
-}
-
 /** The orders YouTube itself can put a playlist in — everything in `SortKey` but our own `plays`. */
 export type ServerSort = 'default' | 'newest' | 'oldest' | 'title' | 'artist' | 'album' | 'top';
 
@@ -777,11 +767,6 @@ export const worded = (text: string): string =>
 		.join(' • ');
 const wordedCard = (item: BrowseItem): BrowseItem =>
 	item.subtitle ? { ...item, subtitle: worded(item.subtitle) } : item;
-const wordedLibrary = (lib: LocalLibrary): LocalLibrary => ({
-	...lib,
-	albums: lib.albums.map(wordedCard),
-	artists: lib.artists.map(wordedCard)
-});
 const wordedPage = <
 	T extends {
 		subtitle?: string | null;
@@ -1078,29 +1063,6 @@ export interface DownloadedList {
 	title: string;
 	thumbnail?: string;
 }
-/** What is downloaded, sorted (Rust `download_shelves.rs`). */
-export interface LocalShelves {
-	albums: BrowseItem[];
-	eps: BrowseItem[];
-	/** Songs, and the singles of more than one. */
-	singles: BrowseItem[];
-	playlists: BrowseItem[];
-	/** Every downloaded song once, the newest first. */
-	songs: SongItem[];
-	bytes: number;
-	/** The local library's songs and albums that are these same files. */
-	covered: string[];
-	/** Which of the local library's other albums are an EP or a single. */
-	files: Record<string, 'ep' | 'single' | undefined>;
-}
-export const localShelves = () =>
-	invoke<LocalShelves>('local_shelves').then((s) => ({
-		...s,
-		albums: s.albums.map(wordedCard),
-		eps: s.eps.map(wordedCard),
-		singles: s.singles.map(wordedCard),
-		playlists: s.playlists.map(wordedCard)
-	}));
 export const downloadsList = () => invoke<Download[]>('downloads_list');
 /**
  * `withVideo` keeps a music video's picture with its offline copy. `list` is the album or playlist
@@ -1281,12 +1243,123 @@ export const getMoodArt = (params: string[]) =>
 export const getBrowseGrid = (id: string, params?: string) =>
 	invoke<BrowseItem[]>('get_browse_grid', { id, params });
 
-// --- local music (local.rs) ------------------------------------------------------------------
-/** Rescan the watched folders. Cheap when nothing changed (one stat per file). */
-export const getLocalLibrary = () => invoke<LocalLibrary>('get_local_library').then(wordedLibrary);
-export const addLocalFolder = (path: string) => invoke<LocalLibrary>('add_local_folder', { path }).then(wordedLibrary);
-export const removeLocalFolder = (path: string) =>
-	invoke<LocalLibrary>('remove_local_folder', { path }).then(wordedLibrary);
+// --- the user's own music (Rust own.rs, local_scan.rs) --------------------------------------------
+// A collection can be hundreds of thousands of songs, so no list of them ever comes whole: a question
+// (`OwnAsk`) is answered with how many there are and a token, and the rows are asked for as they are
+// about to be drawn (`own.svelte.ts`).
+
+export type OwnSource = 'local' | 'cloud';
+export type OwnView = 'songs' | 'albums' | 'artists' | 'genres' | 'years' | 'folders' | 'playlists';
+export type OwnSort =
+	'name' | 'artist' | 'album' | 'year' | 'quality' | 'duration' | 'size' | 'added' | 'songs';
+export type OwnKind = 'album' | 'ep' | 'single';
+export interface OwnAsk {
+	source: OwnSource;
+	view: OwnView;
+	query?: string;
+	/** By the ids of the cards. */
+	genre?: string;
+	year?: number;
+	/** With all that is inside; for the `folders` view, the one that is open. */
+	folder?: string;
+	hires?: boolean;
+	kind?: OwnKind;
+	sort?: OwnSort;
+	desc?: boolean;
+}
+export interface OwnFound {
+	token: number;
+	total: number;
+	secs: number;
+	size: number;
+	/** Where each letter starts, when the list goes by a name. */
+	letters: [string, number][];
+}
+export interface OwnSong {
+	song: SongItem;
+	year: number;
+	genre: string;
+	/** "FLAC 24/96", "MP3 320". */
+	quality: string;
+	hires: boolean;
+	size: number;
+}
+export interface OwnCard {
+	item: BrowseItem;
+	songs: number;
+	size: number;
+	year: number;
+	hires: boolean;
+	/** Covers for one with no picture of its own. */
+	faces: string[];
+}
+/** `gone`: deleted since the list was made. */
+export type OwnLine = { song: OwnSong } | { card: OwnCard } | 'gone';
+export interface OwnOverview {
+	songs: number;
+	albums: number;
+	eps: number;
+	singles: number;
+	artists: number;
+	genres: number;
+	folders: number;
+	playlists: number;
+	hires: number;
+	years: [number, number] | null;
+	size: number;
+	secs: number;
+	/** The artists there is most of. */
+	leads: { name: string; channel: string | null; picture: string | null }[];
+	/** The newest albums'. */
+	covers: string[];
+	/** The folders added, or the clouds (`aura-onedrive`). */
+	roots: { path: string; songs: number; size: number }[];
+	faces: Partial<Record<OwnView | 'hires', string[]>>;
+}
+/** What `ownRows` and `ownPlay` reject with when the list is not kept any more: ask again. */
+export const OWN_STALE = 'stale';
+export const ownFind = (ask: OwnAsk) => invoke<OwnFound>('own_find', { ask });
+export const ownRows = (token: number, offset: number, limit: number) =>
+	invoke<OwnLine[]>('own_rows', { token, offset, limit }).then((rows) =>
+		rows.map((r) =>
+			typeof r === 'object' && 'card' in r ? { card: { ...r.card, item: wordedCard(r.card.item) } } : r
+		)
+	);
+export const ownPlay = (token: number, index: number | null, shuffle: boolean, name?: string) =>
+	invoke<void>('own_play', { token, index, shuffle, name });
+export const ownOverview = (source: OwnSource) => invoke<OwnOverview>('own_overview', { source });
+/** Of these ids, the ones of files, albums and artists that are gone. */
+export const ownMissing = (ids: string[]) => invoke<string[]>('own_missing', { ids });
+/** A collection is not what it was. */
+export const onOwnChanged = (cb: (source: OwnSource) => void): Promise<UnlistenFn> =>
+	listen<{ source: OwnSource }>('own-changed', (e) => cb(e.payload.source));
+
+export interface OwnProgress {
+	found: number;
+	read: number;
+	/** 0 while the folders are still being listed. */
+	toRead: number;
+}
+export interface LocalStatus {
+	folders: {
+		path: string;
+		/** False with its drive unplugged. */
+		online: boolean;
+		songs: number;
+		size: number;
+	}[];
+	progress: OwnProgress | null;
+}
+export const localStatus = () => invoke<LocalStatus>('local_status');
+/** Read the folders again: at once if `asked` for by the user, else only when it has been a while. */
+export const localScan = (asked: boolean) => invoke<void>('local_scan', { asked });
+export const localAddFolder = (path: string) => invoke<LocalStatus>('local_add_folder', { path });
+export const localRemoveFolder = (path: string) =>
+	invoke<LocalStatus>('local_remove_folder', { path });
+/** `null`: the folders are read. */
+export const onOwnProgress = (cb: (p: OwnProgress | null) => void): Promise<UnlistenFn> =>
+	listen<OwnProgress | null>('own-progress', (e) => cb(e.payload));
+export const onOwnScanned = (cb: () => void): Promise<UnlistenFn> => listen('own-scanned', () => cb());
 
 // --- not interested, less of this (state/likes.rs) ----------------------------------------------
 export type HiddenKind = 'song' | 'artist' | 'album' | 'playlist' | 'soft_song' | 'soft_artist';
@@ -1473,7 +1546,6 @@ export interface CloudStatus {
 	indexedAt: number | null;
 }
 export const cloudStatus = () => invoke<CloudStatus>('cloud_status');
-export const cloudLibrary = () => invoke<LocalLibrary>('cloud_library').then(wordedLibrary);
 /** Resolves once the user has signed in on the provider's page. `page` words the page they end on. */
 export const cloudConnect = (
 	provider: CloudProvider,
@@ -1504,6 +1576,8 @@ function cloudText(msg: string): string {
 			return t('cloud.play_failed');
 		case 'YouTube would not serve this song without an account, and guest mode has none.':
 			return t('guest.needs_account');
+		case "The drive this song is on isn't connected.":
+			return t('own.drive_unplugged');
 		case "Your audio device is unavailable. Press play once it's back.":
 			return t('player.audio_device_lost');
 		case "Windows can't open this audio device in its current format.":
@@ -1833,9 +1907,6 @@ export const onPlaylistToggled = (
  */
 export const onLocalChanged = (cb: (removed: string[]) => void): Promise<UnlistenFn> =>
 	listen<{ removed: string[] }>('local-changed', (e) => cb(e.payload.removed));
-/** The export folder was read again: what an MP3 download added is in it. */
-export const onLocalLibrary = (cb: (lib: LocalLibrary) => void): Promise<UnlistenFn> =>
-	listen<LocalLibrary>('local-library', (e) => cb(wordedLibrary(e.payload)));
 export const onDownloadsChanged = (cb: () => void): Promise<UnlistenFn> =>
 	listen('downloads-changed', () => cb());
 export const onDownloadProgress = (

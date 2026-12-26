@@ -11,7 +11,11 @@ export function thumb(url: string | undefined | null, px: number): string | unde
 	// path, so hand it through Tauri's asset protocol. Kept here rather than at the command
 	// boundary so what gets stored (queue, Shortcuts) stays the real path — which is also what
 	// MPRIS needs.
-	if (url.startsWith('/') || /^[A-Za-z]:[\\/]/.test(url)) return convertFileSrc(url);
+	//
+	// A tile's comes at a tile's size (Rust `covers.rs`): one inside a file can be thousands of pixels
+	// wide, and a grid shows a hundred at once.
+	if (url.startsWith('/') || /^[A-Za-z]:[\\/]/.test(url) || url.startsWith('\\\\'))
+		return convertFileSrc(url, px <= 480 ? 'auracover' : 'asset');
 	// Every InnerTube reply, /player included, tops a video's thumbs out at 426x240, which the big
 	// player crops square and stretches (#425). Ask for the 1280x720 file instead; not every video
 	// has one, so the caller steps down to the original on a miss (`isMissingThumb`).

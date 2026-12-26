@@ -652,7 +652,7 @@ async fn work(state: Arc<AppState>, lane: Lane) {
         let room = running.len() < lane.at_once();
         if !room || !state.db.has_queued_downloads(lane) {
             if running.is_empty() && std::mem::take(&mut exported) {
-                add_to_library(&state).await;
+                add_to_library(&state);
             }
             tokio::select! {
                 () = wake.notified() => {}
@@ -758,16 +758,11 @@ fn copy_into(from: &Path, dir: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Watch the export folder as a music folder, so what lands there is in the library at once.
-async fn add_to_library(state: &Arc<AppState>) {
-    let folder = folder(state);
-    crate::local::add_folder(&state.db, folder.to_string_lossy().into_owned());
-    let (st, covers) = (state.clone(), crate::local::covers_dir(&state.app));
-    let scanned =
-        tauri::async_runtime::spawn_blocking(move || crate::local::scan(&st.db, &covers)).await;
-    if let Ok(lib) = scanned {
-        crate::local::allow_covers(&state.app, &lib.songs);
-        let _ = state.app.emit("local-library", &lib);
-    }
+fn add_to_library(state: &Arc<AppState>) {
+    let folder = folder(state).to_string_lossy().into_owned();
+    crate::local::add_folder(&state.db, folder.clone());
+    crate::local::allow_music_paths(&state.app, &state.db);
+    crate::local_scan::folder_changed(state, folder);
 }
 
 /// Where exports go: the user's pick, else `Music/Aura`.
@@ -1527,7 +1522,7 @@ pub async fn downloads_remove(state: St<'_>, targets: Vec<Target>) -> Result<(),
     }
     changed(&state);
     if targets.iter().any(|t| t.kind == Kind::Mp3) {
-        add_to_library(&state).await;
+        add_to_library(&state);
     }
     Ok(())
 }
