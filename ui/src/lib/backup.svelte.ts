@@ -24,6 +24,9 @@ export async function restoreBackup(path: string) {
 	await relaunch();
 }
 
+/** The copy an update waits for. */
+export const copyBeforeUpdate = () => api.backupBeforeUpdate(readWebPrefs());
+
 export const autoBackup = (force = false) => api.backupAuto(readWebPrefs(), force);
 
 /** Once, from the root layout: the automatic copy, whenever one is due. */

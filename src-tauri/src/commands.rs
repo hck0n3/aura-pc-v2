@@ -3167,19 +3167,19 @@ pub async fn backup_restore(
 
 #[tauri::command]
 pub async fn backup_status(state: St<'_>) -> Result<crate::backup::Status, String> {
-    Ok(crate::backup::status(&state.db))
+    Ok(crate::backup::status(&state.db, &crate::backup::own_folders(&state.app)))
 }
 
 #[tauri::command]
 pub async fn backup_set_auto(
     state: St<'_>,
-    enabled: bool,
     weekly: bool,
     folder: Option<String>,
 ) -> Result<crate::backup::Status, String> {
     // A guest's copies would land among the owner's and push them out of the folder.
     crate::guest::refuse()?;
-    Ok(crate::backup::set_auto(&state.db, enabled, weekly, folder.as_deref()))
+    crate::backup::set_auto(&state.db, weekly, folder.as_deref());
+    Ok(crate::backup::status(&state.db, &crate::backup::own_folders(&state.app)))
 }
 
 /// The page asks on launch and every hour; `force` is "Back up now".
@@ -3191,7 +3191,27 @@ pub async fn backup_auto(
 ) -> Result<crate::backup::Status, String> {
     let state = state.inner().clone();
     let now = crate::db::now_secs();
-    blocking(move || crate::backup::auto(&state.db, &web, force, now)).await
+    let own = crate::backup::own_folders(&state.app);
+    if crate::guest::active() {
+        return Ok(crate::backup::status(&state.db, &own));
+    }
+    blocking(move || crate::backup::auto(&state.db, &web, &own, force, now)).await
+}
+
+/// The copy before an update, which waits for it. In guest mode it is of the owner's library.
+#[tauri::command]
+pub async fn backup_before_update(state: St<'_>, web: crate::backup::Web) -> Result<(), String> {
+    let state = state.inner().clone();
+    let now = crate::db::now_secs();
+    let own = crate::backup::own_folders(&state.app);
+    blocking(move || {
+        if crate::guest::active() {
+            let (db, web) = crate::guest::owner(&state.app)?;
+            return crate::backup::before_update(&db, &web, &own, now);
+        }
+        crate::backup::before_update(&state.db, &web, &own, now)
+    })
+    .await?
 }
 
 /// Disk work off the async runtime's worker threads.

@@ -1068,7 +1068,11 @@
 			"report_issue": "Open the bug form",
 			"report_issue_hint": "Opens GitHub in your browser, with the version and system filled in.",
 			"report_issue_button": "Report",
-			"updates_not_configured": "Updates aren't set up in this build yet."
+			"updates_not_configured": "Updates aren't set up in this build yet.",
+			"saving_copy": "Saving a copy...",
+			"copy_failed_title": "Your copy couldn’t be saved",
+			"copy_failed_desc": "Aura saves a copy of your library before every update, and this time it couldn’t. Check the free space and try again, or update without the copy.",
+			"update_anyway": "Update anyway"
 		},
 		"scrobbling": {
 			"account_disconnected": "Connect your Last.fm account to scrobble what you play.",
@@ -1169,12 +1173,12 @@
 			"restore_hint": "From Aura on PC or on Android. A whole PC copy replaces what is here. One from Android, or with only some parts, is added and deletes nothing. What you have now is saved first, just in case.",
 			"restore_button": "Choose copy",
 			"auto": "Automatic copy",
-			"auto_hint": "Saves a copy on its own while Aura is open and keeps the last five.",
+			"auto_hint": "Always on. Saves a copy on its own while Aura is open and another before every update, and keeps the last five of each.",
 			"how_often": "How often",
 			"daily": "Every day",
 			"weekly": "Every week",
 			"folder": "Where to keep them",
-			"folder_none": "Choose a folder. One inside OneDrive or Dropbox also protects you if this computer breaks.",
+			"folder_hint": "A folder inside OneDrive or Dropbox also protects you if this computer breaks.",
 			"change_folder": "Choose folder",
 			"now": "Copy now",
 			"never": "No copy yet",
@@ -1187,8 +1191,9 @@
 			"outcome": {
 				"shrunk": "Last copy: {date}. It has much less than the one before, so that one is being kept too.",
 				"empty": "There is nothing to copy yet.",
-				"write_failed": "The last copy couldn’t be written. Check that the folder still exists.",
-				"database": "The last copy failed. Aura will try again."
+				"write_failed": "The last copy couldn’t be written. Check the free space or choose another folder.",
+				"database": "The last copy failed. Aura will try again.",
+				"elsewhere": "Last copy: {date}. Your folder couldn’t be used, so it was saved in {folder}."
 			},
 			"errors": {
 				"not_a_backup": "That file isn’t an Aura copy.",

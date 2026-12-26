@@ -164,6 +164,14 @@ pub fn app_dir(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| dir(&crate::profiles::home(&d)))
 }
 
+/// The owner's database and localStorage, while a guest is in.
+pub fn owner(app: &AppHandle) -> Result<(Db, Web), String> {
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let home = crate::profiles::home(&data_dir);
+    let db = Db::open(&home.join(DB_FILE)).map_err(|_| "database")?;
+    Ok((db, read_json(&home.join(OWNER_WEB)).unwrap_or_default()))
+}
+
 fn discard(data_dir: &Path) -> std::io::Result<()> {
     let _turn = TIDYING.lock().unwrap();
     remove(data_dir)
