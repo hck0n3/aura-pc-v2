@@ -99,6 +99,9 @@ pub enum PlayerEvent {
     /// load or a seek causes (`starve.rs`). Whether another copy of the stream is worth asking for
     /// is the app's call.
     Starving(String),
+    /// The other source of the song playing ([`Player::swap_source`]) did not open. The song goes
+    /// on from the one it had.
+    SwapFailed(String),
     /// What the DJ mix remembers of the effects it used changed: keep it for
     /// [`Player::restore_dj_memory`].
     DjMemory(String),
@@ -440,6 +443,9 @@ fn new_mpv(cache_dir: &str) -> Result<Mpv, Error> {
 /// ffmpeg's HTTP reader options for one googlevideo file: the reconnect set `new_mpv` explains.
 const LAVF_FILE_OPTS: &str = "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=2,reconnect_max_retries=6,reconnect_delay_total_max=30,short_seek_size=1";
 
+/// For a WAV that is still being written: see [`Player::load_wav_stream`].
+const WAV_STREAM_OPTS: [&str; 2] = ["demuxer-lavf-probe-info=no", "demuxer-seekable-cache=no"];
+
 /// The file-local options of an HLS playlist, a broadcast's (#424) or a recording's (#802).
 ///
 /// `stream-lavf-o` is emptied: googlevideo sends each segment chunked, with no length, so
@@ -617,8 +623,7 @@ impl Player {
         gain_db: Option<f64>,
         start: Option<f64>,
     ) -> Result<(), Error> {
-        let opts = ["demuxer-lavf-probe-info=no", "demuxer-seekable-cache=no"];
-        self.load_with(url, &HashMap::new(), gain_db, start, false, &opts)
+        self.load_with(url, &HashMap::new(), gain_db, start, false, &WAV_STREAM_OPTS)
     }
 
     /// [`Self::load`] for a track the user chose, which fades in over the one playing when
@@ -645,7 +650,7 @@ impl Player {
             self.settle_fade();
         }
         if let Some(fade) = self.manual_fade_len() {
-            match self.load_overlapping(url, headers, gain_db, start, fade, None) {
+            match self.load_overlapping(url, headers, gain_db, start, fade, &[], None) {
                 Ok(()) => return Ok(true),
                 Err(e) => {
                     tracing::warn!(error = %e, "manual crossfade failed, switching tracks directly")
@@ -764,6 +769,7 @@ impl Player {
     ///
     /// [`preload`] plus what a track the app is moving to needs and a lookahead doesn't: its own
     /// headers and loudness gain, and its `start=` position.
+    #[allow(clippy::too_many_arguments)]
     fn load_overlapping(
         &self,
         url: &str,
@@ -771,7 +777,8 @@ impl Player {
         gain_db: Option<f64>,
         start: Option<f64>,
         fade: f64,
-        seam: Option<(seam::Map, bool)>,
+        file_opts: &[&str],
+        seam: Option<seam::Change>,
     ) -> Result<(), Error> {
         self.drop_preload(true);
         let deck = self.decks.idle_deck();
@@ -795,14 +802,14 @@ impl Player {
         // this file's `FileLoaded` too closely for that read to land first.
         self.decks.videos.lock().unwrap().set_loaded(deck, url);
         // A recording served as an HLS playlist needs its own options here as in `load` (#802).
-        let args = loadfile_args(url, start, hls_opts(url), loadfile_has_index(&mpv));
+        let opts: Vec<&str> = file_opts.iter().chain(hls_opts(url)).copied().collect();
+        let args = loadfile_args(url, start, &opts, loadfile_has_index(&mpv));
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         // Armed before the command: the fade starts from the event it can raise inside it.
         *self.decks.manual_fade_url.lock().unwrap() = Some(url.to_owned());
         self.decks.manual_fade_rewind.store(start.unwrap_or(0.0).to_bits(), Ordering::Relaxed);
         self.decks.manual_fade_paused.store(false, Ordering::Release);
-        let (map, picture) = seam.unzip();
-        self.decks.seam.set(map, picture.unwrap_or(false));
+        self.decks.seam.set(seam);
         self.decks
             .preload_armed
             .store(self.decks.preload_gen.load(Ordering::SeqCst), Ordering::SeqCst);
@@ -1725,7 +1732,13 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                         if decks.seam.has_picture() {
                             video::apply_vid(&decks);
                         }
-                        let _ = tx.send(failed_track(&e, refused_format));
+                        // Unless it was only another source of the song still being heard.
+                        let goes_on = decks.seam.same_song() && !is_ao_init_failed(&e);
+                        let _ = tx.send(if goes_on {
+                            PlayerEvent::SwapFailed(friendly_error(&e))
+                        } else {
+                            failed_track(&e, refused_format)
+                        });
                         continue;
                     }
                     // The preload died before anyone heard it. Reporting it would skip the track
@@ -1983,6 +1996,7 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
         // Last, and a release store: whoever sees `fading` set has already seen the swap. The loop
         // write above runs an mpv call, and publishing the fade before it left a window where
         // `is_crossfading()` was true while the old deck was still the live one.
+        decks.seam.crossing.store(t.seam, Ordering::Release);
         decks.fading.store(true, Ordering::Release);
         video::deck_swapped(decks, t.seam);
         // Back on the real device (see `preload`). mpv reopens the output from where the null one
@@ -2067,6 +2081,13 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
                 break;
             }
         }
+        // What the device holds of the old deck is still to be heard, and stopping the deck throws
+        // it away: its last moments were cut while the new one was only half way up.
+        let drained = std::time::Instant::now() + seam::DRAIN;
+        while t.seam && !cancelled && std::time::Instant::now() < drained {
+            std::thread::sleep(seam::STEP);
+            cancelled = decks.fade_gen.load(Ordering::SeqCst) != gen;
+        }
         // A lookahead that arrived mid-fade was held back rather than loaded over the track that
         // was still fading out. Now there is a free deck for it.
         if let Some(url) = finish_fade(&decks, &out, &incoming, cancelled) {
@@ -2140,6 +2161,7 @@ fn finish_fade(
         video::hide_idle(decks); // left alone while it was heard: see `video::deck_swapped`
     }
     let mut pending = decks.pending.lock().unwrap();
+    decks.seam.crossing.store(false, Ordering::Release);
     decks.fading.store(false, Ordering::Release);
     pending.take()
 }

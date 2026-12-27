@@ -152,6 +152,11 @@ impl Player {
     /// already taken). Costs a full-size conversion inside mpv plus a pass over it here, so it is
     /// for a caller that asks a few times a second, not per frame.
     pub fn video_thumbnail(&self, max_width: usize, unless_at: Option<f64>) -> Option<Thumbnail> {
+        // Not while the song changes for its other version: a copy holds the deck for a frame's
+        // time, and the change is timed to the millisecond. The glow keeps the last one.
+        if self.decks.seam.busy(&self.decks) {
+            return None;
+        }
         let mpv = self.mpv();
         let pts = mpv.get_property::<f64>("time-pos").ok()?;
         // No picture out yet (the video track is still being added): mpv would refuse the
@@ -247,10 +252,14 @@ fn picture_deck(decks: &Decks) -> usize {
 /// while the next one's video is still being added, instead of closing and letting the desktop
 /// show through. Off with the picture, which closes the output and frees what it held.
 pub(crate) fn apply_vid(decks: &Decks) {
-    let _serial = decks.videos.lock().unwrap();
+    let videos = decks.videos.lock().unwrap();
     let to = picture_deck(decks);
     let on = decks.video_visible.load(Ordering::SeqCst);
-    for deck in 0..2 {
+    // A video that changes only its sound stays up until the same picture is ready on the other
+    // deck, or there would be a black moment in between.
+    let ahead = to != decks.active.load(Ordering::SeqCst);
+    let kept = (on && ahead && videos.video_for(1 - to).is_some()).then_some(1 - to);
+    for deck in (0..2).filter(|&deck| Some(deck) != kept) {
         set_vid(decks, deck, on && deck == to);
     }
 }
@@ -419,11 +428,13 @@ pub(crate) fn file_loaded(decks: &Arc<Decks>, deck: usize) {
 /// already, and the old one waits until its deck is silent ([`hide_idle`]): closing it holds the
 /// sound for a moment.
 pub(crate) fn deck_swapped(decks: &Arc<Decks>, seam: bool) {
-    if seam && decks.embedded() {
-        if decks.seam.has_picture() {
-            return;
+    if seam && decks.seam.has_picture() {
+        if !decks.embedded() {
+            hide_idle(decks);
         }
-    } else {
+        return;
+    }
+    if !(seam && decks.embedded()) {
         apply_vid(decks);
     }
     let deck = decks.active.load(Ordering::SeqCst);
@@ -563,9 +574,14 @@ impl VideoRenderer {
     pub fn render(&mut self, fbo: i32, width: i32, height: i32) -> Result<(), Error> {
         self.ensure_contexts()?;
         let deck = self.decks.active.load(Ordering::SeqCst);
-        if let Some(ctx) = &self.ctx[deck] {
-            // Flipped: a GL framebuffer's origin is bottom-left, a video frame's top-left.
-            ctx.render::<()>(fbo, width, height, true)?;
+        // The picture about to take over is drawn too, underneath: mpv holds its video back until
+        // somebody takes its frames, and it would come up late.
+        let next = picture_deck(&self.decks);
+        for deck in (next != deck).then_some(next).into_iter().chain([deck]) {
+            if let Some(ctx) = &self.ctx[deck] {
+                // Flipped: a GL framebuffer's origin is bottom-left, a video frame's top-left.
+                ctx.render::<()>(fbo, width, height, true)?;
+            }
         }
         Ok(())
     }

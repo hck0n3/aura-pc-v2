@@ -1243,3 +1243,134 @@ fn another_quality_changes_only_the_picture() {
     assert!(sizes.contains(&640));
     p.stop().unwrap();
 }
+
+/// Karaoke on and off: the same song from another file, with no gap, no jump and nothing mixed as
+/// if it were another song, whatever the crossfade says. As a file and as a WAV being written.
+#[test]
+fn karaoke_comes_and_goes_without_a_gap() {
+    for (crossfade, growing) in [(None, true), (Some(5.0), false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut p, [song, _]) = versions(dir.path());
+        let voiceless = dir.path().join("voiceless.wav").to_str().unwrap().to_owned();
+        std::fs::copy(&song, &voiceless).unwrap();
+        let mut events = p.take_events().unwrap();
+        p.set_crossfade(crossfade);
+        p.load(&song, &HashMap::new(), None, Some(5.0), false).unwrap();
+        assert!(!p.swap_source(&voiceless, &HashMap::new(), None, false, growing).unwrap());
+        p.play().unwrap();
+        wait_for("the song", 5.0, || p.clock().is_some_and(|t| t > 5.3));
+        for to in [&voiceless, &song] {
+            let from = p.decks.active.load(Ordering::SeqCst);
+            let decks = [from, 1 - from].map(|n| p.decks.mpv(n).unwrap().clone());
+            let (before, started) = (at(&decks[0]), Instant::now());
+            assert!(p.swap_source(to, &HashMap::new(), None, false, growing).unwrap());
+            assert_eq!(p.heading_to().as_ref(), Some(to));
+            wait_for("the change", 6.0, || {
+                let changing = p.is_crossfading();
+                assert!(changing || decks[0].get_property::<f64>("volume").unwrap() == 100.0);
+                changing
+            });
+            assert!((at(&decks[1]) - at(&decks[0])).abs() < 0.03);
+            while p.is_crossfading() {
+                let heard = decks.each_ref().map(|m| m.get_property::<f64>("volume").unwrap());
+                assert!(heard[0].max(heard[1]) > 70.0, "a hole: {heard:?}");
+                std::thread::sleep(Duration::from_millis(3));
+            }
+            let gone = at(&decks[1]) - before;
+            assert!((gone - started.elapsed().as_secs_f64()).abs() < 0.06, "a jump: {gone}");
+            assert_eq!(p.path().as_ref(), Some(to));
+        }
+        while let Ok(e) = events.try_recv() {
+            assert!(!matches!(e, PlayerEvent::TrackEnded | PlayerEvent::SwapFailed(_)), "{e:?}");
+        }
+    }
+}
+
+/// Changed one's mind, or the instrumental does not open: the song goes on, on its own deck.
+#[test]
+fn karaoke_called_off_or_broken_leaves_the_song_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut p, [song, other]) = versions(dir.path());
+    let mut events = p.take_events().unwrap();
+    p.load(&song, &HashMap::new(), None, Some(5.0), false).unwrap();
+    p.play().unwrap();
+    wait_for("the song", 5.0, || p.clock().is_some_and(|t| t > 5.3));
+    let m = p.mpv().clone();
+    let (before, started) = (at(&m), Instant::now());
+    let undisturbed = || {
+        assert_eq!(p.path().as_ref(), Some(&song));
+        assert_eq!(m.get_property::<f64>("volume").unwrap(), 100.0);
+        assert!((at(&m) - before - started.elapsed().as_secs_f64()).abs() < 0.06);
+    };
+    assert!(!p.stay(), "nothing to call off");
+    assert!(p.swap_source(&other, &HashMap::new(), None, false, false).unwrap());
+    assert!(p.stay());
+    assert_eq!(p.heading_to().as_ref(), Some(&song));
+    let until = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < until {
+        undisturbed();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    while events.try_recv().is_ok() {}
+    assert!(p.swap_source("/nowhere/voiceless.flac", &HashMap::new(), None, false, false).unwrap());
+    let mut failed = false;
+    wait_for("the failure", 5.0, || {
+        while let Ok(e) = events.try_recv() {
+            assert!(!matches!(e, PlayerEvent::TrackFailed(_) | PlayerEvent::TrackEnded), "{e:?}");
+            failed |= matches!(e, PlayerEvent::SwapFailed(_));
+        }
+        failed
+    });
+    undisturbed();
+    assert!(!p.is_changing());
+}
+
+/// A video whose sound becomes karaoke keeps its picture up: the old one until the new deck has the
+/// same one ready. Meanwhile the glow asks for no copies, which would hold the deck being heard.
+#[test]
+fn a_video_keeps_its_picture_through_karaoke() {
+    let dir = tempfile::tempdir().unwrap();
+    let (p, [song, _]) = versions(dir.path());
+    let voiceless = dir.path().join("voiceless.wav").to_str().unwrap().to_owned();
+    std::fs::copy(&song, &voiceless).unwrap();
+    let decks = [0, 1].map(|n| p.decks.mpv(n).unwrap().clone());
+    for m in &decks {
+        m.set_property("vo", "null").unwrap();
+    }
+    let picture = "av://lavfi:testsrc2=size=320x180:rate=25:duration=30";
+    let shows = |n: usize| {
+        decks[n].get_property::<bool>("vo-configured").unwrap_or(false)
+            && decks[n].get_property::<i64>("video-out-params/w").is_ok()
+    };
+    for embedded in [true, false] {
+        p.decks.wid.store(embedded as i64, Ordering::SeqCst);
+        decks.iter().for_each(|m| m.set_property("force-window", "no").unwrap());
+        p.set_video_visible(true);
+        p.load(&song, &HashMap::new(), None, Some(5.0), false).unwrap();
+        p.set_video_for(&song, picture);
+        p.play().unwrap();
+        for to in [&voiceless, &song] {
+            let from = p.decks.active.load(Ordering::SeqCst);
+            wait_for("the video", 8.0, || shows(from) && p.clock().is_some_and(|t| t > 5.3));
+            let (before, started) = (at(&decks[from]), Instant::now());
+            assert!(p.swap_source(to, &HashMap::new(), None, true, false).unwrap());
+            p.set_video_for(to, picture);
+            wait_for("the change", 8.0, || {
+                let changing = p.is_crossfading();
+                assert!(changing || shows(from), "the picture went black");
+                assert!(changing || p.video_thumbnail(128, None).is_none());
+                changing
+            });
+            assert!(shows(1 - from), "no picture to change to");
+            wait_for("the end of the change", 3.0, || !p.is_crossfading());
+            let gone = at(&decks[1 - from]) - before;
+            assert!((gone - started.elapsed().as_secs_f64()).abs() < 0.08, "a jump: {gone}");
+            wait_for("the old picture to go", 3.0, || !shows(from));
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(shows(1 - from));
+            assert_eq!(crate::video::video_count(&decks[1 - from]), 1);
+        }
+        p.stop().unwrap();
+    }
+}

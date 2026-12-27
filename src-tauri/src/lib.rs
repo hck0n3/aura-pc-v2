@@ -2257,6 +2257,10 @@ fn spawn_event_pump(
                         }
                     }
                 }
+                PlayerEvent::SwapFailed(msg) => {
+                    tracing::warn!(error = %msg, "the other source of the song did not open");
+                    state.on_swap_failed().await;
+                }
                 PlayerEvent::LookaheadFailed(msg) => {
                     // No toast: the user is still hearing the current track and nothing they can
                     // see has gone wrong. The only thing owed is the eviction.
