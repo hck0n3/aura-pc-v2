@@ -200,15 +200,22 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
     let next_url = dj.next.lock().unwrap().clone();
     let (out, next) = (dj.track(path), dj.track(&next_url));
     let (a, b) = (side(out), side(next));
-    let fade = mix_length(decks.crossfade_secs(), duration / speed, &a, &b) * speed;
     // The player's events come through here: busy effects are looked at on the next tick.
     let Ok(af) = decks.af.try_lock().map(|af| *af) else { return };
     let Some(seen) = decks.picture_seen(&next_url) else { return };
     let own_sound = speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
-    let plan = plan::natural(pos, duration, fade, &a, &b, own_sound && !seen);
-    if pos < plan.start - LEAD * speed {
+    let due = |next_secs: Option<f64>| {
+        let secs = next_secs.map(|s| s / speed);
+        let fade = mix_length(decks.crossfade_secs(), duration / speed, secs, &a, &b) * speed;
+        let plan = plan::natural(pos, duration, fade, &a, &b, own_sound && !seen);
+        (pos >= plan.start - LEAD * speed).then_some(plan)
+    };
+    if due(None).is_none() {
         return;
     }
+    // Only now is the next song asked how long it is: a short one is mixed later.
+    let next_secs = decks.mpv(1 - deck).and_then(|m| m.get_property::<f64>("duration").ok());
+    let Some(plan) = due(next_secs.filter(|d| d.is_finite() && *d > 0.0)) else { return };
     dj.preparing.store(true, Ordering::Release);
     let (worker, gen) = (decks.clone(), decks.preload_gen.load(Ordering::SeqCst));
     let spawned = std::thread::Builder::new().name("mpv-dj".into()).spawn(move || {
@@ -225,11 +232,14 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
 
 /// How long the mix out of a song of `duration` lasts, all in listening seconds: whole bars of the
 /// song that comes (or of the leaving one, when that is not known), longer when it is a soft one;
-/// never much of a short song nor less than the crossfade's `fade`.
-fn mix_length(fade: f64, duration: f64, out: &Side, next: &Side) -> f64 {
+/// never much of a short song, nor of the next one (`next_secs`, when it is known), nor less than
+/// the crossfade's `fade`.
+fn mix_length(fade: f64, duration: f64, next_secs: Option<f64>, out: &Side, next: &Side) -> f64 {
     let target = if next.genre == Genre::Soft { SOFT_MIX } else { MIX };
-    if duration < 10.0 * target {
-        return fade.max(duration / 10.0);
+    // A quarter of the next song: a mix can still grow to twice its length.
+    let most = (duration / 10.0).min(next_secs.map_or(target, |secs| secs / 4.0));
+    if most < target {
+        return fade.max(most);
     }
     let bpm = next.facts.intro.or(out.facts.ending).map(|g| g.bpm);
     let Some(bpm) = bpm.filter(|b| (60.0..=200.0).contains(b)) else { return fade.max(target) };

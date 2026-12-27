@@ -350,7 +350,7 @@ fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
         |intro, ending, genre| Side { facts: Facts { intro, ending, ..Facts::default() }, genre };
     let any = Side::default();
     let near = |fade: f64, duration: f64, out: &Side, next: &Side, secs: f64| {
-        let got = mix_length(fade, duration, out, next);
+        let got = mix_length(fade, duration, None, out, next);
         assert!((got - secs).abs() < 0.01, "{got} instead of {secs}");
     };
     near(5.0, 200.0, &any, &any, 12.0);
@@ -362,6 +362,7 @@ fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
     near(15.0, 200.0, &any, &any, 15.0);
     near(5.0, 90.0, &any, &slow, 9.0);
     near(5.0, 40.0, &any, &any, 5.0);
+    assert_eq!(mix_length(5.0, 200.0, Some(30.0), &any, &slow), 7.5);
     assert_eq!((manual_length(5.0), manual_length(9.0)), (8.0, 9.0));
 }
 
