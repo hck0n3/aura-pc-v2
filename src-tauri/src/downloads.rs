@@ -40,8 +40,6 @@ const PACE: Duration = Duration::from_secs(2);
 /// `stream_client` of a song served from its offline copy, and from an exported file.
 pub const OFFLINE: &str = "offline";
 const EXPORTED: &str = "exported";
-/// The loudness Aura for Android exports at.
-const LOUDNORM: &str = "lavfi=[loudnorm=I=-11:TP=-1.5:LRA=11]";
 /// PCM on its way to the MP3: a float WAV reaches 4 GB, the format's limit, at three hours.
 const FLOAT_MAX_SECS: i64 = 2 * 3600;
 const MAX_SECS: i64 = 6 * 3600;
@@ -1214,8 +1212,8 @@ impl<F: Fn(u64, Option<u64>)> Get<'_, F> {
     }
 }
 
-/// Turn a song into the frames of an MP3, as loud as Aura for Android makes them. The encoder reads
-/// the sound while it is still being decoded, so it takes as long as the slower of the two.
+/// Turn a song into the frames of an MP3, as it was mastered. The encoder reads the sound while it is
+/// still being decoded, so it takes as long as the slower of the two.
 fn to_mp3(
     source: &Path,
     wav: &Path,
@@ -1225,48 +1223,42 @@ fn to_mp3(
     hear: &(dyn Fn(f64) + Sync),
 ) -> Result<(), Fail> {
     let float = secs > 0 && secs <= FLOAT_MAX_SECS;
-    for filters in [LOUDNORM, ""] {
-        // What an earlier try left would be read as this one's.
-        let _ = std::fs::remove_file(wav);
-        let (decoded, stop) = (AtomicBool::new(false), AtomicBool::new(false));
-        let (sound, mp3) = std::thread::scope(|s| {
-            let encoder = s.spawn(|| {
-                give_way();
-                let made = encode(wav, body, &decoded, |frames| {
-                    if secs > 0 {
-                        hear(frames as f64 / (secs * 44_100) as f64);
-                    }
-                    !cancel.load(Ordering::Relaxed)
-                });
-                // Nobody is left to read what is still being decoded.
-                stop.store(made.is_err(), Ordering::Relaxed);
-                made
+    // What an earlier try left would be read as this one's.
+    let _ = std::fs::remove_file(wav);
+    let (decoded, stop) = (AtomicBool::new(false), AtomicBool::new(false));
+    let (sound, mp3) = std::thread::scope(|s| {
+        let encoder = s.spawn(|| {
+            give_way();
+            let made = encode(wav, body, &decoded, |frames| {
+                if secs > 0 {
+                    hear(frames as f64 / (secs * 44_100) as f64);
+                }
+                !cancel.load(Ordering::Relaxed)
             });
-            let opts = player::DecodeOptions {
-                filters,
-                float,
-                max_secs: Some(MAX_SECS as f64),
-                progress: &mut |_| {},
-            };
-            let sound =
-                player::decode_file(&source.to_string_lossy(), wav, &HashMap::new(), &stop, opts);
-            decoded.store(true, Ordering::Release);
-            (sound, encoder.join())
+            // Nobody is left to read what is still being decoded.
+            stop.store(made.is_err(), Ordering::Relaxed);
+            made
         });
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Fail::Cancelled);
-        }
-        let mp3 = mp3.unwrap_or_else(|_| Err(anyhow::anyhow!("the encoder panicked")));
-        match (sound, mp3) {
-            (Ok(()), Ok(())) => return Ok(()),
-            (Err(e), _) if !filters.is_empty() && !stop.load(Ordering::Relaxed) => {
-                tracing::warn!(error = %e, "download: loudness pass failed, exporting as mastered");
-            }
-            (_, Err(e)) => return Err(file_or_other(e)),
-            (Err(e), Ok(())) => return Err(Fail::Other(e.to_string())),
-        }
+        let opts = player::DecodeOptions {
+            filters: "",
+            float,
+            max_secs: Some(MAX_SECS as f64),
+            progress: &mut |_| {},
+        };
+        let sound =
+            player::decode_file(&source.to_string_lossy(), wav, &HashMap::new(), &stop, opts);
+        decoded.store(true, Ordering::Release);
+        (sound, encoder.join())
+    });
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Fail::Cancelled);
     }
-    Err(Fail::Other("no sound was decoded".into()))
+    let mp3 = mp3.unwrap_or_else(|_| Err(anyhow::anyhow!("the encoder panicked")));
+    match (sound, mp3) {
+        (Ok(()), Ok(())) => Ok(()),
+        (_, Err(e)) => Err(file_or_other(e)),
+        (Err(e), Ok(())) => Err(Fail::Other(e.to_string())),
+    }
 }
 
 fn encode(
