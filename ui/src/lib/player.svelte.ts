@@ -326,7 +326,7 @@ export const prefs = $state({
 	 *  as Settings, so both read it here. */
 	autoplay: true,
 	/** `dj_transition`: songs change with a DJ mix. Switched from the player bar and from Settings. */
-	djTransition: false,
+	djTransition: true,
 	/** The Scrobbling tab's on switch (`lastfm_config.enabled`). The track menu offers "Edit
 	 *  scrobble" only while it is on, so a user who paused scrobbling isn't shown it. */
 	scrobbling: true
