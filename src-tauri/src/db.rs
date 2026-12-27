@@ -2414,6 +2414,15 @@ impl Db {
             .or_else(|| self.read_cloud("id = ?1", [path]).pop().map(|t| t.track))
     }
 
+    /// The number of a song's row, for [`Self::own_rows`].
+    pub fn own_row(&self, cloud: bool, path: &str) -> Option<i64> {
+        let sql = match cloud {
+            true => "SELECT rowid FROM cloud_tracks WHERE id = ?1",
+            false => "SELECT rowid FROM local_tracks WHERE path = ?1",
+        };
+        self.0.lock().unwrap().query_row(sql, [path], |r| r.get(0)).ok()
+    }
+
     /// Rows by their number, in no particular order; `cloud` says of which table.
     pub fn own_rows(&self, cloud: bool, rows: &[i64]) -> Vec<(i64, LocalTrack)> {
         let table = if cloud { "cloud_tracks" } else { "local_tracks" };

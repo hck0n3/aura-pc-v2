@@ -38,8 +38,10 @@ pub async fn preview_play(
     at: f64,
 ) -> Result<(), String> {
     let ask = preview.latest.fetch_add(1, Ordering::SeqCst) + 1;
-    let data =
-        state.resolve(&video_id, is_upload, duration_secs).await.map_err(|e| e.to_string())?;
+    let data = state
+        .resolve(&video_id, is_upload, duration_secs, false)
+        .await
+        .map_err(|e| e.to_string())?;
     if preview.latest.load(Ordering::SeqCst) != ask {
         return Ok(());
     }

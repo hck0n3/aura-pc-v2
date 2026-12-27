@@ -118,6 +118,10 @@ pub struct SongItem {
     /// can stream these, so the orchestrator swaps in a login-only fallback chain. Issue #71.
     #[serde(default)]
     pub is_upload: bool,
+    /// Picked among the user's own music, on this computer or in their cloud, and known here by the
+    /// web's id: it plays from their file, never from a stream in its place. Never parsed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
     /// YouTube marks this track explicit ([`is_explicit`]). Only browse/search rows carry the
     /// badge: `/next` panel rows and `/player` don't, so a radio- or autoplay-appended track
     /// reads false even when the same song shows the badge on an album page.
@@ -738,6 +742,7 @@ pub(crate) fn parse_list_item(node: &Value) -> Option<SongItem> {
         counterpart_thumbnail: None,
         counterpart_segments: Vec::new(),
         is_upload: is_upload_row(node),
+        own: false,
         is_episode: is_episode_row(node),
         not_music: !is_music_row(node),
         suggested: None,
@@ -1134,6 +1139,7 @@ fn parse_panel_video(node: &Value) -> Option<SongItem> {
         counterpart_thumbnail: None,
         counterpart_segments: Vec::new(),
         is_upload: is_upload_row(node),
+        own: false,
         is_episode: is_episode_row(node),
         not_music: !is_music_row(node),
         suggested: None,

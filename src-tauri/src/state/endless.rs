@@ -21,7 +21,8 @@ use crate::discover::live_radio::is_station;
 use crate::podcast::is_url_id;
 use crate::request::targets::{self, Aim};
 use crate::smart_queue::{
-    tempo, Chip, Ended, Event, How, Mood, Origin, QueueMemory, Steering, View, Wanted, RESERVE,
+    tempo, Chip, Ended, Event, Found, How, Mood, Origin, QueueMemory, Steering, View, Wanted,
+    RESERVE,
 };
 
 /// A radio's next page is asked for with this many songs left.
@@ -31,6 +32,9 @@ const REORDER_AFTER: Duration = Duration::from_millis(1_500);
 /// The queue ended with nothing new to play: look again after these.
 const ENDED_RETRIES: [Duration; 3] =
     [Duration::from_secs(15), Duration::from_secs(60), Duration::from_secs(180)];
+
+/// Times more of the user's own music is looked for behind theirs, before a stream is.
+const OWN_ROUNDS: usize = 20;
 
 /// The song has to be more than a glimpse, and its own loading long over.
 const MEASURE_AFTER: Duration = Duration::from_secs(20);
@@ -284,6 +288,7 @@ impl AppState {
             self.smart_memory(&q)
         };
         let _turn = memory.turn().await;
+        let own_after;
         let view = {
             let q = self.queue.lock().await;
             // Whoever had the turn may have brought enough.
@@ -291,6 +296,9 @@ impl AppState {
                 return left(&q);
             }
             memory.grow(list_of(&q));
+            let heard = q.items.iter().take(q.current + 1);
+            let last = heard.rev().find(|i| is_own(i)).filter(|_| is_all_own(&q)).cloned();
+            own_after = last.filter(|_| !self.smart.steered(&memory)).map(|i| (q.epoch, i));
             View {
                 items: q.items.clone(),
                 at: q.current,
@@ -299,7 +307,14 @@ impl AppState {
                 shuffled: q.shuffle_orig.is_some(),
             }
         };
-        let found = self.smart.hunt(&memory, view).await;
+        let mut found = Found::default();
+        if let Some((epoch, song)) = own_after {
+            found.songs = self.own_songs_after(epoch, &song).await;
+        }
+        let from_own = !found.songs.is_empty();
+        if !from_own {
+            found = self.smart.hunt(&memory, view).await;
+        }
         let (added, trimmed, left) = {
             let mut q = self.queue.lock().await;
             // Switched off meanwhile: `autoplay_changed` has already cleared the tail, and this
@@ -330,7 +345,7 @@ impl AppState {
         if added == 0 {
             return left;
         }
-        tracing::info!(added, trimmed, "autoplay extended the queue");
+        tracing::info!(added, trimmed, from_own, "autoplay extended the queue");
         if found.left_the_style {
             self.emit_notice(STYLE_RAN_OUT);
         }
@@ -344,6 +359,32 @@ impl AppState {
         // was last, nothing was primed" case.
         self.prime_lookahead(self.generation.load(Ordering::SeqCst)).await;
         left
+    }
+
+    /// More of the user's own music, behind a queue made only of it.
+    async fn own_songs_after(self: &Arc<Self>, epoch: u64, last: &SongItem) -> Vec<SongItem> {
+        let of = |id: &str| match crate::local::song_path(id) {
+            Some(path) => Some(path.to_owned()),
+            None => self.db.files_of(id).into_iter().next(),
+        };
+        let Some(path) = of(&last.video_id) else { return Vec::new() };
+        // A few times: those of a round can all be in the queue already.
+        for _ in 0..OWN_ROUNDS {
+            let songs = self.own.after(self, epoch, path.clone()).await;
+            if songs.is_empty() {
+                break;
+            }
+            let q = self.queue.lock().await;
+            if q.epoch != epoch {
+                break;
+            }
+            let mut present = Present::new(self.same_in_radio(), &q.items);
+            let fresh: Vec<SongItem> = songs.into_iter().filter(|s| present.admits(s)).collect();
+            if !fresh.is_empty() {
+                return fresh;
+            }
+        }
+        Vec::new()
     }
 
     /// The next songs of a list of the user's own music that is too long to be queued whole
@@ -697,6 +738,19 @@ fn left(q: &QueueState) -> usize {
 /// more karaoke: the radio of a backing track is made of them.
 fn wanted(aim: Aim) -> Wanted {
     Wanted { style: aim.style, artist: aim.artist, originals_only: aim.closed }
+}
+
+/// Whether what the listener put on is only their own music. Once what they put on is long gone
+/// from the queue, what followed it says so.
+fn is_all_own(q: &QueueState) -> bool {
+    let list = list_of(q);
+    let songs = if list.is_empty() { &q.items } else { &list };
+    !songs.is_empty() && songs.iter().all(is_own)
+}
+
+/// Picked in the user's files or their cloud.
+fn is_own(song: &SongItem) -> bool {
+    song.own || crate::local::is_local_song(&song.video_id)
 }
 
 /// The queue's own songs: neither added by hand nor by Aura.

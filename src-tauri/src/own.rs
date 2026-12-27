@@ -942,6 +942,28 @@ pub struct Found {
 }
 
 impl Index {
+    /// Up to `n` songs to go on with after the one of row `playing`, none of `heard`.
+    fn after(&self, playing: Option<i64>, heard: &HashSet<i64>, n: usize) -> Vec<u32> {
+        let own = |i: &u32| {
+            let e = &self.songs[*i as usize];
+            !e.download && Some(e.row) != playing && !heard.contains(&e.row)
+        };
+        let all = || (0..self.songs.len() as u32).filter(own);
+        let at = playing
+            .and_then(|row| self.songs.iter().position(|e| !e.download && e.row == row))
+            .map(|at| at as u32);
+        let singer = at.map(|at| self.songs[at as usize].artist).filter(|a| *a != NONE);
+        let theirs = all().filter(|i| Some(self.songs[*i as usize].artist) == singer).collect();
+        let genres = self.of_genre.iter().filter(|of| at.is_some_and(|at| of.contains(&at)));
+        let alike = genres.flatten().copied().filter(own).collect();
+        let mut out: Vec<u32> = Vec::new();
+        for mut from in [theirs, alike, all().collect::<Vec<_>>()] {
+            from.retain(|i| !out.contains(i));
+            out.extend(draw(&mut from, n - out.len(), true));
+        }
+        out
+    }
+
     fn marked(&self, marks: &Marks, song: u32) -> Marked {
         let e = &self.songs[song as usize];
         match e.download {
@@ -1197,6 +1219,8 @@ pub struct Library {
     built: [tokio::sync::Mutex<Option<(Stamp, Instant, Arc<Index>)>>; 2],
     answers: Mutex<VecDeque<(u64, Arc<Answer>)>>,
     feed: Mutex<Option<Feed>>,
+    /// What [`Self::after`] has given a queue, by its epoch.
+    heard: Mutex<(u64, HashSet<i64>)>,
     /// How long the last one took to build.
     took: [AtomicU64; 2],
 }
@@ -1489,6 +1513,8 @@ const AHEAD: usize = 300;
 const BEHIND: usize = 50;
 /// More are added when fewer than this are left.
 const LOW: usize = 60;
+/// Songs added at a time behind a list that ended.
+const AFTER: usize = 30;
 
 /// `n` of `rest`, taken out of it: the next ones, or any.
 fn draw(rest: &mut Vec<u32>, n: usize, shuffled: bool) -> Vec<u32> {
@@ -1530,6 +1556,38 @@ impl Library {
 
     pub fn follow(&self, feed: Option<Feed>) {
         *self.feed.lock().unwrap() = feed;
+    }
+
+    /// What goes on once a queue of the user's own music has ended: more of it, from the same place
+    /// as `playing` (a path or a cloud id). Their singer's first, then the same genre, then any;
+    /// nothing twice in a queue. Empty when all of it was heard.
+    pub async fn after(&self, state: &Arc<AppState>, epoch: u64, playing: String) -> Vec<SongItem> {
+        let cloud = playing.starts_with(crate::cloud::SCHEME);
+        let source = if cloud { Source::Cloud } else { Source::Local };
+        let index = self.index(state, source).await;
+        let mut heard = {
+            let mut kept = self.heard.lock().unwrap();
+            if kept.0 != epoch {
+                *kept = (epoch, HashSet::new());
+            }
+            std::mem::take(&mut kept.1)
+        };
+        let db = state.clone();
+        let work = move || {
+            let rows = index.after(db.db.own_row(cloud, &playing), &heard, AFTER);
+            heard.extend(rows.iter().map(|i| index.songs[*i as usize].row));
+            let answer =
+                Answer { index, source, view: View::Songs, rows: Vec::new(), ends: Vec::new() };
+            (answer.items(&db.db, &rows), heard)
+        };
+        let Ok((songs, heard)) = tauri::async_runtime::spawn_blocking(work).await else {
+            return Vec::new();
+        };
+        let mut kept = self.heard.lock().unwrap();
+        if kept.0 == epoch {
+            kept.1.extend(heard);
+        }
+        songs
     }
 }
 
@@ -2297,5 +2355,24 @@ mod tests {
         timed("overview", &mut || overview(&db, index.clone(), Source::Local).songs);
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         status.lines().filter(|l| l.starts_with("Vm")).for_each(|l| println!("{l}"));
+    }
+
+    #[test]
+    fn a_list_that_ended_goes_on_with_the_rest_of_the_users_music() {
+        let (db, all) = collection();
+        let ix = Index::build(&db, Source::Local);
+        let row = |i: usize| db.own_row(false, &all[i].path).unwrap();
+        let rows = |songs: Vec<u32>| -> Vec<i64> {
+            songs.into_iter().map(|i| ix.songs[i as usize].row).collect()
+        };
+        // Malamente: the two of the same singer, in any order, then everything else.
+        let mut heard = HashSet::new();
+        let got = rows(ix.after(Some(row(2)), &heard, 30));
+        assert_eq!(got.len(), 4, "all but the one playing, each once");
+        assert_eq!(HashSet::from([got[0], got[1]]), HashSet::from([row(0), row(1)]));
+        heard.extend(rows(ix.after(Some(row(2)), &heard, 3)));
+        assert_eq!(rows(ix.after(Some(row(2)), &heard, 3)).len(), 1, "and none again");
+        heard.extend([row(3), row(4)]);
+        assert!(ix.after(Some(row(2)), &heard, 3).is_empty(), "all of it was heard");
     }
 }
