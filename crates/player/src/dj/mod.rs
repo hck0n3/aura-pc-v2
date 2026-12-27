@@ -47,6 +47,8 @@ pub struct Track {
 
 /// The playing song, the next one and a few skipped ones.
 const TRACKS_KEPT: usize = 8;
+/// The least a mix at the end of a song lasts, in seconds.
+const MIN_MIX: f64 = 8.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
 const STEP: Duration = Duration::from_millis(20);
@@ -192,7 +194,7 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
         return;
     }
     let speed = decks.speed();
-    let fade = decks.crossfade_secs() * speed;
+    let fade = long_enough(decks.crossfade_secs(), duration / speed) * speed;
     let next_url = dj.next.lock().unwrap().clone();
     let (out, next) = (dj.track(path), dj.track(&next_url));
     // The player's events come through here: busy effects are looked at on the next tick.
@@ -215,6 +217,12 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
         tracing::warn!(error = %e, "couldn't spawn the mix thread");
         dj.preparing.store(false, Ordering::Release);
     }
+}
+
+/// At the end of a song a mix takes its time, as a DJ does, whatever the length of a crossfade; but
+/// never much of a short song.
+fn long_enough(fade: f64, duration: f64) -> f64 {
+    fade.max(MIN_MIX.min(duration / 10.0))
 }
 
 fn side(track: Track) -> Side {
@@ -377,10 +385,11 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         stereo: out_sound.channels == 2,
         bpm: a.facts.ending.or(a.facts.intro).map(|g| g.bpm),
         fade: fade_out / s.speed,
+        whole: fade_out >= MIN_OVERLAP * fade,
     };
     let (style, flavor) = pick(decks, s.gen, ask);
     let echo_secs = flavor.echo_secs(ask.bpm);
-    let response = (style.echoes() || style == Style::Reverb).then(|| {
+    let response = style.rings().then(|| {
         let wav = graph::response(out_sound.rate, &flavor, style, echo_secs);
         let path = keep_response(decks, &wav)?;
         Ok::<_, Error>((path, crate::afir_normalization(decks)?))

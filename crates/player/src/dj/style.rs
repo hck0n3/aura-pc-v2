@@ -36,10 +36,18 @@ pub enum Style {
     Riser,
     /// The record is thrown backwards and slows to a stop.
     Backspin,
+    /// It darkens and floats away into a huge hall.
+    Space,
+    /// One beat of it goes round a tape echo, from ear to ear, until it is gone.
+    TapeEcho,
+    /// A long turntable stop that leaves its echo and a hall behind.
+    BrakeEcho,
+    /// Its turntable is stopped while the new one's is started.
+    Decks,
 }
 
 impl Style {
-    const ALL: [Style; 14] = [
+    const ALL: [Style; 18] = [
         LowPass,
         HighPass,
         Echo,
@@ -54,6 +62,10 @@ impl Style {
         Gate,
         Riser,
         Backspin,
+        Space,
+        TapeEcho,
+        BrakeEcho,
+        Decks,
     ];
 
     pub fn name(self) -> &'static str {
@@ -72,6 +84,10 @@ impl Style {
             Gate => "gate",
             Riser => "riser",
             Backspin => "backspin",
+            Space => "space",
+            TapeEcho => "tape-echo",
+            BrakeEcho => "brake-echo",
+            Decks => "decks",
         }
     }
 
@@ -83,27 +99,32 @@ impl Style {
         matches!(self, Echo | LowPassEcho)
     }
 
+    /// Whether it needs a room or an echo made for it.
+    pub(super) fn rings(self) -> bool {
+        self.echoes() || matches!(self, Reverb | Space | TapeEcho | BrakeEcho | Decks)
+    }
+
     /// Whether the new song opens its high-pass. If not, it only holds its bass back.
     pub(super) fn opens_incoming(self) -> bool {
-        !matches!(self, HighPass | Clean | Radio)
+        !matches!(self, HighPass | Clean | Radio | Space | TapeEcho | BrakeEcho | Decks)
     }
 
     fn varies(self) -> bool {
-        self.echoes() || matches!(self, Reverb | TapeStop)
+        self.echoes() || matches!(self, Reverb | TapeStop | TapeEcho)
     }
 
     fn tier(self) -> Tier {
         match self {
             LowPass | Clean | HighPass | Radio | Jet | Pan => Tier::Base,
-            Echo | Reverb | LowPassEcho | Gate => Tier::Accent,
-            LoopRoll | TapeStop | Riser | Backspin => Tier::Show,
+            Echo | Reverb | LowPassEcho | Gate | Space | TapeEcho => Tier::Accent,
+            LoopRoll | TapeStop | Riser | Backspin | BrakeEcho | Decks => Tier::Show,
         }
     }
 
     /// Mixes that have to pass before it is heard again.
     fn gap(self) -> i64 {
         match self {
-            TapeStop | Backspin => 3,
+            TapeStop | Backspin | BrakeEcho | Decks => 3,
             LoopRoll | Riser => 5,
             _ => 1,
         }
@@ -118,7 +139,7 @@ impl Style {
         // For one that ends in silence: whole until just before, and the new song lands on it.
         let after = |end: f64| {
             let e = end.clamp(0.3, 0.95);
-            shape(e - 0.06, e, 0.4, e - 0.14, e + 0.04)
+            shape(e - 0.06, e, 0.4, e - 0.24, e + 0.05)
         };
         match self {
             LowPass | Clean => None,
@@ -133,17 +154,31 @@ impl Style {
             Riser => shape(0.58, 0.66, 0.35, 0.56, 0.64),
             Backspin => after(BACKSPIN_AT + backspin_secs(fade) / fade),
             TapeStop | LoopRoll => after(fx_end / fade),
+            Space => shape(0.72, 1.0, 0.4, 0.4, 0.78).map(|s| Shape { cut_at: 0.6, ..s }),
+            TapeEcho => shape(0.7, 1.0, 0.5, 0.34, 0.6).map(|s| Shape { cut_at: 0.36, ..s }),
+            BrakeEcho => shape(0.72, 1.0, 0.5, 0.4, 0.74).map(|s| Shape { cut_at: 0.56, ..s }),
+            // The new song is not heard until its turntable starts.
+            Decks => shape(0.72, 1.0, 0.0, SPIN_AT, 0.6).map(|s| Shape { cut_at: 0.48, ..s }),
         }
     }
 }
 
 /// The share of the fade at which a backspin begins.
 pub(super) const BACKSPIN_AT: f64 = 0.6;
-/// A mix shorter than this, in seconds, has no room for a backspin or a riser.
+/// A mix shorter than this, in seconds, has no room for the effects with several moments.
 const SHOW_MIN: f64 = 4.0;
 /// Where the song goes away from behind its echo or its reverb.
 pub(super) const ECHO_CUT: f64 = 0.5;
 pub(super) const REVERB_CUT: f64 = 0.6;
+/// And how long it takes to.
+pub(super) const CUT_LENGTH: f64 = 0.12;
+/// From where to where the long brakes last, and the new turntable takes to start, as shares too.
+pub(super) const LONG_BRAKE: (f64, f64) = (0.12, 0.62);
+pub(super) const DECK_BRAKE: (f64, f64) = (0.08, 0.54);
+const SPIN_AT: f64 = 0.3;
+pub(super) const SPIN_UP: (f64, f64) = (SPIN_AT, 0.66);
+/// Where a tape echo takes its beat.
+pub(super) const TAPE_AT: f64 = 0.28;
 
 pub(super) fn backspin_secs(fade: f64) -> f64 {
     (0.35 * fade).min(1.0)
@@ -289,7 +324,7 @@ impl Genre {
 
 /// The effects a mix plays, for any music: the ones the owner chose after hearing them all. The
 /// others stay here, never picked.
-const CHOSEN: [Style; 3] = [LowPass, LowPassEcho, TapeStop];
+const CHOSEN: [Style; 7] = [LowPass, LowPassEcho, TapeStop, Space, TapeEcho, BrakeEcho, Decks];
 
 /// How the beats of the two songs meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -315,7 +350,7 @@ impl Pair {
             (Self::Clash, HighPass | Gate) => 0.6,
             (Self::Clash, LoopRoll) => 0.5,
             (Self::Clash, Echo | LowPassEcho | Reverb) => 1.8,
-            (Self::Clash, TapeStop | Backspin) => 1.5,
+            (Self::Clash, TapeStop | Backspin | Space | TapeEcho | BrakeEcho | Decks) => 1.5,
             (Self::Clash, Riser) => 1.3,
             _ => 1.0,
         }
@@ -384,9 +419,13 @@ pub(super) struct Ask {
     pub stereo: bool,
     pub bpm: Option<f64>,
     pub fade: f64,
+    /// The old song lasts nearly as long as the mix.
+    pub whole: bool,
 }
 
-const SHOW_GAP: i64 = 3;
+const SHOW_GAP: i64 = 2;
+/// After this many effects in a row, the plain one.
+const EFFECTS_IN_A_ROW: usize = 5;
 const HISTORY: usize = 6;
 /// The last ones never come up, up to this many, when enough others suit.
 const NO_REPEAT: usize = 3;
@@ -439,16 +478,19 @@ impl Picker {
             .into_iter()
             .filter(|s| match s {
                 Echo | LowPassEcho | Reverb | Pan => ask.stereo,
+                Space | TapeEcho | BrakeEcho | Decks => {
+                    ask.stereo && ask.whole && ask.fade >= SHOW_MIN
+                }
                 TapeStop => ask.brake_fits,
                 LoopRoll => ask.roll_fits,
                 Riser | Backspin => ask.fade >= SHOW_MIN,
                 _ => true,
             })
             .filter(|s| ago(*s) >= s.gap())
-            .filter(|s| s.tier() != Tier::Show || now - self.last_show >= SHOW_GAP)
+            .filter(|s| s.tier() != Tier::Show || (!rapid && now - self.last_show >= SHOW_GAP))
             .collect();
-        let effects_in_a_row = self.history.len() >= 3
-            && self.history.iter().rev().take(3).all(|s| s.tier() != Tier::Base);
+        let effects_in_a_row = self.history.len() >= EFFECTS_IN_A_ROW
+            && self.history.iter().rev().take(EFFECTS_IN_A_ROW).all(|s| s.tier() != Tier::Base);
         let base = || candidates.iter().filter(|s| s.tier() == Tier::Base).copied().collect();
         let mut pool: Vec<Style> =
             if rapid || effects_in_a_row { base() } else { candidates.clone() };
@@ -456,7 +498,7 @@ impl Picker {
             pool = vec![LowPass];
         }
         // Never the last one; a plain one alone in its pool gives way to another.
-        let rest = (CHOSEN.len() / 2).clamp(1, NO_REPEAT);
+        let rest = if rapid { 1 } else { (CHOSEN.len() / 2).clamp(1, NO_REPEAT) };
         let last = |s: &Style, n: usize| self.history.iter().rev().take(n).any(|h| h == s);
         let others = [(&pool, rest), (&candidates, rest), (&pool, 1), (&candidates, 1)]
             .into_iter()
@@ -464,14 +506,13 @@ impl Picker {
             .find(|others| !others.is_empty());
         pool = others.unwrap_or(pool);
         let weight = |s: Style| {
-            let tier = if s.tier() == Tier::Show { 0.6 } else { 1.0 };
             let recent = match self.history.iter().rev().position(|h| *h == s) {
                 Some(0..=2) => 0.2,
                 Some(_) => 0.5,
                 None => 1.0,
             };
             let echo = if ask.hard_ending && s.echoes() { 3.0 } else { 1.0 };
-            tier * recent * echo * ask.pair.weight(s)
+            recent * echo * ask.pair.weight(s)
         };
         let weights: Vec<f64> = pool.iter().map(|s| weight(*s)).collect();
         let mut x = (self.random)() * weights.iter().sum::<f64>();
@@ -496,7 +537,7 @@ impl Picker {
             return STANDARD;
         }
         let sound = |i: usize| match style {
-            Echo | LowPassEcho => Some(FLAVORS[i].echo_secs(ask.bpm)),
+            Echo | LowPassEcho | TapeEcho => Some(FLAVORS[i].echo_secs(ask.bpm)),
             TapeStop => Some(FLAVORS[i].brake_secs(ask.fade)),
             _ => None,
         };
@@ -573,7 +614,8 @@ mod tests {
             roll_fits: true,
             brake_fits: true,
             stereo: true,
-            fade: 6.0,
+            fade: 8.0,
+            whole: true,
             bpm: Some(100.0),
             ..Ask::default()
         }
@@ -587,14 +629,14 @@ mod tests {
         assert!(picks.iter().all(|p| CHOSEN.contains(&p.0)));
         for style in CHOSEN {
             let at: Vec<usize> = (0..400).filter(|i| picks[*i].0 == style).collect();
-            assert!((80..=170).contains(&at.len()), "{style:?} {}", at.len());
+            assert!((35..=85).contains(&at.len()), "{style:?} {}", at.len());
             let gap = at.windows(2).map(|w| w[1] - w[0]).min().unwrap() as i64;
             assert!(gap >= 2, "{style:?} {gap}");
             if style.varies() {
                 assert!(at.windows(2).all(|w| picks[w[0]].1 != picks[w[1]].1), "{style:?}");
             }
         }
-        assert!(picks.windows(4).all(|w| w.iter().any(|p| p.0.tier() == Tier::Base)));
+        assert!(picks.windows(6).all(|w| w.iter().any(|p| p.0.tier() == Tier::Base)));
     }
 
     #[test]
@@ -625,6 +667,10 @@ mod tests {
                 (Riser, 0.3, 0.58),
                 (TapeStop, BRAKE_AT, brake - 0.1),
                 (Backspin, BACKSPIN_AT, spin),
+                (Space, 0.2, 0.55),
+                (TapeEcho, TAPE_AT, 0.42),
+                (BrakeEcho, LONG_BRAKE.0, 0.54),
+                (Decks, DECK_BRAKE.0, 0.42),
             ] {
                 let shape = style.shape(fade, brake * fade).unwrap();
                 for p in (0..=100).map(|n| f64::from(n) / 100.0) {
