@@ -57,6 +57,8 @@ const MIN_MANUAL_MIX: f64 = 10.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
 const STEP: Duration = Duration::from_millis(20);
+/// The file of an effect stays at least this long: longer than any mix takes to be made ready.
+const RESPONSE_KEPT: Duration = Duration::from_secs(60);
 /// The beats are first compared this long into a mix, with the new song still hardly heard: how soon
 /// a deck starts to sound depends on how busy the computer is.
 const PHASE_CHECK: f64 = 0.3;
@@ -521,9 +523,12 @@ fn keep_response(decks: &Decks, wav: &[u8]) -> Result<PathBuf, Error> {
     let error = |e: std::io::Error| Error::Reverb(e.to_string());
     let dir = std::path::Path::new(&decks.cache_dir).join("effects");
     std::fs::create_dir_all(&dir).map_err(error)?;
-    // Those of past mixes. The last one can still be open on Windows: it goes the next time.
+    // Those of past mixes. A recent one can be about to be opened by a mix made ready at the same
+    // time, which mpv would refuse without it: it goes the next time.
     for old in std::fs::read_dir(&dir).map_err(error)?.flatten() {
-        if old.file_name().to_string_lossy().starts_with("dj-") {
+        let written = old.metadata().and_then(|m| m.modified()).ok();
+        let past = written.and_then(|t| t.elapsed().ok()).is_some_and(|age| age > RESPONSE_KEPT);
+        if past && old.file_name().to_string_lossy().starts_with("dj-") {
             let _ = std::fs::remove_file(old.path());
         }
     }

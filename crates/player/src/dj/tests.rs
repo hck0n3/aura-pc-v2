@@ -438,6 +438,25 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::DjMemory(_))).count(), 1);
 }
 
+/// A skip can come while the end of the song is being made ready: neither takes the other's file.
+#[test]
+fn an_effect_keeps_its_file_until_it_is_long_past() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = decks(dir.path());
+    let first = keep_response(&p.decks, b"one").unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let second = keep_response(&p.decks, b"two").unwrap();
+    assert_ne!(first, second);
+    assert_eq!(std::fs::read(&first).unwrap(), b"one");
+    let long_ago = std::time::SystemTime::now() - 2 * RESPONSE_KEPT;
+    let file = std::fs::File::options().write(true).open(&first).unwrap();
+    file.set_modified(long_ago).unwrap();
+    drop(file);
+    std::thread::sleep(Duration::from_millis(5));
+    keep_response(&p.decks, b"three").unwrap();
+    assert!(!first.exists() && second.exists());
+}
+
 /// With a music video only the sound is mixed: its picture is never slowed down nor sped up to meet
 /// a beat, not even when it comes into view half way.
 #[test]
@@ -451,7 +470,9 @@ fn a_video_is_mixed_without_touching_its_picture() {
     let ending = Facts { tail_ms: Some(0.0), ending: grid(120.0), ..Facts::default() };
     let intro = Facts { intro: grid(127.0), ..Facts::default() };
     let mix = |seen_before: bool| {
-        let p = decks(dir.path());
+        // Its own cache, as every running app has.
+        let cache = tempfile::tempdir().unwrap();
+        let p = decks(cache.path());
         let both = [0, 1].map(|n| p.decks.mpv(n).unwrap().clone());
         for m in &both {
             m.set_property("vo", "null").unwrap();
