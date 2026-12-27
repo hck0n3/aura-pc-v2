@@ -378,6 +378,8 @@ const WIDE: Flavor =
 const FLAVORS: [Flavor; 3] = [TIGHT, STANDARD, WIDE];
 
 const BRAKE_SECS: f64 = 2.4;
+/// And its least share of a long mix, or the song would be gone long before the end.
+const BRAKE_SHARE: f64 = 0.3;
 /// The share of the fade at which the brake begins.
 pub(super) const BRAKE_AT: f64 = 0.35;
 /// Two delays or two brakes closer than this sound alike.
@@ -398,7 +400,7 @@ impl Flavor {
     pub fn brake_secs(&self, fade: f64) -> f64 {
         let room = (1.0 - BRAKE_AT) * fade;
         if room > BRAKE_SECS {
-            return room.min(BRAKE_SECS * self.brake);
+            return room.min(BRAKE_SECS.max(BRAKE_SHARE * fade) * self.brake);
         }
         room * if self.brake > 1.0 { TIGHT.brake } else { self.brake }
     }
@@ -727,6 +729,7 @@ mod tests {
         assert_eq!(WIDE.echo_secs(Some(70.0)), 0.75);
         assert!(TIGHT.brake_secs(5.0) > 1.7 && WIDE.brake_secs(2.0) < 1.0);
         assert!((WIDE.brake_secs(6.0) - 3.24).abs() < 1e-9);
+        assert!((WIDE.brake_secs(12.0) - 4.86).abs() < 1e-9);
         assert!((WIDE.brake_secs(4.0) - 2.6).abs() < 1e-9);
         assert!((STANDARD.brake_secs(2.0) - 1.3).abs() < 1e-9);
     }

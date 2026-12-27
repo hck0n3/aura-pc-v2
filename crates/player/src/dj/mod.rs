@@ -47,8 +47,11 @@ pub struct Track {
 
 /// The playing song, the next one and a few skipped ones.
 const TRACKS_KEPT: usize = 8;
-/// The least a mix at the end of a song lasts, in seconds.
-const MIN_MIX: f64 = 8.0;
+/// About how long a mix at the end of a song lasts, in seconds, and one into a soft song.
+const MIX: f64 = 12.0;
+const SOFT_MIX: f64 = 15.0;
+/// The least a change by hand lasts.
+const MIN_MANUAL_MIX: f64 = 8.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
 const STEP: Duration = Duration::from_millis(20);
@@ -194,14 +197,15 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
         return;
     }
     let speed = decks.speed();
-    let fade = long_enough(decks.crossfade_secs(), duration / speed) * speed;
     let next_url = dj.next.lock().unwrap().clone();
     let (out, next) = (dj.track(path), dj.track(&next_url));
+    let (a, b) = (side(out), side(next));
+    let fade = mix_length(decks.crossfade_secs(), duration / speed, &a, &b) * speed;
     // The player's events come through here: busy effects are looked at on the next tick.
     let Ok(af) = decks.af.try_lock().map(|af| *af) else { return };
     let Some(seen) = decks.picture_seen(&next_url) else { return };
     let own_sound = speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
-    let plan = plan::natural(pos, duration, fade, &side(out), &side(next), own_sound && !seen);
+    let plan = plan::natural(pos, duration, fade, &a, &b, own_sound && !seen);
     if pos < plan.start - LEAD * speed {
         return;
     }
@@ -219,10 +223,23 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
     }
 }
 
-/// At the end of a song a mix takes its time, as a DJ does, whatever the length of a crossfade; but
-/// never much of a short song.
-fn long_enough(fade: f64, duration: f64) -> f64 {
-    fade.max(MIN_MIX.min(duration / 10.0))
+/// How long the mix out of a song of `duration` lasts, all in listening seconds: whole bars of the
+/// song that comes (or of the leaving one, when that is not known), longer when it is a soft one;
+/// never much of a short song nor less than the crossfade's `fade`.
+fn mix_length(fade: f64, duration: f64, out: &Side, next: &Side) -> f64 {
+    let target = if next.genre == Genre::Soft { SOFT_MIX } else { MIX };
+    if duration < 10.0 * target {
+        return fade.max(duration / 10.0);
+    }
+    let bpm = next.facts.intro.or(out.facts.ending).map(|g| g.bpm);
+    let Some(bpm) = bpm.filter(|b| (60.0..=200.0).contains(b)) else { return fade.max(target) };
+    let bar = 240.0 / bpm;
+    fade.max((target / bar).round() * bar)
+}
+
+/// The length of a change by hand, for a crossfade of `fade`: whoever asks waits for the new song.
+pub(crate) fn manual_length(fade: f64) -> f64 {
+    fade.max(MIN_MANUAL_MIX)
 }
 
 fn side(track: Track) -> Side {

@@ -344,11 +344,25 @@ fn the_new_effects_die_away_and_are_never_cut() {
 }
 
 #[test]
-fn a_mix_takes_its_time_except_in_a_short_song() {
-    assert_eq!(long_enough(5.0, 200.0), 8.0);
-    assert_eq!(long_enough(12.0, 200.0), 12.0);
-    assert_eq!(long_enough(5.0, 60.0), 6.0);
-    assert_eq!(long_enough(3.0, 14.0), 3.0);
+fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
+    let grid = |bpm| Some(Grid { bpm, beat_ms: 500.0, bar: true });
+    let song =
+        |intro, ending, genre| Side { facts: Facts { intro, ending, ..Facts::default() }, genre };
+    let any = Side::default();
+    let near = |fade: f64, duration: f64, out: &Side, next: &Side, secs: f64| {
+        let got = mix_length(fade, duration, out, next);
+        assert!((got - secs).abs() < 0.01, "{got} instead of {secs}");
+    };
+    near(5.0, 200.0, &any, &any, 12.0);
+    let slow = song(grid(95.0), grid(95.0), Genre::Unknown);
+    near(5.0, 200.0, &any, &song(grid(120.0), None, Genre::Unknown), 12.0);
+    near(5.0, 200.0, &song(None, grid(120.0), Genre::Unknown), &slow, 12.632);
+    near(5.0, 200.0, &slow, &any, 12.632);
+    near(5.0, 200.0, &any, &song(grid(70.0), None, Genre::Soft), 13.714);
+    near(15.0, 200.0, &any, &any, 15.0);
+    near(5.0, 90.0, &any, &slow, 9.0);
+    near(5.0, 40.0, &any, &any, 5.0);
+    assert_eq!((manual_length(5.0), manual_length(9.0)), (8.0, 9.0));
 }
 
 /// Two silent outputs that keep real time, as in the crossfade tests.
