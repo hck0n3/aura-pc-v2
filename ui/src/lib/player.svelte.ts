@@ -1597,6 +1597,7 @@ export const ui = $state({
 	newPlaylist: null as { songs: SongItem[]; title?: string } | null, // the create-playlist dialog, what to add to it, a name to start from
 	addPending: false, // one playlist batch at a time, even after the picker closes
 	share: null as BrowseItem | null, // the share modal's target
+	details: null as string | null, // the file whose details are being corrected
 	shareAura: false, // the "Share Aura" screen: the app itself, not a song
 	toast: null as Toast | null,
 	settingsOpen: false, // the settings modal

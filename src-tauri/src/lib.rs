@@ -58,6 +58,7 @@ mod notify;
 mod open_files;
 mod orchestrator;
 mod own;
+mod own_edit;
 mod own_level;
 mod own_lyrics;
 mod own_marks;
@@ -1915,6 +1916,9 @@ pub fn run() {
             own::own_file,
             own::own_kept,
             own::own_save_copy,
+            own_edit::own_details,
+            own_edit::own_picture,
+            own_edit::own_correct,
             own::own_songs,
             own::own_find,
             own::own_rows,

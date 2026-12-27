@@ -456,6 +456,14 @@
 		{/if}
 		{#if file}
 			{@const at = file.file}
+			{#if !file.cloud}
+				<button
+					class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+					onclick={(e) => run(e, () => (ui.details = at))}
+				>
+					<HugeiconsIcon icon={PencilEdit02Icon} class="h-4 w-4" /> {t('own.edit.title')}
+				</button>
+			{/if}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
 				onclick={(e) => run(e, () => saveCopy(at))}

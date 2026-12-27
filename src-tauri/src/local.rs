@@ -523,6 +523,32 @@ pub(crate) fn track_of(
     mtime: i64,
     covers_dir: &Path,
 ) -> LocalTrack {
+    let (mut track, tagged_album) = named(tagged, file, path, mtime);
+    let tag = tagged.and_then(|t| t.primary_tag().or_else(|| t.first_tag()));
+    // Artwork comes from the file itself, or from a real album it belongs to. A file with no album
+    // tag has neither: it sits in a folder next to unrelated downloads, so neither the folder's
+    // picture nor a neighbour's embedded art is its cover. Its own picture (cached per file, not
+    // per pseudo-album) or nothing, and the UI draws a music note for nothing.
+    track.cover = if tagged_album {
+        cover_for(&track.album_key, tag, file.parent(), covers_dir)
+    } else {
+        embedded_cover(&file_cover_key(path), tag, covers_dir)
+    };
+    track
+}
+
+/// What the cover of a song without an album is kept under.
+pub(crate) fn file_cover_key(path: &str) -> String {
+    format!("file-{}", short_digest(path))
+}
+
+/// [`track_of`] before its cover, and whether its tags name an album.
+pub(crate) fn named(
+    tagged: Option<&lofty::file::TaggedFile>,
+    file: &Path,
+    path: &str,
+    mtime: i64,
+) -> (LocalTrack, bool) {
     let duration_secs = tagged.map(|t| t.properties().duration().as_secs() as i64).unwrap_or(0);
     let tag = tagged.and_then(|t| t.primary_tag().or_else(|| t.first_tag()));
     let str_tag = |get: fn(&lofty::tag::Tag) -> Option<std::borrow::Cow<'_, str>>| {
@@ -563,17 +589,7 @@ pub(crate) fn track_of(
             (name, key)
         }
     };
-    // Artwork comes from the file itself, or from a real album it belongs to. A file with no album
-    // tag has neither: it sits in a folder next to unrelated downloads, so neither the folder's
-    // picture nor a neighbour's embedded art is its cover. Its own picture (cached per file, not
-    // per pseudo-album) or nothing, and the UI draws a music note for nothing.
-    let cover = if tagged_album {
-        cover_for(&album_key, tag, dir, covers_dir)
-    } else {
-        embedded_cover(&format!("file-{}", short_digest(path)), tag, covers_dir)
-    };
-
-    LocalTrack {
+    let track = LocalTrack {
         path: path.to_owned(),
         title,
         artist,
@@ -583,10 +599,11 @@ pub(crate) fn track_of(
         track_no: number(tag, &ItemKey::TrackNumber),
         disc_no: number(tag, &ItemKey::DiscNumber),
         duration_secs,
-        cover,
+        cover: None,
         mtime,
         facts: facts_of(tagged, file),
-    }
+    };
+    (track, tagged_album)
 }
 
 /// A track or disc number, 0 when there is none. Read by hand because lofty's `track()` and
@@ -745,6 +762,24 @@ fn embedded_cover(key: &str, tag: Option<&lofty::tag::Tag>, covers_dir: &Path) -
     let (ext, data) = small.as_deref().map_or((ext, pic.data()), |s| ("jpg", s));
     let out = covers_dir.join(format!("{key}.{ext}"));
     crate::small_covers::write(&out, data).map(|_| out.to_string_lossy().to_string())
+}
+
+/// Keep another picture under `key`. By another name than the one before, which the page may still
+/// be drawing.
+pub(crate) fn replace_cover(
+    key: &str,
+    pic: &lofty::picture::Picture,
+    covers_dir: &Path,
+) -> Option<String> {
+    let ext = if pic.mime_type() == Some(&lofty::picture::MimeType::Png) { "png" } else { "jpg" };
+    let stamp = short_digest(&format!("{:?}", std::time::SystemTime::now()));
+    let out = covers_dir.join(format!("{key}-{stamp}.{ext}"));
+    crate::small_covers::write(&out, pic.data())?;
+    // What a song read later finds is in its file now.
+    for ext in ["jpg", "png"] {
+        let _ = std::fs::remove_file(covers_dir.join(format!("{key}.{ext}")));
+    }
+    Some(out.to_string_lossy().into_owned())
 }
 
 // --- shaping into the app's models ----------------------------------------------------------

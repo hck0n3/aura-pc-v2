@@ -1382,6 +1382,28 @@ export const onOwnKept = (cb: (k: OwnKept) => void): Promise<UnlistenFn> =>
 /** The first thousand songs of a list, for the queue. */
 export const ownSongs = (ask: OwnAsk) => invoke<SongItem[]>('own_songs', { ask });
 /** Save the file of a song wherever the user picks; `false` when they pick nothing. */
+/** What a file says of itself, as text; '' is nothing. */
+export interface OwnDetails {
+	title: string;
+	artist: string;
+	albumArtist: string;
+	album: string;
+	year: string;
+	genre: string;
+	track: string;
+	disc: string;
+}
+export interface OwnSheet {
+	details: OwnDetails;
+	cover: string | null;
+	/** The songs that share its cover, itself included. */
+	onAlbum: number;
+}
+export const ownDetails = (file: string) => invoke<OwnSheet>('own_details', { file });
+/** Let the page draw a picture of this computer. */
+export const ownPicture = (path: string) => invoke<void>('own_picture', { path });
+export const ownCorrect = (file: string, details: OwnDetails, cover: string | null) =>
+	invoke<void>('own_correct', { file, details, cover });
 export const ownSaveCopy = (file: string) => invoke<boolean>('own_save_copy', { file });
 /** A song of their own was liked, or not any more. */
 export const onOwnMarks = (cb: () => void): Promise<UnlistenFn> => listen('own-marks', () => cb());

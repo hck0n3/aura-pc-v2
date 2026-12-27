@@ -30,7 +30,7 @@ pub fn known(db: &Db, key: &str) -> Option<Option<f64>> {
     db.conn().query_row(sql, [key], |r| r.get(0)).optional().ok()?
 }
 
-fn keep(db: &Db, key: &str, loudness: Option<f64>) {
+pub fn keep(db: &Db, key: &str, loudness: Option<f64>) {
     let sql = "INSERT OR REPLACE INTO own_levels(key, loudness) VALUES (?1, ?2)";
     if let Err(e) = db.conn().execute(sql, rusqlite::params![key, loudness]) {
         tracing::warn!(error = %e, "own music: a volume was not kept");

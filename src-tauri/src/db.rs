@@ -2361,6 +2361,16 @@ impl Db {
         let _ = tx.commit();
     }
 
+    /// These songs of the disk have this cover now.
+    pub fn set_covers(&self, paths: &[String], cover: &str) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for p in paths {
+            let _ = tx.execute("UPDATE local_tracks SET cover = ?2 WHERE path = ?1", [p, cover]);
+        }
+        let _ = tx.commit();
+    }
+
     /// Forget files that are no longer on disk (the user deleted or moved them).
     pub fn delete_local_tracks(&self, paths: &[String]) {
         if paths.is_empty() {

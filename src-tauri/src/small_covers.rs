@@ -28,6 +28,11 @@ pub fn shrunk(data: &[u8]) -> Option<Vec<u8>> {
     smaller(data, KEEP, 88).filter(|small| small.len() < data.len())
 }
 
+/// Any picture this can read, as a JPEG of a size worth keeping.
+pub fn jpeg(data: &[u8]) -> Option<Vec<u8>> {
+    smaller(data, KEEP, 90)
+}
+
 /// A JPEG no bigger than `side` either way.
 fn smaller(data: &[u8], side: u32, quality: u8) -> Option<Vec<u8>> {
     let img = image::load_from_memory(data).ok()?;
