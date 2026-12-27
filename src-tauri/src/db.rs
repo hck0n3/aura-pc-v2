@@ -26,8 +26,8 @@ static RECO_EDIT: Mutex<()> = Mutex::new(());
 pub const FACTORY: [(&str, &str); 7] = [
     ("ambient_light", "true"),
     ("auto_pause_other_audio", "true"),
-    ("crossfade", "true"),
     ("crossfade_secs", "8"),
+    ("dj_transition", "true"),
     ("karaoke_model", "best"),
     ("music_videos", "true"),
     ("prevent_duplicates", "true"),
@@ -3046,15 +3046,17 @@ mod tests {
     #[test]
     fn a_new_install_starts_on_the_factory_setup_and_a_choice_outranks_it() {
         let d = db();
-        for key in ["music_videos", "ambient_light", "prevent_duplicates", "crossfade"] {
+        for key in ["music_videos", "ambient_light", "prevent_duplicates", "dj_transition"] {
             assert!(d.is_on(key), "{key}");
             d.set_setting(key, "false");
             assert!(!d.is_on(key), "{key}");
         }
+        // Songs change with a DJ mix, which has crossfade's length; crossfade itself is off.
+        assert!(crate::state::saved_dj(&db()) && !db().is_on("crossfade"));
         assert_eq!(crate::state::saved_crossfade(&db()), Some(8.0));
         assert_eq!(crate::state::saved_crossfade(&d), None);
         // Only what differs is listed: these stay off, and nothing is written.
-        assert!(!d.is_on("dj_transition"));
+        assert!(!d.is_on("crossfade"));
         assert_eq!(d.preference("update_channel"), None);
         assert!(db().all_settings().iter().all(|(k, _)| factory(k).is_none()));
     }

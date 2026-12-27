@@ -25,9 +25,9 @@ const KEPT: usize = 4;
 /// A song that just loaded has the connection to itself.
 const MEASURE_AFTER: Duration = Duration::from_secs(8);
 
-/// Off unless asked for, as on Android.
+/// On from the factory, unlike on Android (see [`crate::db::FACTORY`]).
 pub(crate) fn saved_dj(db: &Db) -> bool {
-    db.get_setting(SETTING).as_deref() == Some("true")
+    db.is_on(SETTING)
 }
 
 /// A song handed to the player.
