@@ -9,6 +9,7 @@
 	import { setDragItem } from '$lib/dnd';
 	import { openItem, opens, playItem } from '$lib/browse';
 	import ItemMenu from './ItemMenu.svelte';
+	import FollowMark from './FollowMark.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import LiveBadge from './LiveBadge.svelte';
 	import PlaylistCover from './PlaylistCover.svelte';
@@ -174,6 +175,9 @@
 					{/if}
 					<span class="truncate">{subtitle}</span>
 				</div>
+			{/if}
+			{#if own && round}
+				<FollowMark name={item.title} class="justify-center {compact ? 'text-[0.6875rem]' : 'text-xs'}" />
 			{/if}
 		</div>
 	</div>

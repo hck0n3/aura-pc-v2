@@ -181,8 +181,9 @@
 		return tries.find((n) => total % n === 0) ?? most;
 	});
 	const cell = $derived((room - GAP * (per - 1)) / per);
-	/** A cover as wide as its column, and room for a name of two lines and who it is by. */
-	const cardPx = $derived(covers ? Math.round(cell) + 72 : 124);
+	/** A cover as wide as its column, and room for a name of two lines and who it is by, or whether
+	 *  the user is subscribed. */
+	const cardPx = $derived(covers ? Math.round(cell) + (music.view === 'artists' ? 90 : 72) : 124);
 	const COLORS = [
 		'#8B5CF6, #4C1D95',
 		'#FF5C8A, #B3205C',

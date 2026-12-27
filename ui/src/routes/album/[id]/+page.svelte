@@ -22,6 +22,7 @@
     import { downloadItem } from "$lib/browse";
     import { openDownload } from "$lib/downloads.svelte";
     import { artistHref } from "$lib/podcasts";
+    import FollowMark from "$lib/components/FollowMark.svelte";
     import SectionHeading from "$lib/components/SectionHeading.svelte";
     import TrackRow from "$lib/components/TrackRow.svelte";
     import CoverFallback from "$lib/components/CoverFallback.svelte";
@@ -495,6 +496,9 @@
                         >
                             {album.title ?? "Album"}
                         </h1>
+                        {#if isLocalArtist && album.title}
+                            <FollowMark name={album.title} class="mt-1 text-sm" />
+                        {/if}
                         <div
                             class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
                         >

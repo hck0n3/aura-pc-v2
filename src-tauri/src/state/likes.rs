@@ -525,6 +525,7 @@ impl AppState {
             .map(|c| (c.id, c.title))
             .collect();
         taste::set_followed(&self.db, &artists);
+        let _ = self.app.emit("follows-read", ());
     }
 
     // --- shared --------------------------------------------------------------------------------

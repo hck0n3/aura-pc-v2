@@ -613,6 +613,7 @@
 	"artist": {
 		"subscribe": "Subscribe",
 		"subscribed": "Subscribed",
+		"not_subscribed": "Not subscribed",
 		"subscribe_to": "Subscribe to {name}",
 		"unsubscribe_from": "Unsubscribe from {name}",
 		"top_songs": "Top songs",

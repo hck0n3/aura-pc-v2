@@ -1926,6 +1926,7 @@ pub fn run() {
             own::own_play,
             own::own_overview,
             own::own_missing,
+            own::followed_names,
             float::float_window,
             own::rules::own_auto_lists,
             own::rules::own_auto_list,
