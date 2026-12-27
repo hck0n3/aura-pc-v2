@@ -760,7 +760,8 @@ impl Player {
             }
             _ => f64::INFINITY,
         };
-        let fade = self.decks.crossfade_secs().min(left);
+        let fade = self.decks.crossfade_secs();
+        let fade = if self.decks.dj.is_on() { dj::manual_length(fade) } else { fade }.min(left);
         (fade >= MIN_MANUAL_FADE).then_some(fade)
     }
 

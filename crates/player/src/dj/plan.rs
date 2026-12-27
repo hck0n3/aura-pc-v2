@@ -14,6 +14,8 @@ const MIN_ALIGN: f64 = 2.0;
 const MIN_PLAY: f64 = 3.0;
 const PHRASE_BARS: f64 = 8.0;
 const PHRASE_MAX_EARLY_BARS: f64 = 4.0;
+/// The most a mix grows to reach a phrase or to cover a mastered fade-out: at most twice itself.
+const MAX_STRETCH_SECS: f64 = 8.0;
 /// The old song is silent this long before its file ends.
 const END_HEADROOM: f64 = 0.25;
 
@@ -57,6 +59,7 @@ pub(crate) fn natural(
     natural: bool,
 ) -> Plan {
     let fade = fade.min(duration / 2.0);
+    let longest = fade + fade.min(MAX_STRETCH_SECS);
     let incoming_start = lead_skip(&incoming.facts);
     let mut tail = out.facts.tail_ms.unwrap_or(0.0) / 1000.0;
     if tail < 2.0 || tail > duration / 2.0 {
@@ -71,12 +74,12 @@ pub(crate) fn natural(
     // farewell.
     let mut longer = false;
     if let Some(from_end) = out.facts.fade_out_ms.filter(|_| out.genre != Genre::Soft) {
-        let earlier = duration - (from_end / 1000.0).min(2.0 * fade);
+        let earlier = duration - (from_end / 1000.0).min(longest);
         if earlier < start && earlier >= MIN_PLAY {
             (start, longer) = (earlier, true);
         }
     }
-    let room = if longer { 0.0 } else { fade - tail };
+    let room = if longer { 0.0 } else { longest - fade - tail };
     let mut beats = None;
     if natural && start - now >= MIN_ALIGN {
         if let Some((at, phrase, found)) =
@@ -87,8 +90,7 @@ pub(crate) fn natural(
             beats = Some(found);
         }
     }
-    let fade =
-        if longer { (duration - start - END_HEADROOM).clamp(fade, 2.0 * fade) } else { fade };
+    let fade = if longer { (duration - start - END_HEADROOM).clamp(fade, longest) } else { fade };
     Plan { start, incoming_start, fade, beats }
 }
 
