@@ -195,8 +195,8 @@
 		return cur?.video_id === playback.now?.videoId ? cur : null;
 	});
 	const local = $derived(!!playback.now && api.isLocalId(playback.now.videoId));
-	const albumId = $derived(!local ? currentSong?.album_id : undefined);
 	const links = songLinks();
+	const albumId = $derived(links.albumId);
 	const album = $derived(playback.now?.album ?? currentSong?.album);
 	const year = $derived(currentSong?.year);
 

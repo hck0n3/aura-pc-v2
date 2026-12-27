@@ -1881,6 +1881,7 @@ pub fn run() {
             commands::get_album,
             local_web::complete_local,
             local_web::local_song_on_web,
+            local_web::own_links,
             song_facts::artist_genres,
             song_facts::album_years,
             song_facts::album_facts,

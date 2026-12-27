@@ -27,6 +27,7 @@
 	import { myPlays } from './TrackColumns.svelte';
 	import SavedInPlaylists from './SavedInPlaylists.svelte';
 	import TrackMenu from './TrackMenu.svelte';
+	import { openOwnAlbum } from '$lib/ownlinks';
 	import ArtistLine from './ArtistLine.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
@@ -166,6 +167,8 @@
 			select(e.shiftKey);
 			return;
 		}
+		// The second of a double click: the first one played it, and this one would pause it.
+		if (e.detail > 1) return;
 		if (togglesPause) return togglePause();
 		onplay();
 	}
@@ -385,7 +388,7 @@
 						{#if columns && song.explicit}
 							<ExplicitIcon class="mr-0.5 h-3.5 w-3.5 shrink-0" />
 						{/if}
-						<ArtistLine runs={song.artist_runs} text={song.artists} />
+						<ArtistLine runs={song.artist_runs} text={song.artists} own={song.video_id} />
 						{#if note}<span class="min-w-0 flex-1 truncate" title={note}>· {note}</span>{/if}
 					{/if}
 					{#if compact && duration}
@@ -429,7 +432,7 @@
 		{#each columns as c (c)}
 			{#if c === 'artists'}
 				<span class="flex text-xs text-muted-foreground {CELL.artists}" title={song.artists}>
-					<ArtistLine runs={song.artist_runs} text={song.artists} />
+					<ArtistLine runs={song.artist_runs} text={song.artists} own={song.video_id} />
 				</span>
 			{:else if c === 'genre'}
 				{@const said = genreLabel(genre) || genreOf(song)}
@@ -479,12 +482,13 @@
 				</span>
 			{:else if c === 'album'}
 				<span class="truncate text-xs text-muted-foreground {CELL.album}">
-					{#if song.album_id}
+					{#if song.album_id || (song.album && api.isLocalId(song.video_id))}
 						<button
 							class="block max-w-full cursor-pointer truncate text-left hover:text-foreground hover:underline"
 							onclick={(e) => {
 								e.stopPropagation();
-								goto(`/album/${encodeURIComponent(song.album_id!)}`);
+								if (song.album_id) goto(`/album/${encodeURIComponent(song.album_id)}`);
+								else openOwnAlbum(song.video_id);
 							}}
 						>
 							{song.album}

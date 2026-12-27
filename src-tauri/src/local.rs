@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use innertube::models::metadata::ArtistRun;
 use innertube::{AlbumPage, SongItem};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::tag::{Accessor, ItemKey};
@@ -803,7 +804,29 @@ pub fn album_page(db: &Db, album_key: &str) -> AlbumPage {
     tracks.extend(db.cloud_tracks(Some(album_key)));
     let title = tracks.first().map(|t| t.album.clone());
     let artist = (!tracks.is_empty()).then(|| album_artist(&tracks.iter().collect::<Vec<_>>()));
-    page_of(title, artist, &tracks)
+    let artist_runs = artist.as_deref().map(artist_links).unwrap_or_default();
+    AlbumPage { artist_runs, ..page_of(title, artist, &tracks) }
+}
+
+/// An artist line with each name in it leading to that artist's own page.
+pub(crate) fn artist_links(line: &str) -> Vec<ArtistRun> {
+    let mut runs = Vec::new();
+    let mut left = line;
+    for name in crate::artist_split::artists(line) {
+        if name == UNKNOWN_ARTIST || name == "Various artists" {
+            continue;
+        }
+        let Some((before, after)) = left.split_once(name) else { continue };
+        if !before.is_empty() {
+            runs.push(ArtistRun { text: before.to_owned(), id: None });
+        }
+        runs.push(ArtistRun { text: name.to_owned(), id: Some(format!("{ARTIST_PREFIX}{name}")) });
+        left = after;
+    }
+    if !runs.is_empty() && !left.is_empty() {
+        runs.push(ArtistRun { text: left.to_owned(), id: None });
+    }
+    runs
 }
 
 /// One local artist's page: everything of theirs on this disk, grouped by album (the query's own
@@ -970,6 +993,16 @@ mod tests {
     }
 
     #[test]
+    fn each_name_on_a_line_leads_to_its_artist() {
+        let runs = artist_links("Funky, Redimi2 feat. Alex Zurdo");
+        let line: String = runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(line, "Funky, Redimi2 feat. Alex Zurdo");
+        let ids: Vec<_> = runs.iter().filter_map(|r| r.id.as_deref()).collect();
+        assert_eq!(ids, ["LOCALARTIST:Funky", "LOCALARTIST:Redimi2", "LOCALARTIST:Alex Zurdo"]);
+        assert!(artist_links(UNKNOWN_ARTIST).is_empty());
+    }
+
+    #[test]
     fn album_key_is_stable_and_filename_safe() {
         let k = album_key("Daft Punk", "Discovery / Deluxe");
         assert_eq!(k, "daft-punk--discovery---deluxe");
@@ -1000,7 +1033,7 @@ mod tests {
     fn a_local_song_offers_no_album_to_go_to() {
         let s = to_song(&track("/m/x/a.mp3", "Drake", "Views", "drake--views"));
         assert_eq!(s.album.as_deref(), Some("Views"), "the name still travels (scrobbles, lyrics)");
-        assert_eq!(s.album_id, None, "but nothing for the ⋯ menu to navigate to");
+        assert_eq!(s.album_id, None, "its page is asked for, not carried (local_web::own_links)");
     }
 
     #[test]

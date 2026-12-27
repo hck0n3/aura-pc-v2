@@ -286,6 +286,8 @@
 	const failed = $derived(music.withSongs ? music.songs.failed : music.cards.failed);
 	function pressRow(i: number, id: string, e: MouseEvent | KeyboardEvent) {
 		if (selection.active) return selection.toggle(i, e.shiftKey);
+		// The second of a double click: the first one played it, and this one would pause it.
+		if (e.detail > 1) return;
 		if (playback.now?.videoId === id) api.togglePause().catch((e) => toast.error(String(e)));
 		else music.songs.play(i, false, from);
 	}

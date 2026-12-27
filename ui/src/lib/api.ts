@@ -1104,6 +1104,9 @@ export const getAlbum = (id: string) => invoke<AlbumPage>('get_album', { id }).t
 /** A `LOCALALBUM:` or `LOCALARTIST:` page once the web was asked about it (Rust `local_web.rs`). */
 export const completeLocal = (id: string) =>
 	invoke<AlbumPage>('complete_local', { id }).then(wordedPage);
+/** Where the names on one of the user's own songs lead: local pages, which go on to streaming. */
+export type OwnLinks = { artistRuns: ArtistRun[]; albumId: string | null };
+export const ownLinks = (id: string) => invoke<OwnLinks>('own_links', { id });
 /** The song a file is on YouTube Music; null when that isn't certain. */
 export const localSongOnWeb = (id: string) =>
 	invoke<SongItem | null>('local_song_on_web', { id });
