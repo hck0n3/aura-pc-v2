@@ -136,10 +136,10 @@ impl Style {
         let shape = |out_hold, out_gone, under, in_from, in_full| {
             Some(Shape { out_hold, out_gone, under, in_from, in_full, cut_at: 2.0 })
         };
-        // For one that ends in silence: whole until just before, and the new song lands on it.
-        let after = |end: f64| {
+        // For one that ends in silence: it goes away as it stops, and the new song lands on it.
+        let after = |end: f64, going: f64| {
             let e = end.clamp(0.3, 0.95);
-            shape(e - 0.06, e, 0.4, e - 0.24, e + 0.05)
+            shape(e - going, e, 0.4, e - 0.24, e + 0.05)
         };
         match self {
             LowPass | Clean => None,
@@ -152,13 +152,14 @@ impl Style {
             Reverb => shape(0.7, 1.0, 0.4, 0.5, 0.78).map(|s| Shape { cut_at: REVERB_CUT, ..s }),
             Gate => shape(0.65, 0.85, 0.4, 0.5, 0.8),
             Riser => shape(0.58, 0.66, 0.35, 0.56, 0.64),
-            Backspin => after(BACKSPIN_AT + backspin_secs(fade) / fade),
-            TapeStop | LoopRoll => after(fx_end / fade),
+            Backspin => after(BACKSPIN_AT + backspin_secs(fade) / fade, 0.06),
+            TapeStop => after(fx_end / fade, 0.2),
+            LoopRoll => after(fx_end / fade, 0.06),
             Space => shape(0.72, 1.0, 0.4, 0.4, 0.78).map(|s| Shape { cut_at: 0.6, ..s }),
-            TapeEcho => shape(0.7, 1.0, 0.5, 0.34, 0.6).map(|s| Shape { cut_at: 0.36, ..s }),
-            BrakeEcho => shape(0.72, 1.0, 0.5, 0.4, 0.74).map(|s| Shape { cut_at: 0.56, ..s }),
+            TapeEcho => shape(0.7, 1.0, 0.5, 0.34, 0.6).map(|s| Shape { cut_at: 0.4, ..s }),
+            BrakeEcho => shape(0.72, 1.0, 0.5, 0.4, 0.74).map(|s| Shape { cut_at: 0.64, ..s }),
             // The new song is not heard until its turntable starts.
-            Decks => shape(0.72, 1.0, 0.0, SPIN_AT, 0.6).map(|s| Shape { cut_at: 0.48, ..s }),
+            Decks => shape(0.72, 1.0, 0.0, SPIN_AT, 0.68).map(|s| Shape { cut_at: 0.54, ..s }),
         }
     }
 }
@@ -168,15 +169,15 @@ pub(super) const BACKSPIN_AT: f64 = 0.6;
 /// A mix shorter than this, in seconds, has no room for the effects with several moments.
 const SHOW_MIN: f64 = 4.0;
 /// Where the song goes away from behind its echo or its reverb.
-pub(super) const ECHO_CUT: f64 = 0.5;
+pub(super) const ECHO_CUT: f64 = 0.56;
 pub(super) const REVERB_CUT: f64 = 0.6;
 /// And how long it takes to.
-pub(super) const CUT_LENGTH: f64 = 0.12;
+pub(super) const CUT_LENGTH: f64 = 0.2;
 /// From where to where the long brakes last, and the new turntable takes to start, as shares too.
-pub(super) const LONG_BRAKE: (f64, f64) = (0.12, 0.62);
-pub(super) const DECK_BRAKE: (f64, f64) = (0.08, 0.54);
+pub(super) const LONG_BRAKE: (f64, f64) = (0.12, 0.7);
+pub(super) const DECK_BRAKE: (f64, f64) = (0.08, 0.66);
 const SPIN_AT: f64 = 0.3;
-pub(super) const SPIN_UP: (f64, f64) = (SPIN_AT, 0.66);
+pub(super) const SPIN_UP: (f64, f64) = (SPIN_AT, 0.72);
 /// Where a tape echo takes its beat.
 pub(super) const TAPE_AT: f64 = 0.28;
 
@@ -379,7 +380,7 @@ const FLAVORS: [Flavor; 3] = [TIGHT, STANDARD, WIDE];
 
 const BRAKE_SECS: f64 = 2.4;
 /// And its least share of a long mix, or the song would be gone long before the end.
-const BRAKE_SHARE: f64 = 0.3;
+const BRAKE_SHARE: f64 = 0.45;
 /// The share of the fade at which the brake begins.
 pub(super) const BRAKE_AT: f64 = 0.35;
 /// Two delays or two brakes closer than this sound alike.
@@ -667,7 +668,7 @@ mod tests {
                 (Reverb, 0.4, 0.55),
                 (Gate, 0.25, 0.6),
                 (Riser, 0.3, 0.58),
-                (TapeStop, BRAKE_AT, brake - 0.1),
+                (TapeStop, BRAKE_AT, brake - 0.15),
                 (Backspin, BACKSPIN_AT, spin),
                 (Space, 0.2, 0.55),
                 (TapeEcho, TAPE_AT, 0.42),
@@ -728,8 +729,8 @@ mod tests {
         assert_eq!(STANDARD.echo_secs(Some(120.0)), 0.375);
         assert_eq!(WIDE.echo_secs(Some(70.0)), 0.75);
         assert!(TIGHT.brake_secs(5.0) > 1.7 && WIDE.brake_secs(2.0) < 1.0);
-        assert!((WIDE.brake_secs(6.0) - 3.24).abs() < 1e-9);
-        assert!((WIDE.brake_secs(12.0) - 4.86).abs() < 1e-9);
+        assert!((WIDE.brake_secs(6.0) - 3.645).abs() < 1e-9);
+        assert!((WIDE.brake_secs(12.0) - 7.29).abs() < 1e-9);
         assert!((WIDE.brake_secs(4.0) - 2.6).abs() < 1e-9);
         assert!((STANDARD.brake_secs(2.0) - 1.3).abs() < 1e-9);
     }

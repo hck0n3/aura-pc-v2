@@ -270,19 +270,19 @@ fn one_turntable_stops_and_the_other_starts_where_the_song_would_be() {
     wav(&input, 12.0, |t| (TAU * 440.0 * t).sin() * 0.7);
     let as_is = render(dir.path(), &input, "anull");
     for format in ["s16", "flt"] {
-        // From 2 s, for 8: the brake goes from 2.96 to 6.96 s.
+        // From 2 s, for 8: the brake goes from 2.96 to 7.6 s.
         let l = Leaving { fade: 8.0, ..leaving(Style::BrakeEcho) };
         let old = render(dir.path(), &input, &graph::outgoing(&sound(format), l));
         assert!(old.len().abs_diff(as_is.len()) < RATE / 100, "{} {}", old.len(), as_is.len());
         assert!((pitch(&old, 1.0, 2.0) - 440.0).abs() < 2.0);
-        assert!((pitch(&old, 4.86, 5.06) - 220.0).abs() < 15.0, "{}", pitch(&old, 4.86, 5.06));
-        assert!(old[(7.0 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
+        assert!((pitch(&old, 5.18, 5.38) - 220.0).abs() < 15.0, "{}", pitch(&old, 5.18, 5.38));
+        assert!(old[(7.65 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
 
-        // The other starts at 4.4 s and is where it should be from 7.28 s on.
+        // The other starts at 4.4 s and is where it should be from 7.76 s on.
         let new = graph::incoming(&sound(format), 2.0, 8.0, Style::Decks, None);
         let new = render(dir.path(), &input, &new);
         assert!(new[..(4.39 * RATE as f64) as usize].iter().all(|x| x.abs() < 1e-3));
-        assert!((pitch(&new, 5.74, 5.94) - 220.0).abs() < 15.0, "{}", pitch(&new, 5.74, 5.94));
+        assert!((pitch(&new, 5.98, 6.18) - 220.0).abs() < 15.0, "{}", pitch(&new, 5.98, 6.18));
         let from = (9.0 * RATE as f64) as usize;
         let apart = (from..from + RATE).map(|i| (new[i] - as_is[i]).abs()).fold(0.0, f64::max);
         assert!(apart < 0.01, "{apart}");
@@ -306,8 +306,8 @@ fn the_new_effects_die_away_and_are_never_cut() {
     let gone = [
         (Style::Space, 0.75),
         (Style::TapeEcho, 0.46),
-        (Style::BrakeEcho, 0.62),
-        (Style::Decks, 0.54),
+        (Style::BrakeEcho, 0.7),
+        (Style::Decks, 0.66),
     ];
     for (style, gone) in gone {
         // Space darkens on its way: what is left at the end is low.
@@ -331,7 +331,7 @@ fn the_new_effects_die_away_and_are_never_cut() {
         let full = loud(1.0);
         assert!((loud(1.7) - full).abs() < 0.2, "{style:?}: nothing before the mix");
         let after = loud(2.0 + 8.0 * gone + 0.1) - full;
-        assert!((-32.0..0.0).contains(&after), "{style:?} rings on: {after}");
+        assert!((-38.0..0.0).contains(&after), "{style:?} rings on: {after}");
         assert!(loud(9.75) < full - 40.0, "{style:?}: {}", loud(9.75) - full);
         let levels: Vec<f64> = (0..75).map(|n| loud(2.0 + 0.1 * f64::from(n))).collect();
         let step = levels.windows(4).map(|w| w[0] - w[3]).fold(0.0, f64::max);

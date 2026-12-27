@@ -285,7 +285,7 @@ fn leave_behind(
                 "afade=t=in:st={from:.6}:d={EDGE},afade=t=out:st={:.6}:d={EDGE}",
                 from + beat
             );
-            go(moves, from + beat / 2.0, from + beat / 2.0 + 0.14 * l.fade);
+            go(moves, from + beat / 2.0, from + beat / 2.0 + 0.24 * l.fade);
         }
         Style::BrakeEcho => moves.ramp(at(0.12), at(0.27), &send, SMOOTH, 1.0),
         _ => moves.ramp(at(0.2), at(0.4), &send, SMOOTH, 1.0),
@@ -525,12 +525,12 @@ pub(crate) fn response(rate: u32, flavor: &Flavor, style: Style, echo_secs: f64)
     let sides = match style {
         Style::Reverb => [0, 23].map(|spread| room(rate, spread, flavor.reverb_feedback)),
         Style::Space => hall(rate, 0.62, &click()),
-        Style::Decks => hall(rate, 0.5, &click()),
+        Style::Decks => hall(rate, 0.8, &click()),
         Style::TapeEcho => {
-            let tape = tape(rate, echo_secs, 0.78);
+            let tape = tape(rate, echo_secs, 0.84);
             sum(&tape, 1.4, &hall(rate, 0.4, &tape))
         }
-        Style::BrakeEcho => sum(&tape(rate, echo_secs, 0.6), 0.6, &hall(rate, 0.6, &click())),
+        Style::BrakeEcho => sum(&tape(rate, echo_secs, 0.7), 0.7, &hall(rate, 0.8, &click())),
         _ => {
             let one = echo(rate, echo_secs, flavor.echo_feedback);
             [one.clone(), one]
