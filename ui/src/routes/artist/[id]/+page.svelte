@@ -218,6 +218,13 @@
 	$effect(() => () => {
 		left = true;
 	});
+	// Followed or unfollowed on the phone or the TV while this page is open.
+	$effect(() => {
+		const off = api.onFollowed(({ channelId, on }) => {
+			if (artist?.channelId === channelId && !subBusy) subscribed = on;
+		});
+		return () => void off.then((stop) => stop());
+	});
 
 	// ⋯ options menu, positioned `fixed` at the button so it isn't clipped (matches the album page).
 	let menuOpen = $state(false);
@@ -277,7 +284,7 @@
 		subBusy = true;
 		subscribed = next; // optimistic
 		try {
-			await api.subscribe(who.channelId, next, who.name);
+			await api.subscribe(who.channelId, next, who.name, item.thumbnail);
 			putCached(`artist:${cid}`, { ...who, subscribed: next }); // keep the cache truthful
 			if (cid === id) subscribed = next; // left and came back: `load` repainted the old answer
 			noteLibrary(item, next); // so every card's menu agrees the artist is in the library

@@ -80,7 +80,13 @@ pub enum Key {
         list: String,
         song: String,
     },
-    /// A saved album or a pin: things Android keeps that this app has no store for.
+    /// An artist followed, by the channel their button subscribes. See [`is_tap`].
+    Follow(String),
+    /// An album saved. See [`is_tap`].
+    Album(String),
+    /// What a saved album is.
+    AlbumInfo(String),
+    /// A pin, which Android keeps and this app has no store for.
     Other,
 }
 
@@ -113,7 +119,10 @@ pub fn parse(key: &str) -> Option<Key> {
             let second = second.parse().ok().filter(|s| *s >= 0)?;
             syncable(song).then(|| Key::Listen { song: song.to_owned(), second })
         }
-        "ab" | "ag" | "pn" => Some(Key::Other),
+        "fo" => id().map(Key::Follow),
+        "ab" => id().map(Key::Album),
+        "ag" => id().map(Key::AlbumInfo),
+        "pn" => Some(Key::Other),
         _ => None,
     }
 }
@@ -125,6 +134,12 @@ pub fn is_meta(key: &str) -> bool {
 
 pub fn is_order(key: &str) -> bool {
     key.starts_with("po:")
+}
+
+/// What a tap said, on or off. The list itself belongs to the YouTube account, so one that is not
+/// here says nothing: only a tap takes it away, never a difference.
+pub fn is_tap(key: &str) -> bool {
+    key.starts_with("fo:") || key.starts_with("ab:")
 }
 
 /// Text order as the phone and the Worker compare it (UTF-16).
@@ -181,7 +196,8 @@ pub fn local_ops(current: &Facts, ledger: &Ledger, now: i64) -> Vec<Reg> {
         op(key, now.max(known.map_or(0, |k| k.ts) + 1), value);
     }
     for (key, known) in ledger {
-        let stays = is_meta(key) || is_order(key) || known.value == OFF || known.parked;
+        let kept = is_meta(key) || is_order(key) || is_tap(key);
+        let stays = kept || known.value == OFF || known.parked;
         if !stays && !current.contains_key(key) && parse(key).is_some() {
             op(key, now.max(known.ts + 1), OFF);
         }
@@ -214,9 +230,9 @@ pub fn brake_trips(removals: usize, known: usize) -> bool {
     removals > 25 && removals as f64 > known as f64 * 0.30
 }
 
-/// An item of the library, as opposed to a description or a position.
+/// An item of the library, as opposed to a description, a position or a tap.
 pub fn is_item(key: &str) -> bool {
-    !is_meta(key) && !is_order(key)
+    !is_meta(key) && !is_order(key) && !is_tap(key)
 }
 
 // ── playlist identity ────────────────────────────────────────────────────────────────────────────
@@ -444,6 +460,37 @@ pub fn decode_song(value: &str) -> Option<SongMeta> {
     let v: Value = serde_json::from_str(value).ok()?;
     v["t"].as_str()?;
     Some(SongMeta { title: text(&v, "t"), artist: text(&v, "a"), cover: text(&v, "c") })
+}
+
+/// An artist followed, or no longer followed: what another device needs to show one it never met.
+/// `at` is when it was tapped, so that no two taps are the same: the account can undo one behind
+/// this ledger's back, and the next one still has to travel.
+pub fn encode_follow(name: &str, cover: &str, on: bool, at: i64) -> String {
+    let (n, c, on) = (quote(name, 120), quote(cover, 150), i32::from(on));
+    format!("{{\"n\":{n},\"c\":{c},\"on\":\"{on}\",\"at\":\"{at}\"}}")
+}
+
+/// Name, and whether they are followed.
+pub fn decode_follow(value: &str) -> Option<(String, bool)> {
+    let v: Value = serde_json::from_str(value).ok()?;
+    let (name, on) = (text(&v, "n"), text(&v, "on"));
+    match on.as_str() {
+        ON if !name.trim().is_empty() => Some((name, true)),
+        OFF => Some((name, false)),
+        _ => None,
+    }
+}
+
+/// An album's title and cover.
+pub fn decode_album(value: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(value).ok()?;
+    Some((text(&v, "t"), text(&v, "c")))
+}
+
+/// An album's description, in the phone's own words.
+pub fn encode_album(title: &str, cover: &str, playlist: &str, songs: usize) -> String {
+    let (t, c, p) = (quote(title, 100), quote(cover, 150), quote(playlist, 60));
+    format!("{{\"t\":{t},\"c\":{c},\"p\":{p},\"y\":\"\",\"n\":\"{songs}\",\"d\":\"0\"}}")
 }
 
 const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";

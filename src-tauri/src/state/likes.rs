@@ -221,6 +221,7 @@ impl AppState {
             if let Some(id) = id.filter(|_| followed_here) {
                 taste::remember_drop(&self.db, &row, |drop| drop.followed = true);
                 taste::set_followed_one(&self.db, &id, None);
+                taste::note_follow(&self.db, &id, &name, "", false);
             }
             return;
         };
@@ -243,15 +244,21 @@ impl AppState {
             }
         }
         let Some(id) = id else { return };
-        let followed = followed_here
-            || match self.it.artist(client, &id).await {
-                Ok(page) => page.subscribed,
-                Err(_) => false,
-            };
-        if followed {
-            taste::remember_drop(&self.db, &row, |drop| drop.followed = true);
-            taste::set_followed_one(&self.db, &id, None);
-            self.tell_account(&[(Op::Unfollow, &id)]);
+        // Their page and what its button subscribes are usually two different ids.
+        let (channel, subscribed) = match self.it.artist(client, &id).await {
+            Ok(page) => (page.channel_id, page.subscribed),
+            Err(_) => (id.clone(), false),
+        };
+        if followed_here || subscribed {
+            taste::remember_drop(&self.db, &row, |drop| {
+                drop.followed = true;
+                drop.channel = Some(channel.clone());
+            });
+            for id in [&id, &channel] {
+                taste::set_followed_one(&self.db, id, None);
+            }
+            taste::note_follow(&self.db, &channel, &name, "", false);
+            self.tell_account(&[(Op::Unfollow, &channel)]);
         }
     }
 
@@ -293,8 +300,10 @@ impl AppState {
         actions.extend(drop.albums.iter().map(|id| (Op::SaveAlbum, id.clone())));
         if drop.followed {
             let name = taste::hidden_name(&self.db, Kind::Artist, row).unwrap_or_default().title;
-            taste::set_followed_one(&self.db, row, Some(&name));
-            actions.push((Op::Follow, row.to_owned()));
+            let channel = drop.channel.as_deref().unwrap_or(row);
+            taste::set_followed_one(&self.db, channel, Some(&name));
+            taste::note_follow(&self.db, channel, &name, "", true);
+            actions.push((Op::Follow, channel.to_owned()));
         }
         // Another account never had them.
         if drop.account.is_some() && drop.account == account_push::account(&self.db, &self.it) {
@@ -450,6 +459,20 @@ impl AppState {
         tauri::async_runtime::spawn(async move { me.show_rating(&song.video_id, rating).await });
     }
 
+    /// An artist followed, or no longer followed, on another device, which already told the account.
+    pub fn apply_remote_follow(&self, channel: &str, name: &str, on: bool) {
+        taste::set_followed_one(&self.db, channel, on.then_some(name));
+        self.smart.taste_changed();
+        let what = serde_json::json!({ "channelId": channel, "name": name, "on": on });
+        let _ = self.app.emit("followed", what);
+    }
+
+    /// The same for an album. The account's own list is what this app shows, and it catches up later.
+    pub fn apply_remote_album(&self, id: &str, title: &str, cover: &str, on: bool) {
+        let what = serde_json::json!({ "id": id, "title": title, "cover": cover, "on": on });
+        let _ = self.app.emit("album-saved", what);
+    }
+
     // --- the account ---------------------------------------------------------------------------
 
     fn tell_account(&self, actions: &[(Op, &str)]) {
@@ -468,10 +491,11 @@ impl AppState {
     }
 
     /// Follow an artist or stop following.
-    pub fn set_followed(&self, id: &str, name: Option<&str>, on: bool) {
+    pub fn set_followed(&self, id: &str, name: Option<&str>, cover: Option<&str>, on: bool) {
         let known = taste::hidden_name(&self.db, Kind::Artist, id).map(|n| n.title);
         let name = name.map(str::to_owned).or(known).unwrap_or_default();
         taste::set_followed_one(&self.db, id, on.then_some(name.as_str()));
+        taste::note_follow(&self.db, id, &name, cover.unwrap_or_default(), on);
         self.taste_changed_here();
     }
 

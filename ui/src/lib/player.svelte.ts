@@ -15,7 +15,7 @@ import type {
 	WebRecovery
 } from './api';
 import { askDislike, isHidden, loadHidden, noticeText } from './hidden.svelte';
-import { clearCached, invalidateCached, LIBRARY_SONGS_KEY } from './pagecache';
+import { clearCached, invalidateCached, LIBRARY_SONGS_KEY, noteFollowed } from './pagecache';
 import { forgetPages } from './pagekeep';
 import { forgetAhead } from './ahead';
 import * as pl from './personal';
@@ -885,14 +885,14 @@ async function pushSaved(
 		const album = await api.getAlbum(item.id);
 		if (album.inLibrary) return 'already';
 		if (!album.playlistId) throw new Error('no album playlist');
-		await api.setAlbumSaved(album.playlistId, true);
+		await api.setAlbumSaved(album.playlistId, true, item.id, album);
 	} else if (item.kind === 'artist') {
 		// The subscribe button's channel is often not the browseId (#193), and only the artist page
 		// carries it. The page also answers "already subscribed", which the library's artist grid
 		// can't: it is built from the songs in your library, not from subscriptions.
 		const artist = await api.getArtist(item.id);
 		if (artist.subscribed) return 'already';
-		await api.subscribe(artist.channelId, true, item.title);
+		await api.subscribe(artist.channelId, true, item.title, artist.avatar ?? artist.thumbnail);
 	} else if (item.kind === 'playlist') {
 		// A playlist is liked by its browseId (Rust strips the `VL`), and it lands in the same grid
 		// `known` was built from, so a hit there means it is already saved.
@@ -989,7 +989,8 @@ export async function removeFromLibrary(item: BrowseItem): Promise<void> {
 		if (item.kind === 'album') {
 			// The like sits on the album's audio playlist, which only its page carries.
 			const album = await api.getAlbum(item.id);
-			if (album.inLibrary && album.playlistId) await api.setAlbumSaved(album.playlistId, false);
+			if (album.inLibrary && album.playlistId)
+				await api.setAlbumSaved(album.playlistId, false, item.id, album);
 		} else if (item.kind === 'artist') {
 			// Same channel lookup as `pushSaved`. Unsubscribing the browseId was a 400 for every
 			// artist, and an artist the account never subscribed to has nothing to undo.
@@ -1995,6 +1996,28 @@ export function initApp(mini = false): () => void {
 			if (playback.now?.videoId === videoId) playback.rating = rating;
 		}),
 		api.onHiddenChanged(loadHidden),
+		api.onFollowed(({ channelId, name, on }) => {
+			noteFollowed(channelId, on);
+			const rest = library.subscriptions.filter((a) => a.id !== channelId);
+			library.subscriptions = on ? [{ kind: 'artist', id: channelId, title: name }, ...rest] : rest;
+			if (on) return;
+			// Subscribed here, their card was kept under the id of their page.
+			const cards = personal.saved.filter(
+				(s) => s.kind === 'artist' && s.synced && (s.id === channelId || s.title === name)
+			);
+			for (const card of cards) noteLibrary(card, false);
+		}),
+		api.onAlbumSaved(({ id, title, cover, on }) => {
+			const rest = library.albums.filter((a) => a.id !== id);
+			const known = rest.length < library.albums.length;
+			if (!on) {
+				library.albums = rest;
+				// One saved only on this computer is not the account's to take.
+				if (pl.isSynced(personal, id)) noteLibrary({ kind: 'album', id, title }, false);
+			} else if (!known && title) {
+				library.albums = [{ kind: 'album', id, title, thumbnail: cover || undefined }, ...rest];
+			}
+		}),
 		api.onQueueChanged((q) => {
 			playback.queue = q;
 			landRecent(q.sourceId);

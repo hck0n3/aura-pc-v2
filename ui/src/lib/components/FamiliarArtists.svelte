@@ -100,6 +100,14 @@
 		loading = false;
 	});
 
+	// Followed or unfollowed on the phone or the TV.
+	$effect(() => {
+		const off = api.onFollowed(({ channelId, on }) => {
+			if (channelId in subs && subBusy !== channelId) subs = { ...subs, [channelId]: on };
+		});
+		return () => void off.then((stop) => stop());
+	});
+
 	const asItem = (a: Familiar): BrowseItem => ({
 		kind: 'artist',
 		id: a.browseId,
@@ -117,7 +125,7 @@
 		subBusy = a.channelId;
 		subs = { ...subs, [a.channelId]: next };
 		try {
-			await api.subscribe(a.channelId, next, a.name);
+			await api.subscribe(a.channelId, next, a.name, art(a));
 			putCached(`artist:${a.browseId}`, { ...a, subscribed: next }); // keep the cache truthful
 			toast.success(next ? t('artist.subscribed') : t('artist.subscribe'));
 		} catch (e) {

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::blocked::{self, BlockedArtist};
 use crate::db::Db;
+use crate::devicesync::registers;
 use crate::music_facts::{self, now_ms};
 use crate::{liked_genres, listenbrainz_taste};
 
@@ -22,6 +23,7 @@ const HIDDEN_NAMES: &str = "hidden_names";
 const ARTIST_DROPS: &str = "artist_drops";
 const TASTE_EDITS: &str = "artist_taste_edits";
 const FOLLOWED: &str = "followed_artists";
+const SYNC_TAPS: &str = "sync_taps";
 const QUICK_SKIPS: &str = "quick_skip_log";
 const SOFT_LIKES: &str = "soft_like_log";
 /// These memories are one text each, under this key.
@@ -227,6 +229,8 @@ pub struct ArtistDrop {
     pub followed: bool,
     /// The account they were taken from; they are only given back to that one.
     pub account: Option<String>,
+    /// What their button subscribes, when it is not the id of their page.
+    pub channel: Option<String>,
 }
 
 pub fn artist_drop(db: &Db, id: &str) -> Option<ArtistDrop> {
@@ -291,6 +295,41 @@ pub fn set_followed_one(db: &Db, id: &str, name: Option<&str>) {
             rows.remove(id);
         }
     });
+}
+
+/// The follows and saved albums tapped on any of the user's devices, as they travel between them:
+/// register key and value, taken back or not. Apart from [`FOLLOWED`], which copies the
+/// account's own list and can lag behind a tap.
+pub fn taps(db: &Db) -> HashMap<String, String> {
+    db.reco(SYNC_TAPS).into_iter().collect()
+}
+
+pub fn remember_tap(db: &Db, key: &str, value: &str) {
+    db.reco_put(SYNC_TAPS, &[(key.to_owned(), value.to_owned())]);
+}
+
+/// A follow tapped here, or taken back. `channel` is what the button subscribes.
+pub fn note_follow(db: &Db, channel: &str, name: &str, cover: &str, on: bool) {
+    if !channel.starts_with("UC") || !registers::syncable(channel) {
+        return;
+    }
+    let value = registers::encode_follow(name, cover, on, now_ms());
+    remember_tap(db, &format!("fo:{channel}"), &value);
+    crate::devicesync::library_changed();
+}
+
+/// An album saved here (title, cover, audio playlist and how many songs), or taken out.
+pub fn note_album(db: &Db, id: &str, album: Option<(&str, &str, &str, usize)>) {
+    if !id.starts_with("MPRE") || !registers::syncable(id) {
+        return;
+    }
+    if let Some((title, cover, playlist, songs)) = album {
+        let about = registers::encode_album(title, cover, playlist, songs);
+        remember_tap(db, &format!("ag:{id}"), &about);
+    }
+    let value = if album.is_some() { registers::ON } else { registers::OFF };
+    remember_tap(db, &format!("ab:{id}"), value);
+    crate::devicesync::library_changed();
 }
 
 pub fn follows(db: &Db, id: &str) -> bool {
