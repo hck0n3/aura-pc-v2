@@ -113,21 +113,23 @@ impl Style {
     /// `fx_end`: where a tape stop or a loop roll ends, in seconds from the start.
     pub fn shape(self, fade: f64, fx_end: f64) -> Option<Shape> {
         let shape = |out_hold, out_gone, under, in_from, in_full| {
-            Some(Shape { out_hold, out_gone, under, in_from, in_full })
+            Some(Shape { out_hold, out_gone, under, in_from, in_full, cut_at: 2.0 })
         };
-        // For one that ends in silence: whole until then, and the new song lands on it.
+        // For one that ends in silence: whole until just before, and the new song lands on it.
         let after = |end: f64| {
-            let e = end.clamp(0.5, 0.95);
-            shape(e, e + 0.05, 0.4, e - 0.14, e + 0.04)
+            let e = end.clamp(0.3, 0.95);
+            shape(e - 0.06, e, 0.4, e - 0.14, e + 0.04)
         };
         match self {
             LowPass | Clean => None,
             HighPass => shape(0.6, 0.95, 0.45, 0.4, 0.8),
             Radio => shape(0.55, 0.95, 0.45, 0.4, 0.8),
             Jet | Pan => shape(0.6, 1.0, 0.45, 0.4, 0.85),
-            Echo | LowPassEcho => shape(0.75, 1.0, 0.4, 0.48, 0.66),
-            Reverb => shape(0.7, 1.0, 0.4, 0.5, 0.78),
-            Gate => shape(0.7, 0.9, 0.4, 0.5, 0.8),
+            Echo | LowPassEcho => {
+                shape(0.6, 1.0, 0.4, 0.48, 0.66).map(|s| Shape { cut_at: ECHO_CUT, ..s })
+            }
+            Reverb => shape(0.7, 1.0, 0.4, 0.5, 0.78).map(|s| Shape { cut_at: REVERB_CUT, ..s }),
+            Gate => shape(0.65, 0.85, 0.4, 0.5, 0.8),
             Riser => shape(0.58, 0.66, 0.35, 0.56, 0.64),
             Backspin => after(BACKSPIN_AT + backspin_secs(fade) / fade),
             TapeStop | LoopRoll => after(fx_end / fade),
@@ -138,7 +140,10 @@ impl Style {
 /// The share of the fade at which a backspin begins.
 pub(super) const BACKSPIN_AT: f64 = 0.6;
 /// A mix shorter than this, in seconds, has no room for a backspin or a riser.
-const SHOW_MIN: f64 = 3.0;
+const SHOW_MIN: f64 = 4.0;
+/// Where the song goes away from behind its echo or its reverb.
+pub(super) const ECHO_CUT: f64 = 0.5;
+pub(super) const REVERB_CUT: f64 = 0.6;
 
 pub(super) fn backspin_secs(fade: f64) -> f64 {
     (0.35 * fade).min(1.0)
@@ -156,6 +161,8 @@ pub(crate) struct Shape {
     under: f64,
     in_from: f64,
     in_full: f64,
+    /// Where the old song goes away from behind its effect; past the end, never.
+    cut_at: f64,
 }
 
 impl Shape {
@@ -172,6 +179,11 @@ impl Shape {
             self.under + (1.0 - self.under) * last
         };
         (FRAC_PI_2 * rise).sin()
+    }
+
+    /// How much of the old song may still sound behind its effect, at `p`.
+    pub fn heard(&self, p: f64) -> f64 {
+        1.0 - 0.65 * super::smooth((p - self.cut_at) / 0.2)
     }
 
     /// Where the new song comes in, and the bass with it.
@@ -652,7 +664,7 @@ mod tests {
     #[test]
     fn the_effect_is_heard_over_the_new_song_and_nothing_goes_silent() {
         let db = |x: f64| 20.0 * x.max(1e-9).log10();
-        for fade in [3.0, 5.0, 8.0, 12.0] {
+        for fade in [4.0, 5.0, 8.0, 12.0] {
             // From where to where each effect is at its fullest.
             let brake = BRAKE_AT + STANDARD.brake_secs(fade) / fade;
             let spin = BACKSPIN_AT + 0.7 * backspin_secs(fade) / fade;
@@ -675,6 +687,9 @@ mod tests {
                         assert!(db(old) - db(new) > -3.0, "{style:?} {fade} {p}: {old} {new}");
                     }
                     assert!(db(old.max(new)) > -4.0, "{style:?} {fade} {p}: {old} {new}");
+                    // Once it is in, the new one is not held down for a song that is hardly there.
+                    let room = db((old * shape.heard(p) + new).max(1.0));
+                    assert!(p < shape.in_full || room < 4.6, "{style:?} {fade} {p}: {room}");
                 }
                 assert!(shape.new_gain(0.0) == 0.0 && shape.old_gain(0.0) == 1.0);
                 assert!(shape.old_gain(1.0) < 1e-9 && (shape.new_gain(1.0) - 1.0).abs() < 1e-9);

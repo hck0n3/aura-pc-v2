@@ -406,6 +406,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         fade: fade_out,
         roll,
         shape,
+        spin: style::backspin_secs(ask.fade) * s.speed,
         beat: ask.bpm.map(|bpm| 60.0 / bpm),
         beat_at: a.facts.ending.map(|g| s.duration - g.beat_ms / 1000.0),
         response: response.as_ref().map(|(path, option)| (path.as_path(), *option)),
@@ -690,7 +691,8 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
             old *= brake(decks, from, out, speed, elapsed - style::BRAKE_AT * mix.fade_out, secs);
         }
         // The system adds both decks up: together they never go past full scale.
-        let sum = old * mix.peaks[from] + new * mix.peaks[1 - from];
+        let heard = mix.shape.map_or(1.0, |shape| shape.heard(gone));
+        let sum = old * heard * mix.peaks[from] + new * mix.peaks[1 - from];
         let room = if sum > 1.0 { 1.0 / sum } else { 1.0 };
         let _ = out.set_property("volume", decks.level(old * room));
         let _ = incoming.set_property("volume", decks.level(new * room));

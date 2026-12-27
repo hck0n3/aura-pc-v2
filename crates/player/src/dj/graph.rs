@@ -5,7 +5,7 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use super::style::{backspin_secs, Flavor, Shape, Style, BACKSPIN_AT};
+use super::style::{Flavor, Shape, Style, BACKSPIN_AT, ECHO_CUT, REVERB_CUT};
 
 /// The sound a deck is playing, as mpv names it.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,6 +136,8 @@ pub(crate) struct Leaving<'a> {
     /// The beat a loop roll starts on and its length.
     pub roll: Option<(f64, f64)>,
     pub shape: Option<Shape>,
+    /// How long a backspin lasts.
+    pub spin: f64,
     /// The beat of the song and an instant one falls on, when they are known.
     pub beat: Option<f64>,
     pub beat_at: Option<f64>,
@@ -152,7 +154,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         middle.push(',');
     }
     if l.style == Style::Backspin {
-        middle += &backspin(sound, l.start + BACKSPIN_AT * l.fade, backspin_secs(l.fade));
+        middle += &backspin(sound, l.start + BACKSPIN_AT * l.fade, l.spin);
         middle.push(',');
     }
     match l.style {
@@ -190,7 +192,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         }
         // Then the song goes, and what is left of it rings on by itself.
         if l.shape.is_some() {
-            let at = l.start + if gate { 0.5 } else { 0.6 } * l.fade;
+            let at = l.start + if gate { ECHO_CUT } else { REVERB_CUT } * l.fade;
             let end = at + 0.05 * l.fade;
             let left = 1.0 - duck;
             moves.ramp(at, end, &["volume@song volume"], &format!("{left}*(1-{SMOOTH})"), 0.0);
@@ -318,11 +320,17 @@ fn riser(sound: &Sound, moves: &mut Moves, middle: &mut String, start: f64, fade
     moves.ramp(start, drop, &["bandpass@rise f"], "500*16^TI", sound.cutoff(8_000.0));
     moves.add(start, drop, &["volume@rise volume"], "0.5*TI*TI");
     moves.ramp(drop, drop + 0.02 * fade, &["volume@rise volume"], "0.5*(1-TI)", 0.0);
+    // Its own noise in each ear: one for both would be spread over them, and quieter.
+    let one = |seed: u8| format!("anoisesrc=r={}:a=1:c=white:seed={seed}", sound.rate);
+    let noise = if sound.channels == 2 {
+        format!("{}[n1];{}[n2];[n1][n2]join=inputs=2:channel_layout=stereo", one(1), one(2))
+    } else {
+        one(1)
+    };
     let _ = write!(
         middle,
-        "[old];anoisesrc=r={}:a=1:c=white,bandpass@rise=f=500:t=q:w=1,volume@rise=0[rise];\
-         [old][rise]amix=inputs=2:normalize=0:duration=first",
-        sound.rate
+        "[old];{noise},bandpass@rise=f=500:t=q:w=1,volume@rise=0[rise];\
+         [old][rise]amix=inputs=2:normalize=0:duration=first"
     );
 }
 

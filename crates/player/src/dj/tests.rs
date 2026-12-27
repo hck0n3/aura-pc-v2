@@ -67,6 +67,7 @@ fn leaving(style: Style) -> Leaving<'static> {
         fade: 6.0,
         roll: None,
         shape: None,
+        spin: 1.0,
         beat: None,
         beat_at: None,
         response: None,
