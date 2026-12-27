@@ -430,8 +430,8 @@ impl License {
                 Ok(End::Expired) | Err(_) => return emit("expired"),
                 // The same code and key pair keep working until they expire, so a phone that
                 // already scanned it is not left talking to a dead code.
-                Ok(End::Disconnected) => {
-                    emit("disconnected");
+                Ok(end @ (End::Disconnected | End::ServerDown)) => {
+                    emit(if end == End::ServerDown { "server_down" } else { "disconnected" });
                     tokio::time::sleep(Duration::from_secs(3)).await;
                 }
             }

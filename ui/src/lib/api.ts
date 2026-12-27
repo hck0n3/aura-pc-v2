@@ -2233,7 +2233,7 @@ export interface LicenseLinkCode {
 }
 export interface LicenseLinkEvent {
 	code: string;
-	step: 'waiting' | 'disconnected' | 'expired' | 'used' | 'invalid' | 'received' | 'done';
+	step: 'waiting' | 'disconnected' | 'server_down' | 'expired' | 'used' | 'invalid' | 'received' | 'done';
 	/** The phone's model. */
 	from?: string;
 	/** Absent when the phone had no license to send. */

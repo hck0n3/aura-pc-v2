@@ -40,6 +40,9 @@
 	let stillUnpaid = $state(false);
 
 	const view = $derived(license.status?.state ?? 'first_run');
+	/** The shape of the code under a QR (crates/license/src/link.rs), which some type here by mistake. */
+	const isLinkCode = (text: string) =>
+		/^[A-HJKMNP-Z2-9]{25}$/.test(text.toUpperCase().replace(/[\s-]/g, ''));
 	/** Nothing can be activated without a connection, so that state only offers to try again. */
 	const offline = $derived(view === 'needs_connection');
 	const sells = $derived(!offline && view !== 'active');
@@ -60,6 +63,7 @@
 		if (!license.problem) return null;
 		// Turned away with the email sent, not just typed since: the license is on all the devices it allows.
 		if (license.problem === 'device_mismatch' && license.problemWithEmail) return t('license.problem_full');
+		if (license.problem === 'invalid_key' && isLinkCode(key)) return t('license.problem_link_code');
 		return t(`license.problem_${license.problem}`);
 	});
 	onMount(() => {
