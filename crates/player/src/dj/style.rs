@@ -289,7 +289,7 @@ impl Genre {
 
 /// The effects a mix plays, for any music: the ones the owner chose after hearing them all. The
 /// others stay here, never picked.
-const CHOSEN: [Style; 4] = [LowPass, LowPassEcho, TapeStop, Gate];
+const CHOSEN: [Style; 3] = [LowPass, LowPassEcho, TapeStop];
 
 /// How the beats of the two songs meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -455,7 +455,7 @@ impl Picker {
         if pool.is_empty() {
             pool = vec![LowPass];
         }
-        // Never the last two of the four; a plain one alone in its pool gives way to another.
+        // Never the last one; a plain one alone in its pool gives way to another.
         let rest = (CHOSEN.len() / 2).clamp(1, NO_REPEAT);
         let last = |s: &Style, n: usize| self.history.iter().rev().take(n).any(|h| h == s);
         let others = [(&pool, rest), (&candidates, rest), (&pool, 1), (&candidates, 1)]
@@ -587,9 +587,9 @@ mod tests {
         assert!(picks.iter().all(|p| CHOSEN.contains(&p.0)));
         for style in CHOSEN {
             let at: Vec<usize> = (0..400).filter(|i| picks[*i].0 == style).collect();
-            assert!((80..=130).contains(&at.len()), "{style:?} {}", at.len());
+            assert!((80..=170).contains(&at.len()), "{style:?} {}", at.len());
             let gap = at.windows(2).map(|w| w[1] - w[0]).min().unwrap() as i64;
-            assert!(gap >= 3, "{style:?} {gap}");
+            assert!(gap >= 2, "{style:?} {gap}");
             if style.varies() {
                 assert!(at.windows(2).all(|w| picks[w[0]].1 != picks[w[1]].1), "{style:?}");
             }
@@ -651,9 +651,8 @@ mod tests {
             let quick = Ask { manual: true, now_ms: 1_000 * n, ..ask() };
             picks.push(p.next(quick).0);
         }
-        // The only plain one as often as it can, and still none of the last two.
-        let varied = |w: &[Style]| w[0] != w[1] && w[0] != w[2] && w[1] != w[2];
-        assert!(picks.windows(3).all(|w| varied(w) && w.contains(&LowPass)), "{picks:?}");
+        // The only plain one as often as it can, and still never twice in a row.
+        assert!(picks.windows(2).all(|w| w[0] != w[1] && w.contains(&LowPass)), "{picks:?}");
     }
 
     #[test]
