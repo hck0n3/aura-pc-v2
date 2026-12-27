@@ -20,7 +20,10 @@ p256 = { version = "0.13", default-features = false, features = ["ecdh", "pkcs8"
 # Frames only. The upgrade goes through reqwest, so the user's proxy applies to it too.
 tokio-tungstenite = { version = "0.26", default-features = false }
 qrcodegen = "1.8"
-# The networks this computer is on, to call the phone in each.
+
+# The networks this computer is on, to call the phone in each. Not on Windows, where it would make the
+# app need one more DLL to start (`.github/windows-exe-imports.txt`).
+[target.'cfg(not(windows))'.dependencies]
 if-addrs = "0.13"
 
 [dev-dependencies]

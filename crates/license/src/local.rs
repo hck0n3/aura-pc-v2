@@ -5,7 +5,7 @@
 //! What travels is what the relay carries, sealed the same way. The network hears only
 //! [`Code::local_id`], a hash of the code.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
@@ -27,22 +27,22 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// Call until a phone that scanned `code` hands over its session. Never ends otherwise: drop it
 /// with the code.
 pub async fn wait(code: &Code, device: &str) -> Session {
-    wait_at(code, device, PORT, everyone).await
+    wait_at(code, device, PORT, None).await
 }
 
-async fn wait_at(
-    code: &Code,
-    device: &str,
-    port: u16,
-    targets: impl Fn() -> Vec<Ipv4Addr>,
-) -> Session {
+async fn wait_at(code: &Code, device: &str, port: u16, only: Option<Ipv4Addr>) -> Session {
     let mut talks = FuturesUnordered::new();
     let mut talking = Vec::new();
     loop {
         let mut ended = Vec::new();
         let found = {
             let calling = async {
-                let phone = call(code, port, &targets(), &talking).await;
+                // Each time: joining the phone's hotspot is one of the ways here.
+                let targets = match only {
+                    Some(to) => vec![to],
+                    None => everyone().await,
+                };
+                let phone = call(code, port, &targets, &talking).await;
                 // Never a tight loop, whatever the network answers.
                 sleep(Duration::from_millis(500)).await;
                 phone
@@ -115,18 +115,38 @@ async fn exchange(code: &Code, device: &str, phone: SocketAddr) -> Option<Sessio
 }
 
 /// Every network this computer is on. The general address alone leaves by one of them only.
-fn everyone() -> Vec<Ipv4Addr> {
-    let mut out: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|i| !i.is_loopback())
-        .filter_map(|i| match (i.ip(), i.addr) {
-            (IpAddr::V4(_), if_addrs::IfAddr::V4(v4)) => v4.broadcast,
-            _ => None,
-        })
-        .collect();
+async fn everyone() -> Vec<Ipv4Addr> {
+    let mut out = networks().await;
     out.push(Ipv4Addr::BROADCAST);
     out
+}
+
+#[cfg(not(windows))]
+async fn networks() -> Vec<Ipv4Addr> {
+    let all = if_addrs::get_if_addrs().unwrap_or_default().into_iter();
+    all.filter(|i| !i.is_loopback())
+        .filter_map(|i| match i.addr {
+            if_addrs::IfAddr::V4(v4) => v4.broadcast,
+            _ => None,
+        })
+        .collect()
+}
+
+/// Windows answers for the computer's own name with its address in each network, without the size of
+/// the network: taken as the one home routers and hotspots use, 255.255.255.0.
+#[cfg(windows)]
+async fn networks() -> Vec<Ipv4Addr> {
+    let Ok(name) = std::env::var("COMPUTERNAME") else { return Vec::new() };
+    let Ok(found) = tokio::net::lookup_host((name, 0)).await else { return Vec::new() };
+    found
+        .filter_map(|a| match a.ip() {
+            std::net::IpAddr::V4(ip) if !ip.is_loopback() => {
+                let [a, b, c, _] = ip.octets();
+                Some(Ipv4Addr::new(a, b, c, 255))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -161,7 +181,7 @@ mod tests {
         let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let port = udp.local_addr().unwrap().port();
         let sealed = code.sealed_by_a_phone(br#"{"v":1,"lk":"KEY"}"#);
-        let here = || vec![Ipv4Addr::LOCALHOST];
+        let here = Some(Ipv4Addr::LOCALHOST);
         let (session, ack) =
             tokio::join!(wait_at(&code, "Aura PC", port, here), phone(udp, &code, sealed));
         assert_eq!(session.license_key, "KEY");
@@ -174,7 +194,7 @@ mod tests {
         let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let port = udp.local_addr().unwrap().port();
         let sealed = Code::generate().sealed_by_a_phone(br#"{"v":1,"lk":"KEY"}"#);
-        let here = || vec![Ipv4Addr::LOCALHOST];
+        let here = Some(Ipv4Addr::LOCALHOST);
         tokio::select! {
             _ = wait_at(&code, "Aura PC", port, here) => panic!("took it"),
             ack = phone(udp, &code, sealed) => assert_eq!(ack, ""),
@@ -196,9 +216,16 @@ mod tests {
             let _held = mute.accept().await.unwrap();
             phone(udp, &code, sealed).await
         };
-        let here = || vec![Ipv4Addr::LOCALHOST];
+        let here = Some(Ipv4Addr::LOCALHOST);
         let (session, ack) = tokio::join!(wait_at(&code, "Aura PC", port, here), answers);
         assert_eq!(session.license_key, "KEY");
         assert_eq!(ack, "ack\n");
+    }
+
+    #[tokio::test]
+    async fn the_computer_calls_in_its_own_networks_too() {
+        let all = everyone().await;
+        assert_eq!(all.last(), Some(&Ipv4Addr::BROADCAST));
+        assert!(all.len() > 1, "{all:?}");
     }
 }
