@@ -140,21 +140,12 @@ impl Rc {
     }
 }
 
-/// What a file server is for: how much it asks the cloud for each time it opens a file. Left to
-/// itself rclone asks for all the rest of the song, and most of it is on its way before anyone says
-/// to stop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Use {
-    /// As much as the audio proxy asks for at once.
-    Play,
-    /// Tags: a header, and a picture at most.
-    Tags,
-}
-
-/// A file server for one cloud, for the life of the daemon that runs it.
+/// Where the files of one cloud are read, for the life of the daemon that serves them.
 #[derive(Clone)]
 pub struct Serve {
     port: u16,
+    /// What goes before a file's path.
+    root: String,
     user: String,
     pass: String,
 }
@@ -162,7 +153,7 @@ pub struct Serve {
 impl Serve {
     pub fn url(&self, path: &str) -> String {
         let path: Vec<_> = path.split('/').map(urlencoding::encode).collect();
-        format!("http://127.0.0.1:{}/{}", self.port, path.join("/"))
+        format!("http://127.0.0.1:{}/{}{}", self.port, self.root, path.join("/"))
     }
 
     pub fn authorization(&self) -> String {
@@ -174,7 +165,7 @@ impl Serve {
 struct Running {
     child: Child,
     rc: Rc,
-    serves: Vec<(String, Use, Serve)>,
+    serves: Vec<(String, Serve)>,
 }
 
 /// Where rclone and its config live.
@@ -195,6 +186,15 @@ struct Inner {
 pub struct Lease {
     pub rc: Rc,
     owner: Rclone,
+}
+
+impl Lease {
+    /// The files of `remote`, straight from the daemon: it asks the cloud for the one that is wanted
+    /// and nothing else.
+    pub fn files(&self, remote: &str) -> Serve {
+        let root = format!("{}/", urlencoding::encode(&format!("[{remote}:]")));
+        Serve { port: self.rc.port, root, user: self.rc.user.clone(), pass: self.rc.pass.clone() }
+    }
 }
 
 impl Drop for Lease {
@@ -302,15 +302,18 @@ impl Rclone {
         Ok(Lease { rc, owner: self.clone() })
     }
 
-    /// The file server of `remote`, started on the first ask.
-    pub async fn serve(&self, lease: &Lease, remote: &str, of: Use) -> Result<Serve, RcError> {
+    /// The file server of `remote`, started on the first ask. It lists every folder on the way to a
+    /// file, and remembers them: for reading many. One file alone comes sooner through
+    /// [`Lease::files`].
+    pub async fn serve(&self, lease: &Lease, remote: &str) -> Result<Serve, RcError> {
         let mut running = self.inner.running.lock().await;
         let running = running.as_mut().ok_or_else(RcError::lost)?;
-        if let Some((.., s)) = running.serves.iter().find(|(r, u, _)| r == remote && *u == of) {
+        if let Some((_, s)) = running.serves.iter().find(|(r, _)| r == remote) {
             return Ok(s.clone());
         }
         let serve = Serve {
             port: free_port().map_err(|_| RcError::lost())?,
+            root: String::new(),
             user: token(16),
             pass: token(32),
         };
@@ -322,7 +325,9 @@ impl Rclone {
             "pass": serve.pass,
             "read_only": true,
             "vfs_cache_mode": "off",
-            "vfs_read_chunk_size": if of == Use::Play { "4M" } else { "256k" },
+            // Tags: a header, and a picture at most. Left to itself rclone asks for all the rest of
+            // the song, and most of it is on its way before anyone says to stop.
+            "vfs_read_chunk_size": "256k",
             "dir_cache_time": "1h",
             "disable_zip": true,
             "disable_dir_list": true,
@@ -333,7 +338,7 @@ impl Rclone {
         // The call answers once the server is being started, not once it is listening.
         for _ in 0..50 {
             if tokio::net::TcpStream::connect(("127.0.0.1", serve.port)).await.is_ok() {
-                running.serves.push((remote.to_owned(), of, serve.clone()));
+                running.serves.push((remote.to_owned(), serve.clone()));
                 return Ok(serve);
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -367,6 +372,8 @@ impl Rclone {
             .arg(format!("--config={}", self.config().display()))
             .arg(format!("--cache-dir={}", dir.join("cache").display()))
             .arg("--ask-password=false")
+            // Files can be read from the daemon's own address, behind the same password.
+            .arg("--rc-serve")
             // A file server first asks the cloud to be told of changes, and when the cloud says no
             // to that (OneDrive does to some accounts) it waits for ever and never opens.
             .arg("--disable=ChangeNotify")
@@ -649,7 +656,7 @@ mod tests {
 
     #[test]
     fn a_path_is_encoded_piece_by_piece() {
-        let s = Serve { port: 5, user: "u".into(), pass: "p".into() };
+        let s = Serve { port: 5, root: String::new(), user: "u".into(), pass: "p".into() };
         assert_eq!(s.url("Música/a #1?.mp3"), "http://127.0.0.1:5/M%C3%BAsica/a%20%231%3F.mp3");
     }
 

@@ -19,7 +19,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
-use super::rclone::{direct, Lease, RcError, Rclone, Serve, Use};
+use super::rclone::{direct, Lease, RcError, Rclone, Serve};
 use super::{song_id, Accounts};
 use crate::db::{CloudTrack, Db};
 
@@ -351,7 +351,7 @@ async fn read_all(
     let mut serves: HashMap<String, Serve> = HashMap::new();
     for t in &pending {
         if !serves.contains_key(&t.remote) {
-            let serve = rclone.serve(lease, &t.remote, Use::Tags).await.map_err(|e| {
+            let serve = rclone.serve(lease, &t.remote).await.map_err(|e| {
                 tracing::warn!("cloud: the file server did not start");
                 super::login::classify(&e)
             })?;
@@ -414,7 +414,7 @@ pub async fn read_song(db: &Db, rclone: &Rclone, id: &str, covers_dir: &Path) ->
         return false;
     };
     let Ok(lease) = rclone.lease().await else { return false };
-    let Ok(serve) = rclone.serve(&lease, &t.remote, Use::Tags).await else { return false };
+    let serve = lease.files(&t.remote);
     let (tagged, old) = (t.tagged, t.track.album_key.clone());
     let pictures = Pictures::default();
     let Some(read) = read_one(t, serve, &lease, &pictures, covers_dir.to_owned()).await else {

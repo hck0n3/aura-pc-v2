@@ -42,7 +42,7 @@
 
 <div bind:clientWidth={width} class={ready ? '' : '-mt-8'}>
 	{#if ready}
-		<SectionHeading {title} onMore={() => goto(`/album/${encodeURIComponent(id)}`)} />
+		<SectionHeading {title} onMore={() => goto(`/album/${encodeURIComponent(id)}?own`)} />
 		<div
 			class="grid {covers ? '-mx-2 gap-2' : 'gap-x-6'}"
 			style="grid-template-columns:repeat({covers ? per : columns},minmax(0,1fr))"

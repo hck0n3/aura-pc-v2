@@ -39,8 +39,8 @@ export const asSong = (i: BrowseItem): SongItem => ({
 
 /** Where a non-song item lives. Songs have no page — they play. */
 export const hrefFor = (i: BrowseItem): string =>
-	// A local artist is drawn as an artist (circle, no play button) but opens the album route:
-	// there is no channel behind files on disk, so the real artist page has nothing to show.
+	// A local artist is drawn as an artist (circle, no play button) but opens the album route, which
+	// moves on to their real page once it is known who they are.
 	i.id.startsWith(api.LOCAL_ARTIST_PREFIX)
 		? `/album/${encodeURIComponent(i.id)}`
 		: i.kind === 'artist'

@@ -458,8 +458,10 @@
 			/>
 		{/if}
 		{#if artist.name}
-			<OwnOnArtist name={artist.name} source="cloud" />
-			<OwnOnArtist name={artist.name} source="local" />
+			<!-- As the user's files name them, when the page was opened from there. -->
+			{@const own = page.url.searchParams.get('own') ?? artist.name}
+			<OwnOnArtist name={own} source="cloud" />
+			<OwnOnArtist name={own} source="local" />
 		{/if}
 		<Shelves sections={shelves.slice(Math.max(mine, 0))} />
 

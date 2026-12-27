@@ -239,6 +239,11 @@ async fn bring(state: &Arc<AppState>, w: &Wanted) -> Result<(), &'static str> {
     let ext = Path::new(&w.file).extension().map(|e| e.to_string_lossy().to_lowercase());
     let out = dir.join(format!("{digest}.{}", ext.as_deref().unwrap_or("bin")));
     let old = file_of(&state.db, &w.id);
+    if let Some(heard) = super::heard(&state.db, &w.id).filter(|f| super::flow::is_kept(f)) {
+        let part = PathBuf::from(format!("{}.part", out.to_string_lossy()));
+        // `fetch` finds nothing left to ask for.
+        let _ = tokio::fs::copy(heard, part).await;
+    }
     let told = Mutex::new(0u8);
     fetch(&w.remote, &w.file, w.size, &out, |percent| {
         let mut told = told.lock().unwrap();
@@ -285,7 +290,7 @@ pub async fn fetch(
         match answer.status().as_u16() {
             206 => {}
             200 => have = 0,
-            _ => return Err(super::why_not(remote, file).await),
+            _ => return Err(super::flow::checked(answer).await.err().unwrap_or("other")),
         }
         let mut open = tokio::fs::OpenOptions::new();
         let open = open.create(true).write(true).append(have > 0).truncate(have == 0);

@@ -36,6 +36,7 @@
 	import { coverMissed } from '$lib/cover';
 	import { fitRow } from '$lib/fittitle.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { openOwnAlbum } from '$lib/ownlinks';
 	import { many } from '$lib/own.svelte';
 	import { isLiked, openAddToPlaylist, playback, toggleRating } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
@@ -132,22 +133,23 @@
 			{/if}
 		</span>
 		{#if !table.artist}
-			<span class="flex min-w-0"><ArtistLine runs={song.artist_runs} text={song.artists} /></span>
+			<span class="flex min-w-0"><ArtistLine runs={song.artist_runs} text={song.artists} own={song.video_id} /></span>
 		{/if}
 	</span>
 	{#if table.artist}
 		<span class="flex min-w-0" title={song.artists}>
-			<ArtistLine runs={song.artist_runs} text={song.artists} />
+			<ArtistLine runs={song.artist_runs} text={song.artists} own={song.video_id} />
 		</span>
 	{/if}
 	{#if table.album}
 		<span class="flex min-w-0" title={song.album}>
-			{#if song.album_id}
+			{#if song.album}
 				<button
 					class="cursor-pointer truncate text-left hover:text-foreground hover:underline"
 					onclick={(e) => {
 						e.stopPropagation();
-						goto(`/album/${encodeURIComponent(song.album_id!)}`);
+						if (song.album_id) goto(`/album/${encodeURIComponent(song.album_id)}`);
+						else openOwnAlbum(song.video_id);
 					}}
 				>
 					{song.album}

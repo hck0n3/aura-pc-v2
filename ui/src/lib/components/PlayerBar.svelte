@@ -48,6 +48,7 @@
 	} from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
 	import { coverMissed } from '$lib/cover';
+	import { songLinks } from '$lib/songlinks.svelte';
 	import ArtistLine from './ArtistLine.svelte';
 	import M3SeekWave from './M3SeekWave.svelte';
 	import Marquee from './Marquee.svelte';
@@ -123,11 +124,9 @@
 		return cur?.video_id === playback.now?.videoId ? cur : null;
 	});
 
-	// The title links to the song's album (there is no per-song page). Local files carry no
-	// album_id, so their title stays plain text.
-	const albumId = $derived(
-		currentSong && !api.isLocalId(currentSong.video_id) ? currentSong.album_id : undefined
-	);
+	// The title links to the song's album (there is no per-song page).
+	const links = songLinks(false);
+	const albumId = $derived(links.albumId);
 
 	// Seek: while dragging, hold a local value so incoming mpv position ticks can't yank the thumb
 	// back under the pointer; only invoke the (expensive) seek on release.
@@ -253,7 +252,8 @@
 					{@render autoplayBadge()}
 				</div>
 				<ArtistLine
-					runs={shown?.artistRuns}
+					runs={playback.opening ? shown?.artistRuns : links.runs}
+					onopen={playback.opening || playback.now?.live ? undefined : links.openArtists}
 					text={shown?.artists ?? ''}
 					marquee
 					class="block max-w-full text-xs text-muted-foreground"

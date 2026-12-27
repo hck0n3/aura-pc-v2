@@ -6,7 +6,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
 import * as api from './api';
 import { linked, sameName } from './songlinks';
-import { artistHref } from './podcasts';
+import { artistPageHref, ownLinks } from './ownlinks';
 import { playback } from './player.svelte';
 
 const found = new SvelteMap<string, api.SongItem | null>();
@@ -42,7 +42,7 @@ export async function artistPage(song: api.SongItem | null, name: string): Promi
 		const cards = await api.searchCards(name, 'artists').catch(() => []);
 		id = cards.find((c) => sameName(c.title, name))?.id;
 	}
-	return id ? artistHref(id) : searchHref(name);
+	return id ? artistPageHref(id) : searchHref(name);
 }
 
 /** The page of a song's album, or the search page for `words` when it has none. */
@@ -51,27 +51,43 @@ export async function albumPage(song: api.SongItem | null, ...words: string[]): 
 	return id ? `/album/${encodeURIComponent(id)}` : searchHref(...words);
 }
 
-/** For a component that shows the song playing. */
-export function songLinks() {
+/** For a component that shows the song playing. `ahead`: ask before the click what is missing. */
+export function songLinks(ahead = true) {
 	const now = $derived(playback.now);
 	// A broadcast is not a song, and an episode has a show instead of an album.
 	const song = $derived(!!now && !now.live && !now.isEpisode);
+	const own = $derived(song && api.isLocalId(now!.videoId));
 	const online = $derived(song && !api.isLocalId(now!.videoId));
 	const row = $derived.by(() => {
 		const cur = playback.queue.items[playback.queue.currentIndex];
 		return cur?.video_id === now?.videoId ? cur : undefined;
 	});
 	const more = $derived(online ? found.get(now!.videoId) : undefined);
-	const albumId = $derived(online ? (row?.album_id ?? more?.album_id) : undefined);
-	const runs = $derived(linked(now?.artistRuns) ?? linked(more?.artist_runs));
+	/** Of one of the user's own songs, which carries no ids. */
+	let mine = $state.raw<{ id: string; links: api.OwnLinks } | null>(null);
+	const kept = $derived(own && mine?.id === now!.videoId ? mine.links : undefined);
+	const albumId = $derived(
+		online ? (row?.album_id ?? more?.album_id) : (kept?.albumId ?? undefined)
+	);
+	const runs = $derived(
+		linked(now?.artistRuns) ?? linked(more?.artist_runs) ?? linked(kept?.artistRuns)
+	);
 
 	$effect(() => {
-		if (online && !(albumId && runs)) void lookUp(now!.videoId);
+		if (ahead && online && !(albumId && runs)) void lookUp(now!.videoId);
+	});
+	$effect(() => {
+		if (!own) return;
+		const id = now!.videoId;
+		void ownLinks(id).then((links) => links && (mine = { id, links }));
 	});
 
 	return {
 		get runs() {
 			return runs;
+		},
+		get albumId() {
+			return albumId;
 		},
 		/** Whether the title leads anywhere. */
 		get song() {
@@ -96,7 +112,7 @@ export function songLinks() {
 				id = cards.find((c) => sameName(c.title, artists))?.id;
 			}
 			if (playback.now?.videoId !== videoId) return;
-			await (id ? goto(artistHref(id)) : search(artists));
+			await (id ? goto(artistPageHref(id)) : search(artists));
 		}
 	};
 }

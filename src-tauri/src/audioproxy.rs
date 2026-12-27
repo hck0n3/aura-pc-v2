@@ -39,6 +39,8 @@ use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::sync::mpsc;
 
+use crate::cloud::flow::Flow;
+
 /// Streamed, never buffered: only one upstream chunk lives in RAM at a time, so a two-hour mix
 /// costs the same few MB as a three-minute song.
 type ProxyBody = BoxBody<Bytes, io::Error>;
@@ -46,7 +48,7 @@ type ProxyBody = BoxBody<Bytes, io::Error>;
 /// How much of the file to ask upstream for in one range request. Large enough to amortise the
 /// per-request round trip and land in the "served at full speed" regime, small enough that a seek
 /// abandons little work when mpv drops the connection.
-pub const CHUNK: u64 = 4 * 1024 * 1024;
+const CHUNK: u64 = 4 * 1024 * 1024;
 
 /// How long one upstream read may make no progress before the chunk is declared dead.
 ///
@@ -90,26 +92,12 @@ struct Registration {
     source: Source,
     headers: HashMap<String, String>,
     meta: Mutex<Option<Meta>>,
-    /// The first piece, already asked for when the song was looked up: taken by whoever reads the
-    /// song from the start first.
-    first: Mutex<Option<First>>,
 }
-
-/// An answer for the first [`CHUNK`] of a cloud song, not read yet.
-struct First {
-    response: reqwest::Response,
-    at: Instant,
-    _held: crate::cloud::Opened,
-}
-
-/// How long an answer nobody reads is trusted to still be good.
-const FIRST_KEPT: Duration = Duration::from_secs(30);
 
 enum Source {
     Url(String),
-    /// A file in one of the user's clouds: (remote, path). Its address is asked for on every
-    /// request, because what serves it stops when nothing plays (cloud/rclone.rs).
-    Cloud(String, String),
+    /// A file in one of the user's clouds, brought once for all that read it (cloud/flow.rs).
+    Cloud(Arc<Flow>),
 }
 
 struct Registry {
@@ -184,40 +172,14 @@ pub fn register(url: &str, headers: &HashMap<String, String>) -> Option<String> 
 }
 
 /// The loopback URL that plays a file in the user's cloud (cloud/mod.rs).
-///
-/// A cloud takes a second or so to open a file, whatever is asked of it. So the answer that says the
-/// song is there is the one it plays from: `first` is for its first [`CHUNK`], and `opened` is what
-/// keeps it coming.
-pub fn register_cloud(
-    remote: &str,
-    path: &str,
-    first: reqwest::Response,
-    opened: crate::cloud::Opened,
-) -> Option<String> {
-    let meta = meta_of(&first);
-    let first = First { response: first, at: Instant::now(), _held: opened };
-    let source = Source::Cloud(remote.to_owned(), path.to_owned());
-    register_with(source, HashMap::new(), meta, Some(first))
+pub fn register_cloud(flow: Arc<Flow>) -> Option<String> {
+    add(Source::Cloud(flow), HashMap::new())
 }
 
 fn add(source: Source, headers: HashMap<String, String>) -> Option<String> {
-    register_with(source, headers, None, None)
-}
-
-fn register_with(
-    source: Source,
-    headers: HashMap<String, String>,
-    meta: Option<Meta>,
-    first: Option<First>,
-) -> Option<String> {
     let (port, token) = ENDPOINT.get()?;
     let id = format!("{:016x}", rand::random::<u64>());
-    let reg = Arc::new(Registration {
-        source,
-        headers,
-        meta: Mutex::new(meta),
-        first: Mutex::new(first),
-    });
+    let reg = Arc::new(Registration { source, headers, meta: Mutex::new(None) });
     {
         let mut r = REGISTRY.get()?.lock().ok()?;
         while r.order.len() >= MAX_REGISTRATIONS {
@@ -428,7 +390,12 @@ async fn handle(req: Request<Incoming>) -> Result<Response<ProxyBody>, StatusCod
         // connection the receiver drops, the send fails, and the task stops fetching.
         let (tx, rx) = mpsc::channel::<Result<Bytes, io::Error>>(16);
         let pump = reg.clone();
-        tauri::async_runtime::spawn(async move { pump_chunks(pump, start, end, tx).await });
+        tauri::async_runtime::spawn(async move {
+            match &pump.source {
+                Source::Cloud(flow) => pump_flow(flow, start, end, tx).await,
+                Source::Url(url) => pump_chunks(url, &pump.headers, start, end, tx).await,
+            }
+        });
         let stream = futures_util::stream::unfold(rx, |mut rx| async move {
             rx.recv().await.map(|item| (item.map(Frame::data), rx))
         });
@@ -452,7 +419,21 @@ async fn meta_for(reg: &Registration) -> Result<Meta, StatusCode> {
 /// Ask upstream for a single byte (`bytes=0-0`) just to read the total length and content type off
 /// the answer. `meta_for` keeps the result, so only the first connection to a registration pays it.
 async fn probe(reg: &Registration) -> Result<Meta, StatusCode> {
-    let resp = upstream_get(reg, 0, 0).await?;
+    let url = match &reg.source {
+        Source::Url(url) => url,
+        Source::Cloud(flow) => {
+            let (total, content_type) = flow.ready().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            return Ok(Meta { total, content_type });
+        }
+    };
+    let sent = no_stall(upstream_request(url, &reg.headers, 0, 0).send()).await.map_err(|e| {
+        tracing::debug!(error = %e, "audio proxy: upstream stalled");
+        StatusCode::GATEWAY_TIMEOUT
+    })?;
+    let resp = sent.map_err(|e| {
+        tracing::debug!(error = %e, "audio proxy: upstream failed");
+        StatusCode::BAD_GATEWAY
+    })?;
     let status = resp.status();
     if status == reqwest::StatusCode::PARTIAL_CONTENT {
         meta_of(&resp).ok_or(StatusCode::BAD_GATEWAY)
@@ -471,47 +452,41 @@ async fn probe(reg: &Registration) -> Result<Meta, StatusCode> {
 /// A bounded upstream range request with the registration's headers. Range and content-encoding do
 /// not mix: without the explicit `identity` reqwest offers gzip/br and the server could answer 200
 /// with an encoded whole file, which is exactly the throttled shape this proxy exists to avoid.
-///
-/// The second half keeps a cloud's file server up, and has to outlive the body being read.
-async fn upstream_request(
-    reg: &Registration,
+fn upstream_request(
+    url: &str,
+    headers: &HashMap<String, String>,
     start: u64,
     end: u64,
-) -> io::Result<(reqwest::RequestBuilder, Option<crate::cloud::Opened>)> {
-    let (req, held) = match &reg.source {
-        Source::Url(url) => (crate::http::client().get(url), None),
-        Source::Cloud(remote, path) => {
-            let o = crate::cloud::open(remote, path).await.map_err(io::Error::other)?;
-            let req = crate::cloud::rclone::direct()
-                .get(&o.url)
-                .header(header::AUTHORIZATION.as_str(), &o.authorization);
-            (req, Some(o))
-        }
-    };
-    let mut req = req
+) -> reqwest::RequestBuilder {
+    let mut req = crate::http::client()
+        .get(url)
         .header(header::RANGE.as_str(), format!("bytes={start}-{end}"))
         .header(header::ACCEPT_ENCODING.as_str(), "identity");
-    for (k, v) in &reg.headers {
+    for (k, v) in headers {
         req = req.header(k.as_str(), v.as_str());
     }
-    Ok((req, held))
+    req
 }
 
-async fn upstream_get(
-    reg: &Registration,
+/// The same from a cloud song's own copy, waiting for what is still on its way.
+async fn pump_flow(
+    flow: &Arc<Flow>,
     start: u64,
     end: u64,
-) -> Result<reqwest::Response, StatusCode> {
-    let (request, _held) =
-        upstream_request(reg, start, end).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-    let sent = no_stall(request.send()).await.map_err(|e| {
-        tracing::debug!(error = %e, "audio proxy: upstream stalled");
-        StatusCode::GATEWAY_TIMEOUT
-    })?;
-    sent.map_err(|e| {
-        tracing::debug!(error = %e, "audio proxy: upstream failed");
-        StatusCode::BAD_GATEWAY
-    })
+    tx: mpsc::Sender<Result<Bytes, io::Error>>,
+) {
+    let (reader, mut pos) = (flow.reader(), start);
+    while pos <= end {
+        let next = tokio::select! {
+            next = reader.read(pos, end) => next,
+            () = tx.closed() => return,
+        };
+        // Nothing after an error.
+        pos = next.as_ref().map_or(u64::MAX, |bytes| pos + bytes.len() as u64);
+        if tx.send(next).await.is_err() {
+            return;
+        }
+    }
 }
 
 fn meta_of(resp: &reqwest::Response) -> Option<Meta> {
@@ -541,7 +516,8 @@ fn chunk_end(pos: u64, end: u64) -> u64 {
 /// plays (#956) shows up here as pieces under the bitrate (itag 774 is ~32 KiB/s, 251 ~18) long
 /// before anything fails.
 async fn pump_chunks(
-    reg: Arc<Registration>,
+    url: &str,
+    headers: &HashMap<String, String>,
     start: u64,
     end: u64,
     tx: mpsc::Sender<Result<Bytes, io::Error>>,
@@ -551,7 +527,7 @@ async fn pump_chunks(
         let last = chunk_end(pos, end);
         let began = Instant::now();
         let (mut bytes, mut ttfb_ms) = (0u64, None);
-        let ended = pump_piece(&reg, pos, last, &tx, &mut bytes, &mut ttfb_ms).await;
+        let ended = pump_piece(url, headers, pos, last, &tx, &mut bytes, &mut ttfb_ms).await;
         let secs = began.elapsed().as_secs_f64();
         tracing::debug!(
             at = pos,
@@ -608,7 +584,8 @@ enum Ended {
 /// Fetch `pos..=last` and forward it, counting what arrived. An error is passed on to mpv, which
 /// reconnects or fails the track.
 async fn pump_piece(
-    reg: &Registration,
+    url: &str,
+    headers: &HashMap<String, String>,
     pos: u64,
     last: u64,
     tx: &mpsc::Sender<Result<Bytes, io::Error>>,
@@ -616,21 +593,7 @@ async fn pump_piece(
     ttfb_ms: &mut Option<u64>,
 ) -> Ended {
     let began = Instant::now();
-    let first = reg.first.lock().ok().and_then(|mut f| f.take_if(|_| pos == 0));
-    // Only when all of it is wanted: a peek at the first bytes asks for itself.
-    let whole = |f: &First| f.response.content_length() == Some(last + 1);
-    if let Some(f) = first.filter(|f| whole(f) && f.at.elapsed() < FIRST_KEPT) {
-        *ttfb_ms = Some(0);
-        return forward(f.response, tx, bytes).await;
-    }
-    let (request, _held) = match upstream_request(reg, pos, last).await {
-        Ok(r) => r,
-        Err(e) => {
-            let ended = Ended::Upstream(e.to_string());
-            let _ = tx.send(Err(e)).await;
-            return ended;
-        }
-    };
+    let request = upstream_request(url, headers, pos, last);
     let resp = match no_stall(request.send()).await {
         Ok(Ok(r)) if r.status() == reqwest::StatusCode::PARTIAL_CONTENT => r,
         Ok(Ok(r)) => {
@@ -802,7 +765,7 @@ mod tests {
     }
 
     /// A loopback upstream answering every request with `head`, then `body`.
-    fn upstream(head: &'static str, body: Vec<u8>) -> Registration {
+    fn upstream(head: &'static str, body: Vec<u8>) -> String {
         use std::io::{Read, Write};
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let url = format!("http://{}/videoplayback", listener.local_addr().unwrap());
@@ -816,12 +779,7 @@ mod tests {
                 let _ = conn.write_all(&body);
             }
         });
-        Registration {
-            source: Source::Url(url),
-            headers: HashMap::new(),
-            meta: Mutex::new(None),
-            first: Mutex::new(None),
-        }
+        url
     }
 
     /// Each piece's log line says how it ended (#956), so these are the cases a report has to tell
@@ -832,9 +790,10 @@ mod tests {
             "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-9/10\r\n",
             vec![7; 10],
         );
+        let none = HashMap::new();
         let (tx, mut rx) = mpsc::channel(16);
         let (mut bytes, mut ttfb_ms) = (0, None);
-        assert_eq!(pump_piece(&ok, 0, 9, &tx, &mut bytes, &mut ttfb_ms).await, Ended::Done);
+        assert_eq!(pump_piece(&ok, &none, 0, 9, &tx, &mut bytes, &mut ttfb_ms).await, Ended::Done);
         assert_eq!(bytes, 10);
         assert!(ttfb_ms.is_some());
         let mut got = 0;
@@ -845,11 +804,11 @@ mod tests {
 
         // mpv hung up, a seek or a skip: stop pulling.
         drop(rx);
-        assert_eq!(pump_piece(&ok, 0, 9, &tx, &mut 0, &mut None).await, Ended::ClientGone);
+        assert_eq!(pump_piece(&ok, &none, 0, 9, &tx, &mut 0, &mut None).await, Ended::ClientGone);
 
         let refused = upstream("HTTP/1.1 403 Forbidden\r\n", Vec::new());
         let (tx, mut rx) = mpsc::channel(16);
-        let ended = pump_piece(&refused, 0, 9, &tx, &mut 0, &mut None).await;
+        let ended = pump_piece(&refused, &none, 0, 9, &tx, &mut 0, &mut None).await;
         assert!(matches!(&ended, Ended::Upstream(e) if e.contains("403")), "{ended:?}");
         assert!(rx.recv().await.unwrap().is_err(), "mpv hears it, to reconnect or fail the track");
     }

@@ -192,9 +192,23 @@
     );
     const nowId = $derived(playback.now?.videoId);
 
+    /** An artist of the user's files opens on their own page, which has their whole discography and
+     *  what the user has of them. "See all" there comes back here, to the files alone. */
+    function moveToArtist(aid: string, found: AlbumPage | null | undefined): boolean {
+        const web = found?.webId;
+        if (aid !== id || !isLocalArtist || page.url.searchParams.has("own")) return false;
+        if (!web || api.isLocalId(web) || !navigator.onLine) return false;
+        const name = aid.slice(api.LOCAL_ARTIST_PREFIX.length);
+        goto(`${artistHref(web)}?own=${encodeURIComponent(name)}`, { replaceState: true });
+        return true;
+    }
+    /** How long an artist is looked for before the page opens with the files alone. */
+    const LOOK_MS = 5000;
+
     async function load(aid: string) {
         const key = `album:${aid}`;
         const hit = getCached<AlbumPage>(key);
+        if (moveToArtist(aid, hit)) return;
         if (hit) {
             album = hit;
             loading = filling = false;
@@ -231,10 +245,22 @@
                 await goto(`/album/${encodeURIComponent(fresh.movedTo)}`, { replaceState: true });
                 return;
             }
-            album = fresh;
-            putCached(key, fresh);
+            if (moveToArtist(aid, fresh)) return;
+            const done = complete(aid);
+            if (isLocalArtist) {
+                const found = await Promise.race([
+                    done,
+                    new Promise<null>((r) => setTimeout(() => r(null), LOOK_MS)),
+                ]);
+                if (aid !== id || moveToArtist(aid, found)) return;
+            }
+            // What the web had to add may be here already.
+            if (!getCached<AlbumPage>(key)?.webId) {
+                album = fresh;
+                putCached(key, fresh);
+            }
             loading = filling = false;
-            await complete(aid);
+            await done;
         } catch (e) {
             if (aid !== id) return;
             if (!shown) error = String(e);
@@ -244,13 +270,14 @@
     }
 
     // A local page opens with what is on this computer, and the web fills in the rest.
-    async function complete(aid: string) {
+    async function complete(aid: string): Promise<AlbumPage | null> {
         const local = aid.startsWith(api.LOCAL_ALBUM_PREFIX) || aid.startsWith(api.LOCAL_ARTIST_PREFIX);
-        if (!local || !navigator.onLine) return;
+        if (!local || !navigator.onLine) return null;
         const whole = await api.completeLocal(aid).catch(() => null);
-        if (!whole) return; // it is whole as it is
+        if (!whole) return null; // it is whole as it is
         putCached(`album:${aid}`, whole);
         if (aid === id) album = whole;
+        return whole;
     }
 
     $effect(() => {

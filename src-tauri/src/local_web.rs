@@ -3,13 +3,15 @@
 //! artist everywhere in the app, only played from the user's file: with its likes, radio, artist
 //! page and the tracks of the album they don't have. Aura on Android does it in `CloudStreamingLink`.
 //!
-//! A wrong match is worse than none, so nothing is taken on its name alone: a song has to agree in
-//! title, version, artist and length, and an album in its title and in the songs the user has of it.
+//! A wrong match is worse than none: a song has to agree in title, version, artist and length, and an
+//! album in its title and in the songs the user has of it. An artist is the one of that very name;
+//! when there are several, the one whose page has something of what the user has of them.
 //!
-//! Nothing is written to the user's files. Songs are looked up through the search box's suggestions,
-//! which stay out of the account's search history. What was found is kept, so it is there offline.
+//! Nothing is written to the user's files. What is looked up stays out of the account's search
+//! history, and what was found is kept, so it is there offline.
 
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,7 +20,7 @@ use ::discography::item::{seconds, Item};
 use ::discography::titles::{fold, is_live, same_title, version_markers};
 use aura_reco::no_repeat_key::{normalize_artist, version_of};
 use innertube::models::metadata::ArtistRun;
-use innertube::{AlbumPage, ArtistCarousel, BrowseItem, SongItem};
+use innertube::{AlbumPage, ArtistCarousel, BrowseItem, InnerTube, SongItem};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -245,6 +247,18 @@ impl Db {
 
     /// The user's albums, by their key, and their artists, that are not known on the web and were
     /// not asked about lately: `n` of each at most, those with most songs first.
+    /// What older rules did not find is worth another look.
+    fn look_again(&self) {
+        const KEY: &str = "local_web_rules";
+        if self.get_setting(KEY).as_deref() != Some(RULES) {
+            let sql = "DELETE FROM local_twins WHERE video_id = '';
+                       DELETE FROM local_web WHERE web_id = '';";
+            if self.conn().execute_batch(sql).is_ok() {
+                self.set_setting(KEY, RULES);
+            }
+        }
+    }
+
     fn unlinked(&self, n: usize) -> (Vec<String>, Vec<String>) {
         let most = |column: &str| -> Vec<String> {
             let conn = self.conn();
@@ -442,14 +456,100 @@ fn fit(tracks: &[LocalTrack], page: &AlbumPage) -> Option<(usize, bool)> {
 
 // --- looking -----------------------------------------------------------------------------------------
 
+/// Raised when more is found than before, for what was not found to be looked for again.
+const RULES: &str = "2";
+
+/// Whether this can be an artist's name: not a track number, nor the site a file came from.
+fn is_name(name: &str) -> bool {
+    let number = name.len() < 3 && name.bytes().all(|b| b.is_ascii_digit());
+    let varied = matches!(
+        fold(name).as_str(),
+        "" | "various"
+            | "various artists"
+            | "varios"
+            | "varios artistas"
+            | "unknown"
+            | "desconocido"
+    );
+    !(number || varied || name == UNKNOWN_ARTIST || name.contains(".com") || name.contains('/'))
+}
+
+/// The names to look an artist up by: theirs, and the first one's when a line credits several or
+/// ends in the site it came from.
+fn names_of(line: &str) -> Vec<&str> {
+    let clean = line.split('|').next().unwrap_or(line).trim();
+    let mut names = vec![clean];
+    // A duo is found whole; two who only sing together are not.
+    for first in [primary_artist(clean), clean.split(" & ").next().unwrap_or(clean)] {
+        if !names.contains(&first) {
+            names.push(first);
+        }
+    }
+    names.retain(|n| is_name(n));
+    names
+}
+
 struct Finder<'a> {
     state: &'a Arc<AppState>,
     client: &'a innertube::YouTubeClient,
+    /// Someone is looking at the page: searches may go as the account when they have to.
+    opened: bool,
 }
 
 impl<'a> Finder<'a> {
-    fn new(state: &'a Arc<AppState>) -> Result<Self, String> {
-        Ok(Self { state, client: crate::commands::metadata_client(state)? })
+    fn new(state: &'a Arc<AppState>, opened: bool) -> Result<Self, String> {
+        Ok(Self { state, client: crate::commands::metadata_client(state)?, opened })
+    }
+
+    async fn search<T, F>(&self, search: impl Fn(InnerTube) -> F) -> Result<T, NoAnswer>
+    where
+        F: Future<Output = Result<T, innertube::Error>>,
+    {
+        let locale = lookup::locale(&self.state.db);
+        let account = self.state.it.as_account_in(locale.clone()).filter(|_| self.opened);
+        let anonymous = self.state.it.anonymous_in(locale);
+        lookup::ask(&anonymous, account.as_ref(), search).await.map_err(|_| NoAnswer)
+    }
+
+    async fn cards(&self, text: &str, kind: &str) -> Result<Vec<BrowseItem>, NoAnswer> {
+        self.search(|it| async move { it.search_cards(self.client, text, kind).await }).await
+    }
+
+    /// The channel of the artist called `name`, who made `tracks`.
+    async fn artist_named(
+        &self,
+        name: &str,
+        tracks: &[LocalTrack],
+    ) -> Result<Option<String>, NoAnswer> {
+        for name in names_of(name) {
+            let mut same = self.cards(name, "artists").await?;
+            same.retain(|c| c.id.starts_with("UC") && credits(name, &c.title, &[]));
+            same.truncate(3);
+            if same.len() > 1 {
+                let titles: HashSet<String> = tracks
+                    .iter()
+                    .flat_map(|t| [track_key(t), fold(&t.album)])
+                    .filter(|t| !t.is_empty())
+                    .collect();
+                for card in &same {
+                    let Ok(page) = self.state.it.artist(self.client, &card.id).await else {
+                        continue;
+                    };
+                    let records = page.sections.iter().flat_map(|s| &s.items);
+                    let mut records = records.filter(|i| i.kind == "album");
+                    if page.top_songs.iter().any(|s| titles.contains(&song_key(s)))
+                        || records.any(|r| titles.contains(&fold(&r.title)))
+                    {
+                        return Ok(Some(card.id.clone()));
+                    }
+                }
+            }
+            // The first is the one most people mean.
+            if let Some(card) = same.into_iter().next() {
+                return Ok(Some(card.id));
+            }
+        }
+        Ok(None)
     }
 
     async fn suggested(&self, text: &str) -> Result<Vec<BrowseItem>, NoAnswer> {
@@ -480,6 +580,17 @@ impl<'a> Finder<'a> {
     async fn song(&self, t: &LocalTrack) -> Result<Option<SongItem>, NoAnswer> {
         if t.duration_secs <= 0 || t.artist == UNKNOWN_ARTIST {
             return Ok(None);
+        }
+        if self.opened {
+            // A search says how long each is. One that is refused is no reason to give up.
+            let text = format!("{} {}", t.title, primary_artist(&t.artist));
+            let text = text.as_str();
+            let found =
+                self.search(|it| async move { it.search_songs(self.client, text, false).await });
+            let mut songs = found.await.map(|r| r.items).unwrap_or_default().into_iter();
+            if let Some(song) = songs.find(|s| same_song(t, s)) {
+                return Ok(Some(song));
+            }
         }
         let mut read = HashSet::new();
         for song in self.candidates(t).await? {
@@ -523,6 +634,15 @@ impl<'a> Finder<'a> {
             if look.best.is_some() {
                 return Ok(look.found());
             }
+        }
+        let text = format!("{} {owner}", first.album);
+        for card in self.cards(&text, "albums").await.unwrap_or_default().iter().filter(is_it) {
+            if look.at(Some(&card.id)).await? {
+                return Ok(look.found());
+            }
+        }
+        if look.best.is_some() {
+            return Ok(look.found());
         }
         let mut artists: Vec<String> = known.iter().filter_map(|s| s.artist_id.clone()).collect();
         let step = tracks.len().div_ceil(ALBUM_SONGS).max(1);
@@ -763,14 +883,16 @@ pub fn page(db: &Db, id: &str) -> Option<AlbumPage> {
     id.strip_prefix(ARTIST_PREFIX).map(|name| artist_page(db, name, web.as_ref()))
 }
 
-/// Ask the web about a local album. `again` is how old a "not found" has to be to ask once more.
-async fn link_album(state: &Arc<AppState>, key: &str, again: i64) -> Result<(), NoAnswer> {
+/// Ask the web about a local album. What was not found is asked about again sooner when its page is
+/// `opened`.
+async fn link_album(state: &Arc<AppState>, key: &str, opened: bool) -> Result<(), NoAnswer> {
+    let again = if opened { NOT_FOUND_OPENED } else { NOT_FOUND };
     let db = &state.db;
     let id = format!("{ALBUM_PREFIX}{key}");
     let web = db.web_of(&id);
     let age = web.as_ref().map(|w| now_secs() - w.at);
     let tracks = album_tracks(db, key);
-    let finder = Finder::new(state).map_err(|_| NoAnswer)?;
+    let finder = Finder::new(state, opened).map_err(|_| NoAnswer)?;
     let known = web.as_ref().is_some_and(|w| !w.id.is_empty());
     let page = match web {
         Some(w) if known => {
@@ -830,8 +952,8 @@ async fn link_songs(
     Ok(())
 }
 
-/// Ask the web who a local artist is. Many share a name, so it is one of their songs that tells.
-async fn link_artist(state: &Arc<AppState>, name: &str, again: i64) -> Result<(), NoAnswer> {
+/// Ask the web who a local artist is: one of their songs tells, or their name.
+async fn link_artist(state: &Arc<AppState>, name: &str, opened: bool) -> Result<(), NoAnswer> {
     #[derive(Serialize)]
     struct Artist {
         thumbnail: Option<String>,
@@ -840,11 +962,12 @@ async fn link_artist(state: &Arc<AppState>, name: &str, again: i64) -> Result<()
     let id = format!("{ARTIST_PREFIX}{name}");
     let web = db.web_of(&id);
     let age = web.as_ref().map(|w| now_secs() - w.at);
-    let limit = if web.as_ref().is_some_and(|w| !w.id.is_empty()) { NOT_FOUND } else { again };
+    let known = web.as_ref().is_some_and(|w| !w.id.is_empty());
+    let limit = if known || !opened { NOT_FOUND } else { NOT_FOUND_OPENED };
     if name == UNKNOWN_ARTIST || age.is_some_and(|a| a < limit) {
         return Ok(());
     }
-    let finder = Finder::new(state).map_err(|_| NoAnswer)?;
+    let finder = Finder::new(state, opened).map_err(|_| NoAnswer)?;
     let tracks = db.own_tracks_by(&crate::own::lead_key(name));
     let channel = |song: &SongItem| {
         let run = song.artist_runs.iter().find(|r| credits(name, &r.text, &[]));
@@ -856,6 +979,9 @@ async fn link_artist(state: &Arc<AppState>, name: &str, again: i64) -> Result<()
     };
     let mut found = known(&db.twins_in(&tracks));
     if found.is_none() {
+        found = finder.artist_named(name, &tracks).await?;
+    }
+    if found.is_none() {
         link_songs(&finder, &tracks, ALBUM_SONGS).await?;
         found = known(&db.twins_in(&tracks));
     }
@@ -863,8 +989,9 @@ async fn link_artist(state: &Arc<AppState>, name: &str, again: i64) -> Result<()
         db.put_web(&id, "", "");
         return Ok(());
     };
-    let page = state.it.artist(finder.client, &channel).await.map_err(|_| NoAnswer)?;
-    let artist = Artist { thumbnail: page.avatar.or(page.thumbnail) };
+    // Who they are is what matters: the photo can wait for the next look.
+    let page = state.it.artist(finder.client, &channel).await.ok();
+    let artist = Artist { thumbnail: page.and_then(|p| p.avatar.or(p.thumbnail)) };
     db.put_web(&id, &channel, &serde_json::to_string(&artist).unwrap_or_default());
     Ok(())
 }
@@ -878,9 +1005,9 @@ type St<'a> = State<'a, Arc<AppState>>;
 #[tauri::command]
 pub async fn complete_local(state: St<'_>, id: String) -> Result<AlbumPage, String> {
     let asked = if let Some(key) = id.strip_prefix(ALBUM_PREFIX) {
-        link_album(&state, key, NOT_FOUND_OPENED).await
+        link_album(&state, key, true).await
     } else if let Some(name) = id.strip_prefix(ARTIST_PREFIX) {
-        link_artist(&state, name, NOT_FOUND_OPENED).await
+        link_artist(&state, name, true).await
     } else {
         return Err("not a local page".into());
     };
@@ -888,6 +1015,25 @@ pub async fn complete_local(state: St<'_>, id: String) -> Result<AlbumPage, Stri
         tracing::info!("local music: YouTube Music did not answer");
     }
     page(&state.db, &id).ok_or_else(|| "not a local page".into())
+}
+
+/// Where the names on one of the user's songs lead.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnLinks {
+    artist_runs: Vec<ArtistRun>,
+    album_id: Option<String>,
+}
+
+/// Nothing for a file that is not in the collection. The song itself carries no links: they mean
+/// nothing to all that reads a song's ids as YouTube Music's.
+#[tauri::command]
+pub async fn own_links(state: St<'_>, id: String) -> Result<OwnLinks, String> {
+    let track = local::song_path(&id).and_then(|path| state.db.own_track(path));
+    Ok(track.map_or_else(OwnLinks::default, |t| OwnLinks {
+        artist_runs: local::artist_links(&t.artist),
+        album_id: (!t.album.is_empty()).then(|| format!("{ALBUM_PREFIX}{}", t.album_key)),
+    }))
 }
 
 /// The song a file is on YouTube Music, for the actions that need one. `None` when it isn't there,
@@ -919,7 +1065,7 @@ pub async fn song_of(
     if let Some(known) = state.db.twins_of(&[&track.path]).remove(&track.path) {
         return Ok(known);
     }
-    let Ok(song) = Finder::new(state)?.song(track).await else { return Ok(None) };
+    let Ok(song) = Finder::new(state, true)?.song(track).await else { return Ok(None) };
     state.db.put_twins(&[(track.path.clone(), song.clone())]);
     Ok(song)
 }
@@ -945,12 +1091,13 @@ pub(crate) async fn find_song(
         mtime: 0,
         facts: Default::default(),
     };
-    Finder::new(state).ok()?.song(&track).await.ok()?
+    Finder::new(state, true).ok()?.song(&track).await.ok()?
 }
 
 /// Get to know the whole collection a little at a time, so that it is complete before it is opened.
 pub fn spawn_links(state: Arc<AppState>) {
     tauri::async_runtime::spawn(async move {
+        state.db.look_again();
         tokio::time::sleep(Duration::from_secs(90)).await;
         loop {
             link_all(&state).await;
@@ -971,13 +1118,13 @@ async fn link_all(state: &Arc<AppState>) {
     // Side by side: the songs of an album tell who its artist is.
     for i in 0..albums.len().max(artists.len()) {
         if let Some(key) = albums.get(i) {
-            if link_album(state, key, NOT_FOUND).await.is_err() {
+            if link_album(state, key, false).await.is_err() {
                 return; // offline, or asked too much: the next pass goes on from here
             }
             tokio::time::sleep(BETWEEN_LINKS).await;
         }
         if let Some(name) = artists.get(i) {
-            if link_artist(state, name, NOT_FOUND).await.is_err() {
+            if link_artist(state, name, false).await.is_err() {
                 return;
             }
             tokio::time::sleep(BETWEEN_LINKS).await;
@@ -1004,6 +1151,17 @@ mod tests {
             mtime: 0,
             facts: Default::default(),
         }
+    }
+
+    #[test]
+    fn an_artist_is_looked_up_by_a_name() {
+        assert_eq!(names_of("Alex Zurdo"), ["Alex Zurdo"]);
+        assert_eq!(names_of("Funky | musicacelestial.net"), ["Funky"]);
+        assert_eq!(names_of("WHATUPRG & 1K Phew"), ["WHATUPRG & 1K Phew", "WHATUPRG"]);
+        for no in ["05", "Varios Artistas", "facebook.com/Libreria", UNKNOWN_ARTIST, ""] {
+            assert!(names_of(no).is_empty(), "{no}");
+        }
+        assert_eq!(names_of("311"), ["311"]);
     }
 
     fn song(id: &str, title: &str, artist: &str, length: &str) -> SongItem {

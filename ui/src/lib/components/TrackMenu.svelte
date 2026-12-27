@@ -68,6 +68,7 @@
 	import { artistOf, askHideArtist, isHidden, lessOf, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import { artistHref, isEpisodeId, isPodcastId } from '$lib/podcasts';
+	import { openOwnAlbum, openOwnArtist } from '$lib/ownlinks';
 	import { copyText } from '$lib/clipboard';
 	import { invalidateCachedPrefix } from '$lib/pagecache';
 
@@ -378,19 +379,19 @@
 				{inLib ? t('library.remove_from_library') : t('library.save_to_library')}
 			</button>
 		{/if}
-		{#if song.artist_id}
+		{#if song.artist_id || isLocal}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, () => goto(artistHref(song.artist_id!)))}
+				onclick={(e) => run(e, () => (isLocal ? openOwnArtist(song.video_id) : goto(artistHref(song.artist_id!))))}
 			>
 				<!-- An episode's "artist" is its show. -->
 				<HugeiconsIcon
 					icon={UserListIcon}
 					altIcon={PodcastIcon}
-					showAlt={isPodcastId(song.artist_id)}
+					showAlt={!!song.artist_id && isPodcastId(song.artist_id)}
 					class="h-4 w-4"
 				/>
-				{isPodcastId(song.artist_id) ? t('podcasts.go_to_podcast') : t('player.go_to_artist')}
+				{song.artist_id && isPodcastId(song.artist_id) ? t('podcasts.go_to_podcast') : t('player.go_to_artist')}
 			</button>
 		{/if}
 		<!-- Not gated on `artist_id`: a row whose byline links nothing is exactly the case this
@@ -407,12 +408,14 @@
 				{artistHidden ? t('hidden.recommend_again') : t('hidden.not_interested')}
 			</button>
 		{/if}
-		<!-- Local files carry no album_id (local.rs). Checked here too: a queue restored from before
-		     that changed still has one on its rows, and it would open a page this menu shouldn't offer. -->
-		{#if song.album_id && !isLocal}
+		<!-- A file of the user's own carries no album_id (local.rs): it is asked for on the click. -->
+		{#if isLocal ? song.album : song.album_id}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
-				onclick={(e) => run(e, () => goto(`/album/${encodeURIComponent(song.album_id!)}`))}
+				onclick={(e) => 
+					run(e, () =>
+						isLocal ? openOwnAlbum(song.video_id) : goto(`/album/${encodeURIComponent(song.album_id!)}`)
+					)}
 			>
 				<HugeiconsIcon icon={Vynil02Icon} class="h-4 w-4" /> {t('player.go_to_album')}
 			</button>

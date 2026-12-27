@@ -239,8 +239,8 @@
 		return cur?.video_id === playback.now?.videoId ? cur : null;
 	});
 	const album = $derived(playback.now?.album ?? currentSong?.album);
-	const albumId = $derived(!local ? currentSong?.album_id : undefined);
 	const links = songLinks();
+	const albumId = $derived(links.albumId);
 	const year = $derived(currentSong?.year);
 
 	// Lyrics and queue, each a sticky switch (lyrics on by default). Below lg there is no room for

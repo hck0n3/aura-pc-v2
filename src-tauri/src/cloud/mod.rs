@@ -10,6 +10,7 @@
 //!
 //! Aura only ever reads. What it may ask of a cloud is the list in [`rclone`].
 
+pub mod flow;
 pub mod index;
 pub mod login;
 pub mod offline;
@@ -28,13 +29,17 @@ use tauri::{AppHandle, Emitter};
 use crate::db::{now_secs, Db};
 use crate::state::AppState;
 use index::{Plan, Progress};
-use rclone::{Lease, Rclone, Serve, Use};
+use rclone::{Lease, Rclone};
 
 /// What a cloud file's "path" starts with, where a file on disk has its real one.
 pub const SCHEME: &str = "aura-cloud://";
 const ACCOUNTS: &str = "cloud_accounts";
 const INDEXED_AT: &str = "cloud_indexed_at";
+/// The folder of the songs already heard.
+pub const HEARD: &str = "cloud-cache";
 const DAY: i64 = 86_400;
+/// Less than rclone stays up with nothing to do.
+const STAYS_WARM: Duration = Duration::from_secs(5 * 60);
 /// Before the first look after launch, and between tries while songs are left to read.
 const FIRST_LOOK: Duration = Duration::from_secs(5);
 const LOOK_AGAIN: Duration = Duration::from_secs(60);
@@ -103,6 +108,8 @@ pub fn song_id(remote: &str, path: &str) -> String {
 struct Cloud {
     app: AppHandle,
     rclone: Rclone,
+    /// The songs already heard, to play again with nothing to wait for.
+    heard: std::path::PathBuf,
     /// The sign-in under way: which cloud, and what it is doing.
     login: Mutex<Option<(Provider, &'static str, u8)>>,
     cancelled: AtomicBool,
@@ -116,9 +123,13 @@ static CLOUD: OnceLock<Cloud> = OnceLock::new();
 /// Once, from setup.
 pub fn init(app: &AppHandle) {
     let Some(dir) = crate::guest::app_dir(app) else { return };
+    let heard = dir.join(HEARD);
+    let old = heard.clone();
+    std::thread::spawn(move || flow::tidy(&old));
     let _ = CLOUD.set(Cloud {
         app: app.clone(),
         rclone: Rclone::new(dir.join("cloud")),
+        heard,
         login: Mutex::default(),
         cancelled: AtomicBool::new(false),
         indexing: Mutex::default(),
@@ -297,6 +308,7 @@ pub async fn disconnect(db: &Db, provider: Provider) -> Result<Status, String> {
     save_accounts(db, &a);
     let ids: Vec<_> = db.cloud_files(provider.remote()).into_iter().map(|f| f.id).collect();
     db.delete_cloud_tracks(&ids);
+    flow::trim(&c.heard, 0);
     c.changed(db);
     Ok(status(db))
 }
@@ -438,62 +450,103 @@ pub fn spawn_auto_sync(state: Arc<AppState>) {
 pub struct Opened {
     pub url: String,
     pub authorization: String,
-    _lease: Lease,
+    _lease: Option<Lease>,
 }
 
-pub async fn open(remote: &str, path: &str) -> Result<Opened, &'static str> {
-    index::make_way();
-    open_file(remote, path).await
-}
-
-/// The same for what nobody is waiting to hear.
 async fn open_file(remote: &str, path: &str) -> Result<Opened, &'static str> {
-    let c = CLOUD.get().ok_or("other")?;
-    let lease = c.rclone.lease().await.map_err(|_| "other")?;
-    let serve: Serve =
-        c.rclone.serve(&lease, remote, Use::Play).await.map_err(|e| login::classify(&e))?;
-    Ok(Opened { url: serve.url(path), authorization: serve.authorization(), _lease: lease })
+    let lease = CLOUD.get().ok_or("other")?.rclone.lease().await.map_err(|_| "other")?;
+    let files = lease.files(remote);
+    let authorization = files.authorization();
+    Ok(Opened { url: files.url(path), authorization, _lease: Some(lease) })
 }
 
-/// Everything the player needs for a cloud song, once the cloud has answered for the file. The
-/// address is one of the audio proxy's, which opens the file anew for every read: rclone may have
-/// stopped and started since. `Err` is `missing`, `reconnect`, `offline` or `other`.
+/// Where a cloud song is on disk once it has been heard whole.
+fn heard(db: &Db, id: &str) -> Option<std::path::PathBuf> {
+    let t = db.cloud_track(id)?;
+    let digest = crate::local::short_digest(&format!("{id}\0{}", t.fingerprint));
+    let ext = t.file.rsplit_once('.').map_or("bin".into(), |(_, ext)| ext.to_lowercase());
+    Some(CLOUD.get()?.heard.join(format!("{digest}.{ext}")))
+}
+
+/// Get ready what every song waits for: the program, and the sign-in with the cloud. Someone is
+/// looking at their songs.
+pub fn warm(db: &Db) {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let Some(c) = CLOUD.get().filter(|c| c.rclone.installed()) else { return };
+    let remotes: Vec<_> =
+        accounts(db).into_iter().filter(|(_, a)| !a.reconnect).map(|(r, _)| r).collect();
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if remotes.is_empty() || last.is_some_and(|at| at.elapsed() < STAYS_WARM) {
+        return;
+    }
+    *last = Some(std::time::Instant::now());
+    tauri::async_runtime::spawn(async move {
+        let Ok(lease) = c.rclone.lease().await else { return };
+        for remote in remotes {
+            // A name that is not there costs the cloud one look, and no folder to list.
+            let files = lease.files(&remote);
+            let ask = rclone::direct()
+                .head(files.url("aura"))
+                .header("authorization", files.authorization())
+                .timeout(Duration::from_secs(30));
+            let _ = ask.send().await;
+        }
+    });
+}
+
+/// Everything the player needs for a cloud song, once its first bytes are here. The address is one
+/// of the audio proxy's, which brings the rest (flow.rs). `Err` is `missing`, `reconnect`,
+/// `offline` or `other`.
 pub async fn playback_data(
     db: &Db,
     video_id: &str,
     id: &str,
 ) -> Result<crate::orchestrator::PlaybackData, &'static str> {
-    if let Some(kept) = offline::file_of(db, id) {
-        if let Ok(mut data) = crate::local::playback_data(video_id, &kept) {
-            data.loudness_db = data.loudness_db.or_else(|| db.own_loudness(id));
+    let here = |path: &str| {
+        let mut data = crate::local::playback_data(video_id, path).ok()?;
+        data.loudness_db = data.loudness_db.or_else(|| db.own_loudness(id));
+        Some(data)
+    };
+    if let Some(data) = offline::file_of(db, id).and_then(|kept| here(&kept)) {
+        return Ok(data);
+    }
+    let (remote, path) = db.cloud_file(id).ok_or("missing")?;
+    let out = heard(db, id).ok_or("other")?;
+    if flow::is_kept(&out) {
+        if let Some(data) = here(&out.to_string_lossy()) {
             return Ok(data);
         }
     }
-    let (remote, path) = db.cloud_file(id).ok_or("missing")?;
-    let opened = open(&remote, &path).await;
-    if let Ok(o) = opened {
-        let first = rclone::direct()
-            .get(&o.url)
-            .header("authorization", &o.authorization)
-            .header("range", format!("bytes=0-{}", crate::audioproxy::CHUNK - 1))
-            .send();
-        let first = tokio::time::timeout(Duration::from_secs(20), first).await;
-        if let Ok(Ok(first)) = first.map(|r| r.and_then(|r| r.error_for_status())) {
+    index::make_way();
+    let began = std::time::Instant::now();
+    let (r, p) = (remote.clone(), path.clone());
+    let open = Box::new(move || -> futures_util::future::BoxFuture<'static, _> {
+        let (r, p) = (r.clone(), p.clone());
+        Box::pin(async move { open_file(&r, &p).await })
+    });
+    let flow = flow::of(&out, open).map_err(|_| "other")?;
+    let mut code = match flow.ready().await {
+        Ok(_) => {
+            tracing::info!(ms = began.elapsed().as_millis() as u64, "cloud: song ready");
             mark(db, &remote, false);
-            let url = crate::audioproxy::register_cloud(&remote, &path, first, o).ok_or("other")?;
+            let url = crate::audioproxy::register_cloud(flow).ok_or("other")?;
             let data = crate::local::playback_of(video_id, url, "cloud");
             return Ok(crate::orchestrator::PlaybackData {
                 loudness_db: db.own_loudness(id),
                 ..data
             });
         }
+        Err(code) => code,
+    };
+    // The song is forgotten for it, so its folder has to say so too.
+    if code == "missing" {
+        code = why_not(&remote, &path).await;
     }
-    let code = why_not(&remote, &path).await;
     if code == "reconnect" {
         mark(db, &remote, true);
         cloud().map_err(|_| "other")?.changed(db);
     }
-    tracing::info!(code, "cloud: song not playable");
+    tracing::info!(code, ms = began.elapsed().as_millis() as u64, "cloud: song not playable");
     Err(code)
 }
 
@@ -526,33 +579,26 @@ pub async fn read_now(state: Arc<AppState>, id: String) {
 pub async fn lyrics_beside(db: &Db, id: &str) -> Option<String> {
     let (remote, path) = db.cloud_file(id)?;
     let stem = path.strip_suffix(&format!(".{}", path.rsplit_once('.')?.1))?;
-    let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let lease = CLOUD.get()?.rclone.lease().await.ok()?;
-    // Asked of the folder first: an address that is not there takes the cloud longer to deny.
-    let files = index::list(&lease, &remote, dir).await.ok()?;
-    let beside = files.iter().find(|f| {
-        let name = f.path.rsplit_once('.');
-        !f.dir
-            && (1..=LYRICS_LIMIT).contains(&f.size)
-            && name.is_some_and(|(s, ext)| s == stem && ext.eq_ignore_ascii_case("lrc"))
-    })?;
-    let from = open_file(&remote, &beside.path).await.ok()?;
+    let from = open_file(&remote, &format!("{stem}.lrc")).await.ok()?;
     let answer = rclone::direct()
         .get(&from.url)
         .header("authorization", &from.authorization)
         .timeout(Duration::from_secs(20))
         .send()
         .await
-        .ok()?;
-    let bytes = answer.error_for_status().ok()?.bytes().await.ok()?;
-    Some(crate::own_lyrics::decoded(&bytes))
+        .ok()?
+        .error_for_status()
+        .ok()
+        .filter(|a| a.content_length().is_some_and(|n| (1..=LYRICS_LIMIT).contains(&n)))?;
+    Some(crate::own_lyrics::decoded(&answer.bytes().await.ok()?))
 }
 
-const LYRICS_LIMIT: i64 = 512 * 1024;
+const LYRICS_LIMIT: u64 = 512 * 1024;
 
 /// Save a cloud song's own file where the user says.
 pub async fn save_copy(db: &Db, id: &str, to: &std::path::Path) -> Result<(), &'static str> {
-    if let Some(kept) = offline::file_of(db, id) {
+    let heard = heard(db, id).filter(|f| flow::is_kept(f));
+    if let Some(kept) = offline::file_of(db, id).map(Into::into).or(heard) {
         return tokio::fs::copy(kept, to).await.map(|_| ()).map_err(|_| "disk");
     }
     let (remote, file) = db.cloud_file(id).ok_or("missing")?;
@@ -647,18 +693,27 @@ mod tests {
         assert_eq!(db.count_cloud_tracks(), (3, 0));
 
         // A write is refused by the server itself.
-        let serve = rclone.serve(&lease, remote, Use::Play).await.unwrap();
-        let put = rclone::direct()
-            .put(serve.url("new.mp3"))
-            .header("authorization", serve.authorization())
-            .body("x")
-            .send()
-            .await
-            .unwrap();
-        assert!(!put.status().is_success());
-        assert!(!music.join("new.mp3").exists());
-        let open = rclone::direct().get(serve.url("Beto - Tres.ogg")).send().await.unwrap();
-        assert_eq!(open.status(), 401, "nobody else on this machine gets in");
+        let serve = rclone.serve(&lease, remote).await.unwrap();
+        for files in [&serve, &lease.files(remote)] {
+            let put = rclone::direct()
+                .put(files.url("new.mp3"))
+                .header("authorization", files.authorization())
+                .body("x")
+                .send()
+                .await
+                .unwrap();
+            assert!(!put.status().is_success());
+            assert!(!music.join("new.mp3").exists());
+            let get = |name: &str| rclone::direct().get(files.url(name));
+            let open = get("Beto - Tres.ogg").send().await.unwrap();
+            assert_eq!(open.status(), 401, "nobody else on this machine gets in");
+            let part = get("Álbum #1/uno.mp3")
+                .header("authorization", files.authorization())
+                .header("range", "bytes=0-2");
+            let part = part.send().await.unwrap();
+            assert_eq!(part.status(), 206);
+            assert_eq!(&part.bytes().await.unwrap()[..], b"ID3");
+        }
 
         drop(lease);
         rclone.shutdown().await;

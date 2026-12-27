@@ -2147,3 +2147,9 @@ html.chromium .stage-glass {
 	background: color-mix(in srgb, var(--background) 42%, transparent);
 	backdrop-filter: blur(24px) saturate(140%);
 }
+
+/* What is pressed is not text to select: a double click on a song plays it and marks nothing. */
+:is([role='button'], button) {
+	-webkit-user-select: none;
+	user-select: none;
+}
