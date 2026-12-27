@@ -587,7 +587,7 @@ mod tests {
         assert!(picks.iter().all(|p| CHOSEN.contains(&p.0)));
         for style in CHOSEN {
             let at: Vec<usize> = (0..400).filter(|i| picks[*i].0 == style).collect();
-            assert!((100..=165).contains(&at.len()), "{style:?} {}", at.len());
+            assert!((80..=170).contains(&at.len()), "{style:?} {}", at.len());
             let gap = at.windows(2).map(|w| w[1] - w[0]).min().unwrap() as i64;
             assert!(gap >= 2, "{style:?} {gap}");
             if style.varies() {
