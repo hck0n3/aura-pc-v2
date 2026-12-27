@@ -60,6 +60,20 @@ fn held_by_another(owner: &mut Option<Vec<String>>, person: Option<&[String]>) -
     false
 }
 
+/// Whose license it is after activating. A QR that only brings the same key again (to sign in or to
+/// sync) does not tie a computer where it was typed, or that is older than the rule.
+fn owner_kept(
+    known_master: bool,
+    stored: &Option<Vec<String>>,
+    sent: Option<Vec<String>>,
+) -> Option<Vec<String>> {
+    if known_master && stored.is_none() {
+        None
+    } else {
+        sent
+    }
+}
+
 /// The reasons for a block that the purchase email does not solve.
 fn why(status: Status) -> Option<Status> {
     matches!(status, Status::DeviceShared | Status::DeviceFull | Status::OtherAccount)
@@ -343,8 +357,12 @@ impl License {
             let now = now_ms();
             match v.status {
                 Status::NetworkError => {
-                    // No verdict. Keep the last one, inside the offline grace.
-                    s.resolve_offline(record(&self.db).last_state, now)
+                    // No verdict. Keep the last one, inside the offline grace. A block for the
+                    // account needs no server to end: its own account is back.
+                    let last = record(&self.db).last_state;
+                    let last = last.filter(|_| blocked != Some(Status::OtherAccount));
+                    blocked = blocked.filter(|b| *b != Status::OtherAccount);
+                    s.resolve_offline(last, now)
                 }
                 status => {
                     if status == Status::Active {
@@ -421,13 +439,19 @@ impl License {
         let r = record(&self.db);
         // Activated before the limit existed, the same key again does not bring it under it.
         let counted = !(same_key && r.master && !r.counted);
+        let known_master = same_key && r.master;
+        owner = owner_kept(known_master, &r.owner, owner);
+        // Before asking, as in [`Self::check`].
+        if again && known_master && held_by_another(&mut owner, who) {
+            return Status::OtherAccount;
+        }
         let v = backend::verify(http, backend::BASE, &key, id, Some(&email), who, counted).await;
         tracing::info!(status = ?v.status, "license: activation");
         if v.status != Status::Active {
             return v.status;
         }
         // The same key stays a master key even if an older server forgets to say so.
-        let master = v.master || (same_key && r.master);
+        let master = v.master || known_master;
         // Not a key typed now, nor a QR whose account is still about to sign in.
         if again && master && held_by_another(&mut owner, who) {
             return Status::OtherAccount;
@@ -742,6 +766,15 @@ mod tests {
         save(&db, &s, Entitlement::Expired, false, None);
         assert_eq!(stored(&db), s);
         assert_eq!(record(&db).last_state, Some(Entitlement::Expired));
+    }
+
+    #[test]
+    fn a_qr_with_the_key_already_typed_here_ties_nothing() {
+        let sent = Some(vec!["a".to_owned()]);
+        assert_eq!(owner_kept(true, &None, sent.clone()), None, "typed, or before the rule");
+        assert_eq!(owner_kept(false, &None, sent.clone()), sent, "new here");
+        assert_eq!(owner_kept(true, &Some(vec!["b".to_owned()]), sent.clone()), sent, "came by QR");
+        assert_eq!(owner_kept(true, &sent, None), None, "typed now");
     }
 
     #[test]
