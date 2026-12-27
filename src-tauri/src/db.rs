@@ -476,6 +476,7 @@ impl Db {
         conn.execute_batch(crate::local_web::SCHEMA)?;
         conn.execute_batch(crate::download_shelves::SCHEMA)?;
         conn.execute_batch(crate::own_moved::SCHEMA)?;
+        conn.execute_batch(crate::own_level::SCHEMA)?;
         conn.execute_batch(crate::cloud::offline::SCHEMA)?;
         let _ = conn
             .execute("ALTER TABLE downloads ADD COLUMN borrowed INTEGER NOT NULL DEFAULT 0", []);

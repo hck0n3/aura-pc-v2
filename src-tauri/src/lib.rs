@@ -58,6 +58,7 @@ mod notify;
 mod open_files;
 mod orchestrator;
 mod own;
+mod own_level;
 mod own_lyrics;
 mod own_marks;
 mod own_moved;

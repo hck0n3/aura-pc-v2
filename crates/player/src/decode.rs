@@ -5,16 +5,16 @@ use libmpv2::events::{Event, EventContext};
 use libmpv2::Mpv;
 
 /// How much of a track to decode, and into what.
-struct Part<'a> {
+pub(crate) struct Part<'a> {
     /// Where to begin, as mpv writes it: `-60` is a minute before the end.
-    start: Option<String>,
-    secs: Option<f64>,
-    rate: i64,
-    channels: &'static str,
-    format: &'static [&'static str],
-    header: bool,
+    pub(crate) start: Option<String>,
+    pub(crate) secs: Option<f64>,
+    pub(crate) rate: i64,
+    pub(crate) channels: &'static str,
+    pub(crate) format: &'static [&'static str],
+    pub(crate) header: bool,
     /// mpv's `af`; empty for the sound as it is.
-    filters: &'a str,
+    pub(crate) filters: &'a str,
 }
 
 /// Decodes any audio file or URL to a WAV file using a separate temporary libmpv instance.
@@ -96,7 +96,7 @@ pub fn decode_edge(
     Ok(bytes?.chunks_exact(2).map(|b| i16::from_ne_bytes([b[0], b[1]])).collect())
 }
 
-fn decode(
+pub(crate) fn decode(
     input: &str,
     out_wav: &Path,
     headers: &std::collections::HashMap<String, String>,

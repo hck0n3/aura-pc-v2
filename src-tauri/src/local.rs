@@ -485,7 +485,7 @@ pub fn loudness_of(gain: f64) -> Option<f64> {
 }
 
 /// The ReplayGain of a file about to play, read from the file itself.
-fn loudness_in(path: &Path) -> Option<f64> {
+pub(crate) fn loudness_in(path: &Path) -> Option<f64> {
     let options = lofty::config::ParseOptions::new().read_properties(false).read_cover_art(false);
     let read = || lofty::probe::Probe::open(path).ok()?.options(options).read().ok();
     let tagged = std::panic::catch_unwind(read).ok()??;
@@ -890,6 +890,7 @@ fn fmt_duration(secs: i64) -> String {
 /// Everything the player needs for a local file. The "stream url" is just the path — mpv opens it
 /// directly, so playback works with no network at all. Errs when the file is gone (the user
 /// deleted it since the scan): the queue skips it like any other unplayable track.
+/// A file that doesn't say how loud it is may have been measured (`own_level.rs`): its caller asks.
 pub fn playback_data(video_id: &str, path: &str) -> Result<crate::orchestrator::PlaybackData, ()> {
     if !Path::new(path).is_file() {
         return Err(());
