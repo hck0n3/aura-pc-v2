@@ -4,6 +4,10 @@
 //!
 //! mpv hands over no samples, so each deck's part is a filter graph that follows the song's own
 //! clock ([`graph`]); the volumes and the speeds are moved from the fade's thread ([`ramp`]).
+//!
+//! With a music video only the sound is mixed. Picture and sound of a deck run off one clock, so a
+//! new song whose picture is seen keeps its own tempo instead of being put on the other's beat. The
+//! old one may brake: its picture has made way by then.
 
 mod beats;
 mod facts;
@@ -182,11 +186,13 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
     }
     let speed = decks.speed();
     let fade = decks.crossfade_secs() * speed;
-    let (out, next) = (dj.track(path), dj.track(&dj.next.lock().unwrap()));
+    let next_url = dj.next.lock().unwrap().clone();
+    let (out, next) = (dj.track(path), dj.track(&next_url));
     // The player's events come through here: busy effects are looked at on the next tick.
     let Ok(af) = decks.af.try_lock().map(|af| *af) else { return };
+    let Some(seen) = decks.picture_seen(&next_url) else { return };
     let own_sound = speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
-    let plan = plan::natural(pos, duration, fade, &side(out), &side(next), own_sound);
+    let plan = plan::natural(pos, duration, fade, &side(out), &side(next), own_sound && !seen);
     if pos < plan.start - LEAD * speed {
         return;
     }
@@ -572,7 +578,16 @@ impl Tempo {
         }
     }
 
+    /// The new song's picture came into view after all: from now on at its own speed.
+    fn spare_picture(&mut self, decks: &Decks) {
+        if self.beats.is_some() && decks.deck_picture_seen(self.deck) == Some(true) {
+            self.set(decks, 1.0);
+            self.beats = None;
+        }
+    }
+
     fn step(&mut self, decks: &Decks, elapsed: f64, out: &Mpv, incoming: &Mpv) {
+        self.spare_picture(decks);
         let Some(beats) = self.beats else { return };
         if self.nudged.is_some_and(|end| elapsed >= end) {
             self.nudged = None;
@@ -616,6 +631,7 @@ impl Tempo {
 
     /// One step a second back to the song's own tempo. True once there.
     fn ease(&mut self, decks: &Decks) -> bool {
+        self.spare_picture(decks);
         if self.beats.is_none() {
             return true;
         }

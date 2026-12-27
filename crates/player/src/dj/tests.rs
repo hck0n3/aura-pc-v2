@@ -243,6 +243,61 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::DjMemory(_))).count(), 1);
 }
 
+/// With a music video only the sound is mixed: its picture is never slowed down nor sped up to meet
+/// a beat, not even when it comes into view half way.
+#[test]
+fn a_video_is_mixed_without_touching_its_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    wav(path(0).as_ref(), 14.0, drum(120.0));
+    wav(path(1).as_ref(), 20.0, drum(127.0));
+    let grid = |bpm| Some(Grid { bpm, beat_ms: 0.0, bar: false });
+    let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, loudness_db: None };
+    let ending = Facts { tail_ms: Some(0.0), ending: grid(120.0), ..Facts::default() };
+    let intro = Facts { intro: grid(127.0), ..Facts::default() };
+    let mix = |seen_before: bool| {
+        let p = decks(dir.path());
+        let both = [0, 1].map(|n| p.decks.mpv(n).unwrap().clone());
+        for m in &both {
+            m.set_property("vo", "null").unwrap();
+        }
+        p.set_dj_track(&path(0), track(ending));
+        p.set_dj_track(&path(1), track(intro));
+        for n in 0..2 {
+            p.set_video_for(&path(n), "av://lavfi:testsrc2=size=320x180:rate=25:duration=30");
+        }
+        p.set_video_visible(seen_before);
+        p.load(&path(0), &Default::default(), None, Some(7.0), false).unwrap();
+        p.play().unwrap();
+        p.enqueue(&path(1)).unwrap();
+        wait_for("the mix", 9.0, || p.is_crossfading());
+        let incoming = p.mpv().clone();
+        let speed = || incoming.get_property::<f64>("speed").unwrap();
+        assert!(incoming.get_property::<String>("af").unwrap().contains("@dj"), "it is mixed");
+        if !seen_before {
+            assert_ne!(speed(), 1.0, "unseen, it goes on the beat");
+            p.set_video_visible(true);
+            wait_for("its own speed", 1.0, || speed() == 1.0);
+        }
+        let shown = || incoming.get_property::<i64>("video-out-params/w").is_ok();
+        wait_for("the new picture", 2.0, shown);
+        wait_for("the end of the mix", 6.0, || {
+            assert_eq!(speed(), 1.0);
+            !p.is_crossfading()
+        });
+        wait_for("its own sound", 5.0, || {
+            assert_eq!(speed(), 1.0);
+            !incoming.get_property::<String>("af").unwrap().contains("@dj")
+        });
+        assert!(shown());
+        p.stop().unwrap();
+    };
+    std::thread::scope(|s| {
+        s.spawn(|| mix(true));
+        s.spawn(|| mix(false));
+    });
+}
+
 /// The switch is in the player bar, so it is pressed with a song on: only the next change hears it.
 #[test]
 fn the_switch_leaves_the_song_playing_alone() {
