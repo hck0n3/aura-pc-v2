@@ -512,20 +512,39 @@ impl License {
         let device = device_name();
         // The relay counts from the hello; the slack leaves the last word to it.
         let deadline = tokio::time::Instant::now() + relay::TTL + Duration::from_secs(5);
-        let session = loop {
-            let wait = relay::wait(&http, relay::BASE, &code, &device, || emit("waiting"));
-            match tokio::time::timeout_at(deadline, wait).await {
-                Ok(End::Received(session)) => break session,
-                Ok(End::AlreadyUsed) => return emit("used"),
-                Ok(End::Invalid) => return emit("invalid"),
-                Ok(End::Expired) | Err(_) => return emit("expired"),
-                // The same code and key pair keep working until they expire, so a phone that
-                // already scanned it is not left talking to a dead code.
-                Ok(end @ (End::Disconnected | End::ServerDown)) => {
-                    emit(if end == End::ServerDown { "server_down" } else { "disconnected" });
-                    tokio::time::sleep(Duration::from_secs(3)).await;
+        let relay_failed = tokio::sync::Notify::new();
+        let by_relay = async {
+            loop {
+                let wait = relay::wait(&http, relay::BASE, &code, &device, || emit("waiting"));
+                match tokio::time::timeout_at(deadline, wait).await {
+                    Ok(End::Received(session)) => return Ok(session),
+                    Ok(End::AlreadyUsed) => return Err("used"),
+                    Ok(End::Invalid) => return Err("invalid"),
+                    Ok(End::Expired) | Err(_) => return Err("expired"),
+                    // The same code and key pair keep working until they expire, so a phone that
+                    // already scanned it is not left talking to a dead code.
+                    Ok(end @ (End::Disconnected | End::ServerDown)) => {
+                        relay_failed.notify_one();
+                        emit(if end == End::ServerDown { "server_down" } else { "disconnected" });
+                        tokio::time::sleep(Duration::from_secs(3)).await;
+                    }
                 }
             }
+        };
+        // From the start, not only once the relay fails here: it may fail for the phone alone. Except
+        // on a Mac, which asks the user for the local network the first time.
+        let by_wifi = async {
+            if cfg!(target_os = "macos") {
+                relay_failed.notified().await;
+            }
+            license::local::wait(&code, &device).await
+        };
+        let session = tokio::select! {
+            got = by_relay => match got {
+                Ok(session) => session,
+                Err(step) => return emit(step),
+            },
+            session = by_wifi => session,
         };
         // From here on the screen may close (activating the license closes it) without cutting the
         // import short.

@@ -434,7 +434,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "aura-app"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "any_ascii",
  "anyhow",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "aura-reco"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "fancy-regex",
  "indexmap 2.14.0",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "dictation"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "anyhow",
  "hound",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "discography"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "futures-util",
  "innertube",
@@ -2163,7 +2163,7 @@ dependencies = [
 
 [[package]]
 name = "export"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "anyhow",
  "mp3lame-sys",
@@ -3304,6 +3304,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.13.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b2eeee38fef3aa9b4cc5f1beea8a2444fc00e7377cafae396de3f5c2065e24"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "if_chain"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3370,7 +3380,7 @@ dependencies = [
 
 [[package]]
 name = "innertube"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3639,7 +3649,7 @@ dependencies = [
 
 [[package]]
 name = "karaoke"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "anyhow",
  "flacenc",
@@ -3832,11 +3842,12 @@ dependencies = [
 
 [[package]]
 name = "license"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
  "futures-util",
+ "if-addrs",
  "p256",
  "qrcodegen",
  "rand 0.8.6",
@@ -5155,7 +5166,7 @@ checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
 name = "player"
-version = "1.6.0-rc.26"
+version = "1.6.0-rc.27"
 dependencies = [
  "anyhow",
  "hound",

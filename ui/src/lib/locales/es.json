@@ -2066,7 +2066,7 @@
 		"link_connecting": "Conectando…",
 		"link_waiting": "Esperando a tu teléfono. El código dura 2 minutos.",
 		"link_disconnected": "Se perdió la conexión. Reintentando…",
-		"link_server_down": "El servidor de Aura está fallando en este momento; no es tu conexión. Reintentando… También puedes escribir tu clave.",
+		"link_server_down": "El servidor de Aura está fallando, pero el código sirve igual durante 2 minutos: escanéalo con el teléfono en esta misma red, o con esta PC en su zona wifi, y con Aura actualizada en los dos.",
 		"link_expired": "El código caducó.",
 		"link_used": "Este código ya se usó.",
 		"link_invalid": "El código no funcionó. Prueba con uno nuevo.",

@@ -11,7 +11,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use p256::pkcs8::{DecodePublicKey, EncodePublicKey};
 use p256::{PublicKey, SecretKey};
 use rand::rngs::OsRng;
-use rand::{Rng, RngCore};
+use rand::RngCore;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -24,6 +24,8 @@ const VERSION: i64 = 1;
 
 const HELLO: &str = "hello";
 const SESSION: &str = "session";
+const LOCAL: &str = "local";
+const ACK: &str = "ack";
 
 fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     let mut h = Sha256::new();
@@ -54,6 +56,11 @@ fn open(key: &[u8; 32], aad: &str, bytes: &[u8]) -> Option<Vec<u8>> {
         .ok()
 }
 
+fn public_der(secret: &SecretKey) -> Vec<u8> {
+    let der = secret.public_key().to_public_key_der();
+    der.expect("a P-256 public key always encodes").into_vec()
+}
+
 /// One code and the key pair made for it. Lives only in memory.
 pub struct Code {
     text: String,
@@ -62,9 +69,25 @@ pub struct Code {
 
 impl Code {
     pub fn generate() -> Self {
-        let text =
-            (0..CODE_LEN).map(|_| ALPHABET[OsRng.gen_range(0..ALPHABET.len())] as char).collect();
-        Self { text, secret: SecretKey::random(&mut OsRng) }
+        let secret = SecretKey::random(&mut OsRng);
+        Self { text: Self::of(&public_der(&secret)), secret }
+    }
+
+    /// The code is a hash of the public key made for it, so a phone that finds this computer on its
+    /// own network can tell that key from the one of somebody with a photo of the QR.
+    /// `TvLinkCode.of` on Android checks the same.
+    fn of(public: &[u8]) -> String {
+        // Past the last whole multiple of the alphabet some letters would come up more often.
+        let even = 256 - 256 % ALPHABET.len();
+        (0u32..)
+            .flat_map(|block| {
+                sha256(&[b"aura-tvlink-code:", block.to_string().as_bytes(), b":", public])
+            })
+            .map(usize::from)
+            .filter(|v| *v < even)
+            .map(|v| ALPHABET[v % ALPHABET.len()] as char)
+            .take(CODE_LEN)
+            .collect()
     }
 
     /// `ABCDE-FGHJK-…`, for typing into the phone.
@@ -90,6 +113,15 @@ impl Code {
             .collect()
     }
 
+    /// What this computer calls out on its own network: not [`Self::relay_id`], or whoever listens
+    /// there could spend the code on the relay.
+    pub fn local_id(&self) -> String {
+        sha256(&[b"aura-tvlink-lan:", self.text.as_bytes()])[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
     fn key(&self) -> [u8; 32] {
         sha256(&[b"aura-tvlink-key:", self.text.as_bytes()])
     }
@@ -100,13 +132,32 @@ impl Code {
 
     /// The sealed hello: which device is asking, shown on the phone before it agrees to send.
     pub fn hello(&self, device: &str) -> String {
-        let public = self
-            .secret
-            .public_key()
-            .to_public_key_der()
-            .expect("a P-256 public key always encodes");
+        let public = public_der(&self.secret);
         let body = json!({ "v": VERSION, "device": device, "pub": STANDARD.encode(public) });
         STANDARD.encode(seal(&self.key(), &self.aad(HELLO), body.to_string().as_bytes()))
+    }
+
+    /// Tells the phone which session arrived. Sealed, so nobody else on the Wi-Fi can say it.
+    pub fn ack(&self, session: &str) -> String {
+        let digest = sha256(&[session.as_bytes()]);
+        STANDARD.encode(seal(&self.key(), &self.aad(ACK), &digest))
+    }
+
+    /// The port a phone on this network listens at ([`crate::local`]). Only one that scanned the code
+    /// can write it.
+    pub fn open_local(&self, blob: &str) -> Option<u16> {
+        let port = open(&self.key(), &self.aad(LOCAL), &STANDARD.decode(blob).ok()?)?;
+        std::str::from_utf8(&port).ok()?.parse().ok().filter(|p| *p != 0)
+    }
+
+    #[cfg(test)]
+    pub fn seal_local(&self, port: u16) -> String {
+        STANDARD.encode(seal(&self.key(), &self.aad(LOCAL), port.to_string().as_bytes()))
+    }
+
+    #[cfg(test)]
+    pub fn sealed_by_a_phone(&self, plain: &[u8]) -> String {
+        tests::phone_seal(&self.text, &self.secret.public_key(), plain)
     }
 
     /// The session inside `blob`, or `None` unless it was sealed with this code, for this key pair.
@@ -212,7 +263,7 @@ mod tests {
     use super::*;
 
     /// The phone's half, sealed the way the Android app does it.
-    fn phone_seal(code: &str, tv_public: &PublicKey, plain: &[u8]) -> String {
+    pub fn phone_seal(code: &str, tv_public: &PublicKey, plain: &[u8]) -> String {
         let phone = Code { text: code.into(), secret: SecretKey::random(&mut OsRng) };
         let shared =
             p256::ecdh::diffie_hellman(phone.secret.to_nonzero_scalar(), tv_public.as_affine());
@@ -236,6 +287,14 @@ mod tests {
     }
 
     #[test]
+    fn the_code_comes_from_the_key_as_android_checks_it() {
+        assert_eq!(Code::of(b"aura"), "HFZ73ZBUP4VS2HCEKT5FCRG4H");
+        let c = Code::generate();
+        assert_eq!(c.text, Code::of(&public_der(&c.secret)));
+        assert_ne!(c.local_id(), c.relay_id());
+    }
+
+    #[test]
     fn a_session_sealed_for_this_code_opens() {
         let c = Code::generate();
         let body =
@@ -253,6 +312,16 @@ mod tests {
             }
         );
         assert_eq!(format!("{s:?}"), "Session(<redacted>)");
+    }
+
+    #[test]
+    fn the_acknowledgement_names_the_session_and_needs_the_code() {
+        let code = Code::generate();
+        let ack = STANDARD.decode(code.ack("blob")).unwrap();
+        let digest = open(&code.key(), &code.aad(ACK), &ack).unwrap();
+        assert_eq!(digest, sha256(&[b"blob"]));
+        let other = Code::generate();
+        assert!(open(&other.key(), &other.aad(ACK), &ack).is_none());
     }
 
     #[test]

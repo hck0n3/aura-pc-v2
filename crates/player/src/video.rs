@@ -210,6 +210,24 @@ impl Decks {
     pub(crate) fn buffered(&self) -> f64 {
         0.05 + if self.embedded() { EMBEDDED_BUFFER } else { 0.2 }
     }
+
+    /// Whether the audio file `audio` comes with a picture that someone would see. `None` while
+    /// the pictures are being changed: ask again.
+    pub(crate) fn picture_seen(&self, audio: &str) -> Option<bool> {
+        if !self.video_visible.load(Ordering::SeqCst) {
+            return Some(false);
+        }
+        let videos = self.videos.try_lock().ok()?;
+        Some(videos.by_audio.iter().any(|(a, _)| a == audio))
+    }
+
+    /// [`Decks::picture_seen`] for the file a deck has open.
+    pub(crate) fn deck_picture_seen(&self, deck: usize) -> Option<bool> {
+        if !self.video_visible.load(Ordering::SeqCst) {
+            return Some(false);
+        }
+        Some(self.videos.try_lock().ok()?.video_for(deck).is_some())
+    }
 }
 
 /// The deck the picture belongs on: the one being heard, or already the one about to be, when the

@@ -4,6 +4,7 @@
 //! - [`logic`]: the state machine (demo, active, expired, offline grace). Pure.
 //! - [`backend`]: the license server (`/verify`, `/demo`).
 //! - [`link`]: the one-use QR code the phone scans, and the sealed blobs behind it. Pure.
+//! - [`local`]: the phone over the shared Wi-Fi, when the relay fails.
 //! - [`person`]: whose device it is, for the server to count people. Pure.
 //! - [`relay`]: the socket that waits for the phone while the code is on screen.
 //!
@@ -12,6 +13,7 @@
 
 pub mod backend;
 pub mod link;
+pub mod local;
 pub mod logic;
 pub mod person;
 pub mod relay;
