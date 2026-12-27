@@ -19,9 +19,6 @@ pub use video::{GlDisplay, Thumbnail, VideoRenderer};
 mod decode;
 pub use decode::{decode_edge, decode_file, decode_to_wav, DecodeOptions, EDGE_RATE};
 
-mod loudness;
-pub use loudness::measure_loudness;
-
 mod starve;
 
 pub mod dj;
