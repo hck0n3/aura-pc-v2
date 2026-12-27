@@ -91,6 +91,14 @@ impl super::library::Taste for AppHost {
     fn dislike(&self, kind: aura_reco::dislikes::Kind, id: &str, on: bool) {
         self.0.apply_remote_dislike(kind, id, on);
     }
+
+    fn follow(&self, channel: &str, name: &str, on: bool) {
+        self.0.apply_remote_follow(channel, name, on);
+    }
+
+    fn album(&self, id: &str, title: &str, cover: &str, on: bool) {
+        self.0.apply_remote_album(id, title, cover, on);
+    }
 }
 
 impl Host for AppHost {

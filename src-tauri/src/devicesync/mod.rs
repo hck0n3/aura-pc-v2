@@ -15,7 +15,7 @@ pub mod code;
 pub mod host;
 pub mod library;
 pub mod now;
-mod registers;
+pub mod registers;
 #[cfg(test)]
 mod room_tests;
 

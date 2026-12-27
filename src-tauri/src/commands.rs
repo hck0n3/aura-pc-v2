@@ -2078,15 +2078,32 @@ pub async fn set_song_saved(state: St<'_>, token: String) -> Result<(), String> 
 }
 
 /// Save an album to the library, or remove it. `playlist_id` is the album's `OLAK5uy_…`
-/// (`AlbumPage.playlistId`).
+/// (`AlbumPage.playlistId`). `album` says which one it is to the user's other devices; a playlist
+/// goes without.
 #[tauri::command]
 pub async fn set_album_saved(
     state: St<'_>,
     playlist_id: String,
     saved: bool,
+    album: Option<SavedAlbum>,
 ) -> Result<(), String> {
     let client = require_login(&state)?;
-    state.it.like_playlist(client, &playlist_id, saved).await.map_err(|e| e.to_string())
+    state.it.like_playlist(client, &playlist_id, saved).await.map_err(|e| e.to_string())?;
+    if let Some(a) = album {
+        let cover = a.cover.unwrap_or_default();
+        let about = (a.title.as_str(), cover.as_str(), playlist_id.as_str(), a.songs);
+        crate::taste::note_album(&state.db, &a.id, saved.then_some(about));
+    }
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+pub struct SavedAlbum {
+    /// `MPRE…`.
+    id: String,
+    title: String,
+    cover: Option<String>,
+    songs: usize,
 }
 
 /// Login, plus the guard every playlist edit needs. Two ids never reach `edit_playlist`: On Repeat
@@ -2911,10 +2928,11 @@ pub async fn subscribe(
     channel_id: String,
     subscribed: bool,
     name: Option<String>,
+    cover: Option<String>,
 ) -> Result<(), String> {
     let client = require_login(&state)?;
     state.it.subscribe(client, &channel_id, subscribed).await.map_err(|e| e.to_string())?;
-    state.set_followed(&channel_id, name.as_deref(), subscribed);
+    state.set_followed(&channel_id, name.as_deref(), cover.as_deref(), subscribed);
     Ok(())
 }
 

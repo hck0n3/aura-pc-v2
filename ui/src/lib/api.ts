@@ -1586,14 +1586,41 @@ export const setPlaylistCover = (playlistId: string, path: string | null) =>
 	invoke<{ cover?: string; thumbnail?: string }>('set_playlist_cover', { playlistId, path });
 export const deletePlaylist = (playlistId: string) =>
 	invoke<void>('delete_playlist', { playlistId });
-export const subscribe = (channelId: string, subscribed: boolean, name?: string) =>
-	invoke<void>('subscribe', { channelId, subscribed, name });
+export const subscribe = (channelId: string, subscribed: boolean, name?: string, cover?: string) =>
+	invoke<void>('subscribe', { channelId, subscribed, name, cover });
+/** An artist followed, or no longer followed, on another of the user's devices. */
+export const onFollowed = (
+	cb: (artist: { channelId: string; name: string; on: boolean }) => void
+): Promise<UnlistenFn> =>
+	listen<{ channelId: string; name: string; on: boolean }>('followed', (e) => cb(e.payload));
+/** The same for an album. */
+export const onAlbumSaved = (
+	cb: (album: { id: string; title: string; cover: string; on: boolean }) => void
+): Promise<UnlistenFn> =>
+	listen<{ id: string; title: string; cover: string; on: boolean }>('album-saved', (e) =>
+		cb(e.payload)
+	);
 /** Add a song to Library ▸ Songs, or take it out. `token` is `SongItem.library.add_token` /
  *  `.remove_token`; YouTube mints them per row, so they come from the list the song was shown in. */
 export const setSongSaved = (token: string) => invoke<void>('set_song_saved', { token });
-/** Save an album to the library (or remove it). `playlistId` is `AlbumPage.playlistId`. */
-export const setAlbumSaved = (playlistId: string, saved: boolean) =>
-	invoke<void>('set_album_saved', { playlistId, saved });
+/** Save an album to the library (or remove it). `playlistId` is `AlbumPage.playlistId`. `id` and
+ *  `album` are its page, for the user's other devices; a playlist goes without them. */
+export const setAlbumSaved = (
+	playlistId: string,
+	saved: boolean,
+	id?: string,
+	album?: AlbumPage
+) =>
+	invoke<void>('set_album_saved', {
+		playlistId,
+		saved,
+		album: album && {
+			id,
+			title: album.title ?? '',
+			cover: album.thumbnail,
+			songs: album.items.length
+		}
+	});
 
 // --- cloud music (Rust cloud/) -------------------------------------------------------------------
 // A song in OneDrive or Dropbox is a local song (`LOCAL:aura-cloud://…`) and rides everything below
