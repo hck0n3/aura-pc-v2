@@ -130,7 +130,7 @@
 			finding = null;
 		}
 	}
-	const goToArtist = (song: RecognizedSong) => open(song, (s) => artistPage(s, song.artist));
+	const goToArtist = (song: RecognizedSong) => open(song, (s) => artistPage(s, song.artist || song.title));
 	const goToAlbum = (song: RecognizedSong) =>
 		open(song, (s) => albumPage(s, song.album ?? song.title, song.artist));
 
