@@ -458,7 +458,7 @@ impl Picker {
         // Never the last two of the four; a plain one alone in its pool gives way to another.
         let rest = (CHOSEN.len() / 2).clamp(1, NO_REPEAT);
         let last = |s: &Style, n: usize| self.history.iter().rev().take(n).any(|h| h == s);
-        let others = [(&pool, rest), (&pool, 1), (&candidates, rest), (&candidates, 1)]
+        let others = [(&pool, rest), (&candidates, rest), (&pool, 1), (&candidates, 1)]
             .into_iter()
             .map(|(from, n)| from.iter().copied().filter(|s| !last(s, n)).collect::<Vec<_>>())
             .find(|others| !others.is_empty());
@@ -651,8 +651,9 @@ mod tests {
             let quick = Ask { manual: true, now_ms: 1_000 * n, ..ask() };
             picks.push(p.next(quick).0);
         }
-        // The only plain one, and never twice in a row.
-        assert!(picks.windows(2).all(|w| w[0] != w[1] && w.contains(&LowPass)), "{picks:?}");
+        // The only plain one as often as it can, and still none of the last two.
+        let varied = |w: &[Style]| w[0] != w[1] && w[0] != w[2] && w[1] != w[2];
+        assert!(picks.windows(3).all(|w| varied(w) && w.contains(&LowPass)), "{picks:?}");
     }
 
     #[test]
