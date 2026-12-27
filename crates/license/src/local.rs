@@ -108,8 +108,9 @@ async fn exchange(code: &Code, device: &str, phone: SocketAddr) -> Option<Sessio
     // The person is still deciding on the phone.
     let mut reader = BufReader::new(read.take(MAX_LINE));
     timeout(TTL, reader.read_line(&mut line)).await.ok()?.ok()?;
-    let session = code.open_session(line.trim_end())?;
-    let _ = write.write_all(b"ack\n").await;
+    let sealed = line.trim_end();
+    let session = code.open_session(sealed)?;
+    let _ = write.write_all(format!("{}\n", code.ack(sealed)).as_bytes()).await;
     let _ = write.shutdown().await;
     Some(session)
 }
@@ -185,7 +186,7 @@ mod tests {
         let (session, ack) =
             tokio::join!(wait_at(&code, "Aura PC", port, here), phone(udp, &code, sealed));
         assert_eq!(session.license_key, "KEY");
-        assert_eq!(ack, "ack\n");
+        assert!(ack.len() > 40 && ack.ends_with('\n'));
     }
 
     #[tokio::test]
@@ -219,7 +220,7 @@ mod tests {
         let here = Some(Ipv4Addr::LOCALHOST);
         let (session, ack) = tokio::join!(wait_at(&code, "Aura PC", port, here), answers);
         assert_eq!(session.license_key, "KEY");
-        assert_eq!(ack, "ack\n");
+        assert!(ack.len() > 40 && ack.ends_with('\n'));
     }
 
     #[tokio::test]

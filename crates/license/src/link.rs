@@ -25,6 +25,7 @@ const VERSION: i64 = 1;
 const HELLO: &str = "hello";
 const SESSION: &str = "session";
 const LOCAL: &str = "local";
+const ACK: &str = "ack";
 
 fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     let mut h = Sha256::new();
@@ -134,6 +135,12 @@ impl Code {
         let public = public_der(&self.secret);
         let body = json!({ "v": VERSION, "device": device, "pub": STANDARD.encode(public) });
         STANDARD.encode(seal(&self.key(), &self.aad(HELLO), body.to_string().as_bytes()))
+    }
+
+    /// Tells the phone which session arrived. Sealed, so nobody else on the Wi-Fi can say it.
+    pub fn ack(&self, session: &str) -> String {
+        let digest = sha256(&[session.as_bytes()]);
+        STANDARD.encode(seal(&self.key(), &self.aad(ACK), &digest))
     }
 
     /// The port a phone on this network listens at ([`crate::local`]). Only one that scanned the code
@@ -305,6 +312,16 @@ mod tests {
             }
         );
         assert_eq!(format!("{s:?}"), "Session(<redacted>)");
+    }
+
+    #[test]
+    fn the_acknowledgement_names_the_session_and_needs_the_code() {
+        let code = Code::generate();
+        let ack = STANDARD.decode(code.ack("blob")).unwrap();
+        let digest = open(&code.key(), &code.aad(ACK), &ack).unwrap();
+        assert_eq!(digest, sha256(&[b"blob"]));
+        let other = Code::generate();
+        assert!(open(&other.key(), &other.aad(ACK), &ack).is_none());
     }
 
     #[test]
