@@ -17,12 +17,16 @@ use crate::state::AppState;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "lowercase")]
 pub enum Rule {
-    /// By the id of its card.
+    /// By the id of its card. The name is for the sentence: the card may be gone.
     Genre {
         id: String,
+        #[serde(default)]
+        name: String,
     },
     Artist {
         id: String,
+        #[serde(default)]
+        name: String,
     },
     /// "hires", "lossless", or a format as the songs say it: "FLAC".
     Sound {
