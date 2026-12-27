@@ -42,8 +42,22 @@ struct Record {
     blocked: Option<Status>,
     /// A master key activated since those have a limit per person, so the server may refuse it.
     counted: bool,
-    /// Whose license it is, when a phone sent it by QR. Empty when it was typed here.
-    owner: Vec<String>,
+    /// Whose license it is, when a phone sent it by QR: empty until known. `None` when it was typed.
+    owner: Option<Vec<String>>,
+}
+
+/// A master key typed by hand follows whoever signs in; read from a QR it stays with the account it
+/// came with, or with the first one that signs in here when the phone could not say whose it was.
+/// Google does not always give the same names: the ones seen together with a known one are the
+/// owner's too. `LicenseManager.heldByAnother` on Android.
+fn held_by_another(owner: &mut Option<Vec<String>>, person: Option<&[String]>) -> bool {
+    let (Some(owner), Some(person)) = (owner, person) else { return false };
+    if license::person::another(owner, Some(person)) {
+        return true;
+    }
+    let new: Vec<String> = person.iter().filter(|t| !owner.contains(t)).cloned().collect();
+    owner.extend(new);
+    false
 }
 
 /// The reasons for a block that the purchase email does not solve.
@@ -106,7 +120,7 @@ impl<'a> LinkEvent<'a> {
 struct Offered {
     key: String,
     email: String,
-    owner: Vec<String>,
+    owner: Option<Vec<String>>,
 }
 
 pub struct License {
@@ -301,7 +315,7 @@ impl License {
         let http = crate::http::client();
         let mut s = stored(&self.db);
         s.touch(now_ms());
-        let Record { mut master, mut blocked, counted, owner, .. } = record(&self.db);
+        let Record { mut master, mut blocked, counted, mut owner, .. } = record(&self.db);
 
         let state = if let Some(key) = secret(&self.db, KEY) {
             let email = secret(&self.db, EMAIL);
@@ -309,15 +323,22 @@ impl License {
             let who = person.as_deref();
             let id = &self.device_id;
             let ask = |email| backend::verify(http, backend::BASE, &key, id, email, who, counted);
-            let mut v = ask(email.as_deref()).await;
-            // The buyer changed the email on Gumroad: carry on with the key alone rather than lock
-            // this computer out over something the user can't see.
-            if v.status == Status::EmailMismatch {
-                v = ask(None).await;
-            }
-            // Typed here it follows whoever signs in; read from a QR it stays with its account.
-            if v.master && license::person::another(&owner, who) {
-                v.status = Status::OtherAccount;
+            let known = owner.clone();
+            // Before asking: the server would give one of that other person's places to this PC.
+            let v = if master && held_by_another(&mut owner, who) {
+                backend::Verified::refused(Status::OtherAccount)
+            } else {
+                let v = ask(email.as_deref()).await;
+                // The buyer changed the email on Gumroad: carry on with the key alone rather than
+                // lock this computer out over something the user can't see.
+                if v.status == Status::EmailMismatch {
+                    ask(None).await
+                } else {
+                    v
+                }
+            };
+            if owner != known {
+                store(&self.db, &Record { owner, ..record(&self.db) });
             }
             let now = now_ms();
             match v.status {
@@ -367,13 +388,19 @@ impl License {
     /// Activate `key`, and keep it only if the server says it is active. An empty key means the one
     /// a phone sent, or else the stored one: that is how a blocked computer adds the email.
     pub async fn activate(&self, key: &str, email: &str) -> Status {
-        self.activate_from(key, email, Vec::new()).await
+        self.activate_from(key, email, None).await
     }
 
     /// `owner` is whose license it is, when a phone sent the key.
-    async fn activate_from(&self, key: &str, email: &str, mut owner: Vec<String>) -> Status {
+    async fn activate_from(
+        &self,
+        key: &str,
+        email: &str,
+        mut owner: Option<Vec<String>>,
+    ) -> Status {
         let _turn = self.turn.lock().await;
         let (mut key, mut email) = (key.trim().to_owned(), email.trim().to_owned());
+        let again = key.is_empty();
         if key.is_empty() {
             let offered = self.offered.lock().unwrap().clone();
             if let Some(o) = offered {
@@ -401,7 +428,11 @@ impl License {
         }
         // The same key stays a master key even if an older server forgets to say so.
         let master = v.master || (same_key && r.master);
-        store(&self.db, &Record { counted: v.master && counted, owner, ..r });
+        // Not a key typed now, nor a QR whose account is still about to sign in.
+        if again && master && held_by_another(&mut owner, who) {
+            return Status::OtherAccount;
+        }
+        store(&self.db, &Record { counted: v.counted, owner, ..r });
         self.db.set_setting(KEY, &vault::seal(&key));
         // Only an email the server matched with the purchase is worth sending again.
         if v.email_ok {
@@ -494,14 +525,14 @@ impl License {
         let mut license = None;
         if !session.license_key.is_empty() {
             let status = {
-                let owner = session.license_owner.clone();
+                let owner = Some(session.license_owner.clone());
                 self.activate_from(&session.license_key, &session.license_email, owner).await
             };
             if status != Status::Active {
                 *self.offered.lock().unwrap() = Some(Offered {
                     key: session.license_key.clone(),
                     email: session.license_email.clone(),
-                    owner: session.license_owner.clone(),
+                    owner: Some(session.license_owner.clone()),
                 });
                 let _ = self.app.emit("license-changed", self.snapshot());
             }
@@ -727,15 +758,31 @@ mod tests {
     #[test]
     fn a_check_keeps_whose_license_it_is() {
         let db = db();
-        store(&db, &Record { counted: true, owner: vec!["aa".into()], ..Default::default() });
+        store(&db, &Record { counted: true, owner: Some(vec!["aa".into()]), ..Default::default() });
         save(&db, &stored(&db), Entitlement::DeviceBlocked, true, why(Status::OtherAccount));
         let r = record(&db);
         assert!(r.counted && r.master);
-        assert_eq!((r.owner, r.blocked), (vec!["aa".to_owned()], Some(Status::OtherAccount)));
+        assert_eq!((r.owner, r.blocked), (Some(vec!["aa".to_owned()]), Some(Status::OtherAccount)));
         assert_eq!(why(Status::DeviceMismatch), None, "the purchase email solves that one");
         // What an older version wrote.
         db.set_setting(RECORD, r#"{"master":true,"shared":true}"#);
-        assert!(record(&db).master && !record(&db).counted);
+        assert!(record(&db).master && !record(&db).counted && record(&db).owner.is_none());
+    }
+
+    #[test]
+    fn a_license_from_a_qr_stays_with_its_account() {
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (a, b) = (names(&["a", "a2"]), names(&["b"]));
+        let mut typed = None;
+        assert!(!held_by_another(&mut typed, Some(&a)) && !held_by_another(&mut typed, Some(&b)));
+        // An older phone, or one signed out, does not say whose it is: the first account here.
+        let mut owner = Some(Vec::new());
+        assert!(!held_by_another(&mut owner, None) && !held_by_another(&mut owner, Some(&[])));
+        assert!(!held_by_another(&mut owner, Some(&a)));
+        assert!(held_by_another(&mut owner, Some(&b)));
+        // One name in common brings the others.
+        assert!(!held_by_another(&mut owner, Some(&names(&["a2", "a3"]))));
+        assert!(!held_by_another(&mut owner, Some(&names(&["a3"]))));
     }
 
     #[test]

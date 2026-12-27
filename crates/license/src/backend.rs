@@ -53,6 +53,15 @@ pub struct Verified {
     pub email_ok: bool,
     /// A master key: three devices per person, and it never pairs devices by email.
     pub master: bool,
+    /// The server knows the limit per person and has this device under it. An older one never says so.
+    pub counted: bool,
+}
+
+impl Verified {
+    /// Turned away without asking the server.
+    pub fn refused(status: Status) -> Self {
+        Self { status, email_ok: false, master: false, counted: false }
+    }
 }
 
 /// A demo the server has on record for a device, in the server's own clock.
@@ -79,7 +88,12 @@ fn parse_verify(body: &str) -> Verified {
         _ => Status::NetworkError,
     };
     let flag = |k: &str| status == Status::Active && v[k] == json!(true);
-    Verified { status, email_ok: flag("email_ok"), master: flag("master") }
+    Verified {
+        status,
+        email_ok: flag("email_ok"),
+        master: flag("master"),
+        counted: flag("counted"),
+    }
 }
 
 /// `None` is "the server gave no usable answer"; `Some(None)` is "no demo on record".
@@ -176,7 +190,8 @@ mod tests {
     fn the_email_only_counts_when_the_server_confirmed_it() {
         assert!(parse_verify(r#"{"status":"active","email_ok":true}"#).email_ok);
         let master = parse_verify(r#"{"status":"active","master":true}"#);
-        assert!(master.master && !master.email_ok);
+        assert!(master.master && !master.email_ok && !master.counted);
+        assert!(parse_verify(r#"{"status":"active","master":true,"counted":true}"#).counted);
         assert!(!parse_verify(r#"{"status":"ended","email_ok":true}"#).email_ok);
     }
 
