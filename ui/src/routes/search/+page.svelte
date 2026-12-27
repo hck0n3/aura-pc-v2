@@ -55,8 +55,9 @@
 		playSong,
 		playback
 	} from '$lib/player.svelte';
-	import { asSong, learnFromSearch, songCard } from '$lib/browse';
+	import { artistPage, asSong, learnFromSearch, songCard } from '$lib/browse';
 	import { appIcon } from '$lib/appicon.svelte';
+	import { resultsOf, stageArtist } from '$lib/searchstage';
 	import { thumb } from '$lib/thumb';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
@@ -92,6 +93,15 @@
 	// The query of the most recent runSearch call, so an older in-flight one can't clobber it.
 	let latest = '';
 
+	/** YouTube refuses searches for a while and still answers the suggestions. */
+	async function suggested(q: string, refused: unknown): Promise<SearchResults> {
+		const items = await api.searchSuggestions(q).then((s) => s.items, () => []);
+		const artist = stageArtist(items);
+		const found = resultsOf(items, artist ? await artistPage(artist) : null);
+		if (!found) throw refused;
+		return found;
+	}
+
 	async function runSearch() {
 		if (!query.trim()) return;
 		const q = query;
@@ -117,7 +127,10 @@
 			const [fresh, freshSongs, freshVideos, freshShows] = await Promise.all([
 				// The one search the user actually asked for, so this is the one that goes to
 				// YouTube signed in and lands in their search history (#203).
-				api.searchAll(q, true),
+				api.searchAll(q, true).catch((e) => {
+					if (hit) throw e; // what is on screen is the whole answer
+					return suggested(q, e);
+				}),
 				// Not recorded: the unfiltered search above already wrote this query to the
 				// account's history, and recording it twice is two entries for one search.
 				api.search(q, false).catch(() => [] as SongItem[]),
