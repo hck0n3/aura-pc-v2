@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::logic::Outcome;
@@ -12,7 +12,7 @@ use crate::logic::Outcome;
 pub const BASE: &str = "https://round-math-d64e.toberto4000.workers.dev";
 const TIMEOUT: Duration = Duration::from_secs(15);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Active,
@@ -21,6 +21,11 @@ pub enum Status {
     DeviceMismatch,
     /// Two people share the license and this device is one too many: each has one.
     DeviceShared,
+    /// This person already uses the license on every device it allows; no email changes that.
+    DeviceFull,
+    /// The license came by QR for one Google account and another one is open here now
+    /// ([`crate::person::another`]).
+    OtherAccount,
     /// The email sent is not the one that bought the license. Only answers a request that had one.
     EmailMismatch,
     NetworkError,
@@ -31,9 +36,11 @@ impl Status {
         match self {
             Status::Active => Outcome::Active,
             Status::Ended | Status::InvalidKey => Outcome::Ended,
-            Status::DeviceMismatch | Status::DeviceShared | Status::EmailMismatch => {
-                Outcome::DeviceMismatch
-            }
+            Status::DeviceMismatch
+            | Status::DeviceShared
+            | Status::DeviceFull
+            | Status::OtherAccount
+            | Status::EmailMismatch => Outcome::DeviceMismatch,
             Status::NetworkError => Outcome::Unverified,
         }
     }
@@ -44,8 +51,17 @@ pub struct Verified {
     pub status: Status,
     /// The server confirmed the email against the purchase.
     pub email_ok: bool,
-    /// A master key: no device limit, and it never pairs devices by email.
+    /// A master key: three devices per person, and it never pairs devices by email.
     pub master: bool,
+    /// The server knows the limit per person and has this device under it. An older one never says so.
+    pub counted: bool,
+}
+
+impl Verified {
+    /// Turned away without asking the server.
+    pub fn refused(status: Status) -> Self {
+        Self { status, email_ok: false, master: false, counted: false }
+    }
 }
 
 /// A demo the server has on record for a device, in the server's own clock.
@@ -66,12 +82,18 @@ fn parse_verify(body: &str) -> Verified {
         {
             Status::DeviceShared
         }
+        Some("device_mismatch") if v["reason"] == "full" => Status::DeviceFull,
         Some("device_mismatch") => Status::DeviceMismatch,
         Some("email_mismatch") => Status::EmailMismatch,
         _ => Status::NetworkError,
     };
     let flag = |k: &str| status == Status::Active && v[k] == json!(true);
-    Verified { status, email_ok: flag("email_ok"), master: flag("master") }
+    Verified {
+        status,
+        email_ok: flag("email_ok"),
+        master: flag("master"),
+        counted: flag("counted"),
+    }
 }
 
 /// `None` is "the server gave no usable answer"; `Some(None)` is "no demo on record".
@@ -101,6 +123,7 @@ async fn post(http: &reqwest::Client, url: String, body: Value) -> Option<String
 }
 
 /// `person` is [`crate::person::tags`], empty with nobody signed in; `None` when that is not known.
+/// `counted`: activated since a master key has a limit per person, so it may be refused.
 /// Any network or parse failure is [`Status::NetworkError`], which the caller answers with the
 /// offline grace.
 pub async fn verify(
@@ -110,6 +133,7 @@ pub async fn verify(
     device_id: &str,
     email: Option<&str>,
     person: Option<&[String]>,
+    counted: bool,
 ) -> Verified {
     let mut body = json!({ "license_key": key, "device_id": device_id });
     if let Some(email) = email.map(str::trim).filter(|e| !e.is_empty()) {
@@ -117,6 +141,9 @@ pub async fn verify(
     }
     if let Some(person) = person {
         body["person"] = json!(person);
+    }
+    if counted {
+        body["counted"] = true.into();
     }
     parse_verify(&post(http, format!("{base}/verify"), body).await.unwrap_or_default())
 }
@@ -150,6 +177,8 @@ mod tests {
             let body = format!(r#"{{"status":"device_mismatch","reason":"{reason}"}}"#);
             assert_eq!(status(&body), Status::DeviceShared);
         }
+        let full = r#"{"status":"device_mismatch","reason":"full"}"#;
+        assert_eq!(status(full), Status::DeviceFull);
         assert_eq!(status(r#"{"status":"email_mismatch"}"#), Status::EmailMismatch);
         // A server that could not reach Gumroad, and a captive portal's page, are not a verdict.
         assert_eq!(status(r#"{"status":"error"}"#), Status::NetworkError);
@@ -161,7 +190,8 @@ mod tests {
     fn the_email_only_counts_when_the_server_confirmed_it() {
         assert!(parse_verify(r#"{"status":"active","email_ok":true}"#).email_ok);
         let master = parse_verify(r#"{"status":"active","master":true}"#);
-        assert!(master.master && !master.email_ok);
+        assert!(master.master && !master.email_ok && !master.counted);
+        assert!(parse_verify(r#"{"status":"active","master":true,"counted":true}"#).counted);
         assert!(!parse_verify(r#"{"status":"ended","email_ok":true}"#).email_ok);
     }
 

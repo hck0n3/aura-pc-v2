@@ -2210,10 +2210,10 @@ export interface LicenseSnapshot {
 	demoDaysLeft: number;
 	/** Last four characters of the key this computer holds. The key itself never leaves Rust. */
 	keyHint: string | null;
-	/** A master key: works on any number of devices, and pairs them only by a typed code. */
+	/** A master key: pairs devices only by a typed code. */
 	master: boolean;
-	/** Blocked because two people share the license, each on one device. */
-	shared: boolean;
+	/** Why it is blocked, when no purchase email would solve it. */
+	blocked: 'device_shared' | 'device_full' | 'other_account' | null;
 }
 /** What the server said about an activation. */
 export type LicenseStatus =
@@ -2222,6 +2222,8 @@ export type LicenseStatus =
 	| 'invalid_key'
 	| 'device_mismatch'
 	| 'device_shared'
+	| 'device_full'
+	| 'other_account'
 	| 'email_mismatch'
 	| 'network_error';
 export interface LicenseLinkCode {
@@ -2233,7 +2235,7 @@ export interface LicenseLinkCode {
 }
 export interface LicenseLinkEvent {
 	code: string;
-	step: 'waiting' | 'disconnected' | 'expired' | 'used' | 'invalid' | 'received' | 'done';
+	step: 'waiting' | 'disconnected' | 'server_down' | 'expired' | 'used' | 'invalid' | 'received' | 'done';
 	/** The phone's model. */
 	from?: string;
 	/** Absent when the phone had no license to send. */

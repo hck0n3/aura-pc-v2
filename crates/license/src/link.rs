@@ -151,6 +151,8 @@ pub struct Session {
     pub cookie: String,
     pub license_key: String,
     pub license_email: String,
+    /// Whose license it is, as [`crate::person::tags`]. Empty from an older phone.
+    pub license_owner: Vec<String>,
     pub pairing: Pairing,
     /// The phone's model, for "received from …".
     pub from: String,
@@ -181,6 +183,10 @@ impl Session {
             cookie: text("cookie"),
             license_key: text("lk"),
             license_email: text("le"),
+            license_owner: v["lo"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default(),
             pairing,
             from,
         })
@@ -233,7 +239,7 @@ mod tests {
     fn a_session_sealed_for_this_code_opens() {
         let c = Code::generate();
         let body =
-            br#"{"v":1,"cookie":"SAPISID=a","from":"samsung S25","lk":" KEY ","le":"a@b.c"}"#;
+            br#"{"v":1,"cookie":"SAPISID=a","from":"samsung S25","lk":" KEY ","le":"a@b.c","lo":["aa","bb"]}"#;
         let s = c.open_session(&phone_seal(&c.text, &c.secret.public_key(), body)).unwrap();
         assert_eq!(
             s,
@@ -241,6 +247,7 @@ mod tests {
                 cookie: "SAPISID=a".into(),
                 license_key: "KEY".into(),
                 license_email: "a@b.c".into(),
+                license_owner: vec!["aa".into(), "bb".into()],
                 pairing: Pairing::None,
                 from: "samsung S25".into(),
             }

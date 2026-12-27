@@ -1,6 +1,7 @@
 //! Waiting for the phone: one socket to the relay (`docs/worker/rooms` in the Android repo) for as
 //! long as the code is on screen. No polling: the relay pushes the session, or says the code ended.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -27,6 +28,8 @@ pub enum End {
     Invalid,
     /// The network dropped. The same code can wait again until it expires.
     Disconnected,
+    /// The relay itself is failing: it answered with an error, or cut the socket before taking the code.
+    ServerDown,
 }
 
 /// Open the socket, announce this device and wait. `on_waiting` runs once the relay has the code,
@@ -38,7 +41,18 @@ pub async fn wait(
     device: &str,
     on_waiting: impl Fn(),
 ) -> End {
-    run(http, base, code, device, on_waiting).await.unwrap_or(End::Disconnected)
+    // Connected, but the code not confirmed yet: a cut then is the relay's doing.
+    let unanswered = AtomicBool::new(false);
+    let confirmed = || {
+        unanswered.store(false, Ordering::Relaxed);
+        on_waiting();
+    };
+    let end = run(http, base, code, device, &unanswered, confirmed).await;
+    end.unwrap_or(if unanswered.load(Ordering::Relaxed) {
+        End::ServerDown
+    } else {
+        End::Disconnected
+    })
 }
 
 async fn run(
@@ -46,6 +60,7 @@ async fn run(
     base: &str,
     code: &Code,
     device: &str,
+    unanswered: &AtomicBool,
     on_waiting: impl Fn(),
 ) -> Option<End> {
     let request = http
@@ -56,10 +71,15 @@ async fn run(
         .header(header::SEC_WEBSOCKET_KEY, STANDARD.encode(rand::random::<[u8; 16]>()))
         .send();
     let response = tokio::time::timeout(CONNECT_TIMEOUT, request).await.ok()?.ok()?;
-    if response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
+    let status = response.status();
+    if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Some(End::ServerDown);
+    }
+    if status != reqwest::StatusCode::SWITCHING_PROTOCOLS {
         return None;
     }
     let io = response.upgrade().await.ok()?;
+    unanswered.store(true, Ordering::Relaxed);
     let mut ws = WebSocketStream::from_raw_socket(io, Role::Client, None).await;
 
     let hello = json!({ "type": "hello", "payload": { "hello": code.hello(device) } });
@@ -96,5 +116,35 @@ async fn run(
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    /// A relay that answers `reply` to the upgrade and hangs up.
+    async fn relay_that(reply: &'static str) -> End {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 2048]).await;
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let http = reqwest::Client::builder().no_proxy().http1_only().build().unwrap();
+        wait(&http, &base, &Code::generate(), "PC", || {}).await
+    }
+
+    #[tokio::test]
+    async fn a_failing_relay_is_not_a_lost_connection() {
+        let error = "HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n";
+        assert_eq!(relay_that(error).await, End::ServerDown);
+        let cut =
+            "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: websocket\r\n\r\n";
+        assert_eq!(relay_that(cut).await, End::ServerDown);
+        assert_eq!(relay_that("").await, End::Disconnected);
     }
 }
