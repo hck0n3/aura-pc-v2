@@ -1912,6 +1912,12 @@ fn overview(db: &Db, ix: Arc<Index>, source: Source) -> Overview {
     }
 }
 
+/// The names of the artists the user is subscribed to: their own files know an artist by name only.
+#[tauri::command]
+pub async fn followed_names(state: St<'_>) -> Result<Vec<String>, String> {
+    Ok(crate::taste::followed(&state.db).into_iter().map(|f| f.artist.name).collect())
+}
+
 /// Of these song, album and artist ids, the ones with nothing behind them any more.
 #[tauri::command]
 pub async fn own_missing(state: St<'_>, ids: Vec<String>) -> Result<Vec<String>, String> {

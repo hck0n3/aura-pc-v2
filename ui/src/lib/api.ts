@@ -1656,6 +1656,11 @@ export const deletePlaylist = (playlistId: string) =>
 	invoke<void>('delete_playlist', { playlistId });
 export const subscribe = (channelId: string, subscribed: boolean, name?: string, cover?: string) =>
 	invoke<void>('subscribe', { channelId, subscribed, name, cover });
+/** The names of the artists the user is subscribed to, as this computer last knew them. */
+export const followedNames = () => invoke<string[]>('followed_names');
+/** The account's subscriptions were just read. */
+export const onFollowsRead = (cb: () => void): Promise<UnlistenFn> =>
+	listen('follows-read', () => cb());
 /** An artist followed, or no longer followed, on another of the user's devices. */
 export const onFollowed = (
 	cb: (artist: { channelId: string; name: string; on: boolean }) => void

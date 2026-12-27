@@ -342,6 +342,7 @@
 	"artist": {
 		"subscribe": "Suscribirse",
 		"subscribed": "Suscrito",
+		"not_subscribed": "No suscrito",
 		"top_songs": "Canciones populares",
 		"subscribe_to": "Suscribirse a {name}",
 		"unsubscribe_from": "Desuscribirse de {name}",
