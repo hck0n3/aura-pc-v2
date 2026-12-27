@@ -24,6 +24,7 @@ const VERSION: i64 = 1;
 
 const HELLO: &str = "hello";
 const SESSION: &str = "session";
+const LOCAL: &str = "local";
 
 fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     let mut h = Sha256::new();
@@ -107,6 +108,23 @@ impl Code {
             .expect("a P-256 public key always encodes");
         let body = json!({ "v": VERSION, "device": device, "pub": STANDARD.encode(public) });
         STANDARD.encode(seal(&self.key(), &self.aad(HELLO), body.to_string().as_bytes()))
+    }
+
+    /// The port a phone on this network listens at ([`crate::local`]). Only one that scanned the code
+    /// can write it.
+    pub fn open_local(&self, blob: &str) -> Option<u16> {
+        let port = open(&self.key(), &self.aad(LOCAL), &STANDARD.decode(blob).ok()?)?;
+        std::str::from_utf8(&port).ok()?.parse().ok().filter(|p| *p != 0)
+    }
+
+    #[cfg(test)]
+    pub fn seal_local(&self, port: u16) -> String {
+        STANDARD.encode(seal(&self.key(), &self.aad(LOCAL), port.to_string().as_bytes()))
+    }
+
+    #[cfg(test)]
+    pub fn sealed_by_a_phone(&self, plain: &[u8]) -> String {
+        tests::phone_seal(&self.text, &self.secret.public_key(), plain)
     }
 
     /// The session inside `blob`, or `None` unless it was sealed with this code, for this key pair.
@@ -212,7 +230,7 @@ mod tests {
     use super::*;
 
     /// The phone's half, sealed the way the Android app does it.
-    fn phone_seal(code: &str, tv_public: &PublicKey, plain: &[u8]) -> String {
+    pub fn phone_seal(code: &str, tv_public: &PublicKey, plain: &[u8]) -> String {
         let phone = Code { text: code.into(), secret: SecretKey::random(&mut OsRng) };
         let shared =
             p256::ecdh::diffie_hellman(phone.secret.to_nonzero_scalar(), tv_public.as_affine());
