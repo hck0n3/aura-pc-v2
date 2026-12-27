@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { openFloat } from '$lib/float.svelte';
 	import { fade, fly, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -7,6 +8,7 @@
 		Maximize01Icon,
 		Minimize01Icon,
 		FullScreenIcon,
+		PictureInPictureOnIcon,
 		Mic01Icon,
 		PlayIcon,
 		PauseIcon,
@@ -131,7 +133,7 @@
 	// over this one already took the key (bits-ui preventDefaults it), and theater mode, which
 	// covers this view, has its own Esc.
 	function onKey(e: KeyboardEvent) {
-		if (e.key !== 'Escape' || e.defaultPrevented || ui.theaterOpen || typing(e.target)) return;
+		if (e.key !== 'Escape' || e.defaultPrevented || ui.theaterOpen || ui.float || typing(e.target)) return;
 		e.preventDefault();
 		if (big) big = false;
 		else np.open = false;
@@ -229,7 +231,7 @@
 	 *  mini player): mpv then stops decoding the picture, and picks it up in step on the way back. */
 	function holeFor(el: HTMLElement) {
 		// Theater mode paints over the whole window, so nobody would see the picture.
-		if (!settled || ui.theaterOpen || !windowView.visible) return;
+		if (!settled || ui.theaterOpen || ui.float || !windowView.visible) return;
 		const measure = () => {
 			if (document.hidden) return setHole(null);
 			const r = el.getBoundingClientRect();
@@ -340,7 +342,7 @@
 			<div
 				class="contents"
 				{@attach (box: HTMLElement) => {
-					if (ui.theaterOpen) return;
+					if (ui.theaterOpen || ui.float) return;
 					claimVideo(box);
 					return () => parkVideo(box);
 				}}
@@ -542,7 +544,7 @@
 >
 	<!-- The ambient light (Settings > Video): the video's colours spilling into the view around it. Not
 	     under theater mode, which covers this view. -->
-	{#if prefs.ambient && showVideo() && picBox && !ui.theaterOpen}
+	{#if prefs.ambient && !appearance.lite && showVideo() && picBox && !ui.theaterOpen && !ui.float}
 		<Ambient box={picBox} />
 	{/if}
 
@@ -668,6 +670,16 @@
 								     hole teardown blanks the picture under theater. -->
 								<button
 									type="button"
+									onclick={openFloat}
+									class="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+									aria-label={t('player.float')}
+									title={t('player.float')}
+									data-np-keep
+								>
+									<HugeiconsIcon icon={PictureInPictureOnIcon} class="h-5 w-5" />
+								</button>
+								<button
+									type="button"
 									onclick={() => {
 										video.cinema = true;
 										ui.theaterOpen = true;
@@ -780,6 +792,15 @@
 								<VideoQuality
 									class="rounded-md bg-black/40 px-2 py-1 text-white/70 hover:text-white"
 								/>
+								<button
+									type="button"
+									onclick={openFloat}
+									aria-label={t('player.float')}
+									title={t('player.float')}
+									class="cursor-pointer rounded-md bg-black/40 p-1.5 text-white/70 transition-colors hover:text-white"
+								>
+									<HugeiconsIcon icon={PictureInPictureOnIcon} class="h-4 w-4" />
+								</button>
 								<!-- Opens theater straight into cinema, like the new layout's button. -->
 								<button
 									type="button"

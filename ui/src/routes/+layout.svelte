@@ -38,11 +38,13 @@
 	import QueuePanel from '$lib/components/QueuePanel.svelte';
 	import LyricsPanel from '$lib/components/LyricsPanel.svelte';
 	import AddToPlaylist from '$lib/components/AddToPlaylist.svelte';
+	import FloatVideo from '$lib/components/FloatVideo.svelte';
 	import NewPlaylistDialog from '$lib/components/NewPlaylistDialog.svelte';
 	import SettingsDialog from '$lib/components/SettingsDialog.svelte';
 	import TempoPitchDialog from '$lib/components/TempoPitchDialog.svelte';
 	import DislikeDialog from '$lib/components/DislikeDialog.svelte';
 	import ShareDialog from '$lib/components/ShareDialog.svelte';
+	import OwnDetailsDialog from '$lib/components/OwnDetailsDialog.svelte';
 	import ShareAura from '$lib/components/ShareAura.svelte';
 	import DownloadDialog from '$lib/components/DownloadDialog.svelte';
 	import ChannelPicker from '$lib/components/ChannelPicker.svelte';
@@ -345,9 +347,12 @@
 			? ''
 			: 'lg:[--rail:15rem]'} {video.hole
 			? ''
-			: 'bg-background'} {windowCorners()} {ui.theaterOpen && video.hole ? 'invisible' : ''}"
+			: 'bg-background'} {windowCorners()} {(ui.theaterOpen && video.hole) || ui.float
+			? 'invisible'
+			: ''}"
+		style={ui.float ? `position:fixed;top:0;left:0;width:${ui.float.w}px;height:${ui.float.h}px` : undefined}
 	>
-		{#if video.hole}
+		{#if video.hole && !ui.float}
 			<!-- Linux: mpv draws the music video underneath the page (nativevideo.rs), so the page
 			     paints its background everywhere except the picture's box: a spread shadow, not a
 			     blur, so it costs one static paint. At -z-10 it sits under everything else, and the
@@ -433,7 +438,7 @@
 	<!-- Choosing the channel is part of signing in, so it opens over that screen too. -->
 	{#if !unlicensed}<ChannelPicker />{/if}
 	{#if !locked}
-	{#if ui.theaterOpen && playback.now}<TheaterMode />{/if}
+	{#if ui.float}<FloatVideo />{:else if ui.theaterOpen && playback.now}<TheaterMode />{/if}
 	{#if ui.wrappedStory}<WrappedStory story={ui.wrappedStory} />{/if}
 
 	<CommandPalette />
@@ -441,6 +446,7 @@
 	<AddToPlaylist />
 	<NewPlaylistDialog />
 	<ShareDialog />
+	<OwnDetailsDialog />
 	{#if ui.shareAura}<ShareAura />{/if}
 	<DownloadDialog />
 	<DislikeDialog />

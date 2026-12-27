@@ -4,7 +4,7 @@
 	// scroller in the DOM, inside a positioned box: a transition painted before a scroller can
 	// blank its scrollbar on WebKitGTK (docs/UI-PERFORMANCE.md). Opacity only.
 	import { fade } from 'svelte/transition';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { ArrowDown01Icon, ArrowUp01Icon } from '@hugeicons/core-free-icons';
 	import { t } from '$lib/i18n.svelte';
@@ -12,13 +12,12 @@
 
 	let { above, onclick }: { above: boolean; onclick: () => void } = $props();
 
-	const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
 </script>
 
 <!-- Centred by a flex row, not -translate-x-1/2: a half-pixel offset blurs the text on WebKitGTK (#75). -->
 <div
 	class="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
-	transition:fade={{ duration: reducedMotion.current ? 0 : 150 }}
+	transition:fade={{ duration: calm.current ? 0 : 150 }}
 >
 	<button
 		data-glass

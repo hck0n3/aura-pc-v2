@@ -476,6 +476,7 @@ impl Db {
         conn.execute_batch(crate::local_web::SCHEMA)?;
         conn.execute_batch(crate::download_shelves::SCHEMA)?;
         conn.execute_batch(crate::own_moved::SCHEMA)?;
+        conn.execute_batch(crate::own_level::SCHEMA)?;
         conn.execute_batch(crate::cloud::offline::SCHEMA)?;
         let _ = conn
             .execute("ALTER TABLE downloads ADD COLUMN borrowed INTEGER NOT NULL DEFAULT 0", []);
@@ -2356,6 +2357,16 @@ impl Db {
         let Ok(tx) = conn.transaction() else { return };
         for p in paths {
             let _ = tx.execute("DELETE FROM local_twins WHERE path = ?1", [p]);
+        }
+        let _ = tx.commit();
+    }
+
+    /// These songs of the disk have this cover now.
+    pub fn set_covers(&self, paths: &[String], cover: &str) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for p in paths {
+            let _ = tx.execute("UPDATE local_tracks SET cover = ?2 WHERE path = ?1", [p, cover]);
         }
         let _ = tx.commit();
     }

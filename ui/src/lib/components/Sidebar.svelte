@@ -5,7 +5,7 @@
 	import { scale } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		Home01Icon,
@@ -96,8 +96,7 @@
 	}
 	// A playlist that starts playing moves to the top (rows go by last played): slid there, not
 	// cut. The same 200 ms as the queue's and Shortcuts' reorders.
-	const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
-	const slide = $derived(reducedMotion.current ? 0 : 200);
+	const slide = $derived(calm.current ? 0 : 200);
 	// How many of the leading rows are pinned — a rule under the last one explains the split.
 	const pinnedCount = $derived(playlists.filter((p) => personal.pins.includes(p.id)).length);
 

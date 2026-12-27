@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { cubicOut, quintOut } from 'svelte/easing';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { MusicNote01Icon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
@@ -103,9 +103,8 @@
 	// still loading.
 	const key = $derived(!lines ? '' : text ? `${nowLyrics.id}:${at}` : 'wait');
 
-	const still = new MediaQuery('prefers-reduced-motion: reduce');
 	// Long enough to read as travel, short enough that fast lines don't queue.
-	const dur = $derived(still.current ? 0 : 420);
+	const dur = $derived(calm.current ? 0 : 420);
 
 	/** The handoff between two lines (Better Lyrics' one-line stage): the old line rises away and is
 	 *  gone in 220 ms, out of the way, while the new one rises in from a third of the slot below,
@@ -133,7 +132,7 @@
      margin is the gap the two had before this line existed. It glides between them, except under a
      video: mpv's picture on Linux cannot follow a box that moves every frame (see `holeFor`). -->
 <div
-	class="overflow-hidden pt-3 font-heading leading-[1.35] font-semibold {showVideo() || still.current
+	class="overflow-hidden pt-3 font-heading leading-[1.35] font-semibold {showVideo() || calm.current
 		? ''
 		: 'transition-[height] duration-300 ease-out'}"
 	style="font-size:clamp(0.9375rem, var(--side) * 0.032, 1.125rem);height:{open

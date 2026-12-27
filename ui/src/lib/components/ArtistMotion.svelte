@@ -2,7 +2,7 @@
 	// The artist's moving picture, over their photo: a silent loop that fades in once it can play and
 	// leaves the photo alone in every other case. Put it inside the photo's own positioned box. It
 	// only moves while somebody can see it.
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import * as api from '$lib/api';
 	import { loopUrl } from '$lib/loopurl';
 	import { prefs } from '$lib/player.svelte';
@@ -22,8 +22,7 @@
 		class?: string;
 	} = $props();
 
-	const reducedMotion = new MediaQuery('prefers-reduced-motion: reduce');
-	const wanted = $derived(prefs.animatedCovers && !reducedMotion.current ? artist : undefined);
+	const wanted = $derived(prefs.animatedCovers && !calm.current ? artist : undefined);
 
 	let src = $state<string | null>(null);
 	let ready = $state(false);

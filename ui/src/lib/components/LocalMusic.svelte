@@ -4,9 +4,11 @@
 	// is (`own.svelte.ts`). Works signed out, offline, and with a drive unplugged.
 	import { onMount, untrack } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { goto } from '$app/navigation';
 	import { open } from '@tauri-apps/plugin-dialog';
 	import {
 		Add01Icon,
+		Copy01Icon,
 		Delete02Icon,
 		Folder01Icon,
 		FolderRemoveIcon,
@@ -20,6 +22,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import AuraLoader from './AuraLoader.svelte';
+	import AutoLists from './AutoLists.svelte';
 	import OwnBrowse from './OwnBrowse.svelte';
 	import ArtistSplitDialog from './ArtistSplitDialog.svelte';
 	import OwnTile from './OwnTile.svelte';
@@ -252,6 +255,9 @@
 				<span class="tabular-nums opacity-70">{many(all.playlists)}</span>
 			</Button>
 		{/if}
+		<Button size="sm" variant="outline" class={PILL} onclick={() => goto('/twice?source=local')}>
+			<HugeiconsIcon icon={Copy01Icon} class="h-4 w-4" /> {t('own.twice.button')}
+		</Button>
 		{#if progress}
 			<span class="ml-2 flex items-center gap-2 text-xs text-foreground/80" aria-live="polite">
 				<AuraLoader class="h-4 w-4" />
@@ -272,6 +278,8 @@
 			/>
 		{/each}
 	</div>
+
+	<AutoLists sources={['local']} />
 
 	<OwnBrowse
 		source="local"

@@ -1048,6 +1048,27 @@ pub(crate) fn open_path(path: &std::path::Path) -> Result<(), String> {
     open_with_system(path).map_err(|e| format!("Couldn't open it: {e}"))
 }
 
+/// Open the folder a file is in, with the file picked where the system knows how.
+pub(crate) fn show_in_folder(file: &std::path::Path) -> Result<(), String> {
+    let folder = file.parent().ok_or("That path can't be opened")?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // Explorer reads its own command line: the quotes go around the path, not the argument. A
+        // Windows path can't hold a quote.
+        let picked = format!("/select,\"{}\"", file.display());
+        let run = || std::process::Command::new("explorer.exe").raw_arg(picked).spawn();
+        if file.exists() && run().is_ok() {
+            return Ok(());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if std::process::Command::new("open").arg("-R").arg(file).spawn().is_ok() {
+        return Ok(());
+    }
+    open_path(folder)
+}
+
 fn open_with_system(url: &str) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {

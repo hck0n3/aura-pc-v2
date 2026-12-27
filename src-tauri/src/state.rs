@@ -3,6 +3,7 @@
 mod artist_mix;
 mod dj;
 mod endless;
+mod level;
 pub mod likes;
 mod own_files;
 mod picture;
@@ -1535,7 +1536,7 @@ impl AppState {
             let nearer = crate::local_web::nearer_copy(&self.db, path);
             if let Some(data) = nearer.and_then(|p| crate::local::playback_data(video_id, &p).ok())
             {
-                return Ok(data);
+                return Ok(crate::own_level::with_level(&self.db, data));
             }
             let data = if path.starts_with(crate::cloud::SCHEME) {
                 match crate::cloud::playback_data(&self.db, video_id, path).await {
@@ -1549,6 +1550,7 @@ impl AppState {
             if data.is_none() && crate::local::is_out_of_reach(&self.db, path) {
                 return Err(ResolveError::DriveUnplugged);
             }
+            let data = data.map(|data| crate::own_level::with_level(&self.db, data));
             return data.ok_or_else(|| {
                 // Gone since the last scan. Forget it here rather than at the next scan, and say
                 // so — the UI drops the row (and any Shortcuts tile) on the spot instead of
@@ -3230,6 +3232,7 @@ impl AppState {
         self.attach_video(&item.video_id, item.is_video && !data.live, &play_u);
         if !data.live {
             self.dj_handed(&item, &play_u, &req_for_dj, data.loudness_db);
+            self.level_learn(&item, &req_for_dj, data.loudness_db);
         }
         {
             let mut q = self.queue.lock().await;
@@ -3547,6 +3550,7 @@ impl AppState {
                 data.is_episode,
             );
             self.dj_handed(qi, &url, &req_for_dj, data.loudness_db);
+            self.level_learn(qi, &req_for_dj, data.loudness_db);
             // Resolved now, minutes early, so the picture is there the moment the track starts.
             self.attach_video(&qi.video_id, qi.is_video, &url);
             crate::covers::seek(self, qi, false);

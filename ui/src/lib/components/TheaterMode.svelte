@@ -460,7 +460,7 @@
 	{#if showVideo()}
 		<!-- The video lights the room itself (Settings > Video > ambient light), and nothing else
 		     does: on Linux every layer here would paint over mpv's picture. -->
-		{#if prefs.ambient && picBox && !cinema}<Ambient box={picBox} />{/if}
+		{#if prefs.ambient && !appearance.lite && picBox && !cinema}<Ambient box={picBox} />{/if}
 	{:else}
 		<!-- === Backdrop, three layers, none of which repaint with the content over them ===
 		     1. the cover, pre-blurred into a small bitmap once per track and upscaled. No live

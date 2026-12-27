@@ -53,6 +53,7 @@ const PERSONAL: &[&str] = &[
     "blocked_artists",
     "lastfm_config",
     "onboarding_genres",
+    "own_auto_lists",
     "pinnedPodcasts",
     "podcastProgress",
     "podcastSpeeds",

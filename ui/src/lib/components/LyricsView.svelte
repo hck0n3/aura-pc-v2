@@ -58,7 +58,7 @@
 
 <script lang="ts">
 	import { setWebPref } from '$lib/webprefs';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		CharacterPhoneticIcon,
@@ -191,7 +191,6 @@
 	 *  foreground while it is the one being sung. */
 	const wholeLine = $derived(appearance.lyricsWholeLine);
 	const animateSynced = $derived(enhanced && appearance.enhancedLyricsLineSync);
-	const reducedMotion = new MediaQuery('prefers-reduced-motion: reduce');
 	// Nothing to resize on an instrumental or a song with no lyrics at all.
 	const canResize = $derived(!!lyrics && !lyrics.instrumental);
 	/** "115%". Locale formatting, so no i18n key and no `%` to place. */
@@ -358,7 +357,7 @@
 			.filter(Boolean)
 			.map((r) => Math.abs(r.offsetTop - line.offsetTop));
 		const step = near.length ? Math.min(...near) : line.offsetHeight;
-		const stagger = reducedMotion.current ? 0 : Math.min(1, step / Math.abs(delta));
+		const stagger = calm.current ? 0 : Math.min(1, step / Math.abs(delta));
 		const base = scrollMs(0, false);
 		// A row still gliding may be on screen only by its glide, so it takes the next one whatever
 		// its layout position says, or it would jump by the scroll.
@@ -440,7 +439,7 @@
 	}
 
 	function getWordTransform(word: api.LyricWord, currentMs: number): string {
-		if (reducedMotion.current) return 'translate3d(0,0,0)';
+		if (calm.current) return 'translate3d(0,0,0)';
 		const anim = appearance.lyricsAnim;
 		const strength = appearance.lyricsAnimStrength / 100;
 		if (anim === 'none' || strength <= 0) return 'translate3d(0,0,0)';

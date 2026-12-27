@@ -27,6 +27,11 @@ use crate::local::{self, primary_artist, ALBUM_PREFIX, ARTIST_PREFIX};
 use crate::own_marks::{Mark, Marked, Marks};
 use crate::state::AppState;
 
+pub mod rules;
+pub mod twice;
+
+use rules::Rule;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
@@ -175,6 +180,8 @@ struct Entry {
     size: i64,
     added: i64,
     quality: u32,
+    /// Where it is in `Index::formats`.
+    format: u8,
     hires: bool,
 }
 
@@ -239,6 +246,8 @@ pub struct Index {
     playlists: Vec<BrowseItem>,
     /// Downloaded albums and playlists YouTube Music has yet to be asked about.
     unknown: Vec<String>,
+    /// "FLAC", "MP3"; empty for what doesn't say.
+    formats: Vec<String>,
     size: i64,
     secs: i64,
     hires: usize,
@@ -480,6 +489,11 @@ impl Index {
                 ix.text.push('\n');
                 ix.text.extend(fold(part).chars().take(2_000));
             }
+            let format =
+                ix.formats.iter().position(|f| *f == r.facts.format).unwrap_or_else(|| {
+                    ix.formats.push(r.facts.format.clone());
+                    ix.formats.len() - 1
+                });
             let e = Entry {
                 row: r.row,
                 download,
@@ -497,6 +511,8 @@ impl Index {
                 size: r.facts.size.max(0),
                 added: r.added,
                 quality: quality_rank(&r.facts),
+                // There are not so many.
+                format: format.min(255) as u8,
                 hires: is_hires(&r.facts),
             };
             let mut mine = Vec::new();
@@ -866,6 +882,9 @@ pub struct Ask {
     pub mark: Option<Mark>,
     #[serde(default)]
     pub kind: Option<Release>,
+    /// Those of a list that fills itself.
+    #[serde(default)]
+    pub rules: Vec<Rule>,
     #[serde(default)]
     pub sort: Sort,
     #[serde(default)]
@@ -875,7 +894,30 @@ pub struct Ask {
 impl Ask {
     /// Whether the answer depends on what the listener did with the songs.
     fn by_marks(&self) -> bool {
-        self.mark.is_some() || matches!(self.sort, Sort::Plays | Sort::Heard)
+        self.mark.is_some()
+            || matches!(self.sort, Sort::Plays | Sort::Heard)
+            || self.rules.iter().any(Rule::by_marks)
+    }
+
+    /// Everything of `source`.
+    fn all(source: Source, view: View) -> Ask {
+        Ask {
+            source,
+            view,
+            query: String::new(),
+            genre: None,
+            year: None,
+            artist: None,
+            album: None,
+            folder: None,
+            hires: false,
+            lossless: false,
+            mark: None,
+            kind: None,
+            rules: Vec::new(),
+            sort: Sort::default(),
+            desc: false,
+        }
     }
 }
 
@@ -884,6 +926,8 @@ struct Answer {
     source: Source,
     view: View,
     rows: Vec<u32>,
+    /// Where each song ends, in a list of the copies there are of them (`twice.rs`).
+    ends: Vec<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -953,13 +997,17 @@ impl Index {
                 && ask.mark.is_none_or(|m| self.marked(marks, *i).has(m))
                 && folder.as_ref().is_none_or(|f| f.contains(&e.folder))
         };
-        match &ask.genre {
+        let mut rows: Vec<u32> = match &ask.genre {
             Some(id) => match self.genres.iter().position(|g| g.id == *id) {
                 Some(g) => self.of_genre[g].iter().copied().filter(fits).collect(),
                 None => Vec::new(),
             },
             None => (0..self.songs.len() as u32).filter(fits).collect(),
+        };
+        if !ask.rules.is_empty() {
+            self.keep_ruled(&mut rows, &ask.rules, marks, crate::db::now_secs());
         }
+        rows
     }
 
     fn songs_for(&self, ask: &Ask, marks: &Marks) -> Vec<u32> {
@@ -1026,6 +1074,7 @@ impl Index {
             || ask.album.is_some()
             || ask.folder.is_some()
             || ask.mark.is_some()
+            || !ask.rules.is_empty()
             || ask.lossless
             || ask.hires;
         let mut rows: Vec<u32> = if narrowed {
@@ -1513,7 +1562,13 @@ pub async fn own_find(state: St<'_>, ask: Ask) -> Result<Found, String> {
         tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
     };
     let total = rows.len();
-    let token = state.own.keep(Answer { index, source: ask.source, view: ask.view, rows });
+    let token = state.own.keep(Answer {
+        index,
+        source: ask.source,
+        view: ask.view,
+        rows,
+        ends: Vec::new(),
+    });
     Ok(Found { token, total, secs, size, letters })
 }
 
@@ -1670,7 +1725,13 @@ pub async fn own_songs(state: St<'_>, ask: Ask) -> Result<Vec<SongItem>, String>
         let marks = if ask.by_marks() { Marks::read(&st.db, ask.source) } else { Marks::default() };
         let mut rows = index.answer(&ask, &marks);
         rows.truncate(QUEUED_AT_ONCE);
-        let answer = Answer { index, source: ask.source, view: View::Songs, rows: Vec::new() };
+        let answer = Answer {
+            index,
+            source: ask.source,
+            view: View::Songs,
+            rows: Vec::new(),
+            ends: Vec::new(),
+        };
         answer.items(&st.db, &rows)
     };
     tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())
@@ -1776,7 +1837,13 @@ fn overview(db: &Db, ix: Arc<Index>, source: Source) -> Overview {
     let mut leads = most(&ix.artists, LEADS + 1);
     leads.retain(|i| ix.artists[*i as usize].folded != nobody);
     leads.truncate(LEADS);
-    let answer = Answer { index: ix.clone(), source, view: View::Artists, rows: Vec::new() };
+    let answer = Answer {
+        index: ix.clone(),
+        source,
+        view: View::Artists,
+        rows: Vec::new(),
+        ends: Vec::new(),
+    };
     let lines = answer.lines(db, &leads).into_iter();
     let lead = |l| match l {
         Line::Card(c) => Some(Lead {
@@ -1858,7 +1925,7 @@ pub async fn own_missing(state: St<'_>, ids: Vec<String>) -> Result<Vec<String>,
 mod tests {
     use super::*;
 
-    fn song(path: &str, title: &str, artist: &str, album: &str) -> LocalTrack {
+    pub(super) fn song(path: &str, title: &str, artist: &str, album: &str) -> LocalTrack {
         LocalTrack {
             path: path.into(),
             title: title.into(),
@@ -1875,7 +1942,7 @@ mod tests {
         }
     }
 
-    fn collection() -> (Db, Vec<LocalTrack>) {
+    pub(super) fn collection() -> (Db, Vec<LocalTrack>) {
         let db = Db::open(Path::new(":memory:")).unwrap();
         db.set_setting("local_folders", r#"["/m","/n"]"#);
         let mut all = vec![
@@ -1910,7 +1977,7 @@ mod tests {
         (db, all)
     }
 
-    fn ask(view: View) -> Ask {
+    pub(super) fn ask(view: View) -> Ask {
         serde_json::from_value(serde_json::json!({
             "source": "local", "view": serde_json::Value::from(match view {
                 View::Songs => "songs",
@@ -1925,21 +1992,26 @@ mod tests {
         .unwrap()
     }
 
-    struct Bench {
-        db: Db,
-        index: Arc<Index>,
+    pub(super) struct Bench {
+        pub(super) db: Db,
+        pub(super) index: Arc<Index>,
     }
 
     impl Bench {
-        fn new(db: Db) -> Self {
+        pub(super) fn new(db: Db) -> Self {
             let index = Arc::new(Index::build(&db, Source::Local));
             Self { db, index }
         }
 
-        fn names(&self, ask: &Ask) -> Vec<String> {
+        pub(super) fn names(&self, ask: &Ask) -> Vec<String> {
             let rows = self.index.answer(ask, &Marks::read(&self.db, ask.source));
-            let answer =
-                Answer { index: self.index.clone(), source: ask.source, view: ask.view, rows };
+            let answer = Answer {
+                index: self.index.clone(),
+                source: ask.source,
+                view: ask.view,
+                rows,
+                ends: Vec::new(),
+            };
             let name = |l| match l {
                 Line::Song(s) => s.song.title,
                 Line::Card(c) => c.item.title,
@@ -1950,7 +2022,13 @@ mod tests {
 
         fn cards(&self, view: View) -> Vec<(String, String)> {
             let rows = self.index.answer(&ask(view), &Marks::default());
-            let answer = Answer { index: self.index.clone(), source: Source::Local, view, rows };
+            let answer = Answer {
+                index: self.index.clone(),
+                source: Source::Local,
+                view,
+                rows,
+                ends: Vec::new(),
+            };
             let card = |l| match l {
                 Line::Card(c) => (c.item.title, c.item.subtitle.unwrap_or_default()),
                 _ => panic!("not a card"),
@@ -2201,8 +2279,13 @@ mod tests {
             timed(what, &mut || index.answer(&ask, &Marks::default()).len());
         }
         let rows = index.answer(&songs, &Marks::default());
-        let answer =
-            Answer { index: index.clone(), source: Source::Local, view: View::Songs, rows };
+        let answer = Answer {
+            index: index.clone(),
+            source: Source::Local,
+            view: View::Songs,
+            rows,
+            ends: Vec::new(),
+        };
         let half = answer.rows.len() / 2;
         timed("a screenful", &mut || answer.lines(&db, &answer.rows[half..half + 100]).len());
         timed("overview", &mut || overview(&db, index.clone(), Source::Local).songs);

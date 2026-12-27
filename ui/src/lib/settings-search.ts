@@ -79,6 +79,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		'themes',
 		'settings.sections.interface',
 		[
+			['settings.themes.lite', 'settings.themes.lite_hint'],
 			['settings.themes.roundness', 'settings.themes.roundness_hint'],
 			['settings.themes.zoom', 'settings.themes.zoom_hint'],
 			['settings.themes.app_icon', 'settings.themes.app_icon_hint'],
