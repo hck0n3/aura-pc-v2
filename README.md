@@ -18,7 +18,7 @@ Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 **Escuchar**
 
 - Sin anuncios, directo de la API de YouTube
-- Sin cortes entre canciones (gapless), con normalización de volumen
+- Sin cortes entre canciones (gapless), con normalización de volumen opcional
 - Radio y automix para que la cola no se acabe
 - Videos musicales, radio en vivo y podcasts
 - Tempo, tono y reverb, con presets
@@ -102,8 +102,8 @@ Las instrucciones de Windows y macOS están en [docs/BUILD-PLATFORMS.md](docs/BU
 - Las URLs de los streams de YouTube están protegidas por JavaScript ofuscado (el cifrado de la
   firma y el parámetro `n`) y por la verificación de BotGuard. Aura ejecuta ese JavaScript donde
   espera ejecutarse, en un webview real y oculto, y nunca deja que toque la interfaz.
-- El audio pasa por libmpv: transiciones sin cortes, caché en disco y normalización de volumen con
-  los datos del propio YouTube.
+- El audio pasa por libmpv: transiciones sin cortes, caché en disco y normalización de volumen opcional
+  (apagada de fábrica) con los datos del propio YouTube.
 - La interfaz es una SPA de SvelteKit que solo habla con el núcleo en Rust. Nunca contacta a
   YouTube por su cuenta.
 
