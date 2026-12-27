@@ -542,7 +542,7 @@
 >
 	<!-- The ambient light (Settings > Video): the video's colours spilling into the view around it. Not
 	     under theater mode, which covers this view. -->
-	{#if prefs.ambient && showVideo() && picBox && !ui.theaterOpen}
+	{#if prefs.ambient && !appearance.lite && showVideo() && picBox && !ui.theaterOpen}
 		<Ambient box={picBox} />
 	{/if}
 

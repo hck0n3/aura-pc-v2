@@ -3,7 +3,7 @@
 	import { onMount, untrack, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		AiMagicIcon,
@@ -929,7 +929,6 @@
 			sc.viewportPx > 0 &&
 			(playingY + sc.rowPx <= sc.scrollTop || playingY >= sc.scrollTop + sc.viewportPx)
 	);
-	const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
 
 	// Centred, so the songs coming up show under it. Smooth across thousands of rows would mount
 	// every window on the way, so a long trip lands a screen short first, as the queue does.
@@ -937,7 +936,7 @@
 		const el = scrollerEl;
 		if (!el || playingRow < 0) return;
 		const top = playingY - (el.clientHeight - sc.rowPx) / 2;
-		if (reducedMotion.current) {
+		if (calm.current) {
 			el.scrollTop = top;
 			return;
 		}

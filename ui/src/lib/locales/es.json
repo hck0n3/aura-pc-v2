@@ -580,6 +580,8 @@
 			"accent_artwork_note": "Mientras se reproduce una canción, el color de acento se basa en su portada. Desactiva la opción «Adaptar colores a la ilustración» para verla.",
 			"preview": "Previa",
 			"preview_hint": "Los controles deslizantes y el selector de color aparecen aquí a medida que arrastras, y la aplicación responde cuando sueltas.",
+			"lite": "Modo alto rendimiento",
+			"lite_hint": "Para PC lentas. Quita el cristal, los fondos borrosos o en movimiento y las animaciones. El sonido y el video quedan igual.",
 			"blur_playlist_header": "Desenfocar cabecera de playlist",
 			"blur_playlist_header_hint": "Muestra la portada de la playlist desenfocada detrás de la cabecera. Suaviza las portadas que se ven pixeladas al estirarse a todo lo ancho.",
 			"matugen": "Paleta del fondo de pantalla",

@@ -387,6 +387,11 @@
 			<h3 class={LABEL}>{t('settings.sections.interface')}</h3>
 			<div data-settings-card class={CARD}>
 				{@render row({
+					title: t('settings.themes.lite'),
+					desc: t('settings.themes.lite_hint'),
+					control: liteSwitch
+				})}
+				{@render row({
 					title: t('settings.themes.roundness'),
 					desc: t('settings.themes.roundness_hint'),
 					control: radiusValue,
@@ -710,6 +715,10 @@
 			setAppearance({ matugen: on });
 			await syncMatugen();
 		}}
+	/>{/snippet}
+{#snippet liteSwitch()}<Switch
+		checked={appearance.lite}
+		onCheckedChange={(on) => setAppearance({ lite: on })}
 	/>{/snippet}
 {#snippet blurHeaderSwitch()}<Switch
 		checked={appearance.blurPlaylistHeader}

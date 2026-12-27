@@ -129,6 +129,9 @@ export const LYRICS_DEFAULTS = {
  * read it during its first render instead of flashing the default while a command round-trips.
  */
 export const appearance = $state({
+	/** "High-performance mode", for a slow computer: no glass, no blurred or moving backgrounds and no
+	 *  animations. Until somebody chooses, a small computer comes with it on (`smallComputer`). */
+	lite: false,
 	/** Blur the playing track's artwork behind the now-playing view. */
 	artworkBackground: true,
 	/** Blur the cover behind a playlist's header. Sharp, a square cover stretched to the page's
@@ -189,7 +192,25 @@ export const LYRICS_STYLES: LyricsStyle[] = ['feather', 'accent', 'crisp', 'word
 
 export function setAppearance(patch: Partial<typeof appearance>): void {
 	Object.assign(appearance, patch);
-	setWebPref(APPEARANCE_KEY, JSON.stringify(appearance));
+	// What was decided for this computer is not a choice, and is not written down as one.
+	const { lite, ...rest } = appearance;
+	if (patch.lite !== undefined) liteChosen = true;
+	setWebPref(APPEARANCE_KEY, JSON.stringify(liteChosen ? { ...rest, lite } : rest));
+	applyLite();
+}
+
+let liteChosen = false;
+
+/** Few cores and little memory. Only Chromium says how much memory there is. */
+export function smallComputer(cores: number, gigabytes: number | undefined): boolean {
+	return gigabytes === undefined ? cores <= 2 : cores <= 4 && gigabytes <= 4;
+}
+
+/** The glass and its blurs hang off `chromium` in layout.css: without it every pane is a solid one. */
+function applyLite(): void {
+	const root = document.documentElement.classList;
+	root.toggle('lite', appearance.lite);
+	root.toggle('chromium', !appearance.lite && /Chrome\//.test(navigator.userAgent));
 }
 
 /**
@@ -611,6 +632,7 @@ export function initTheme(): void {
 	try {
 		const saved = JSON.parse(localStorage.getItem(APPEARANCE_KEY) ?? '{}');
 		for (const k of [
+			'lite',
 			'artworkBackground',
 			'blurPlaylistHeader',
 			'nowPlayingPill',
@@ -632,6 +654,11 @@ export function initTheme(): void {
 		] as const) {
 			if (typeof saved?.[k] === 'boolean') appearance[k] = saved[k];
 		}
+		liteChosen = typeof saved?.lite === 'boolean';
+		if (!liteChosen) {
+			const { hardwareConcurrency, deviceMemory } = navigator as Navigator & { deviceMemory?: number };
+			appearance.lite = smallComputer(hardwareConcurrency, deviceMemory);
+		}
 		if (typeof saved?.emptyClickTogglesPlayer === 'boolean' && saved.emptyClickClosesPlayer === undefined)
 			appearance.emptyClickClosesPlayer = saved.emptyClickTogglesPlayer;
 		// Not booleans, so they are not in the list above: one value each, checked on its own.
@@ -650,6 +677,7 @@ export function initTheme(): void {
 	} catch {
 		// unparseable — keep the defaults
 	}
+	applyLite();
 	apply();
 	if (appearance.matugen) syncMatugen();
 	// Async (each file needs its URL granted first), so the app paints in the fallback font for a

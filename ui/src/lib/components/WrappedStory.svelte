@@ -11,7 +11,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { cubicInOut } from 'svelte/easing';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { beforeNavigate } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
@@ -105,15 +105,14 @@
 		e.preventDefault();
 	}
 
-	const reduced = new MediaQuery('prefers-reduced-motion: reduce');
 	const wipe = (_: Element) => ({
-		duration: reduced.current ? 0 : 600,
+		duration: calm.current ? 0 : 600,
 		easing: cubicInOut,
 		css: (n: number) => `clip-path: circle(${(n * 150).toFixed(2)}% at ${from})`
 	});
 	/** The last card stays put underneath until the colour has covered it. */
 	const hold = (_: Element) => ({
-		duration: reduced.current ? 0 : 600,
+		duration: calm.current ? 0 : 600,
 		css: () => 'z-index: 0; pointer-events: none'
 	});
 

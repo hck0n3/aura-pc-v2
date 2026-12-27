@@ -28,14 +28,13 @@
 	// An album's animated cover, over the still one: a silent loop that fades in once it can play
 	// and leaves the still cover alone in every other case. Put it inside the cover's own
 	// positioned box. It only moves while music plays and somebody can see it.
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { playback, prefs } from '$lib/player.svelte';
 
 	let { visible = true, class: klass = 'rounded-2xl' }: { visible?: boolean; class?: string } =
 		$props();
 
-	const reducedMotion = new MediaQuery('prefers-reduced-motion: reduce');
-	const wanted = $derived(prefs.animatedCovers && !reducedMotion.current);
+	const wanted = $derived(prefs.animatedCovers && !calm.current);
 
 	let src = $state<string | null>(null);
 	let ready = $state(false);

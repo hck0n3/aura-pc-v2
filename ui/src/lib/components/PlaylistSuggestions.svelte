@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { setWebPref } from '$lib/webprefs';
 	import { onMount, untrack } from 'svelte';
-	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { fade, scale, slide } from 'svelte/transition';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
@@ -53,8 +54,7 @@
 		inline: boolean;
 	} = $props();
 
-	const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
-	const ms = (n: number) => (reducedMotion.current ? 0 : n);
+	const ms = (n: number) => (calm.current ? 0 : n);
 	// How long a picked row shows "Added" before it folds away: long enough to read, short enough
 	// that picking down the list never waits on it.
 	const LINGER_MS = 450;

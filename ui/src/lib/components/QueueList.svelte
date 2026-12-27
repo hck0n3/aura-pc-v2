@@ -3,7 +3,7 @@
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
 	import { fade, fly } from 'svelte/transition';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { calm } from '$lib/calm.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { ArrowTurnBackwardIcon, InfinityIcon } from '@hugeicons/core-free-icons';
 	import TrackRow from '$lib/components/TrackRow.svelte';
@@ -29,7 +29,6 @@
 	import { appearance } from '$lib/theme.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
-	const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
 
 	// The playing row can't be removed (backend guards it too).
 
@@ -131,7 +130,7 @@
 	function toPlaying(smooth = false) {
 		if (!el?.isConnected) return;
 		const top = playback.queue.currentIndex * sc.rowPx;
-		if (!smooth || reducedMotion.current) {
+		if (!smooth || calm.current) {
 			el.scrollTop = top;
 			return;
 		}
@@ -194,7 +193,7 @@
 			const sameTrack =
 				q.items[q.currentIndex]?.video_id === prev.items[prev.currentIndex]?.video_id;
 			const reshuffled = q.items !== prev.items && !!q.shuffle !== !!prev.shuffle && sameTrack;
-			const still = reducedMotion.current;
+			const still = calm.current;
 			motion.rows =
 				q.items !== prev.items &&
 				!reshuffled &&
@@ -269,7 +268,7 @@
 			}
 			const to = followPlaying(el.scrollTop, el.clientHeight, sc.rowPx, ROW0, from, currentIndex);
 			if (to === null) return;
-			const smooth = Math.abs(currentIndex - from) === 1 && !reducedMotion.current;
+			const smooth = Math.abs(currentIndex - from) === 1 && !calm.current;
 			el.scrollTo({ top: to, behavior: smooth ? 'smooth' : 'instant' });
 		});
 	});
