@@ -63,6 +63,8 @@ pub enum Event {
 pub trait Taste: Send + Sync {
     fn like(&self, song: SongItem, at_ms: i64, on: bool);
     fn dislike(&self, kind: Kind, id: &str, on: bool);
+    fn follow(&self, channel: &str, name: &str, on: bool);
+    fn album(&self, id: &str, title: &str, cover: &str, on: bool);
 }
 
 /// What the sync tells the engine.
@@ -368,6 +370,28 @@ impl Library {
             let placed = placed.map(|r| Reg { parked: false, ..r }).collect();
             self.store(placed)?;
         }
+        // Taps an older version of this app took from the room without knowing what they were.
+        let here = taste::taps(&self.db);
+        let missed: Vec<Reg> = self
+            .ledger
+            .values()
+            .filter(|r| reg::is_tap(&r.key) || r.key.starts_with("ag:"))
+            .filter(|r| !here.contains_key(&r.key))
+            .cloned()
+            .collect();
+        if !missed.is_empty() {
+            // The account has long said what became of those albums: only kept, so as not to be sent.
+            let (follows, albums): (Vec<Reg>, Vec<Reg>) =
+                missed.into_iter().partition(|r| r.key.starts_with("fo:"));
+            for r in &albums {
+                taste::remember_tap(&self.db, &r.key, &r.value);
+            }
+            let ids = PlaylistIds::of(&self.ledger, []);
+            self.apply(&follows, &ids, &ids)?;
+            self.store(
+                follows.into_iter().chain(albums).map(|r| Reg { parked: false, ..r }).collect(),
+            )?;
+        }
         self.caught_up = true;
         self.unseen.clear();
         self.synced_at = now_ms();
@@ -504,7 +528,7 @@ const DISLIKES: [(&str, Kind); 6] = [
 /// not been told about it.
 fn read_library(db: &Db, ids: &PlaylistIds, known: &Ledger) -> rusqlite::Result<Facts> {
     // Before the connection is held: these take it themselves.
-    let (likes, disliked) = (db.liked_songs(), taste::dislikes(db));
+    let (likes, disliked, taps) = (db.liked_songs(), taste::dislikes(db), taste::taps(db));
     let mut conn = db.conn();
     let tx = conn.transaction()?;
     let mut facts = Facts::new();
@@ -532,6 +556,8 @@ fn read_library(db: &Db, ids: &PlaylistIds, known: &Ledger) -> rusqlite::Result<
             facts.insert(format!("dk:{set}:{id}"), reg::ON.into());
         }
     }
+
+    facts.extend(taps);
 
     // A playlist made here gets the id it will travel under the first time it is looked at.
     name_playlists(&tx)?;
@@ -636,6 +662,7 @@ fn write_library(
     let mut targets = Targets::new(rows, before, after);
     let mut reorder: Vec<String> = Vec::new();
     let mut tastes: Vec<(&Reg, Option<Kind>, String)> = Vec::new();
+    let mut taps: Vec<(&Reg, Key)> = Vec::new();
     let mut linked = false;
     for (r, key) in todo {
         if reg::rank(&r.key) > 1 && !std::mem::replace(&mut linked, true) {
@@ -739,6 +766,7 @@ fn write_library(
             Key::Dislike { set, id } => {
                 tastes.push((r, DISLIKES.iter().find(|(s, _)| *s == set).map(|d| d.1), id));
             }
+            Key::Follow(_) | Key::Album(_) | Key::AlbumInfo(_) => taps.push((r, key)),
             Key::Other => {
                 if r.value != reg::OFF {
                     unplaced.insert(r.key.clone());
@@ -773,6 +801,25 @@ fn write_library(
     }
     tx.commit()?;
     drop(conn);
+    for (r, key) in taps {
+        // First, so that it is not taken for a change made here.
+        taste::remember_tap(db, &r.key, &r.value);
+        changed += 1;
+        match key {
+            Key::Follow(channel) => {
+                if let Some((name, on)) = reg::decode_follow(&r.value) {
+                    taste.follow(&channel, &name, on);
+                }
+            }
+            Key::Album(id) => {
+                let about =
+                    taste::taps(db).get(&format!("ag:{id}")).and_then(|v| reg::decode_album(v));
+                let (title, cover) = about.unwrap_or_default();
+                taste.album(&id, &title, &cover, r.value != reg::OFF);
+            }
+            _ => {}
+        }
+    }
     for (r, kind, id) in tastes {
         let on = r.value != reg::OFF;
         let json = song_json(&id);
@@ -1048,6 +1095,10 @@ mod tests {
         fn dislike(&self, kind: Kind, id: &str, on: bool) {
             taste::edit_dislikes(self, |d| if on { d.add(kind, id) } else { d.remove(kind, id) });
         }
+        fn follow(&self, channel: &str, name: &str, on: bool) {
+            taste::set_followed_one(self, channel, on.then_some(name));
+        }
+        fn album(&self, _: &str, _: &str, _: &str, _: bool) {}
     }
 
     struct Pc {
@@ -1223,6 +1274,67 @@ mod tests {
     }
 
     #[test]
+    fn a_follow_and_a_saved_album_travel_both_ways() {
+        let (mut a, mut b, mut room) = (pc(), pc(), Room::default());
+        a.sync(&mut room);
+        b.sync(&mut room);
+        taste::set_followed_one(&a.db, "UCband", Some("Band"));
+        taste::note_follow(&a.db, "UCband", "Band", "", true);
+        taste::note_album(&a.db, "MPREx", Some(("Record", "", "OLAK5uy_x", 9)));
+        a.sync(&mut room);
+        b.sync(&mut room);
+        assert!(taste::follows(&b.db, "UCband"));
+        assert_eq!(taste::followed(&b.db)[0].artist.name, "Band");
+        assert_eq!(room.items["ab:MPREx"].0.value, "1");
+        assert!(room.items["ag:MPREx"].0.value.contains("\"n\":\"9\""));
+
+        // Read again from an account that has not caught up: nothing is sent, nothing is undone.
+        taste::set_followed(&b.db, &[]);
+        let seq = room.seq;
+        b.sync(&mut room);
+        assert_eq!(room.seq, seq);
+
+        taste::set_followed_one(&b.db, "UCband", None);
+        taste::note_follow(&b.db, "UCband", "Band", "", false);
+        taste::note_album(&b.db, "MPREx", None);
+        b.sync(&mut room);
+        a.sync(&mut room);
+        assert!(!taste::follows(&a.db, "UCband"));
+        assert_eq!(room.items["ab:MPREx"].0.value, reg::OFF);
+        let seq = room.seq;
+        a.sync(&mut room);
+        b.sync(&mut room);
+        assert_eq!(room.seq, seq, "nothing bounces");
+
+        // The account gave it back behind the ledger's back: taking it off again is still said.
+        for pc in [&a, &b] {
+            taste::set_followed_one(&pc.db, "UCband", Some("Band"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        taste::set_followed_one(&b.db, "UCband", None);
+        taste::note_follow(&b.db, "UCband", "Band", "", false);
+        b.sync(&mut room);
+        a.sync(&mut room);
+        assert!(!taste::follows(&a.db, "UCband"));
+    }
+
+    #[test]
+    fn a_follow_taken_by_an_older_version_is_not_lost_nor_undone() {
+        let (mut a, mut room) = (pc(), Room::default());
+        room.seq = 1;
+        let follow = Reg::new("fo:UCband", 5, reg::encode_follow("Band", "", true, 5));
+        room.items.insert(follow.key.clone(), (follow, 1));
+        a.sync(&mut room);
+        // As that version left it: in the ledger and nowhere else.
+        a.db.reco_edit("sync_taps", |rows| rows.clear());
+        taste::set_followed_one(&a.db, "UCband", None);
+        a.offline();
+        a.sync(&mut room);
+        assert!(taste::follows(&a.db, "UCband"));
+        assert_eq!(room.items["fo:UCband"].0.ts, 5);
+    }
+
+    #[test]
     fn a_shuffled_list_goes_on_where_another_device_left_it() {
         let (mut a, mut b, mut room) = (pc(), pc(), Room::default());
         let l = a.db.create_local_playlist("L", 1).unwrap();
@@ -1329,7 +1441,7 @@ mod tests {
     #[test]
     fn what_this_app_cannot_keep_is_left_alone() {
         let (mut a, mut room) = (pc(), Room::default());
-        for (k, v) in [("pn:l:A:x", "{\"t\":\"x\"}"), ("ab:MPREx", "1"), ("pm:PLx:s1", "1")] {
+        for (k, v) in [("pn:l:A:x", "{\"t\":\"x\"}"), ("pm:PLx:s1", "1")] {
             room.seq += 1;
             room.items.insert(k.into(), (Reg::new(k, 5, v), room.seq));
         }

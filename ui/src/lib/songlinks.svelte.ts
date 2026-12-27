@@ -29,8 +29,27 @@ function lookUp(id: string): Promise<api.SongItem | null> {
 	return ask;
 }
 
-const search = (...words: string[]) =>
-	goto(`/search?q=${encodeURIComponent(words.filter(Boolean).join(' '))}`);
+const searchHref = (...words: string[]) =>
+	`/search?q=${encodeURIComponent(words.filter(Boolean).join(' '))}`;
+const search = (...words: string[]) => goto(searchHref(...words));
+
+/** The page of a song's artist, or the search page for `name` when its row links to none. */
+export async function artistPage(song: api.SongItem | null, name: string): Promise<string> {
+	const row = song && (song.artist_id || linked(song.artist_runs)) ? song : null;
+	const more = row ?? (song && (await lookUp(song.video_id)));
+	let id = more?.artist_id ?? linked(more?.artist_runs)?.find((r) => r.id)?.id;
+	if (!id) {
+		const cards = await api.searchCards(name, 'artists').catch(() => []);
+		id = cards.find((c) => sameName(c.title, name))?.id;
+	}
+	return id ? artistHref(id) : searchHref(name);
+}
+
+/** The page of a song's album, or the search page for `words` when it has none. */
+export async function albumPage(song: api.SongItem | null, ...words: string[]): Promise<string> {
+	const id = song?.album_id ?? (song && (await lookUp(song.video_id))?.album_id);
+	return id ? `/album/${encodeURIComponent(id)}` : searchHref(...words);
+}
 
 /** For a component that shows the song playing. `ahead`: ask before the click what is missing. */
 export function songLinks(ahead = true) {

@@ -47,6 +47,11 @@ pub struct Track {
 
 /// The playing song, the next one and a few skipped ones.
 const TRACKS_KEPT: usize = 8;
+/// About how long a mix at the end of a song lasts, in seconds, and one into a soft song.
+const MIX: f64 = 12.0;
+const SOFT_MIX: f64 = 15.0;
+/// The least a change by hand lasts.
+const MIN_MANUAL_MIX: f64 = 8.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
 const STEP: Duration = Duration::from_millis(20);
@@ -192,17 +197,25 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
         return;
     }
     let speed = decks.speed();
-    let fade = decks.crossfade_secs() * speed;
     let next_url = dj.next.lock().unwrap().clone();
     let (out, next) = (dj.track(path), dj.track(&next_url));
+    let (a, b) = (side(out), side(next));
     // The player's events come through here: busy effects are looked at on the next tick.
     let Ok(af) = decks.af.try_lock().map(|af| *af) else { return };
     let Some(seen) = decks.picture_seen(&next_url) else { return };
     let own_sound = speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
-    let plan = plan::natural(pos, duration, fade, &side(out), &side(next), own_sound && !seen);
-    if pos < plan.start - LEAD * speed {
+    let due = |next_secs: Option<f64>| {
+        let secs = next_secs.map(|s| s / speed);
+        let fade = mix_length(decks.crossfade_secs(), duration / speed, secs, &a, &b) * speed;
+        let plan = plan::natural(pos, duration, fade, &a, &b, own_sound && !seen);
+        (pos >= plan.start - LEAD * speed).then_some(plan)
+    };
+    if due(None).is_none() {
         return;
     }
+    // Only now is the next song asked how long it is: a short one is mixed later.
+    let next_secs = decks.mpv(1 - deck).and_then(|m| m.get_property::<f64>("duration").ok());
+    let Some(plan) = due(next_secs.filter(|d| d.is_finite() && *d > 0.0)) else { return };
     dj.preparing.store(true, Ordering::Release);
     let (worker, gen) = (decks.clone(), decks.preload_gen.load(Ordering::SeqCst));
     let spawned = std::thread::Builder::new().name("mpv-dj".into()).spawn(move || {
@@ -215,6 +228,28 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
         tracing::warn!(error = %e, "couldn't spawn the mix thread");
         dj.preparing.store(false, Ordering::Release);
     }
+}
+
+/// How long the mix out of a song of `duration` lasts, all in listening seconds: whole bars of the
+/// song that comes (or of the leaving one, when that is not known), longer when it is a soft one;
+/// never much of a short song, nor of the next one (`next_secs`, when it is known), nor less than
+/// the crossfade's `fade`.
+fn mix_length(fade: f64, duration: f64, next_secs: Option<f64>, out: &Side, next: &Side) -> f64 {
+    let target = if next.genre == Genre::Soft { SOFT_MIX } else { MIX };
+    // A quarter of the next song: a mix can still grow to twice its length.
+    let most = (duration / 10.0).min(next_secs.map_or(target, |secs| secs / 4.0));
+    if most < target {
+        return fade.max(most);
+    }
+    let bpm = next.facts.intro.or(out.facts.ending).map(|g| g.bpm);
+    let Some(bpm) = bpm.filter(|b| (60.0..=200.0).contains(b)) else { return fade.max(target) };
+    let bar = 240.0 / bpm;
+    fade.max((target / bar).round() * bar)
+}
+
+/// The length of a change by hand, for a crossfade of `fade`: whoever asks waits for the new song.
+pub(crate) fn manual_length(fade: f64) -> f64 {
+    fade.max(MIN_MANUAL_MIX)
 }
 
 fn side(track: Track) -> Side {
@@ -377,10 +412,11 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         stereo: out_sound.channels == 2,
         bpm: a.facts.ending.or(a.facts.intro).map(|g| g.bpm),
         fade: fade_out / s.speed,
+        whole: fade_out >= MIN_OVERLAP * fade,
     };
     let (style, flavor) = pick(decks, s.gen, ask);
     let echo_secs = flavor.echo_secs(ask.bpm);
-    let response = (style.echoes() || style == Style::Reverb).then(|| {
+    let response = style.rings().then(|| {
         let wav = graph::response(out_sound.rate, &flavor, style, echo_secs);
         let path = keep_response(decks, &wav)?;
         Ok::<_, Error>((path, crate::afir_normalization(decks)?))

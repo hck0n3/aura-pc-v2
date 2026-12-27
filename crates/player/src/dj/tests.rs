@@ -251,6 +251,121 @@ fn each_effect_does_its_own_thing() {
     assert!(out.len().abs_diff((9.5 * RATE as f64) as usize) < RATE / 100, "{}", out.len());
 }
 
+/// How often a tone goes round in a second, between two instants.
+fn pitch(samples: &[f64], from: f64, to: f64) -> f64 {
+    let part = &samples[(from * RATE as f64) as usize..(to * RATE as f64) as usize];
+    part.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f64 / (to - from)
+}
+
+/// The most a sample differs from what its neighbours announce: a click stands out.
+fn roughest(samples: &[f64], from: f64, to: f64) -> f64 {
+    let part = &samples[(from * RATE as f64) as usize..(to * RATE as f64) as usize];
+    part.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f64::max)
+}
+
+#[test]
+fn one_turntable_stops_and_the_other_starts_where_the_song_would_be() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 12.0, |t| (TAU * 440.0 * t).sin() * 0.7);
+    let as_is = render(dir.path(), &input, "anull");
+    for format in ["s16", "flt"] {
+        // From 2 s, for 8: the brake goes from 2.96 to 7.6 s.
+        let l = Leaving { fade: 8.0, ..leaving(Style::BrakeEcho) };
+        let old = render(dir.path(), &input, &graph::outgoing(&sound(format), l));
+        assert!(old.len().abs_diff(as_is.len()) < RATE / 100, "{} {}", old.len(), as_is.len());
+        assert!((pitch(&old, 1.0, 2.0) - 440.0).abs() < 2.0);
+        assert!((pitch(&old, 5.18, 5.38) - 220.0).abs() < 15.0, "{}", pitch(&old, 5.18, 5.38));
+        assert!(old[(7.65 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
+
+        // The other starts at 4.4 s and is where it should be from 7.76 s on.
+        let new = graph::incoming(&sound(format), 2.0, 8.0, Style::Decks, None);
+        let new = render(dir.path(), &input, &new);
+        assert!(new[..(4.39 * RATE as f64) as usize].iter().all(|x| x.abs() < 1e-3));
+        assert!((pitch(&new, 5.98, 6.18) - 220.0).abs() < 15.0, "{}", pitch(&new, 5.98, 6.18));
+        let from = (9.0 * RATE as f64) as usize;
+        let apart = (from..from + RATE).map(|i| (new[i] - as_is[i]).abs()).fold(0.0, f64::max);
+        assert!(apart < 0.01, "{apart}");
+
+        let plain = roughest(&as_is, 1.0, 2.0);
+        let (a, b) = (roughest(&old, 2.5, 8.0), roughest(&new, 4.3, 9.0));
+        assert!(a.max(b) < 1.3 * plain, "{format}: {plain} {a} {b}");
+    }
+}
+
+/// Space, tape echo and both brakes: nothing before the mix, heard after the song has gone, and
+/// never one step from sound to silence.
+#[test]
+fn the_new_effects_die_away_and_are_never_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    let player = Player::new(dir.path().to_str().unwrap()).unwrap();
+    let option = crate::afir_normalization(&player.decks).unwrap();
+    let (_, flavor) = Picker::new(|| 0.5).next(Ask::default());
+    // When the song itself is no longer there, in shares of the mix.
+    let gone = [
+        (Style::Space, 0.75),
+        (Style::TapeEcho, 0.46),
+        (Style::BrakeEcho, 0.7),
+        (Style::Decks, 0.66),
+    ];
+    for (style, gone) in gone {
+        // Space darkens on its way: what is left at the end is low.
+        let hz = if style == Style::Space { 250.0 } else { 700.0 };
+        wav(&input, 11.0, |t| (TAU * hz * t).sin() * 0.5);
+        let bytes = graph::response(RATE as u32, &flavor, style, 0.375);
+        let path = keep_response(&player.decks, &bytes).unwrap();
+        let shape = style.shape(8.0, 0.0);
+        let l = Leaving { fade: 8.0, shape, response: Some((&path, option)), ..leaving(style) };
+        let mut out = render(dir.path(), &input, &graph::outgoing(&sound("s16"), l));
+        // The volume of the deck goes with it.
+        for (i, x) in out.iter_mut().enumerate() {
+            let p = (i as f64 / RATE as f64 - 2.0) / 8.0;
+            *x *= shape.unwrap().old_gain(p.clamp(0.0, 1.0));
+        }
+        let loud = |from: f64| {
+            let from = (from * RATE as f64) as usize;
+            let part = &out[from..from + RATE / 5];
+            10.0 * (part.iter().map(|x| x * x).sum::<f64>() / part.len() as f64).max(1e-8).log10()
+        };
+        let full = loud(1.0);
+        assert!((loud(1.7) - full).abs() < 0.2, "{style:?}: nothing before the mix");
+        let after = loud(2.0 + 8.0 * gone + 0.1) - full;
+        assert!((-38.0..0.0).contains(&after), "{style:?} rings on: {after}");
+        assert!(loud(9.75) < full - 40.0, "{style:?}: {}", loud(9.75) - full);
+        let levels: Vec<f64> = (0..75).map(|n| loud(2.0 + 0.1 * f64::from(n))).collect();
+        let step = levels.windows(4).map(|w| w[0] - w[3]).fold(0.0, f64::max);
+        assert!(step < 26.0, "{style:?} falls {step} dB at once: {levels:.0?}");
+        let plain = roughest(&out, 1.0, 1.9);
+        // The volumes move 5 ms at a time.
+        let rough = roughest(&out, 2.0, 9.9);
+        assert!(rough < 2.5 * plain + 4e-3, "{style:?} clicks: {plain} {rough}");
+    }
+}
+
+#[test]
+fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
+    let grid = |bpm| Some(Grid { bpm, beat_ms: 500.0, bar: true });
+    let song =
+        |intro, ending, genre| Side { facts: Facts { intro, ending, ..Facts::default() }, genre };
+    let any = Side::default();
+    let near = |fade: f64, duration: f64, out: &Side, next: &Side, secs: f64| {
+        let got = mix_length(fade, duration, None, out, next);
+        assert!((got - secs).abs() < 0.01, "{got} instead of {secs}");
+    };
+    near(5.0, 200.0, &any, &any, 12.0);
+    let slow = song(grid(95.0), grid(95.0), Genre::Unknown);
+    near(5.0, 200.0, &any, &song(grid(120.0), None, Genre::Unknown), 12.0);
+    near(5.0, 200.0, &song(None, grid(120.0), Genre::Unknown), &slow, 12.632);
+    near(5.0, 200.0, &slow, &any, 12.632);
+    near(5.0, 200.0, &any, &song(grid(70.0), None, Genre::Soft), 13.714);
+    near(15.0, 200.0, &any, &any, 15.0);
+    near(5.0, 90.0, &any, &slow, 9.0);
+    near(5.0, 40.0, &any, &any, 5.0);
+    assert_eq!(mix_length(5.0, 200.0, Some(30.0), &any, &slow), 7.5);
+    assert_eq!((manual_length(5.0), manual_length(9.0)), (8.0, 9.0));
+}
+
 /// Two silent outputs that keep real time, as in the crossfade tests.
 fn decks(dir: &std::path::Path) -> Player {
     let p = Player::new(dir.to_str().unwrap()).unwrap();
@@ -422,6 +537,10 @@ fn every_effect_leaves_the_decks_as_it_found_them() {
         Style::Gate,
         Style::Riser,
         Style::Backspin,
+        Style::Space,
+        Style::TapeEcho,
+        Style::BrakeEcho,
+        Style::Decks,
     ];
     let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
     let p = decks(dir.path());
@@ -455,6 +574,8 @@ fn every_effect_leaves_the_decks_as_it_found_them() {
             Style::Pan | Style::Gate => "aeval",
             Style::Riser => "anoisesrc",
             Style::Backspin => "areverse",
+            Style::Space | Style::TapeEcho => "afir",
+            Style::BrakeEcho | Style::Decks => "asetrate",
             _ => "lowshelf",
         };
         assert!(af.contains(sign), "{style:?}: {af}");

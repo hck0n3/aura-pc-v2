@@ -5,7 +5,10 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use super::style::{Flavor, Shape, Style, BACKSPIN_AT, ECHO_CUT, REVERB_CUT};
+use super::style::{
+    Flavor, Shape, Style, BACKSPIN_AT, CUT_LENGTH, DECK_BRAKE, ECHO_CUT, LONG_BRAKE, REVERB_CUT,
+    SPIN_UP, TAPE_AT,
+};
 
 /// The sound a deck is playing, as mpv names it.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,10 +79,11 @@ impl Moves {
 const SMOOTH: &str = "(TI*TI*(3-2*TI))";
 
 /// The first frame a filter sees is cut here, and the last one is given back as it came in.
-fn wrap(sound: &Sound, moves: &Moves, middle: &str) -> String {
+/// `first` comes before everything that follows the clock.
+fn wrap(sound: &Sound, first: &str, moves: &Moves, middle: &str) -> String {
     let moves = moves.0.trim_end_matches(';');
     format!(
-        "aformat=sample_fmts=fltp,asetnsamples=n={STEP}:p=0,asendcmd=c='{moves}',{middle},\
+        "aformat=sample_fmts=fltp,{first}asetnsamples=n={STEP}:p=0,asendcmd=c='{moves}',{middle},\
          aformat=sample_fmts={}",
         sound.format
     )
@@ -111,8 +115,12 @@ pub(crate) fn incoming(
 ) -> String {
     let mut moves = Moves::new();
     swap_bass(&mut moves, start, fade, shape, false);
+    if style == Style::Decks {
+        let spin = turntable(sound, start + SPIN_UP.0 * fade, start + SPIN_UP.1 * fade, false);
+        return wrap(sound, &spin, &moves, &shelf(-24.0));
+    }
     if !style.opens_incoming() {
-        return wrap(sound, &moves, &shelf(-24.0));
+        return wrap(sound, "", &moves, &shelf(-24.0));
     }
     let cutoffs = ["highpass@h1 f", "highpass@h2 f"];
     let end = start + fade;
@@ -123,7 +131,7 @@ pub(crate) fn incoming(
         "highpass@h1=f={from:.3}:t=q:w=0.7071,highpass@h2=f={from:.3}:t=q:w=0.7071,{}",
         shelf(-24.0)
     );
-    wrap(sound, &moves, &filters)
+    wrap(sound, "", &moves, &filters)
 }
 
 /// The old song's side.
@@ -148,6 +156,14 @@ pub(crate) struct Leaving<'a> {
 pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
     let mut moves = Moves::new();
     let mut middle = String::new();
+    let brake = match l.style {
+        Style::BrakeEcho => Some(LONG_BRAKE),
+        Style::Decks => Some(DECK_BRAKE),
+        _ => None,
+    };
+    let brake = brake.map_or_else(String::new, |(from, to)| {
+        turntable(sound, l.start + from * l.fade, l.start + to * l.fade, true)
+    });
     let sweep = l.fade * 2.0 / 3.0;
     if let (Style::LoopRoll, Some((at, beat))) = (l.style, l.roll) {
         middle += &roll(sound, at, beat);
@@ -161,6 +177,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         Style::LowPass => low_pass(sound, &mut moves, &mut middle, l.start, sweep),
         // It never gets all the way down, or its repeats would be too dull to be heard.
         Style::LowPassEcho => low_pass(sound, &mut moves, &mut middle, l.start, sweep / 0.6),
+        Style::Space => low_pass(sound, &mut moves, &mut middle, l.start, 0.75 * l.fade),
         Style::HighPass | Style::Riser => {
             moves.ramp(
                 l.start,
@@ -176,7 +193,11 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
     }
     swap_bass(&mut moves, l.start, l.fade, l.shape, true);
     middle += &shelf(0.0);
-    if let Some((path, option)) = l.response {
+    if let (Style::Space | Style::TapeEcho | Style::BrakeEcho | Style::Decks, Some(response)) =
+        (l.style, l.response)
+    {
+        leave_behind(&mut moves, &mut middle, &l, response);
+    } else if let Some((path, option)) = l.response {
         // How much of the effect, when, how loud it comes back and how far the song steps back. The
         // echo only repeats what came after it began; the room has been filling up all along.
         let (from, to, level, duck, gate) = if l.style == Style::Reverb {
@@ -193,7 +214,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         // Then the song goes, and what is left of it rings on by itself.
         if l.shape.is_some() {
             let at = l.start + if gate { ECHO_CUT } else { REVERB_CUT } * l.fade;
-            let end = at + 0.05 * l.fade;
+            let end = at + CUT_LENGTH * l.fade;
             let left = 1.0 - duck;
             moves.ramp(at, end, &["volume@song volume"], &format!("{left}*(1-{SMOOTH})"), 0.0);
             moves.ramp(at, end, &["volume@send volume"], &format!("1-{SMOOTH}"), 0.0);
@@ -202,15 +223,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
                 moves.ramp(at, end, &["volume@back volume"], &lift, level + 0.35);
             }
         }
-        let _ = write!(
-            middle,
-            ",asplit[song][fx];[song]volume@song=1[dry];[fx]volume@send={}[send];\
-             amovie=filename={}[ir];\
-             [send][ir]afir=dry=1:wet=1:irfmt=input:irgain=1:{option}:minp=1024:maxp=8192,\
-             volume@back=0[wet];[dry][wet]amix=inputs=2:normalize=0:duration=first",
-            u8::from(!gate),
-            crate::filter_path(path)
-        );
+        middle += &convolved(path, option, &format!("volume@send={}", u8::from(!gate)), 0.0);
     }
     match l.style {
         Style::Radio => {
@@ -229,7 +242,111 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
     }
     // Only for what the effects add: a song that fits passes untouched.
     middle += ",alimiter=limit=1:level=disabled:latency=1";
-    wrap(sound, &moves, &middle)
+    wrap(sound, &brake, &moves, &middle)
+}
+
+/// The song, and next to it what `path` makes of the part of it that is sent there.
+fn convolved(path: &Path, option: &str, send: &str, back: f64) -> String {
+    format!(
+        ",asplit[song][fx];[song]volume@song=1[dry];[fx]{send}[send];\
+         amovie=filename={}[ir];\
+         [send][ir]afir=dry=1:wet=1:irfmt=input:irgain=1:{option}:minp=1024:maxp=8192,\
+         volume@back={back}[wet];[dry][wet]amix=inputs=2:normalize=0:duration=first",
+        crate::filter_path(path)
+    )
+}
+
+/// The song goes little by little, and what it left in the room or on the tape goes on without it.
+/// How loud that comes back is already in the response.
+fn leave_behind(
+    moves: &mut Moves,
+    middle: &mut String,
+    l: &Leaving,
+    (path, option): (&Path, &str),
+) {
+    const EDGE: f64 = 0.03;
+    let at = |share: f64| l.start + share * l.fade;
+    let send = ["volume@send volume"];
+    let mut sent = "volume@send=0".to_owned();
+    let go = |moves: &mut Moves, from: f64, to: f64| {
+        let expr = format!("cos(PI/2*{SMOOTH})");
+        moves.ramp(from, to, &["volume@song volume"], &expr, 0.0);
+    };
+    match l.style {
+        Style::Space => {
+            moves.ramp(at(0.05), at(0.45), &send, SMOOTH, 1.0);
+            moves.ramp(at(0.62), at(0.82), &send, &format!("1-{SMOOTH}"), 0.0);
+            go(moves, at(0.3), at(0.75));
+        }
+        Style::TapeEcho => {
+            let beat = l.beat.filter(|b| (0.3..=1.0).contains(b)).unwrap_or(0.5);
+            let from = at(TAPE_AT);
+            sent = format!(
+                "afade=t=in:st={from:.6}:d={EDGE},afade=t=out:st={:.6}:d={EDGE}",
+                from + beat
+            );
+            go(moves, from + beat / 2.0, from + beat / 2.0 + 0.24 * l.fade);
+        }
+        Style::BrakeEcho => moves.ramp(at(0.12), at(0.27), &send, SMOOTH, 1.0),
+        _ => moves.ramp(at(0.2), at(0.4), &send, SMOOTH, 1.0),
+    }
+    *middle += &convolved(path, option, &sent, 1.0);
+}
+
+/// A turntable stopped by hand between two instants, and silent from then on; or silent until it
+/// is started, and at its own speed, where the song would be, by the end. The song is resampled in
+/// short parts, each at its own rate. Every part is cut out of a longer one, so that their ends meet.
+fn turntable(sound: &Sound, from: f64, to: f64, stops: bool) -> String {
+    /// Parts in a second.
+    const PARTS: u32 = 25;
+    let rate = f64::from(sound.rate);
+    let long = sound.rate / PARTS;
+    let count = ((to - from) * f64::from(PARTS)).round().max(1.0) as u32;
+    // On whole samples, or two parts would not meet.
+    let from = (from * rate).round();
+    let end = from + f64::from(count * long);
+    // How many samples of the song each part plays, never none.
+    let steps: Vec<u32> = (0..count)
+        .map(|part| {
+            let gone = (f64::from(part) + 0.5) / f64::from(count);
+            let speed = if stops { 1.0 - gone } else { gone };
+            ((speed * f64::from(long)) as u32).max(long / 25).max(1)
+        })
+        .collect();
+    let played: u32 = steps.iter().sum();
+    let mut at = if stops { from } else { end - f64::from(played) };
+    let mut graph = String::new();
+    for (i, step) in steps.iter().enumerate() {
+        let step_len = f64::from(*step);
+        let _ = write!(
+            graph,
+            ";[t{i}]atrim=start={:.6}:end={:.6},asetpts=PTS-STARTPTS,asetrate={},aresample={},\
+             atrim=start_sample={long}:end_sample={},asetpts=PTS-STARTPTS[u{i}]",
+            (at - step_len) / rate,
+            (at + 2.0 * step_len) / rate,
+            step * PARTS,
+            sound.rate,
+            2 * long
+        );
+        at += step_len;
+    }
+    let copies: String = (0..count).map(|i| format!("[t{i}]")).collect();
+    let outs: String = (0..count).map(|i| format!("[u{i}]")).collect();
+    let (before, after) = if stops { (1, 0) } else { (0, 1) };
+    let secs = (end - from) / rate;
+    let edge = if stops {
+        format!("afade=t=out:st={:.6}:d={:.6}", from / rate + 0.85 * secs, 0.15 * secs)
+    } else {
+        format!("afade=t=in:st={:.6}:d={:.6}", from / rate, 0.25 * secs)
+    };
+    let n = count + 2;
+    format!(
+        "asplit={n}[h]{copies}[r];[h]atrim=end={:.6},volume={before}[head]{graph};\
+         [r]atrim=start={:.6},asetpts=PTS-STARTPTS,volume={after}[rest];\
+         [head]{outs}[rest]concat=n={n}:v=0:a=1,{edge},",
+        from / rate,
+        end / rate
+    )
 }
 
 fn blend_in(moves: &mut Moves, filter: &str, start: f64, secs: f64) {
@@ -405,11 +522,19 @@ fn roll(sound: &Sound, at: f64, beat: f64) -> String {
 /// What an echo or a room does to a single click, as a stereo float WAV: played through it, any
 /// song gets that echo or that room.
 pub(crate) fn response(rate: u32, flavor: &Flavor, style: Style, echo_secs: f64) -> Vec<u8> {
-    let sides = if style == Style::Reverb {
-        [0, 23].map(|spread| room(rate, spread, flavor.reverb_feedback))
-    } else {
-        let one = echo(rate, echo_secs, flavor.echo_feedback);
-        [one.clone(), one]
+    let sides = match style {
+        Style::Reverb => [0, 23].map(|spread| room(rate, spread, flavor.reverb_feedback)),
+        Style::Space => hall(rate, 0.62, &click()),
+        Style::Decks => hall(rate, 0.8, &click()),
+        Style::TapeEcho => {
+            let tape = tape(rate, echo_secs, 0.84);
+            sum(&tape, 1.4, &hall(rate, 0.4, &tape))
+        }
+        Style::BrakeEcho => sum(&tape(rate, echo_secs, 0.7), 0.7, &hall(rate, 0.8, &click())),
+        _ => {
+            let one = echo(rate, echo_secs, flavor.echo_feedback);
+            [one.clone(), one]
+        }
     };
     let frames = sides[0].len();
     let bytes = (frames * 8) as u32;
@@ -450,6 +575,89 @@ fn echo(rate: u32, secs: f64, feedback: f64) -> Vec<f32> {
         }
     }
     out
+}
+
+type Sides = [Vec<f32>; 2];
+
+fn click() -> Sides {
+    [vec![1.0], vec![1.0]]
+}
+
+fn sum(a: &Sides, gain: f32, b: &Sides) -> Sides {
+    [0, 1].map(|side| {
+        let get = |of: &Sides, i: usize| of[side].get(i).copied().unwrap_or(0.0);
+        let frames = a[side].len().max(b[side].len());
+        (0..frames).map(|i| gain * get(a, i) + get(b, i)).collect()
+    })
+}
+
+/// A tape echo: each repeat darker and thinner than the one before, louder in one ear and then in
+/// the other.
+fn tape(rate: u32, secs: f64, feedback: f64) -> Sides {
+    let delay = (secs * f64::from(rate)) as usize;
+    let repeats = (GONE.ln() / feedback.ln()).ceil() as usize;
+    let pole = |hz: f64| (-std::f64::consts::TAU * hz / f64::from(rate)).exp();
+    let (dark, thin) = (pole(3_200.0), pole(170.0));
+    let mut line = vec![0.0; delay];
+    line[0] = 1.0;
+    let mut out = [vec![0.0; delay], vec![0.0; delay]];
+    let (mut low, mut last, mut high) = (0.0, 0.0, 0.0);
+    for repeat in 0..repeats {
+        let (near, far) = if repeat % 2 == 0 { (1, 0) } else { (0, 1) };
+        for x in &mut line {
+            low += (1.0 - dark) * (*x - low);
+            high = thin * high + (1.0 + thin) / 2.0 * (low - last);
+            last = low;
+            out[near].push((1.15 * high) as f32);
+            out[far].push((0.55 * high) as f32);
+            *x = feedback * high;
+        }
+    }
+    out
+}
+
+/// A huge hall: eight combs side by side and four allpasses, as Freeverb tunes them, a moment after
+/// the sound and without its bass. `gain` is its level against the song's.
+fn hall(rate: u32, gain: f64, input: &Sides) -> Sides {
+    const COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+    const PASSES: [usize; 4] = [556, 441, 341, 225];
+    const FEEDBACK: f64 = 0.9;
+    const DAMP: f64 = 0.35;
+    const SECS: f64 = 4.5;
+    /// The energy a click leaves in it, measured: over it, the hall is as loud as what goes in.
+    const LOUD: f64 = 21.44;
+    let r = f64::from(rate);
+    let thin = (-std::f64::consts::TAU * 140.0 / r).exp();
+    let before = (0.02 * r) as usize;
+    [0, 1].map(|side| {
+        let scaled = |n: usize| ((n + 23 * side) as f64 * r / 44_100.0).round() as usize;
+        let mut combs = COMBS.map(|n| (vec![0.0; scaled(n)], 0.0, 0));
+        let mut passes = PASSES.map(|n| (vec![0.0; scaled(n)], 0));
+        let (mut last, mut high) = (0.0, 0.0);
+        (0..input[side].len() + (SECS * r) as usize)
+            .map(|i| {
+                let x = i.checked_sub(before).and_then(|i| input[side].get(i));
+                let x = f64::from(x.copied().unwrap_or(0.0));
+                let mut out = 0.0;
+                for (line, store, at) in &mut combs {
+                    let y = line[*at];
+                    *store = y * (1.0 - DAMP) + *store * DAMP;
+                    line[*at] = x + *store * FEEDBACK;
+                    *at = (*at + 1) % line.len();
+                    out += y;
+                }
+                for (line, at) in &mut passes {
+                    let held: f64 = line[*at];
+                    line[*at] = out + held * 0.5;
+                    out = held - out;
+                    *at = (*at + 1) % line.len();
+                }
+                high = thin * high + (1.0 + thin) / 2.0 * (out - last);
+                last = out;
+                (gain * high / LOUD) as f32
+            })
+            .collect()
+    })
 }
 
 /// Four combs side by side and two allpasses, as Freeverb tunes them.

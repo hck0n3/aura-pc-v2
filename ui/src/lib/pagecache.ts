@@ -30,6 +30,16 @@ export function putCached(key: string, data: unknown): void {
 	keepPage(key, data);
 }
 
+/** An artist followed, or no longer followed, on another device: their page here says so too. */
+export function noteFollowed(channelId: string, subscribed: boolean): void {
+	for (const [key, e] of store) {
+		if (!key.startsWith('artist:') || (e.data as { channelId?: string }).channelId !== channelId)
+			continue;
+		e.data = { ...(e.data as object), subscribed };
+		keepPage(key, e.data);
+	}
+}
+
 /** Library ▸ Songs, shared: every write that changes what's in that list has to drop it. */
 export const LIBRARY_SONGS_KEY = 'library:songs';
 

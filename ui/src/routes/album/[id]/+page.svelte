@@ -381,6 +381,13 @@
     // and reverts if YouTube rejects it (mutating `album` updates the page cache, which holds this
     // same object). Signed out there is nobody to tell, so it goes in the local library instead.
     let savingLibrary = $state(false);
+    // Saved or taken out on the phone or the TV while this page is open.
+    $effect(() => {
+        const off = api.onAlbumSaved((other) => {
+            if (album && !savingLibrary && other.id === (webId ?? id)) album.inLibrary = other.on;
+        });
+        return () => void off.then((stop) => stop());
+    });
     async function toggleLibrary() {
         const a = album;
         if (!a || savingLibrary) return;
@@ -401,7 +408,7 @@
         a.inLibrary = next;
         savingLibrary = true;
         try {
-            await api.setAlbumSaved(a.playlistId, next);
+            await api.setAlbumSaved(a.playlistId, next, webId ?? id, a);
             noteLibrary(asWebItem(), next);
             toast.success(next ? t('library.saved_to_library') : t('toasts.removed_from_library'));
         } catch (e) {
