@@ -42,7 +42,7 @@ export async function artistPage(song: api.SongItem | null, name: string): Promi
 		const cards = await api.searchCards(name, 'artists').catch(() => []);
 		id = cards.find((c) => sameName(c.title, name))?.id;
 	}
-	return id ? artistHref(id) : searchHref(name);
+	return id ? artistPageHref(id) : searchHref(name);
 }
 
 /** The page of a song's album, or the search page for `words` when it has none. */
