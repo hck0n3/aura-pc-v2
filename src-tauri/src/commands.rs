@@ -983,7 +983,7 @@ fn tally_data_dir(dir: &std::path::Path) -> StorageUsage {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let slot = match name.to_string_lossy().as_ref() {
-            "audio-cache" => &mut u.audio,
+            "audio-cache" | crate::cloud::HEARD => &mut u.audio,
             "karaoke-cache" => &mut u.karaoke,
             "models" | "runtime" => &mut u.models,
             // Also a quarantined `aura.corrupt-<stamp>.sqlite`.
@@ -3069,6 +3069,7 @@ pub async fn import_resolve(
 
 #[tauri::command]
 pub async fn cloud_status(state: St<'_>) -> Result<crate::cloud::Status, String> {
+    crate::cloud::warm(&state.db);
     Ok(crate::cloud::status(&state.db))
 }
 
@@ -4135,7 +4136,8 @@ mod tests {
         put("aura.sqlite-wal", 10);
         put("aura.corrupt-1.sqlite", 1);
         put("aura.log", 5);
-        put("audio-cache/a", 20);
+        put("audio-cache/a", 15);
+        put("cloud-cache/b.mp3", 5);
         put("karaoke-cache/x/y.flac", 300);
         put("models/m.onnx", 40);
         put("runtime/onnx/lib.so", 2);
