@@ -15,7 +15,7 @@ import type {
 	WebRecovery
 } from './api';
 import { askDislike, isHidden, loadHidden, noticeText } from './hidden.svelte';
-import { clearCached, invalidateCached, LIBRARY_SONGS_KEY } from './pagecache';
+import { clearCached, invalidateCached, LIBRARY_SONGS_KEY, noteFollowed } from './pagecache';
 import { forgetPages } from './pagekeep';
 import { forgetAhead } from './ahead';
 import * as pl from './personal';
@@ -1997,6 +1997,7 @@ export function initApp(mini = false): () => void {
 		}),
 		api.onHiddenChanged(loadHidden),
 		api.onFollowed(({ channelId, name, on }) => {
+			noteFollowed(channelId, on);
 			const rest = library.subscriptions.filter((a) => a.id !== channelId);
 			library.subscriptions = on ? [{ kind: 'artist', id: channelId, title: name }, ...rest] : rest;
 			if (on) return;
@@ -2011,7 +2012,8 @@ export function initApp(mini = false): () => void {
 			const known = rest.length < library.albums.length;
 			if (!on) {
 				library.albums = rest;
-				if (pl.isSaved(personal, id)) noteLibrary({ kind: 'album', id, title }, false);
+				// One saved only on this computer is not the account's to take.
+				if (pl.isSynced(personal, id)) noteLibrary({ kind: 'album', id, title }, false);
 			} else if (!known && title) {
 				library.albums = [{ kind: 'album', id, title, thumbnail: cover || undefined }, ...rest];
 			}

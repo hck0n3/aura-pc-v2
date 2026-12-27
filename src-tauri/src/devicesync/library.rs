@@ -380,9 +380,17 @@ impl Library {
             .cloned()
             .collect();
         if !missed.is_empty() {
+            // The account has long said what became of those albums: only kept, so as not to be sent.
+            let (follows, albums): (Vec<Reg>, Vec<Reg>) =
+                missed.into_iter().partition(|r| r.key.starts_with("fo:"));
+            for r in &albums {
+                taste::remember_tap(&self.db, &r.key, &r.value);
+            }
             let ids = PlaylistIds::of(&self.ledger, []);
-            self.apply(&missed, &ids, &ids)?;
-            self.store(missed.into_iter().map(|r| Reg { parked: false, ..r }).collect())?;
+            self.apply(&follows, &ids, &ids)?;
+            self.store(
+                follows.into_iter().chain(albums).map(|r| Reg { parked: false, ..r }).collect(),
+            )?;
         }
         self.caught_up = true;
         self.unseen.clear();

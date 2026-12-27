@@ -100,6 +100,14 @@
 		loading = false;
 	});
 
+	// Followed or unfollowed on the phone or the TV.
+	$effect(() => {
+		const off = api.onFollowed(({ channelId, on }) => {
+			if (channelId in subs && subBusy !== channelId) subs = { ...subs, [channelId]: on };
+		});
+		return () => void off.then((stop) => stop());
+	});
+
 	const asItem = (a: Familiar): BrowseItem => ({
 		kind: 'artist',
 		id: a.browseId,

@@ -221,9 +221,7 @@
 	// Followed or unfollowed on the phone or the TV while this page is open.
 	$effect(() => {
 		const off = api.onFollowed(({ channelId, on }) => {
-			if (artist?.channelId !== channelId || subBusy) return;
-			subscribed = on;
-			putCached(`artist:${id}`, { ...artist, subscribed: on });
+			if (artist?.channelId === channelId && !subBusy) subscribed = on;
 		});
 		return () => void off.then((stop) => stop());
 	});
