@@ -158,7 +158,7 @@ fn lead_skip(facts: &Facts) -> f64 {
 }
 
 /// The speed that brings the new song to the old one's tempo, or to its half or double.
-fn stretch_ratio(bpm_out: f64, bpm_in: f64) -> Option<f64> {
+pub(crate) fn stretch_ratio(bpm_out: f64, bpm_in: f64) -> Option<f64> {
     [1.0, 2.0, 0.5]
         .map(|octave| bpm_out / (bpm_in * octave))
         .into_iter()

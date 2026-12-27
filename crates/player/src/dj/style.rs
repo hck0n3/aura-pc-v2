@@ -137,29 +137,34 @@ impl Style {
             Some(Shape { out_hold, out_gone, under, in_from, in_full, cut_at: 2.0 })
         };
         // For one that ends in silence: it goes away as it stops, and the new song lands on it.
+        // Both songs together first, as loud as each other for half of the mix, and then the effect.
+        let together = |out_hold, out_gone, in_full, cut_at| {
+            Some(Shape { out_hold, out_gone, under: 0.6, in_from: 0.3, in_full, cut_at })
+        };
         let after = |end: f64, going: f64| {
             let e = end.clamp(0.3, 0.95);
             shape(e - going, e, 0.4, e - 0.24, e + 0.05)
         };
         match self {
-            LowPass | Clean => None,
+            Clean => None,
+            LowPass => together(0.62, 1.0, 0.66, 2.0),
             HighPass => shape(0.6, 0.95, 0.45, 0.4, 0.8),
             Radio => shape(0.55, 0.95, 0.45, 0.4, 0.8),
             Jet | Pan => shape(0.6, 1.0, 0.45, 0.4, 0.85),
-            Echo | LowPassEcho => {
-                shape(0.6, 1.0, 0.4, 0.48, 0.66).map(|s| Shape { cut_at: ECHO_CUT, ..s })
-            }
+            Echo | LowPassEcho => together(0.75, 1.0, 0.62, ECHO_CUT),
             Reverb => shape(0.7, 1.0, 0.4, 0.5, 0.78).map(|s| Shape { cut_at: REVERB_CUT, ..s }),
             Gate => shape(0.65, 0.85, 0.4, 0.5, 0.8),
             Riser => shape(0.58, 0.66, 0.35, 0.56, 0.64),
             Backspin => after(BACKSPIN_AT + backspin_secs(fade) / fade, 0.06),
-            TapeStop => after(fx_end / fade, 0.2),
+            TapeStop => {
+                let e = (fx_end / fade).clamp(0.5, 0.95);
+                together(e - 0.2, e, 0.62, 2.0)
+            }
             LoopRoll => after(fx_end / fade, 0.06),
-            Space => shape(0.72, 1.0, 0.4, 0.4, 0.78).map(|s| Shape { cut_at: 0.6, ..s }),
-            TapeEcho => shape(0.7, 1.0, 0.5, 0.34, 0.6).map(|s| Shape { cut_at: 0.4, ..s }),
-            BrakeEcho => shape(0.72, 1.0, 0.5, 0.4, 0.74).map(|s| Shape { cut_at: 0.64, ..s }),
-            // The new song is not heard until its turntable starts.
-            Decks => shape(0.72, 1.0, 0.0, SPIN_AT, 0.68).map(|s| Shape { cut_at: 0.54, ..s }),
+            Space => together(0.72, 1.0, 0.64, 0.72),
+            TapeEcho => together(0.76, 1.0, 0.6, 0.62),
+            BrakeEcho => together(0.8, 1.0, 0.62, 0.78),
+            Decks => together(0.8, 1.0, 0.62, 0.78),
         }
     }
 }
@@ -169,17 +174,16 @@ pub(super) const BACKSPIN_AT: f64 = 0.6;
 /// A mix shorter than this, in seconds, has no room for the effects with several moments.
 const SHOW_MIN: f64 = 4.0;
 /// Where the song goes away from behind its echo or its reverb.
-pub(super) const ECHO_CUT: f64 = 0.56;
+pub(super) const ECHO_CUT: f64 = 0.72;
 pub(super) const REVERB_CUT: f64 = 0.6;
 /// And how long it takes to.
 pub(super) const CUT_LENGTH: f64 = 0.2;
 /// From where to where the long brakes last, and the new turntable takes to start, as shares too.
-pub(super) const LONG_BRAKE: (f64, f64) = (0.12, 0.7);
-pub(super) const DECK_BRAKE: (f64, f64) = (0.08, 0.66);
-const SPIN_AT: f64 = 0.3;
-pub(super) const SPIN_UP: (f64, f64) = (SPIN_AT, 0.72);
+pub(super) const LONG_BRAKE: (f64, f64) = (0.46, 0.88);
+pub(super) const DECK_BRAKE: (f64, f64) = (0.46, 0.86);
+pub(super) const SPIN_UP: (f64, f64) = (0.12, 0.36);
 /// Where a tape echo takes its beat.
-pub(super) const TAPE_AT: f64 = 0.28;
+pub(super) const TAPE_AT: f64 = 0.5;
 
 pub(super) fn backspin_secs(fade: f64) -> f64 {
     (0.35 * fade).min(1.0)
@@ -220,6 +224,15 @@ impl Shape {
     /// How much of the old song may still sound behind its effect, at `p`.
     pub fn heard(&self, p: f64) -> f64 {
         1.0 - 0.65 * super::smooth((p - self.cut_at) / 0.2)
+    }
+
+    /// The most both songs add up to, for the volumes `old` at `gone` and `new` at `come`. The one
+    /// without its bass takes less room: counted whole, a mix would sink by 5 dB while both sound.
+    pub fn sum(&self, old: f64, gone: f64, new: f64, come: f64) -> f64 {
+        const BASS: f64 = 0.3;
+        let moved = |p: f64| super::smooth((p - self.drop() + 0.08) / 0.16);
+        let old = old * self.heard(gone) * (1.0 - BASS * moved(gone));
+        old + new * (1.0 - BASS * (1.0 - moved(come)))
     }
 
     /// Where the new song comes in, and the bass with it.
@@ -380,9 +393,9 @@ const FLAVORS: [Flavor; 3] = [TIGHT, STANDARD, WIDE];
 
 const BRAKE_SECS: f64 = 2.4;
 /// And its least share of a long mix, or the song would be gone long before the end.
-const BRAKE_SHARE: f64 = 0.45;
+const BRAKE_SHARE: f64 = 0.36;
 /// The share of the fade at which the brake begins.
-pub(super) const BRAKE_AT: f64 = 0.35;
+pub(super) const BRAKE_AT: f64 = 0.5;
 /// Two delays or two brakes closer than this sound alike.
 const SOUND_ALIKE: f64 = 1.15;
 
@@ -664,16 +677,17 @@ mod tests {
                 (Radio, 0.25, 0.5),
                 (Jet, 0.25, 0.55),
                 (Pan, 0.2, 0.55),
-                (Echo, 0.3, 0.52),
+                (Echo, 0.5, 0.7),
+                (LowPass, 0.4, 0.75),
                 (Reverb, 0.4, 0.55),
                 (Gate, 0.25, 0.6),
                 (Riser, 0.3, 0.58),
-                (TapeStop, BRAKE_AT, brake - 0.15),
+                (TapeStop, BRAKE_AT, brake - 0.16),
                 (Backspin, BACKSPIN_AT, spin),
-                (Space, 0.2, 0.55),
-                (TapeEcho, TAPE_AT, 0.42),
-                (BrakeEcho, LONG_BRAKE.0, 0.54),
-                (Decks, DECK_BRAKE.0, 0.42),
+                (Space, 0.4, 0.8),
+                (TapeEcho, TAPE_AT, 0.8),
+                (BrakeEcho, LONG_BRAKE.0, 0.84),
+                (Decks, DECK_BRAKE.0, 0.8),
             ] {
                 let shape = style.shape(fade, brake * fade).unwrap();
                 for p in (0..=100).map(|n| f64::from(n) / 100.0) {
@@ -683,12 +697,30 @@ mod tests {
                     }
                     assert!(db(old.max(new)) > -4.0, "{style:?} {fade} {p}: {old} {new}");
                     // Once it is in, the new one is not held down for a song that is hardly there.
-                    let room = db((old * shape.heard(p) + new).max(1.0));
-                    assert!(p < shape.in_full || room < 4.6, "{style:?} {fade} {p}: {room}");
+                    let room = db(shape.sum(old, p, new, p).max(1.0));
+                    assert!(p < shape.in_full || room < 4.7, "{style:?} {fade} {p}: {room}");
                 }
                 assert!(shape.new_gain(0.0) == 0.0 && shape.old_gain(0.0) == 1.0);
                 assert!(shape.old_gain(1.0) < 1e-9 && (shape.new_gain(1.0) - 1.0).abs() < 1e-9);
             }
+        }
+    }
+
+    /// "They end by themselves and never mix": each effect used to leave the two songs together for a
+    /// second or two of a mix of twelve.
+    #[test]
+    fn both_songs_are_heard_together_for_half_of_the_mix() {
+        for style in CHOSEN {
+            let brake = (BRAKE_AT * 16.0) + STANDARD.brake_secs(16.0);
+            let shape = style.shape(16.0, brake).unwrap();
+            let together = (0..160)
+                .map(|n| f64::from(n) / 160.0)
+                .filter(|p| {
+                    let (old, new) = (shape.old_gain(*p) * shape.heard(*p), shape.new_gain(*p));
+                    old.min(new) > 0.5 * old.max(new) && new > 0.5
+                })
+                .count();
+            assert!(together >= 75, "{style:?}: {} s", together as f64 / 10.0);
         }
     }
 
@@ -729,9 +761,9 @@ mod tests {
         assert_eq!(STANDARD.echo_secs(Some(120.0)), 0.375);
         assert_eq!(WIDE.echo_secs(Some(70.0)), 0.75);
         assert!(TIGHT.brake_secs(5.0) > 1.7 && WIDE.brake_secs(2.0) < 1.0);
-        assert!((WIDE.brake_secs(6.0) - 3.645).abs() < 1e-9);
-        assert!((WIDE.brake_secs(12.0) - 7.29).abs() < 1e-9);
-        assert!((WIDE.brake_secs(4.0) - 2.6).abs() < 1e-9);
-        assert!((STANDARD.brake_secs(2.0) - 1.3).abs() < 1e-9);
+        assert!((WIDE.brake_secs(6.0) - 3.0).abs() < 1e-9);
+        assert!((WIDE.brake_secs(16.0) - 7.776).abs() < 1e-9);
+        assert!((WIDE.brake_secs(4.0) - 1.5).abs() < 1e-9);
+        assert!((STANDARD.brake_secs(2.0) - 1.0).abs() < 1e-9);
     }
 }

@@ -165,6 +165,8 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         turntable(sound, l.start + from * l.fade, l.start + to * l.fade, true)
     });
     let sweep = l.fade * 2.0 / 3.0;
+    // First both songs sound together as they are.
+    let mixed = |share: f64| l.start + if l.shape.is_some() { share * l.fade } else { 0.0 };
     if let (Style::LoopRoll, Some((at, beat))) = (l.style, l.roll) {
         middle += &roll(sound, at, beat);
         middle.push(',');
@@ -174,10 +176,22 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         middle.push(',');
     }
     match l.style {
-        Style::LowPass => low_pass(sound, &mut moves, &mut middle, l.start, sweep),
+        Style::LowPass => low_pass(
+            sound,
+            &mut moves,
+            &mut middle,
+            mixed(0.4),
+            if l.shape.is_some() { 0.55 * l.fade } else { sweep },
+        ),
         // It never gets all the way down, or its repeats would be too dull to be heard.
-        Style::LowPassEcho => low_pass(sound, &mut moves, &mut middle, l.start, sweep / 0.6),
-        Style::Space => low_pass(sound, &mut moves, &mut middle, l.start, 0.75 * l.fade),
+        Style::LowPassEcho => low_pass(
+            sound,
+            &mut moves,
+            &mut middle,
+            mixed(0.4),
+            if l.shape.is_some() { 0.85 * l.fade } else { sweep / 0.6 },
+        ),
+        Style::Space => low_pass(sound, &mut moves, &mut middle, mixed(0.35), 0.6 * l.fade),
         Style::HighPass | Style::Riser => {
             moves.ramp(
                 l.start,
@@ -202,6 +216,8 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         // echo only repeats what came after it began; the room has been filling up all along.
         let (from, to, level, duck, gate) = if l.style == Style::Reverb {
             (0.2, 0.6, 0.9, 0.7, false)
+        } else if l.shape.is_some() {
+            (0.45, 0.65, 0.5, 0.6, true)
         } else {
             (0.15, 0.45, 0.5, 0.6, true)
         };
@@ -274,9 +290,9 @@ fn leave_behind(
     };
     match l.style {
         Style::Space => {
-            moves.ramp(at(0.05), at(0.45), &send, SMOOTH, 1.0);
-            moves.ramp(at(0.62), at(0.82), &send, &format!("1-{SMOOTH}"), 0.0);
-            go(moves, at(0.3), at(0.75));
+            moves.ramp(at(0.4), at(0.65), &send, SMOOTH, 1.0);
+            moves.ramp(at(0.74), at(0.92), &send, &format!("1-{SMOOTH}"), 0.0);
+            go(moves, at(0.52), at(0.85));
         }
         Style::TapeEcho => {
             let beat = l.beat.filter(|b| (0.3..=1.0).contains(b)).unwrap_or(0.5);
@@ -287,8 +303,8 @@ fn leave_behind(
             );
             go(moves, from + beat / 2.0, from + beat / 2.0 + 0.24 * l.fade);
         }
-        Style::BrakeEcho => moves.ramp(at(0.12), at(0.27), &send, SMOOTH, 1.0),
-        _ => moves.ramp(at(0.2), at(0.4), &send, SMOOTH, 1.0),
+        Style::BrakeEcho => moves.ramp(at(0.46), at(0.61), &send, SMOOTH, 1.0),
+        _ => moves.ramp(at(0.52), at(0.68), &send, SMOOTH, 1.0),
     }
     *middle += &convolved(path, option, &sent, 1.0);
 }

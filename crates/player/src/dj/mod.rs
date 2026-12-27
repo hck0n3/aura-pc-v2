@@ -48,10 +48,12 @@ pub struct Track {
 /// The playing song, the next one and a few skipped ones.
 const TRACKS_KEPT: usize = 8;
 /// About how long a mix at the end of a song lasts, in seconds, and one into a soft song.
-const MIX: f64 = 12.0;
-const SOFT_MIX: f64 = 15.0;
+const MIX: f64 = 16.0;
+const SOFT_MIX: f64 = 18.0;
+/// And between two beats that cannot meet: they are not left against each other for as long.
+const CLASH_MIX: f64 = 12.0;
 /// The least a change by hand lasts.
-const MIN_MANUAL_MIX: f64 = 8.0;
+const MIN_MANUAL_MIX: f64 = 10.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
 const STEP: Duration = Duration::from_millis(20);
@@ -235,7 +237,11 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
 /// never much of a short song, nor of the next one (`next_secs`, when it is known), nor less than
 /// the crossfade's `fade`.
 fn mix_length(fade: f64, duration: f64, next_secs: Option<f64>, out: &Side, next: &Side) -> f64 {
-    let target = if next.genre == Genre::Soft { SOFT_MIX } else { MIX };
+    let target = match out.facts.ending.zip(next.facts.intro) {
+        Some((a, b)) if plan::stretch_ratio(a.bpm, b.bpm).is_none() => CLASH_MIX,
+        _ if next.genre == Genre::Soft => SOFT_MIX,
+        _ => MIX,
+    };
     // A quarter of the next song: a mix can still grow to twice its length.
     let most = (duration / 10.0).min(next_secs.map_or(target, |secs| secs / 4.0));
     if most < target {
@@ -726,8 +732,11 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
             old *= brake(decks, from, out, speed, elapsed - style::BRAKE_AT * mix.fade_out, secs);
         }
         // The system adds both decks up: together they never go past full scale.
-        let heard = mix.shape.map_or(1.0, |shape| shape.heard(gone));
-        let sum = old * heard * mix.peaks[from] + new * mix.peaks[1 - from];
+        let (most_old, most_new) = (old * mix.peaks[from], new * mix.peaks[1 - from]);
+        let sum = match mix.shape {
+            Some(shape) => shape.sum(most_old, gone, most_new, come),
+            None => most_old + most_new,
+        };
         let room = if sum > 1.0 { 1.0 / sum } else { 1.0 };
         let _ = out.set_property("volume", decks.level(old * room));
         let _ = incoming.set_property("volume", decks.level(new * room));

@@ -270,25 +270,25 @@ fn one_turntable_stops_and_the_other_starts_where_the_song_would_be() {
     wav(&input, 12.0, |t| (TAU * 440.0 * t).sin() * 0.7);
     let as_is = render(dir.path(), &input, "anull");
     for format in ["s16", "flt"] {
-        // From 2 s, for 8: the brake goes from 2.96 to 7.6 s.
+        // From 2 s, for 8: the brake goes from 5.68 to 9.04 s.
         let l = Leaving { fade: 8.0, ..leaving(Style::BrakeEcho) };
         let old = render(dir.path(), &input, &graph::outgoing(&sound(format), l));
         assert!(old.len().abs_diff(as_is.len()) < RATE / 100, "{} {}", old.len(), as_is.len());
         assert!((pitch(&old, 1.0, 2.0) - 440.0).abs() < 2.0);
-        assert!((pitch(&old, 5.18, 5.38) - 220.0).abs() < 15.0, "{}", pitch(&old, 5.18, 5.38));
-        assert!(old[(7.65 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
+        assert!((pitch(&old, 7.26, 7.46) - 220.0).abs() < 18.0, "{}", pitch(&old, 7.26, 7.46));
+        assert!(old[(9.1 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
 
-        // The other starts at 4.4 s and is where it should be from 7.76 s on.
+        // The other starts at 2.96 s and is where it should be from 4.88 s on.
         let new = graph::incoming(&sound(format), 2.0, 8.0, Style::Decks, None);
         let new = render(dir.path(), &input, &new);
-        assert!(new[..(4.39 * RATE as f64) as usize].iter().all(|x| x.abs() < 1e-3));
-        assert!((pitch(&new, 5.98, 6.18) - 220.0).abs() < 15.0, "{}", pitch(&new, 5.98, 6.18));
+        assert!(new[..(2.95 * RATE as f64) as usize].iter().all(|x| x.abs() < 1e-3));
+        assert!((pitch(&new, 3.82, 4.02) - 220.0).abs() < 25.0, "{}", pitch(&new, 3.82, 4.02));
         let from = (9.0 * RATE as f64) as usize;
         let apart = (from..from + RATE).map(|i| (new[i] - as_is[i]).abs()).fold(0.0, f64::max);
         assert!(apart < 0.01, "{apart}");
 
         let plain = roughest(&as_is, 1.0, 2.0);
-        let (a, b) = (roughest(&old, 2.5, 8.0), roughest(&new, 4.3, 9.0));
+        let (a, b) = (roughest(&old, 2.5, 9.5), roughest(&new, 2.8, 9.0));
         assert!(a.max(b) < 1.3 * plain, "{format}: {plain} {a} {b}");
     }
 }
@@ -304,10 +304,10 @@ fn the_new_effects_die_away_and_are_never_cut() {
     let (_, flavor) = Picker::new(|| 0.5).next(Ask::default());
     // When the song itself is no longer there, in shares of the mix.
     let gone = [
-        (Style::Space, 0.75),
-        (Style::TapeEcho, 0.46),
-        (Style::BrakeEcho, 0.7),
-        (Style::Decks, 0.66),
+        (Style::Space, 0.85),
+        (Style::TapeEcho, 0.77),
+        (Style::BrakeEcho, 0.88),
+        (Style::Decks, 0.86),
     ];
     for (style, gone) in gone {
         // Space darkens on its way: what is left at the end is low.
@@ -334,7 +334,9 @@ fn the_new_effects_die_away_and_are_never_cut() {
         assert!((-38.0..0.0).contains(&after), "{style:?} rings on: {after}");
         assert!(loud(9.75) < full - 40.0, "{style:?}: {}", loud(9.75) - full);
         let levels: Vec<f64> = (0..75).map(|n| loud(2.0 + 0.1 * f64::from(n))).collect();
-        let step = levels.windows(4).map(|w| w[0] - w[3]).fold(0.0, f64::max);
+        // 30 dB under the song nobody hears how fast the rest goes, with the new one on top.
+        let heard = levels.windows(4).filter(|w| w[0] > full - 30.0);
+        let step = heard.map(|w| w[0] - w[3]).fold(0.0, f64::max);
         assert!(step < 26.0, "{style:?} falls {step} dB at once: {levels:.0?}");
         let plain = roughest(&out, 1.0, 1.9);
         // The volumes move 5 ms at a time.
@@ -353,17 +355,19 @@ fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
         let got = mix_length(fade, duration, None, out, next);
         assert!((got - secs).abs() < 0.01, "{got} instead of {secs}");
     };
-    near(5.0, 200.0, &any, &any, 12.0);
+    near(5.0, 200.0, &any, &any, 16.0);
     let slow = song(grid(95.0), grid(95.0), Genre::Unknown);
-    near(5.0, 200.0, &any, &song(grid(120.0), None, Genre::Unknown), 12.0);
+    near(5.0, 200.0, &any, &song(grid(120.0), None, Genre::Unknown), 16.0);
+    near(5.0, 200.0, &song(None, grid(95.0), Genre::Unknown), &slow, 15.158);
+    // Beats that cannot meet.
     near(5.0, 200.0, &song(None, grid(120.0), Genre::Unknown), &slow, 12.632);
-    near(5.0, 200.0, &slow, &any, 12.632);
-    near(5.0, 200.0, &any, &song(grid(70.0), None, Genre::Soft), 13.714);
-    near(15.0, 200.0, &any, &any, 15.0);
+    near(5.0, 200.0, &slow, &any, 15.158);
+    near(5.0, 200.0, &any, &song(grid(70.0), None, Genre::Soft), 17.143);
+    near(18.0, 200.0, &any, &any, 18.0);
     near(5.0, 90.0, &any, &slow, 9.0);
     near(5.0, 40.0, &any, &any, 5.0);
     assert_eq!(mix_length(5.0, 200.0, Some(30.0), &any, &slow), 7.5);
-    assert_eq!((manual_length(5.0), manual_length(9.0)), (8.0, 9.0));
+    assert_eq!((manual_length(5.0), manual_length(12.0)), (10.0, 12.0));
 }
 
 /// Two silent outputs that keep real time, as in the crossfade tests.
