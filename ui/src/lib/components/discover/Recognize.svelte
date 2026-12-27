@@ -2,6 +2,7 @@
 	import { fitName } from '$lib/fittitle.svelte';
 	import { coverMissed } from '$lib/cover';
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		Cancel01Icon,
@@ -10,7 +11,9 @@
 		Mic01Icon,
 		PlayIcon,
 		PlayListAddIcon,
-		Search01Icon
+		Search01Icon,
+		UserListIcon,
+		Vynil02Icon
 	} from '@hugeicons/core-free-icons';
 	import SectionHeading from '$lib/components/SectionHeading.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -18,6 +21,7 @@
 	import type { RecognizedSong, SongItem } from '$lib/api';
 	import { record, type Recording } from '$lib/microphone';
 	import { openAddToPlaylist, playSong, setRating, toast } from '$lib/player.svelte';
+	import { albumPage, artistPage } from '$lib/songlinks.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 
 	/** Seconds of sound each try is made with: most songs are named by the first or the second. */
@@ -111,6 +115,25 @@
 			toast.success(t('discover.listen.liked'));
 		});
 
+	/** Opens a page of the song. One YouTube Music doesn't have still leads to the search page. */
+	async function open(song: RecognizedSong, page: (s: SongItem | null) => Promise<string>) {
+		if (finding !== null) return;
+		finding = song.id;
+		const mine = turn;
+		try {
+			const href = await page(await api.findSong(song.title, song.artist));
+			// Left the screen or listening again: the page is no longer wanted.
+			if (mine === turn) await goto(href);
+		} catch (e) {
+			if (mine === turn) toast.error(String(e));
+		} finally {
+			finding = null;
+		}
+	}
+	const goToArtist = (song: RecognizedSong) => open(song, (s) => artistPage(s, song.artist));
+	const goToAlbum = (song: RecognizedSong) =>
+		open(song, (s) => albumPage(s, song.album ?? song.title, song.artist));
+
 	async function forget(id?: number) {
 		try {
 			history = await api.forgetRecognized(id);
@@ -172,6 +195,24 @@
 			>
 				<HugeiconsIcon icon={PlayListAddIcon} class="h-4 w-4" />
 				{t('discover.listen.add')}
+			</Button>
+			<Button
+				variant="outline"
+				class="gap-2 rounded-full"
+				disabled={finding !== null}
+				onclick={() => goToArtist(found!)}
+			>
+				<HugeiconsIcon icon={UserListIcon} class="h-4 w-4" />
+				{t('player.go_to_artist')}
+			</Button>
+			<Button
+				variant="outline"
+				class="gap-2 rounded-full"
+				disabled={finding !== null}
+				onclick={() => goToAlbum(found!)}
+			>
+				<HugeiconsIcon icon={Vynil02Icon} class="h-4 w-4" />
+				{t('player.go_to_album')}
 			</Button>
 			<Button variant="ghost" class="gap-2 rounded-full" href={searchFor(found)}>
 				<HugeiconsIcon icon={Search01Icon} class="h-4 w-4" />
