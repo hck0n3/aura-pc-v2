@@ -46,8 +46,8 @@
 	/** Nothing can be activated without a connection, so that state only offers to try again. */
 	const offline = $derived(view === 'needs_connection');
 	const sells = $derived(!offline && view !== 'active');
-	/** Two people share the license and this computer is one device too many. */
-	const shared = $derived(view === 'device_blocked' && !!license.status?.shared);
+	/** Blocked for a reason the purchase email does not solve. */
+	const blocked = $derived(view === 'device_blocked' ? (license.status?.blocked ?? null) : null);
 	const hint = $derived(license.status?.keyHint ?? null);
 	/** A license that needs its email, or an activation that failed, is settled in the form. */
 	const form = $derived(!!license.problem || (typing ?? view === 'device_blocked'));
@@ -55,8 +55,8 @@
 	const heading = $derived(
 		view === 'active'
 			? { title: t('license.activate_title'), body: t('license.activate_body') }
-			: shared
-				? { title: t('license.shared_title'), body: t('license.shared_body') }
+			: blocked
+				? { title: t(`license.${blocked}_title`), body: t(`license.${blocked}_body`) }
 				: { title: t(`license.${view}_title`), body: t(`license.${view}_body`) }
 	);
 	const problem = $derived.by(() => {
@@ -209,7 +209,7 @@
 						{t(view === 'expired' ? 'license.renew' : 'license.subscribe', { price: plan.price })}
 					</Button>
 				{/if}
-				{#if offline || shared || view === 'expired'}
+				{#if offline || blocked || view === 'expired'}
 					<Button
 						variant={offline ? 'default' : 'outline'}
 						class="h-12 px-6 text-base"
@@ -218,12 +218,12 @@
 					>
 						{busy === 'check'
 							? t('license.checking')
-							: offline || shared
+							: offline || blocked
 								? t('common.try_again')
 								: t('license.already_paid')}
 					</Button>
 				{/if}
-				{#if shared}
+				{#if blocked}
 					<!-- Whoever changed account on a computer of their own has no other way back from here. -->
 					<Button variant="outline" class="h-12 px-6 text-base" onclick={otherAccount}>
 						{t('license.other_account')}

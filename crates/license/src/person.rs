@@ -34,6 +34,13 @@ pub fn tags(key: &str, names: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Whether `person` is somebody else than the `owner` a license came from by QR. With nobody signed
+/// in, or no owner known, it is not. `LicensePerson.another` on Android.
+pub fn another(owner: &[String], person: Option<&[String]>) -> bool {
+    !owner.is_empty()
+        && person.is_some_and(|p| !p.is_empty() && !p.iter().any(|tag| owner.contains(tag)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,5 +75,16 @@ mod tests {
         let names = ["session:ga-1", "sync:undefined", "email:null", "name:Ana"].map(str::to_owned);
         assert!(tags("KEY-1", &names).is_empty());
         assert!(tags("KEY-1", &[]).is_empty());
+    }
+
+    #[test]
+    fn one_name_in_common_is_the_same_owner() {
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let owner = names(&["a", "b"]);
+        assert!(another(&owner, Some(&names(&["c"]))));
+        assert!(!another(&owner, Some(&names(&["c", "b"]))));
+        assert!(!another(&owner, Some(&[])));
+        assert!(!another(&owner, None));
+        assert!(!another(&[], Some(&names(&["c"]))));
     }
 }

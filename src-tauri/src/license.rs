@@ -38,8 +38,18 @@ struct Record {
     last_state: Option<Entitlement>,
     /// The server called the stored key a master key.
     master: bool,
-    /// Why the key is blocked here: two people share it, each on one device.
-    shared: bool,
+    /// Why the key is blocked here, when no purchase email would solve it ([`why`]).
+    blocked: Option<Status>,
+    /// A master key activated since those have a limit per person, so the server may refuse it.
+    counted: bool,
+    /// Whose license it is, when a phone sent it by QR. Empty when it was typed here.
+    owner: Vec<String>,
+}
+
+/// The reasons for a block that the purchase email does not solve.
+fn why(status: Status) -> Option<Status> {
+    matches!(status, Status::DeviceShared | Status::DeviceFull | Status::OtherAccount)
+        .then_some(status)
 }
 
 /// What the UI knows about the license.
@@ -52,10 +62,10 @@ pub struct Snapshot {
     /// The last four characters of the stored key, or of the one a phone sent that is still waiting
     /// for its purchase email.
     key_hint: Option<String>,
-    /// A master key: works on any number of devices, and pairs them only by a typed code.
+    /// A master key: pairs devices only by a typed code.
     master: bool,
-    /// Blocked because two people share the license, each on one device.
-    shared: bool,
+    /// Why it is blocked, when no purchase email would solve it.
+    blocked: Option<Status>,
 }
 
 /// A code on screen.
@@ -91,6 +101,14 @@ impl<'a> LinkEvent<'a> {
     }
 }
 
+/// A phone's license: the key, the purchase email and whose it is.
+#[derive(Clone)]
+struct Offered {
+    key: String,
+    email: String,
+    owner: Vec<String>,
+}
+
 pub struct License {
     db: Arc<Db>,
     app: AppHandle,
@@ -100,8 +118,8 @@ pub struct License {
     turn: tokio::sync::Mutex<()>,
     /// When the server last gave a usable answer (Unix ms), zero for never in this run.
     answered_at: Mutex<i64>,
-    /// Key and email a phone sent that did not activate, so the user only has to add the email.
-    offered: Mutex<Option<(String, String)>>,
+    /// What a phone sent that did not activate, so the user only has to add the email.
+    offered: Mutex<Option<Offered>>,
     waiting: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// Whose device the server was last told this is.
     told: Mutex<Option<Vec<String>>>,
@@ -131,15 +149,20 @@ fn stored(db: &Db) -> Stored {
     }
 }
 
-fn save(db: &Db, s: &Stored, last_state: Entitlement, master: bool, shared: bool) {
+fn save(db: &Db, s: &Stored, last_state: Entitlement, master: bool, blocked: Option<Status>) {
     let r = Record {
         last_verified_at: s.last_verified_at,
         demo_started_at: s.demo_started_at,
         last_seen_at: s.last_seen_at,
         last_state: Some(last_state),
         master,
-        shared,
+        blocked,
+        ..record(db)
     };
+    store(db, &r);
+}
+
+fn store(db: &Db, r: &Record) {
     db.set_setting(RECORD, &serde_json::to_string(&r).unwrap_or_default());
 }
 
@@ -229,7 +252,7 @@ impl License {
                     let _turn = me.turn.lock().await;
                     let state = me.current();
                     let r = record(&me.db);
-                    me.settle(&stored(&me.db), state, r.master, r.shared);
+                    me.settle(&stored(&me.db), state, r.master, r.blocked);
                 }
                 tokio::time::sleep(TICK).await;
             }
@@ -243,7 +266,7 @@ impl License {
 
     pub fn snapshot(&self) -> Snapshot {
         let state = self.current();
-        let offered = self.offered.lock().unwrap().as_ref().map(|(key, _)| key.clone());
+        let offered = self.offered.lock().unwrap().as_ref().map(|o| o.key.clone());
         let key = offered.or_else(|| secret(&self.db, KEY));
         Snapshot {
             state,
@@ -254,14 +277,14 @@ impl License {
                 chars[chars.len().saturating_sub(4)..].iter().collect()
             }),
             master: record(&self.db).master,
-            shared: state == Entitlement::DeviceBlocked && record(&self.db).shared,
+            blocked: record(&self.db).blocked.filter(|_| state == Entitlement::DeviceBlocked),
         }
     }
 
     /// Persist a decision and act on it: playback stops when it takes the app away, and the UI
     /// hears about it either way.
-    fn settle(&self, s: &Stored, state: Entitlement, master: bool, shared: bool) {
-        save(&self.db, s, state, master, shared);
+    fn settle(&self, s: &Stored, state: Entitlement, master: bool, blocked: Option<Status>) {
+        save(&self.db, s, state, master, blocked);
         let was = self.entitled.swap(state.entitled(), Ordering::Relaxed);
         if was && !state.entitled() {
             tracing::info!(?state, "license: playback stopped");
@@ -278,19 +301,23 @@ impl License {
         let http = crate::http::client();
         let mut s = stored(&self.db);
         s.touch(now_ms());
-        let Record { mut master, mut shared, .. } = record(&self.db);
+        let Record { mut master, mut blocked, counted, owner, .. } = record(&self.db);
 
         let state = if let Some(key) = secret(&self.db, KEY) {
             let email = secret(&self.db, EMAIL);
             let person = self.person(&key);
             let who = person.as_deref();
-            let ask =
-                |email| backend::verify(http, backend::BASE, &key, &self.device_id, email, who);
+            let id = &self.device_id;
+            let ask = |email| backend::verify(http, backend::BASE, &key, id, email, who, counted);
             let mut v = ask(email.as_deref()).await;
             // The buyer changed the email on Gumroad: carry on with the key alone rather than lock
             // this computer out over something the user can't see.
             if v.status == Status::EmailMismatch {
                 v = ask(None).await;
+            }
+            // Typed here it follows whoever signs in; read from a QR it stays with its account.
+            if v.master && license::person::another(&owner, who) {
+                v.status = Status::OtherAccount;
             }
             let now = now_ms();
             match v.status {
@@ -303,7 +330,7 @@ impl License {
                         s.verified(now);
                         master |= v.master;
                     }
-                    shared = status == Status::DeviceShared;
+                    blocked = why(status);
                     *self.answered_at.lock().unwrap() = now;
                     *self.told.lock().unwrap() = person;
                     s.resolve(status.outcome(), now)
@@ -320,7 +347,7 @@ impl License {
             }
             s.resolve(Outcome::Unverified, now)
         };
-        self.settle(&s, state, master, shared);
+        self.settle(&s, state, master, blocked);
         self.snapshot()
     }
 
@@ -333,24 +360,29 @@ impl License {
         let now = now_ms();
         let mut s = stored(&self.db);
         s.merge_demo(d.started_at, d.server_time, now);
-        self.settle(&s, s.resolve(Outcome::Unverified, now), record(&self.db).master, false);
+        self.settle(&s, s.resolve(Outcome::Unverified, now), record(&self.db).master, None);
         true
     }
 
     /// Activate `key`, and keep it only if the server says it is active. An empty key means the one
     /// a phone sent, or else the stored one: that is how a blocked computer adds the email.
     pub async fn activate(&self, key: &str, email: &str) -> Status {
+        self.activate_from(key, email, Vec::new()).await
+    }
+
+    /// `owner` is whose license it is, when a phone sent the key.
+    async fn activate_from(&self, key: &str, email: &str, mut owner: Vec<String>) -> Status {
         let _turn = self.turn.lock().await;
         let (mut key, mut email) = (key.trim().to_owned(), email.trim().to_owned());
         if key.is_empty() {
             let offered = self.offered.lock().unwrap().clone();
-            if let Some((k, e)) = offered {
-                key = k;
+            if let Some(o) = offered {
+                (key, owner) = (o.key, o.owner);
                 if email.is_empty() {
-                    email = e;
+                    email = o.email;
                 }
             } else if let Some(k) = secret(&self.db, KEY) {
-                key = k;
+                (key, owner) = (k, record(&self.db).owner);
             } else {
                 return Status::InvalidKey;
             }
@@ -358,14 +390,18 @@ impl License {
         let http = crate::http::client();
         let person = self.person(&key);
         let (id, who) = (&self.device_id, person.as_deref());
-        let v = backend::verify(http, backend::BASE, &key, id, Some(&email), who).await;
+        let same_key = secret(&self.db, KEY).as_deref() == Some(key.as_str());
+        let r = record(&self.db);
+        // Activated before the limit existed, the same key again does not bring it under it.
+        let counted = !(same_key && r.master && !r.counted);
+        let v = backend::verify(http, backend::BASE, &key, id, Some(&email), who, counted).await;
         tracing::info!(status = ?v.status, "license: activation");
         if v.status != Status::Active {
             return v.status;
         }
         // The same key stays a master key even if an older server forgets to say so.
-        let same_key = secret(&self.db, KEY).as_deref() == Some(key.as_str());
-        let master = v.master || (same_key && record(&self.db).master);
+        let master = v.master || (same_key && r.master);
+        store(&self.db, &Record { counted: v.master && counted, owner, ..r });
         self.db.set_setting(KEY, &vault::seal(&key));
         // Only an email the server matched with the purchase is worth sending again.
         if v.email_ok {
@@ -380,7 +416,7 @@ impl License {
         *self.answered_at.lock().unwrap() = now;
         let mut s = stored(&self.db);
         s.verified(now);
-        self.settle(&s, Entitlement::Active, master, false);
+        self.settle(&s, Entitlement::Active, master, None);
         let _ = self.app.emit("device-sync-refresh", ());
         Status::Active
     }
@@ -457,10 +493,16 @@ impl License {
         let guest = crate::guest::active();
         let mut license = None;
         if !session.license_key.is_empty() {
-            let status = self.activate(&session.license_key, &session.license_email).await;
+            let status = {
+                let owner = session.license_owner.clone();
+                self.activate_from(&session.license_key, &session.license_email, owner).await
+            };
             if status != Status::Active {
-                *self.offered.lock().unwrap() =
-                    Some((session.license_key.clone(), session.license_email.clone()));
+                *self.offered.lock().unwrap() = Some(Offered {
+                    key: session.license_key.clone(),
+                    email: session.license_email.clone(),
+                    owner: session.license_owner.clone(),
+                });
                 let _ = self.app.emit("license-changed", self.snapshot());
             }
             license = Some(status);
@@ -485,7 +527,10 @@ impl License {
             state.settle_pairing(signed_in != Some(false));
             // Turned away as nobody's computer: the account that came in the same QR may say it is one
             // more of the same person's.
-            let full = matches!(license, Some(Status::DeviceMismatch | Status::DeviceShared));
+            let full = matches!(
+                license,
+                Some(Status::DeviceMismatch | Status::DeviceShared | Status::DeviceFull)
+            );
             if full && here {
                 license = Some(self.activate("", "").await);
                 let _ = self.app.emit("license-changed", self.snapshot());
@@ -663,7 +708,7 @@ mod tests {
         assert_eq!(stored(&db), Stored::default());
         db.set_setting(KEY, &vault::seal("KEY"));
         let s = Stored { has_key: true, last_verified_at: 5, demo_started_at: 3, last_seen_at: 9 };
-        save(&db, &s, Entitlement::Expired, false, false);
+        save(&db, &s, Entitlement::Expired, false, None);
         assert_eq!(stored(&db), s);
         assert_eq!(record(&db).last_state, Some(Entitlement::Expired));
     }
@@ -675,8 +720,22 @@ mod tests {
         assert_eq!(sync_identity(&db), None);
         db.set_setting(EMAIL, &vault::seal("a@b.c"));
         assert_eq!(sync_identity(&db), Some(("KEY".into(), "a@b.c".into())));
-        save(&db, &stored(&db), Entitlement::Active, true, false);
+        save(&db, &stored(&db), Entitlement::Active, true, None);
         assert_eq!(sync_identity(&db), None);
+    }
+
+    #[test]
+    fn a_check_keeps_whose_license_it_is() {
+        let db = db();
+        store(&db, &Record { counted: true, owner: vec!["aa".into()], ..Default::default() });
+        save(&db, &stored(&db), Entitlement::DeviceBlocked, true, why(Status::OtherAccount));
+        let r = record(&db);
+        assert!(r.counted && r.master);
+        assert_eq!((r.owner, r.blocked), (vec!["aa".to_owned()], Some(Status::OtherAccount)));
+        assert_eq!(why(Status::DeviceMismatch), None, "the purchase email solves that one");
+        // What an older version wrote.
+        db.set_setting(RECORD, r#"{"master":true,"shared":true}"#);
+        assert!(record(&db).master && !record(&db).counted);
     }
 
     #[test]
