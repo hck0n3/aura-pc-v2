@@ -11,7 +11,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use p256::pkcs8::{DecodePublicKey, EncodePublicKey};
 use p256::{PublicKey, SecretKey};
 use rand::rngs::OsRng;
-use rand::{Rng, RngCore};
+use rand::RngCore;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -55,6 +55,11 @@ fn open(key: &[u8; 32], aad: &str, bytes: &[u8]) -> Option<Vec<u8>> {
         .ok()
 }
 
+fn public_der(secret: &SecretKey) -> Vec<u8> {
+    let der = secret.public_key().to_public_key_der();
+    der.expect("a P-256 public key always encodes").into_vec()
+}
+
 /// One code and the key pair made for it. Lives only in memory.
 pub struct Code {
     text: String,
@@ -63,9 +68,25 @@ pub struct Code {
 
 impl Code {
     pub fn generate() -> Self {
-        let text =
-            (0..CODE_LEN).map(|_| ALPHABET[OsRng.gen_range(0..ALPHABET.len())] as char).collect();
-        Self { text, secret: SecretKey::random(&mut OsRng) }
+        let secret = SecretKey::random(&mut OsRng);
+        Self { text: Self::of(&public_der(&secret)), secret }
+    }
+
+    /// The code is a hash of the public key made for it, so a phone that finds this computer on its
+    /// own network can tell that key from the one of somebody with a photo of the QR.
+    /// `TvLinkCode.of` on Android checks the same.
+    fn of(public: &[u8]) -> String {
+        // Past the last whole multiple of the alphabet some letters would come up more often.
+        let even = 256 - 256 % ALPHABET.len();
+        (0u32..)
+            .flat_map(|block| {
+                sha256(&[b"aura-tvlink-code:", block.to_string().as_bytes(), b":", public])
+            })
+            .map(usize::from)
+            .filter(|v| *v < even)
+            .map(|v| ALPHABET[v % ALPHABET.len()] as char)
+            .take(CODE_LEN)
+            .collect()
     }
 
     /// `ABCDE-FGHJK-…`, for typing into the phone.
@@ -91,6 +112,15 @@ impl Code {
             .collect()
     }
 
+    /// What this computer calls out on its own network: not [`Self::relay_id`], or whoever listens
+    /// there could spend the code on the relay.
+    pub fn local_id(&self) -> String {
+        sha256(&[b"aura-tvlink-lan:", self.text.as_bytes()])[..16]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
     fn key(&self) -> [u8; 32] {
         sha256(&[b"aura-tvlink-key:", self.text.as_bytes()])
     }
@@ -101,11 +131,7 @@ impl Code {
 
     /// The sealed hello: which device is asking, shown on the phone before it agrees to send.
     pub fn hello(&self, device: &str) -> String {
-        let public = self
-            .secret
-            .public_key()
-            .to_public_key_der()
-            .expect("a P-256 public key always encodes");
+        let public = public_der(&self.secret);
         let body = json!({ "v": VERSION, "device": device, "pub": STANDARD.encode(public) });
         STANDARD.encode(seal(&self.key(), &self.aad(HELLO), body.to_string().as_bytes()))
     }
@@ -251,6 +277,14 @@ mod tests {
         assert_eq!(c.link(), format!("echomusic://tvlogin?c={}", c.pretty()));
         assert_eq!(c.relay_id().len(), 32);
         assert_ne!(c.text, Code::generate().text);
+    }
+
+    #[test]
+    fn the_code_comes_from_the_key_as_android_checks_it() {
+        assert_eq!(Code::of(b"aura"), "HFZ73ZBUP4VS2HCEKT5FCRG4H");
+        let c = Code::generate();
+        assert_eq!(c.text, Code::of(&public_der(&c.secret)));
+        assert_ne!(c.local_id(), c.relay_id());
     }
 
     #[test]

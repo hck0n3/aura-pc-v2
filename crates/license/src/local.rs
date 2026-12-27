@@ -1,13 +1,14 @@
 //! The same QR over the Wi-Fi this computer and the phone share, for when the relay fails.
-//! `TvLinkLocal.kt` in the Android app is the other end, and says why the computer is the one that
-//! calls: its firewall then has nothing to let in.
+//! `TvLinkLocal.kt` in the Android app is the other end. The computer is the one that calls because
+//! the Windows firewall lets in the answer to a call; a Linux one set to refuse everything does not.
 //!
 //! What travels is what the relay carries, sealed the same way. The network hears only
-//! [`Code::relay_id`], a hash of the code.
+//! [`Code::local_id`], a hash of the code.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::{sleep, timeout};
@@ -19,6 +20,8 @@ const PORT: u16 = 47915;
 const PREFIX: &str = "aura-tvlink 1 ";
 const MAX_LINE: u64 = 48 * 1024;
 const CALL_EVERY: Duration = Duration::from_secs(2);
+/// Phones answered at the same time.
+const MAX_TALKS: usize = 4;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Call until a phone that scanned `code` hands over its session. Never ends otherwise: drop it
@@ -33,22 +36,47 @@ async fn wait_at(
     port: u16,
     targets: impl Fn() -> Vec<Ipv4Addr>,
 ) -> Session {
+    let mut talks = FuturesUnordered::new();
+    let mut talking = Vec::new();
     loop {
-        if let Some(phone) = call(code, port, &targets()).await {
-            if let Some(session) = exchange(code, device, phone).await {
-                return session;
+        let mut ended = Vec::new();
+        let found = {
+            let calling = async {
+                let phone = call(code, port, &targets(), &talking).await;
+                // Never a tight loop, whatever the network answers.
+                sleep(Duration::from_millis(500)).await;
+                phone
+            };
+            tokio::pin!(calling);
+            // More than one at a time, or whoever answers first could keep the phone out.
+            loop {
+                tokio::select! {
+                    Some((phone, session)) = talks.next() => match session {
+                        Some(session) => return session,
+                        None => ended.push(phone),
+                    },
+                    found = &mut calling => break found,
+                }
             }
+        };
+        talking.retain(|p| !ended.contains(p));
+        if let Some(phone) = found.filter(|_| talking.len() < MAX_TALKS) {
+            talking.push(phone);
+            talks.push(async move { (phone, exchange(code, device, phone).await) });
         }
-        // Never a tight loop, whatever the network answers.
-        sleep(Duration::from_millis(500)).await;
     }
 }
 
-/// Where the phone that scanned this code listens, if one answers.
-async fn call(code: &Code, port: u16, targets: &[Ipv4Addr]) -> Option<SocketAddr> {
+/// Where the phone that scanned this code listens, if one answers that is not in `talking`.
+async fn call(
+    code: &Code,
+    port: u16,
+    targets: &[Ipv4Addr],
+    talking: &[SocketAddr],
+) -> Option<SocketAddr> {
     let udp = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.ok()?;
     udp.set_broadcast(true).ok()?;
-    let probe = format!("{PREFIX}{}", code.relay_id());
+    let probe = format!("{PREFIX}{}", code.local_id());
     for to in targets {
         let _ = udp.send_to(probe.as_bytes(), (*to, port)).await;
     }
@@ -62,7 +90,10 @@ async fn call(code: &Code, port: u16, targets: &[Ipv4Addr]) -> Option<SocketAddr
             };
             let sealed = std::str::from_utf8(&buf[..n]).ok().and_then(|t| t.strip_prefix(PREFIX));
             if let Some(port) = sealed.and_then(|s| code.open_local(s)) {
-                return SocketAddr::new(from.ip(), port);
+                let phone = SocketAddr::new(from.ip(), port);
+                if !talking.contains(&phone) {
+                    return phone;
+                }
             }
         }
     };
@@ -107,7 +138,7 @@ mod tests {
         let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut buf = [0u8; 512];
         let (n, from) = udp.recv_from(&mut buf).await.unwrap();
-        assert_eq!(&buf[..n], format!("aura-tvlink 1 {}", code.relay_id()).as_bytes());
+        assert_eq!(&buf[..n], format!("aura-tvlink 1 {}", code.local_id()).as_bytes());
         // Somebody else on the network, who did not scan the code, is not followed.
         udp.send_to(b"aura-tvlink 1 1234", from).await.unwrap();
         let port = tcp.local_addr().unwrap().port();
@@ -148,5 +179,26 @@ mod tests {
             _ = wait_at(&code, "Aura PC", port, here) => panic!("took it"),
             ack = phone(udp, &code, sealed) => assert_eq!(ack, ""),
         }
+    }
+
+    #[tokio::test]
+    async fn somebody_who_answers_first_and_says_nothing_does_not_keep_the_phone_out() {
+        let code = Code::generate();
+        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let port = udp.local_addr().unwrap().port();
+        let mute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let sealed = code.sealed_by_a_phone(br#"{"v":1,"lk":"KEY"}"#);
+        let answers = async {
+            let mut buf = [0u8; 512];
+            let (_, from) = udp.recv_from(&mut buf).await.unwrap();
+            let reply = format!("{PREFIX}{}", code.seal_local(mute.local_addr().unwrap().port()));
+            udp.send_to(reply.as_bytes(), from).await.unwrap();
+            let _held = mute.accept().await.unwrap();
+            phone(udp, &code, sealed).await
+        };
+        let here = || vec![Ipv4Addr::LOCALHOST];
+        let (session, ack) = tokio::join!(wait_at(&code, "Aura PC", port, here), answers);
+        assert_eq!(session.license_key, "KEY");
+        assert_eq!(ack, "ack\n");
     }
 }

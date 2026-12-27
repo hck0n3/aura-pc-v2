@@ -2065,7 +2065,7 @@
 		"link_connecting": "Connecting…",
 		"link_waiting": "Waiting for your phone. The code lasts 2 minutes.",
 		"link_disconnected": "Connection lost. Trying again…",
-		"link_server_down": "Aura's server is failing; it is not your connection, and this code still works: scan it with the phone on this same network. If they do not share one, connect this PC to the phone's hotspot, or type your key.",
+		"link_server_down": "Aura's server is failing, but the code still works for 2 minutes: scan it with the phone on this same network, or with this PC on its hotspot, and with Aura up to date on both.",
 		"link_expired": "The code expired.",
 		"link_used": "This code was already used.",
 		"link_invalid": "The code did not work. Try a new one.",
