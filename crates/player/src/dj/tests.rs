@@ -278,11 +278,11 @@ fn one_turntable_stops_and_the_other_starts_where_the_song_would_be() {
         assert!((pitch(&old, 7.26, 7.46) - 220.0).abs() < 18.0, "{}", pitch(&old, 7.26, 7.46));
         assert!(old[(9.1 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
 
-        // The other starts at 2.96 s and is where it should be from 4.88 s on.
+        // The other starts at 3.6 s and is where it should be from 5.52 s on.
         let new = graph::incoming(&sound(format), 2.0, 8.0, Style::Decks, None);
         let new = render(dir.path(), &input, &new);
-        assert!(new[..(2.95 * RATE as f64) as usize].iter().all(|x| x.abs() < 1e-3));
-        assert!((pitch(&new, 3.82, 4.02) - 220.0).abs() < 25.0, "{}", pitch(&new, 3.82, 4.02));
+        assert!(new[..(3.59 * RATE as f64) as usize].iter().all(|x| x.abs() < 1e-3));
+        assert!((pitch(&new, 4.46, 4.66) - 220.0).abs() < 25.0, "{}", pitch(&new, 4.46, 4.66));
         let from = (9.0 * RATE as f64) as usize;
         let apart = (from..from + RATE).map(|i| (new[i] - as_is[i]).abs()).fold(0.0, f64::max);
         assert!(apart < 0.01, "{apart}");

@@ -320,12 +320,15 @@ impl Job {
     }
 
     fn prepare(&self, decks: &Arc<Decks>, start: f64) -> Option<Mix> {
+        // One that starts late is no longer than what is left: both songs change hands together.
+        let left = (self.duration - start).max(0.0);
+        let fade = self.plan.fade.min(left);
         let setup = Setup {
             from: self.deck,
             start,
             incoming_start: self.plan.incoming_start,
-            fade: self.plan.fade,
-            fade_out: plan::outgoing_fade(self.plan.fade, self.duration - start),
+            fade,
+            fade_out: plan::outgoing_fade(fade, left),
             duration: self.duration,
             speed: self.speed,
             beats: self.plan.beats,

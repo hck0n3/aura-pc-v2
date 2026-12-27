@@ -164,7 +164,8 @@ impl Style {
             Space => together(0.72, 1.0, 0.64, 0.72),
             TapeEcho => together(0.76, 1.0, 0.6, 0.62),
             BrakeEcho => together(0.8, 1.0, 0.62, 0.78),
-            Decks => together(0.8, 1.0, 0.62, 0.78),
+            // Nothing of the new song until its turntable starts.
+            Decks => shape(0.8, 1.0, 0.0, SPIN_UP.0, 0.64).map(|s| Shape { cut_at: 0.78, ..s }),
         }
     }
 }
@@ -181,7 +182,7 @@ pub(super) const CUT_LENGTH: f64 = 0.2;
 /// From where to where the long brakes last, and the new turntable takes to start, as shares too.
 pub(super) const LONG_BRAKE: (f64, f64) = (0.46, 0.88);
 pub(super) const DECK_BRAKE: (f64, f64) = (0.46, 0.86);
-pub(super) const SPIN_UP: (f64, f64) = (0.12, 0.36);
+pub(super) const SPIN_UP: (f64, f64) = (0.2, 0.44);
 /// Where a tape echo takes its beat.
 pub(super) const TAPE_AT: f64 = 0.5;
 
