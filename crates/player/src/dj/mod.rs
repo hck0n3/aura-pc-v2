@@ -363,8 +363,6 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let own_sound = s.speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
     let roll = plan::roll(s.start, fade_out, s.duration, a.facts.ending.filter(|_| own_sound));
     let ask = Ask {
-        from: a.genre,
-        to: b.genre,
         pair: match (s.beats, a.facts.ending, b.facts.intro) {
             (Some(_), ..) => Pair::Matched,
             (None, Some(_), Some(_)) => Pair::Clash,
@@ -374,7 +372,8 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         manual: s.manual,
         now_ms: decks.dj.started.elapsed().as_millis() as u64,
         roll_fits: roll.is_some() && !s.manual,
-        brake_fits: own_sound,
+        // Its speed has to be moved before what is heard.
+        brake_fits: own_sound && style::BRAKE_AT * fade_out >= decks.buffered(),
         stereo: out_sound.channels == 2,
         bpm: a.facts.ending.or(a.facts.intro).map(|g| g.bpm),
         fade: fade_out / s.speed,

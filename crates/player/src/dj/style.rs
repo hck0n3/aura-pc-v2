@@ -103,7 +103,7 @@ impl Style {
     /// Mixes that have to pass before it is heard again.
     fn gap(self) -> i64 {
         match self {
-            TapeStop | Backspin => 8,
+            TapeStop | Backspin => 3,
             LoopRoll | Riser => 5,
             _ => 1,
         }
@@ -202,11 +202,10 @@ enum Tier {
 /// The kind of music, for the effects that suit it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Genre {
-    /// Urban, dance, electronic, tropical: everything, and the only home of the showy ones.
+    /// Urban, dance, electronic, tropical.
     Energetic,
-    /// Never the clean mix or the showy ones.
     Rock,
-    /// Ballads, acoustic, classical, jazz, worship: gentle ones only.
+    /// Ballads, acoustic, classical, jazz, worship.
     Soft,
     #[default]
     Unknown,
@@ -286,29 +285,11 @@ impl Genre {
             Self::Unknown
         }
     }
-
-    fn styles(self) -> &'static [Style] {
-        match self {
-            Self::Energetic => &Style::ALL,
-            Self::Rock => &[LowPass, HighPass, Echo, LowPassEcho, Reverb, Radio, Jet, Pan, Gate],
-            Self::Soft => &[Clean, LowPass, Reverb, Echo, Radio, Jet, Pan],
-            Self::Unknown => {
-                &[LowPass, HighPass, Clean, Echo, Reverb, LowPassEcho, Radio, Jet, Pan]
-            }
-        }
-    }
-
-    /// What suits both songs. A side nobody knows does not narrow the other's. Never the clean mix,
-    /// which sounds as if there had been none: every pair has an effect to use.
-    fn shared(self, other: Self) -> Vec<Style> {
-        let (one, other) = match (self, other) {
-            (one, Self::Unknown) | (Self::Unknown, one) => (one, one),
-            both => both,
-        };
-        let suits = |s: &&Style| **s != Clean && other.styles().contains(s);
-        one.styles().iter().filter(suits).copied().collect()
-    }
 }
+
+/// The effects a mix plays, for any music: the ones the owner chose after hearing them all. The
+/// others stay here, never picked.
+const CHOSEN: [Style; 4] = [LowPass, LowPassEcho, TapeStop, Gate];
 
 /// How the beats of the two songs meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -361,9 +342,9 @@ const WIDE: Flavor =
     Flavor { echo_beats: 1.0, echo_feedback: 0.55, reverb_feedback: 0.89, brake: 1.35 };
 const FLAVORS: [Flavor; 3] = [TIGHT, STANDARD, WIDE];
 
-const BRAKE_SECS: f64 = 1.2;
+const BRAKE_SECS: f64 = 2.4;
 /// The share of the fade at which the brake begins.
-pub(super) const BRAKE_AT: f64 = 0.6;
+pub(super) const BRAKE_AT: f64 = 0.35;
 /// Two delays or two brakes closer than this sound alike.
 const SOUND_ALIKE: f64 = 1.15;
 
@@ -377,26 +358,20 @@ impl Flavor {
         secs.clamp(0.15, 0.75)
     }
 
-    /// Seconds the brake lasts in a fade of `fade` seconds: never past its end. A long one with no
-    /// room to be longer than the usual plays short instead.
+    /// Seconds the brake lasts in a fade of `fade` seconds: never past its end. With less room than
+    /// the usual one takes, all are shorter, and the long one, that could not be longer, plays short.
     pub fn brake_secs(&self, fade: f64) -> f64 {
         let room = (1.0 - BRAKE_AT) * fade;
-        let secs = BRAKE_SECS * self.brake;
-        if secs <= BRAKE_SECS || secs <= room {
-            secs
-        } else if room <= BRAKE_SECS {
-            BRAKE_SECS * TIGHT.brake
-        } else {
-            room
+        if room > BRAKE_SECS {
+            return room.min(BRAKE_SECS * self.brake);
         }
+        room * if self.brake > 1.0 { TIGHT.brake } else { self.brake }
     }
 }
 
 /// What the choice of a style looks at.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Ask {
-    pub from: Genre,
-    pub to: Genre,
     pub pair: Pair,
     pub hard_ending: bool,
     pub manual: bool,
@@ -460,9 +435,7 @@ impl Picker {
         let now = self.count;
         self.count += 1;
         let ago = |s: Style| now - self.last_at.get(&s).copied().unwrap_or(-LONG_AGO);
-        let candidates: Vec<Style> = ask
-            .from
-            .shared(ask.to)
+        let candidates: Vec<Style> = CHOSEN
             .into_iter()
             .filter(|s| match s {
                 Echo | LowPassEcho | Reverb | Pan => ask.stereo,
@@ -482,14 +455,14 @@ impl Picker {
         if pool.is_empty() {
             pool = vec![LowPass];
         }
-        let rest = (candidates.len() / 3).clamp(1, NO_REPEAT);
-        for rest in [rest, 1] {
-            let last: Vec<&Style> = self.history.iter().rev().take(rest).collect();
-            if pool.iter().any(|s| !last.contains(&s)) {
-                pool.retain(|s| !last.contains(&s));
-                break;
-            }
-        }
+        // Never the last two of the four; a plain one alone in its pool gives way to another.
+        let rest = (CHOSEN.len() / 2).clamp(1, NO_REPEAT);
+        let last = |s: &Style, n: usize| self.history.iter().rev().take(n).any(|h| h == s);
+        let others = [(&pool, rest), (&pool, 1), (&candidates, rest), (&candidates, 1)]
+            .into_iter()
+            .map(|(from, n)| from.iter().copied().filter(|s| !last(s, n)).collect::<Vec<_>>())
+            .find(|others| !others.is_empty());
+        pool = others.unwrap_or(pool);
         let weight = |s: Style| {
             let tier = if s.tier() == Tier::Show { 0.6 } else { 1.0 };
             let recent = match self.history.iter().rev().position(|h| *h == s) {
@@ -595,10 +568,8 @@ mod tests {
         Picker::new(move || super::super::xorshift(&mut seed))
     }
 
-    fn ask(from: Genre, to: Genre) -> Ask {
+    fn ask() -> Ask {
         Ask {
-            from,
-            to,
             roll_fits: true,
             brake_fits: true,
             stereo: true,
@@ -609,18 +580,16 @@ mod tests {
     }
 
     #[test]
-    fn hours_of_one_genre_never_repeat_and_reach_every_style() {
+    fn hours_of_music_never_repeat_and_reach_every_chosen_effect() {
         let mut p = picker(7);
-        let picks: Vec<_> =
-            (0..400).map(|_| p.next(ask(Genre::Energetic, Genre::Energetic))).collect();
+        let picks: Vec<_> = (0..400).map(|_| p.next(ask())).collect();
         assert!(picks.windows(2).all(|w| w[0].0 != w[1].0));
-        assert!(picks.iter().all(|p| p.0 != Clean));
-        for style in Style::ALL.into_iter().filter(|s| *s != Clean) {
+        assert!(picks.iter().all(|p| CHOSEN.contains(&p.0)));
+        for style in CHOSEN {
             let at: Vec<usize> = (0..400).filter(|i| picks[*i].0 == style).collect();
-            assert!(at.len() >= 8, "{style:?} {}", at.len());
+            assert!((80..=130).contains(&at.len()), "{style:?} {}", at.len());
             let gap = at.windows(2).map(|w| w[1] - w[0]).min().unwrap() as i64;
-            let wanted = style.gap().max(NO_REPEAT as i64 + 1);
-            assert!(gap >= wanted, "{style:?} {gap}");
+            assert!(gap >= 3, "{style:?} {gap}");
             if style.varies() {
                 assert!(at.windows(2).all(|w| picks[w[0]].1 != picks[w[1]].1), "{style:?}");
             }
@@ -629,35 +598,12 @@ mod tests {
     }
 
     #[test]
-    fn a_ballad_only_gets_gentle_ones() {
-        let mut p = picker(3);
-        for _ in 0..100 {
-            let (style, _) = p.next(ask(Genre::Energetic, Genre::Soft));
-            assert!(matches!(style, LowPass | Reverb | Echo | Radio | Jet | Pan), "{style:?}");
-        }
+    fn a_genre_comes_from_its_name_or_its_tempo() {
         assert_eq!(Genre::of(Some("bachata"), Some("tropical")), Genre::Soft);
         assert_eq!(Genre::of(Some("salsa"), Some("tropical")), Genre::Energetic);
         assert_eq!(Genre::of(None, None).or_tempo(Some(128.0), None), Genre::Energetic);
         assert_eq!(Genre::of(None, None).or_tempo(Some(128.0), Some(90.0)), Genre::Unknown);
         assert_eq!(Genre::Rock.or_tempo(Some(128.0), None), Genre::Rock);
-    }
-
-    /// The low-pass was the only plain effect left for a ballad and took one mix in three.
-    #[test]
-    fn no_effect_takes_over_any_kind_of_music() {
-        for genre in [Genre::Energetic, Genre::Rock, Genre::Soft, Genre::Unknown] {
-            let mut p = picker(23);
-            let ask = Ask { roll_fits: false, ..ask(genre, genre) };
-            let picks: Vec<_> = (0..1_200).map(|_| p.next(ask).0).collect();
-            let styles = genre.shared(genre);
-            assert!(styles.len() >= 6, "{genre:?}");
-            for style in styles {
-                let share = picks.iter().filter(|s| **s == style).count() as f64 / 1_200.0;
-                assert!(share < 0.21, "{genre:?} {style:?} {share}");
-            }
-            let rest = if matches!(genre, Genre::Soft | Genre::Unknown) { 3 } else { 4 };
-            assert!(picks.windows(rest).all(|w| !w[1..].contains(&w[0])), "{genre:?}");
-        }
     }
 
     /// What was wrong: the effects played under the new song.
@@ -698,27 +644,29 @@ mod tests {
     }
 
     #[test]
-    fn skipping_fast_stays_plain() {
+    fn skipping_fast_stays_as_plain_as_it_can() {
         let mut p = picker(11);
+        let mut picks = Vec::new();
         for n in 0..60 {
-            let quick = Ask { manual: true, now_ms: 1_000 * n, ..ask(Genre::Rock, Genre::Rock) };
-            let (style, _) = p.next(quick);
-            assert!(n == 0 || style.tier() == Tier::Base, "{style:?}");
+            let quick = Ask { manual: true, now_ms: 1_000 * n, ..ask() };
+            picks.push(p.next(quick).0);
         }
+        // The only plain one, and never twice in a row.
+        assert!(picks.windows(2).all(|w| w[0] != w[1] && w.contains(&LowPass)), "{picks:?}");
     }
 
     #[test]
     fn a_restart_does_not_forget() {
         let mut p = picker(5);
         for _ in 0..12 {
-            p.next(ask(Genre::Energetic, Genre::Unknown));
+            p.next(ask());
         }
         let last = *p.history.back().unwrap();
         for seed in 1..40 {
             let mut again = picker(seed);
             again.restore(&p.encode());
             assert_eq!(again.history, p.history);
-            assert_ne!(again.next(ask(Genre::Energetic, Genre::Unknown)).0, last);
+            assert_ne!(again.next(ask()).0, last);
         }
         let mut fresh = picker(1);
         fresh.restore("nonsense");
@@ -731,8 +679,9 @@ mod tests {
         assert_eq!(STANDARD.echo_secs(None), 0.375);
         assert_eq!(STANDARD.echo_secs(Some(120.0)), 0.375);
         assert_eq!(WIDE.echo_secs(Some(70.0)), 0.75);
-        assert!((WIDE.brake_secs(6.0) - 1.62).abs() < 1e-9);
-        assert!((WIDE.brake_secs(3.5) - 1.4).abs() < 1e-9);
-        assert!((WIDE.brake_secs(2.0) - 0.9).abs() < 1e-9);
+        assert!(TIGHT.brake_secs(5.0) > 1.7 && WIDE.brake_secs(2.0) < 1.0);
+        assert!((WIDE.brake_secs(6.0) - 3.24).abs() < 1e-9);
+        assert!((WIDE.brake_secs(4.0) - 2.6).abs() < 1e-9);
+        assert!((STANDARD.brake_secs(2.0) - 1.3).abs() < 1e-9);
     }
 }
