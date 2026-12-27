@@ -4270,6 +4270,7 @@ impl AppState {
         live: bool,
     ) -> serde_json::Value {
         let rating = self.shown_rating(item);
+        let (source, downloaded) = crate::local_web::source_of(&self.db, item, stream_client);
         serde_json::json!({
             "videoId": item.video_id,
             "title": item.title,
@@ -4284,6 +4285,8 @@ impl AppState {
             // carry it lands after this one.
             "album": item.album,
             "streamClient": stream_client,
+            "source": source,
+            "downloaded": downloaded,
             "rating": rating,
             // YouTube's own `musicVideoType` says this track is a video upload, not the generated
             // audio track, which is what the player view's music-video mode gates on (plan 031).
@@ -4300,12 +4303,13 @@ impl AppState {
     /// cold start both have to ask once instead of guessing.
     pub async fn playback_snapshot(&self) -> serde_json::Value {
         let (speed, semitones, reverb) = self.player.playback_params();
-        let (duration, item, live) = {
+        let (duration, item, live, client) = {
             let q = self.queue.lock().await;
-            (q.duration, q.items.get(q.current).cloned(), q.live)
+            (q.duration, q.items.get(q.current).cloned(), q.live, q.current_client.clone())
         };
+        let client = client.as_deref().unwrap_or("current");
         serde_json::json!({
-            "now": item.as_ref().map(|i| self.now_playing_json(i, "current", live)),
+            "now": item.as_ref().map(|i| self.now_playing_json(i, client, live)),
             "paused": !self.is_playing.load(Ordering::Relaxed),
             "position": self.current_position(),
             // 0 until mpv loads the file, which a restored track waits for until play (#502).

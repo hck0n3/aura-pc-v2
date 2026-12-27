@@ -1873,6 +1873,12 @@
 			"other": "Algo salió mal con tu nube. Intenta otra vez."
 		}
 	},
+	"source": {
+		"cloud": "Nube",
+		"computer": "En esta computadora",
+		"streaming": "Streaming",
+		"downloaded": "Descargada"
+	},
 	"own": {
 		"genres": "Géneros",
 		"years": "Años",

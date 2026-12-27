@@ -48,6 +48,7 @@
 	import { t } from '$lib/i18n.svelte';
 	import { isMissingThumb, thumb } from '$lib/thumb';
 	import ArtistLine from './ArtistLine.svelte';
+	import SourceLine from './SourceLine.svelte';
 	import QueueList from './QueueList.svelte';
 	import LyricsView from './LyricsView.svelte';
 	import TrackMenu from './TrackMenu.svelte';
@@ -514,6 +515,11 @@
 					{/if}
 				{/if}
 			</p>
+			<SourceLine
+				source={playback.now?.source}
+				downloaded={playback.now?.downloaded}
+				class={cine ? 'mt-2 text-base' : 'mt-1 text-sm'}
+			/>
 {/snippet}
 
 <!-- Covers the page but not the sidebar (you navigate away to minimise) and not the player bar,

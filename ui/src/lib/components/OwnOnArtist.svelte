@@ -2,6 +2,7 @@
 	// What the user has of an artist in their own files, on the artist's streaming page: the albums
 	// where there are some, else the songs.
 	import { goto } from '$app/navigation';
+	import { CloudIcon, ComputerIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import type { OwnSource } from '$lib/api';
 	import { cardAsk, OwnList } from '$lib/own.svelte';
@@ -42,7 +43,11 @@
 
 <div bind:clientWidth={width} class={ready ? '' : '-mt-8'}>
 	{#if ready}
-		<SectionHeading {title} onMore={() => goto(`/album/${encodeURIComponent(id)}?own`)} />
+		<SectionHeading
+			{title}
+			icon={source === 'cloud' ? CloudIcon : ComputerIcon}
+			onMore={() => goto(`/album/${encodeURIComponent(id)}?own`)}
+		/>
 		<div
 			class="grid {covers ? '-mx-2 gap-2' : 'gap-x-6'}"
 			style="grid-template-columns:repeat({covers ? per : columns},minmax(0,1fr))"
@@ -51,13 +56,14 @@
 				{#if typeof line !== 'object'}
 					<div class="h-14"></div>
 				{:else if 'card' in line}
-					<MediaCard item={line.card.item} own={cardAsk(source, line.card)} />
+					<MediaCard item={line.card.item} own={cardAsk(source, line.card)} cloud={source === 'cloud'} />
 				{:else}
 					{@const { song } = line.song}
 					<TrackRow
 						{song}
 						compact
 						index={i}
+						note={source === 'cloud' ? t('source.cloud') : undefined}
 						active={playback.now?.videoId === song.video_id}
 						onplay={() => songs.play(i, false, name)}
 						onAdd={() => openAddToPlaylist(song)}

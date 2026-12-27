@@ -83,6 +83,7 @@
 	import LiveBadge from './LiveBadge.svelte';
 	import { keyOf, typing } from '$lib/shortcuts';
 	import ArtistLine from './ArtistLine.svelte';
+	import SourceLine from './SourceLine.svelte';
 	import LyricsView from './LyricsView.svelte';
 	import M3SeekWave from './M3SeekWave.svelte';
 	import QueueList from './QueueList.svelte';
@@ -708,6 +709,11 @@
 									{/if}
 								{/if}
 							</p>
+							<SourceLine
+								source={playback.now?.source}
+								downloaded={playback.now?.downloaded}
+								class="mt-1.5 text-sm {columns ? '' : 'mx-auto'}"
+							/>
 						</div>
 					{/key}
 				</div>
