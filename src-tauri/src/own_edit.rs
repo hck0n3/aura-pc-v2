@@ -220,16 +220,13 @@ fn album_of(state: &AppState, path: &str, details: &Details) -> Vec<String> {
     }
 }
 
-/// Read the file again into the library. Its volume was measured, and is still what it was.
-fn reread(state: &AppState, path: &str, level: Option<Option<f64>>) {
+/// Read the file again into the library.
+fn reread(state: &AppState, path: &str) {
     let file = Path::new(path);
     let covers = local::covers_dir(&state.app);
     let track = local::read_track(file, path, local::mtime_of(file), &covers);
     state.db.put_scanned(&[track], local::SCAN_VERSION);
     state.db.forget_twins(&[path.to_owned()]);
-    if let (Some(level), Some(key)) = (level, crate::own_level::key_of(file)) {
-        crate::own_level::keep(&state.db, &key, level);
-    }
 }
 
 fn save(
@@ -238,24 +235,18 @@ fn save(
     details: &Details,
     cover: Option<&Path>,
 ) -> Result<Vec<String>, Refused> {
-    let level = |path: &str| {
-        crate::own_level::key_of(Path::new(path))
-            .and_then(|key| crate::own_level::known(&state.db, &key))
-    };
     let picture = cover.map(picture_of).transpose()?;
-    let known = level(path);
     write(Path::new(path), Some(details), picture.as_ref())?;
-    reread(state, path, known);
+    reread(state, path);
     let mut changed = vec![path.to_owned()];
     let Some(picture) = picture else { return Ok(changed) };
 
     // One cover an album: every song of it has it, whichever is read first.
     let mut refused = None;
     for other in album_of(state, path, details).into_iter().filter(|p| p != path) {
-        let known = level(&other);
         match write(Path::new(&other), None, Some(&picture)) {
             Ok(()) => {
-                reread(state, &other, known);
+                reread(state, &other);
                 changed.push(other);
             }
             Err(e) => refused = Some(e),
