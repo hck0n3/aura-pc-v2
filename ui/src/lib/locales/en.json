@@ -2597,6 +2597,12 @@
 		"songs_one": "1 song"
 	},
 	"guest": {
+		"here": "You are in guest mode",
+		"library_kept": "Your music, playlists and history are still in your profile.",
+		"cloud_kept": "Your cloud is still connected in your profile. One you connect here is deleted when you leave.",
+		"after_update": "Aura was updated and is still in guest mode, so you don't see your cloud, playlists or history. It is all still in your profile. If you go back, the guest's things are deleted.",
+		"back": "Back to my profile",
+		"stay": "Stay as a guest",
 		"mode": "Guest mode",
 		"exit": "Exit guest mode",
 		"enter_hint": "A new profile that doesn't touch your account or your recommendations",

@@ -17,7 +17,8 @@
 	import { Button } from '$lib/components/ui/button';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import * as api from '$lib/api';
-	import { isGuest, switchGuestMode } from '$lib/guest';
+	import { isGuest } from '$lib/guest';
+	import GuestSwitchDialog from './GuestSwitchDialog.svelte';
 	import { auth, openChannelPicker, toast } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
@@ -129,18 +130,6 @@
 	function askGuest() {
 		menuOpen = false;
 		guestOpen = true;
-	}
-
-	/** Ends with the app closing, so the dialog stays up and busy unless it failed. */
-	async function changeProfile() {
-		busy = true;
-		try {
-			await switchGuestMode();
-		} catch (e) {
-			guestOpen = false;
-			busy = false;
-			toast.error(String(e));
-		}
 	}
 </script>
 
@@ -343,22 +332,4 @@
 	</AlertDialog.Content>
 </AlertDialog.Root>
 
-<AlertDialog.Root bind:open={guestOpen}>
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Media class="text-muted-foreground">
-				<HugeiconsIcon icon={UserSwitchIcon} />
-			</AlertDialog.Media>
-			<AlertDialog.Title>{isGuest ? t('guest.exit') : t('guest.mode')}</AlertDialog.Title>
-			<AlertDialog.Description>
-				{isGuest ? t('guest.exit_body') : t('guest.enter_body')}
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={busy}>{t('common.cancel')}</AlertDialog.Cancel>
-			<AlertDialog.Action onclick={changeProfile} disabled={busy}>
-				{isGuest ? t('guest.exit_confirm') : t('guest.enter_confirm')}
-			</AlertDialog.Action>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+<GuestSwitchDialog bind:open={guestOpen} />

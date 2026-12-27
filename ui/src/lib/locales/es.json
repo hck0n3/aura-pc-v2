@@ -2598,6 +2598,12 @@
 		"songs_one": "1 canción"
 	},
 	"guest": {
+		"here": "Estás en modo invitado",
+		"library_kept": "Tu música, tus listas y tu historial siguen guardados en tu perfil.",
+		"cloud_kept": "Tu nube sigue conectada en tu perfil. La que conectes aquí se borra al salir.",
+		"after_update": "Aura se actualizó y sigue en el modo invitado, por eso no ves tu nube, tus listas ni tu historial. Todo sigue guardado en tu perfil. Si vuelves, lo del invitado se borra.",
+		"back": "Volver a mi perfil",
+		"stay": "Seguir como invitado",
 		"mode": "Modo invitado",
 		"exit": "Salir del modo invitado",
 		"enter_hint": "Un perfil nuevo que no toca tu cuenta ni tus recomendaciones",
