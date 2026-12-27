@@ -156,7 +156,7 @@ fn header(app: &AppHandle, db: &Db) -> String {
         db.get_setting("locale").unwrap_or_else(|| "en".into()),
         yes_no(db.get_setting("proxy").is_some_and(|p| !p.is_empty())),
         db.get_setting("quality").unwrap_or_else(|| "HIGH".into()),
-        yes_no(db.get_setting("normalize_volume").as_deref() != Some("false")),
+        yes_no(db.is_on("normalize_volume")),
         crate::state::saved_crossfade(db).map_or_else(|| "off".into(), |s| format!("{s}s")),
         yes_no(db.is_on("music_videos")),
         yes_no(db.get_setting("hide_videos").as_deref() == Some("true")),

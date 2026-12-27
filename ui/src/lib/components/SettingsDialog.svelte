@@ -389,9 +389,8 @@
 
 	const quality = $derived(settings.quality ?? 'HIGH');
 	const historyOn = $derived(settings.enable_history !== 'false');
-	// On unless turned off: loudness matching is what YTM does, and it's what most people want.
-	// Off gives the untouched master, limiter included (#298, #300).
-	const normalizeOn = $derived(settings.normalize_volume !== 'false');
+	// Off unless turned on: every song plays exactly as it was mastered (#298, #300).
+	const normalizeOn = $derived(settings.normalize_volume === 'true');
 	// On by default (`FACTORY` in db.rs, like the others below that `getSettings` always answers).
 	// Experimental, and it runs a second decoder while tracks overlap.
 	const crossfadeOn = $derived(settings.crossfade === 'true');
