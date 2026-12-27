@@ -628,6 +628,12 @@ impl Db {
             }
             let _ = conn.execute_batch("PRAGMA user_version = 7");
         }
+        // Levelling the volume used to be on. It is off now, also for whoever had it on.
+        if conn.query_row("PRAGMA user_version", [], |r| r.get(0)) == Ok(7)
+            && conn.execute("DELETE FROM settings WHERE key = 'normalize_volume'", []).is_ok()
+        {
+            let _ = conn.execute_batch("PRAGMA user_version = 8");
+        }
         // One-time migration of the pre-multi-account single session into `accounts`. The legacy
         // settings rows stay in place as projections of the active account (see `StoredAccount`).
         let legacy_cookie = conn
@@ -3437,6 +3443,23 @@ mod tests {
         assert_eq!(d.get_lyrics("miss", 2, 10), None);
         assert!(d.get_lyrics("picked", 2, 10).is_some(), "a hand-picked source is not a cache");
         drop(d);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn levelling_the_volume_goes_off_once_and_can_be_turned_back_on() {
+        let path = std::env::temp_dir().join("aura-level-off-test.sqlite");
+        std::fs::remove_file(&path).ok();
+        let d = Db::open(&path).unwrap();
+        assert!(!d.is_on("normalize_volume"));
+        d.set_setting("normalize_volume", "true");
+        d.0.lock().unwrap().execute_batch("PRAGMA user_version = 7").unwrap();
+        drop(d);
+        let d = Db::open(&path).unwrap();
+        assert!(!d.is_on("normalize_volume"));
+        d.set_setting("normalize_volume", "true");
+        drop(d);
+        assert!(Db::open(&path).unwrap().is_on("normalize_volume"));
         std::fs::remove_file(&path).ok();
     }
 

@@ -131,7 +131,7 @@ impl AppState {
         // Several memories are read for it.
         let genre = tokio::task::spawn_blocking(move || smart.dj_genre(&item)).await;
         // With the volumes leveled there is nothing left to match.
-        let leveled = self.track_gain(Some(0.0)).is_some();
+        let leveled = self.levels_volume();
         let track = Track {
             facts,
             genre: genre.unwrap_or_default(),

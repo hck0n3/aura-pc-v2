@@ -27,7 +27,7 @@ impl AppState {
         loudness_db: Option<f64>,
     ) {
         // A tag that says so, or the volumes are left as they are.
-        if self.track_gain(Some(0.0)).is_none() {
+        if !self.levels_volume() {
             return;
         }
         let file = PathBuf::from(&stream.upstream_url);

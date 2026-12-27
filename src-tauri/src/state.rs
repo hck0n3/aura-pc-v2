@@ -3580,13 +3580,15 @@ impl AppState {
         changed
     }
 
-    /// [`loudness_gain`] for one track, honouring the `normalize_volume` setting. Off means mpv
-    /// gets no `af` at all, so the master plays exactly as mastered: no attenuation, no boost and
-    /// no limiter (#298). Every load path routes through here, so the switch cannot half-apply.
+    /// [`loudness_gain`] for one track, honouring the `normalize_volume` setting. Off, as Aura comes,
+    /// means mpv gets no `af` at all, so the master plays exactly as mastered (#298). Every load path
+    /// routes through here, so the switch cannot half-apply.
     pub(crate) fn track_gain(&self, loudness_db: Option<f64>) -> Option<f64> {
-        (self.db.get_setting("normalize_volume").as_deref() != Some("false"))
-            .then(|| loudness_gain(loudness_db))
-            .flatten()
+        self.levels_volume().then(|| loudness_gain(loudness_db)).flatten()
+    }
+
+    pub(crate) fn levels_volume(&self) -> bool {
+        self.db.is_on("normalize_volume")
     }
 
     /// Retune what is already playing after the `normalize_volume` switch moved. The point of the
@@ -6801,8 +6803,8 @@ fn history_threshold(duration: f64) -> f64 {
 }
 
 /// Per-track loudness gain (dB) from YouTube's `loudnessDb` (context/03, context/14), toward the
-/// -7 LUFS target: loud masters get pulled down, quiet ones get lifted (#237). The player adds a
-/// limiter whenever the gain is positive, so a lifted track can't clip.
+/// -7 LUFS target: loud masters get pulled down and nothing is lifted. Lifting takes a limiter, and
+/// a limiter turns the whole song down on every bass hit and lets it back up on the voice.
 ///
 /// `loudnessDb` is measured against **-14 LUFS** (YouTube's own response proves it:
 /// `perceptualLoudnessDb == loudnessDb - 14`, i.e. the track's absolute LUFS). Applying it raw
@@ -6810,16 +6812,11 @@ fn history_threshold(duration: f64) -> f64 {
 /// **-7 LUFS**, so raw made us ~6 dB quieter than YTM web on a typical modern master. Normalize to
 /// the same -7 target.
 ///
-/// YTM itself never boosts, which left older, quieter masters ~6 dB under their neighbours. Here
-/// they are lifted by at most [`MAX_BOOST_DB`].
-///
 /// `None` means "no filter": on target (or no metadata), mpv gets its `af` cleared rather than a
 /// `volume=0dB` no-op in the chain. Callers go through [`AppState::track_gain`], which is where
 /// the user's `normalize_volume` switch turns the whole thing off.
-// ponytail: no peak data from YouTube, so the boost cap is a guess at how much limiting a dynamic
-// master tolerates. Lower MAX_BOOST_DB if classical/jazz sounds squashed.
 fn loudness_gain(loudness_db: Option<f64>) -> Option<f64> {
-    let gain = (TARGET_LUFS - (loudness_db? - 14.0)).clamp(-24.0, MAX_BOOST_DB);
+    let gain = (TARGET_LUFS - (loudness_db? - 14.0)).clamp(-24.0, 0.0);
     (gain.abs() >= 0.05).then_some(gain)
 }
 
@@ -6888,11 +6885,6 @@ fn karaoke_prepare_request(
 /// Loudness target, matching YouTube Music's own player rather than the video site's -14.
 const TARGET_LUFS: f64 = -7.0;
 
-/// Most a quiet track is lifted toward [`TARGET_LUFS`]. Every dB of boost is a dB the limiter may
-/// have to take back off the peaks, so this is a dynamics budget, not a loudness one: +6 flattened
-/// dynamic masters audibly (#298, #300), while +3 still closes most of the gap #237 reported.
-const MAX_BOOST_DB: f64 = 3.0;
-
 /// Fingerprint of a queue's track list: what `emit_queue` compares to decide whether the UI
 /// already has these rows. Hashes length, `video_id`, and every field the panel renders
 /// differently per row (`set_video_id`, `queued`, `queued_end`, `queued_from`, `autoplay`): two
@@ -6954,7 +6946,7 @@ mod tests {
         prev_track_title, put_first, put_url, queue_fingerprint, radio_seed_for, retain_upcoming,
         shuffle_new_queue, shuffle_upcoming, splice_radio_into, swap_version, trim_played,
         twin_position, unshuffled, upcoming_queued, LoadInFlight, QueueState, RepeatMode, Same,
-        VideoUrls, KEEP_PLAYED, LOCAL_PLAYLIST_PREFIX, MAX_BOOST_DB, MAX_STARVE_RELOADS,
+        VideoUrls, KEEP_PLAYED, LOCAL_PLAYLIST_PREFIX, MAX_STARVE_RELOADS,
     };
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -8201,16 +8193,15 @@ mod tests {
     }
 
     #[test]
-    fn loudness_gain_moves_toward_the_target() {
+    fn loudness_gain_brings_loud_songs_down_and_lifts_none() {
         // "As It Was" measures loudnessDb 7.77 ⇒ -6.23 LUFS, 0.77 dB over the -7 target.
         assert_eq!(loudness_gain(Some(7.77)).map(|g| (g * 100.0).round()), Some(-77.0));
         // Exactly on target gets no filter at all.
         assert_eq!(loudness_gain(Some(7.0)), None);
-        // Quieter masters are lifted: "Shape of You" 6.35 ⇒ +0.65 dB.
-        assert_eq!(loudness_gain(Some(6.35)).map(|g| (g * 100.0).round()), Some(65.0));
-        // ...but by no more than the cap ("bad guy" 0.11 would want +6.89).
-        assert_eq!(loudness_gain(Some(0.11)), Some(MAX_BOOST_DB));
-        assert_eq!(loudness_gain(Some(-5.0)), Some(MAX_BOOST_DB));
+        // Quieter masters stay as they are: a lift brings the limiter, which rides the volume.
+        for quiet in [6.35, 0.11, -5.0] {
+            assert_eq!(loudness_gain(Some(quiet)), None);
+        }
         // Extreme loudness clamps at −24 dB.
         assert_eq!(loudness_gain(Some(40.0)), Some(-24.0));
         // No metadata → no filter.
