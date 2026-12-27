@@ -61,7 +61,17 @@ fn tones(t: f64) -> f64 {
 }
 
 fn leaving(style: Style) -> Leaving<'static> {
-    Leaving { style, start: 2.0, fade: 6.0, roll: None, response: None }
+    Leaving {
+        style,
+        start: 2.0,
+        fade: 6.0,
+        roll: None,
+        shape: None,
+        spin: 1.0,
+        beat: None,
+        beat_at: None,
+        response: None,
+    }
 }
 
 #[test]
@@ -92,7 +102,8 @@ fn each_sweep_takes_away_what_it_should_and_nothing_before() {
     let clean = render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving(Style::Clean)));
     assert!(change(&clean, 1_000.0, 6.5).abs() < 0.5 && change(&clean, 60.0, 6.5) < -20.0);
 
-    let new = render(dir.path(), &input, &graph::incoming(&sound("s16"), 2.0, 6.0, Style::LowPass));
+    let new =
+        render(dir.path(), &input, &graph::incoming(&sound("s16"), 2.0, 6.0, Style::LowPass, None));
     assert!(change(&new, 60.0, 2.0) < -40.0 && change(&new, 1_000.0, 2.0).abs() < 0.5);
     assert!(change(&new, 60.0, 9.3).abs() < 0.1, "whole again at the end");
 }
@@ -110,12 +121,17 @@ fn nothing_clicks_as_the_filters_come_and_move() {
         bends.skip(RATE / 2).take(83 * RATE / 10).fold(0.0, f64::max)
     };
     let plain = jump(&render(dir.path(), &input, "anull"));
-    for style in [Style::LowPass, Style::HighPass, Style::Clean] {
+    for style in [Style::LowPass, Style::HighPass, Style::Clean, Style::Radio, Style::Pan] {
         let old =
             jump(&render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving(style))));
-        let new =
-            jump(&render(dir.path(), &input, &graph::incoming(&sound("s16"), 2.0, 6.0, style)));
-        assert!(old.max(new) < plain + 1.5e-3, "{style:?}: {plain} {old} {new}");
+        let new = jump(&render(
+            dir.path(),
+            &input,
+            &graph::incoming(&sound("s16"), 2.0, 6.0, style, None),
+        ));
+        // The other sound comes in 5 ms at a time.
+        let most = if style == Style::Radio { 3e-3 } else { 1.5e-3 };
+        assert!(old.max(new) < plain + most, "{style:?}: {plain} {old} {new}");
     }
 }
 
@@ -173,6 +189,66 @@ fn a_loop_roll_repeats_its_beat_shorter_and_shorter() {
     }
     assert!(hit(5.0 + 1.6875, 10) < full - 10.0, "the last ones fade");
     assert!(out[(6.8 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3), "then nothing");
+}
+
+/// The effects that change the song itself, each as only it should, and nothing before the mix.
+#[test]
+fn each_effect_does_its_own_thing() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    let mix = |style: Style| Leaving { shape: style.shape(6.0, 0.0), ..leaving(style) };
+    let play = |l: Leaving| render(dir.path(), &input, &graph::outgoing(&sound("s16"), l));
+
+    wav(&input, 9.5, tones);
+    let radio = play(mix(Style::Radio));
+    let change =
+        |out: &[f64], hz, from| level(out, hz, from, from + 0.3) - level(out, hz, 1.0, 1.3);
+    assert!(change(&radio, 60.0, 4.0) < -50.0 && change(&radio, 9_000.0, 4.0) < -30.0);
+    assert!((0.0..4.0).contains(&change(&radio, 1_000.0, 4.0)));
+    assert_eq!(radio.len(), (9.5 * RATE as f64) as usize);
+
+    // Left and right in turns: 0.8 a second.
+    let pan = play(mix(Style::Pan));
+    let sides: Vec<f64> =
+        (0..5).map(|n| change(&pan, 1_000.0, 4.0 + 0.25 * f64::from(n))).collect();
+    let (low, high) = sides.iter().fold((0.0f64, -99.0f64), |(l, h), x| (l.min(*x), h.max(*x)));
+    assert!(low < -9.0 && high > -1.0, "{sides:?}");
+
+    // The noise climbs, and the song thins out under it.
+    let riser = play(mix(Style::Riser));
+    let noise = |from: f64| {
+        let part = &riser[(from * RATE as f64) as usize..((from + 0.2) * RATE as f64) as usize];
+        // What is left next to the three tones: how much two samples in a row differ.
+        part.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f64>() / part.len() as f64
+    };
+    assert!(noise(5.3) > 1.2 * noise(1.0), "{} {}", noise(5.3), noise(1.0));
+    assert!(change(&riser, 60.0, 5.2) < -20.0);
+
+    // Half a second a beat, the first one at 3.7 s.
+    let steady = |t: f64| (TAU * 1_000.0 * t).sin() * 0.7;
+    wav(&input, 9.5, steady);
+    let cuts = Leaving { beat: Some(0.5), beat_at: Some(0.2), ..mix(Style::Gate) };
+    let out = play(cuts);
+    let loud = |at: f64| level(&out, 1_000.0, at, at + 0.04) > -13.0;
+    for (at, heard) in [(1.0, true), (3.72, true), (3.86, false), (3.97, true), (4.11, false)] {
+        assert_eq!(loud(at), heard, "{at}");
+    }
+    assert!(loud(5.21) && !loud(5.275) && loud(5.335), "quarters");
+
+    // Another note every tenth of a second: thrown back, they come again from the last one.
+    let note = |t: f64| 500.0 + 250.0 * ((t * 10.0) as usize % 8) as f64;
+    wav(&input, 9.5, |t| (TAU * note(t) * t).sin() * 0.7);
+    let out = play(mix(Style::Backspin));
+    // From 5.6 s, for one second.
+    assert!(
+        (level(&out, note(5.55), 5.51, 5.59) - level(&out, note(3.05), 3.01, 3.09)).abs() < 0.5
+    );
+    let first = &out[(5.6 * RATE as f64) as usize..(5.7 * RATE as f64) as usize];
+    let crossings = first.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+    assert!(crossings > 200, "faster than any note of the song: {crossings}");
+    let silent = (6.65 * RATE as f64) as usize;
+    assert!(out[silent..].iter().all(|x| x.abs() < 1e-3), "then nothing");
+    assert!(out.len().abs_diff((9.5 * RATE as f64) as usize) < RATE / 100, "{}", out.len());
 }
 
 /// Two silent outputs that keep real time, as in the crossfade tests.
@@ -334,30 +410,51 @@ fn the_switch_leaves_the_song_playing_alone() {
 #[test]
 fn every_effect_leaves_the_decks_as_it_found_them() {
     let dir = tempfile::tempdir().unwrap();
-    let styles = [Style::Echo, Style::TapeStop, Style::LoopRoll, Style::Reverb, Style::LowPassEcho];
+    let styles = [
+        Style::Echo,
+        Style::TapeStop,
+        Style::LoopRoll,
+        Style::Reverb,
+        Style::LowPassEcho,
+        Style::Radio,
+        Style::Jet,
+        Style::Pan,
+        Style::Gate,
+        Style::Riser,
+        Style::Backspin,
+    ];
     let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
     let p = decks(dir.path());
     p.set_crossfade(Some(3.0));
     for n in 0..=styles.len() {
         wav(path(n).as_ref(), 8.0, drum(180.0));
-        let ending = Some(Grid { bpm: 180.0, beat_ms: 0.0, bar: false });
-        let facts = Facts { ending, tail_ms: Some(0.0), ..Facts::default() };
-        p.set_dj_track(&path(n), Track { facts: Some(facts), ..Track::default() });
     }
     p.load(&path(0), &Default::default(), None, None, false).unwrap();
     p.play().unwrap();
     for (n, style) in styles.into_iter().enumerate() {
         let from = p.decks.active.load(Ordering::SeqCst);
         let get = |name: &str| p.decks.mpv(from).unwrap().get_property::<String>(name).unwrap();
-        p.enqueue(&path(n + 1)).unwrap();
+        let ending = Some(Grid { bpm: 180.0, beat_ms: 0.0, bar: false });
+        let facts = Facts { ending, tail_ms: Some(0.0), ..Facts::default() };
+        p.set_dj_track(&path(n), Track { facts: Some(facts), ..Track::default() });
         let (_, flavor) = Picker::new(|| 0.5).next(Ask::default());
-        let gen = p.decks.preload_gen.load(Ordering::SeqCst);
-        *p.decks.dj.reserved.lock().unwrap() = Some((gen, style, flavor));
+        {
+            // The mix can be made ready as soon as there is a next song: not before this is told.
+            let mut reserved = p.decks.dj.reserved.lock().unwrap();
+            p.enqueue(&path(n + 1)).unwrap();
+            let gen = p.decks.preload_gen.load(Ordering::SeqCst);
+            *reserved = Some((gen, style, flavor));
+        }
         wait_for(style.name(), 9.0, || p.is_crossfading());
         let af = get("af");
         let sign = match style {
             Style::Echo | Style::LowPassEcho | Style::Reverb => "afir",
             Style::LoopRoll => "adelay",
+            Style::Radio => "volume@made",
+            Style::Jet => "flanger",
+            Style::Pan | Style::Gate => "aeval",
+            Style::Riser => "anoisesrc",
+            Style::Backspin => "areverse",
             _ => "lowshelf",
         };
         assert!(af.contains(sign), "{style:?}: {af}");

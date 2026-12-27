@@ -5,7 +5,7 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use super::style::{Flavor, Style};
+use super::style::{Flavor, Shape, Style, BACKSPIN_AT, ECHO_CUT, REVERB_CUT};
 
 /// The sound a deck is playing, as mpv names it.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,9 +89,10 @@ fn shelf(g: f64) -> String {
     format!("lowshelf@bass=f=150:t=s:w=1:g={g}")
 }
 
-/// The bass changes hands around the middle of the fade.
-fn swap_bass(moves: &mut Moves, start: f64, fade: f64, leaves: bool) {
-    let (from, to) = (start + 0.42 * fade, start + 0.58 * fade);
+/// The bass changes hands around the middle of the fade, or where the new song comes in.
+fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, leaves: bool) {
+    let middle = shape.map_or(0.5, |s| s.drop());
+    let (from, to) = (start + (middle - 0.08) * fade, start + (middle + 0.08) * fade);
     if leaves {
         moves.ramp(from, to, &["lowshelf@bass g"], &format!("-24*{SMOOTH}"), -24.0);
     } else {
@@ -101,9 +102,15 @@ fn swap_bass(moves: &mut Moves, start: f64, fade: f64, leaves: bool) {
 
 /// The new song's side: from `start`, for `fade` seconds of it. Without its high-pass it only holds
 /// its bass back.
-pub(crate) fn incoming(sound: &Sound, start: f64, fade: f64, style: Style) -> String {
+pub(crate) fn incoming(
+    sound: &Sound,
+    start: f64,
+    fade: f64,
+    style: Style,
+    shape: Option<Shape>,
+) -> String {
     let mut moves = Moves::new();
-    swap_bass(&mut moves, start, fade, false);
+    swap_bass(&mut moves, start, fade, shape, false);
     if !style.opens_incoming() {
         return wrap(sound, &moves, &shelf(-24.0));
     }
@@ -128,6 +135,12 @@ pub(crate) struct Leaving<'a> {
     pub fade: f64,
     /// The beat a loop roll starts on and its length.
     pub roll: Option<(f64, f64)>,
+    pub shape: Option<Shape>,
+    /// How long a backspin lasts.
+    pub spin: f64,
+    /// The beat of the song and an instant one falls on, when they are known.
+    pub beat: Option<f64>,
+    pub beat_at: Option<f64>,
     /// The room or the echo, and how this ffmpeg is told to leave it as loud as it is.
     pub response: Option<(&'a Path, &'a str)>,
 }
@@ -140,11 +153,15 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         middle += &roll(sound, at, beat);
         middle.push(',');
     }
+    if l.style == Style::Backspin {
+        middle += &backspin(sound, l.start + BACKSPIN_AT * l.fade, l.spin);
+        middle.push(',');
+    }
     match l.style {
-        Style::LowPass | Style::LowPassEcho => {
-            low_pass(sound, &mut moves, &mut middle, l.start, sweep)
-        }
-        Style::HighPass => {
+        Style::LowPass => low_pass(sound, &mut moves, &mut middle, l.start, sweep),
+        // It never gets all the way down, or its repeats would be too dull to be heard.
+        Style::LowPassEcho => low_pass(sound, &mut moves, &mut middle, l.start, sweep / 0.6),
+        Style::HighPass | Style::Riser => {
             moves.ramp(
                 l.start,
                 l.start + sweep,
@@ -157,7 +174,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         }
         _ => {}
     }
-    swap_bass(&mut moves, l.start, l.fade, true);
+    swap_bass(&mut moves, l.start, l.fade, l.shape, true);
     middle += &shelf(0.0);
     if let Some((path, option)) = l.response {
         // How much of the effect, when, how loud it comes back and how far the song steps back. The
@@ -165,13 +182,25 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         let (from, to, level, duck, gate) = if l.style == Style::Reverb {
             (0.2, 0.6, 0.9, 0.7, false)
         } else {
-            (0.4, 0.7, 0.5, 0.6, true)
+            (0.15, 0.45, 0.5, 0.6, true)
         };
         let (from, to) = (l.start + from * l.fade, l.start + to * l.fade);
         moves.ramp(from, to, &["volume@song volume"], &format!("1-{duck}*{SMOOTH}"), 1.0 - duck);
         moves.ramp(from, to, &["volume@back volume"], &format!("{level}*{SMOOTH}"), level);
         if gate {
             moves.ramp(from, to, &["volume@send volume"], SMOOTH, 1.0);
+        }
+        // Then the song goes, and what is left of it rings on by itself.
+        if l.shape.is_some() {
+            let at = l.start + if gate { ECHO_CUT } else { REVERB_CUT } * l.fade;
+            let end = at + 0.05 * l.fade;
+            let left = 1.0 - duck;
+            moves.ramp(at, end, &["volume@song volume"], &format!("{left}*(1-{SMOOTH})"), 0.0);
+            moves.ramp(at, end, &["volume@send volume"], &format!("1-{SMOOTH}"), 0.0);
+            if gate {
+                let lift = format!("{level}+0.35*{SMOOTH}");
+                moves.ramp(at, end, &["volume@back volume"], &lift, level + 0.35);
+            }
         }
         let _ = write!(
             middle,
@@ -182,6 +211,21 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
             u8::from(!gate),
             crate::filter_path(path)
         );
+    }
+    match l.style {
+        Style::Radio => {
+            let radio = "highpass=f=500:t=q:w=0.7071,highpass=f=500:t=q:w=0.7071,\
+                         lowpass=f=2800:t=q:w=0.7071,lowpass=f=2800:t=q:w=0.7071,volume=1.4";
+            turn_into(&mut moves, &mut middle, l.start, l.fade, radio);
+        }
+        Style::Jet => {
+            let jet = "flanger=delay=0.5:depth=5:regen=0:width=100:speed=0.4:phase=0,volume=1.3";
+            turn_into(&mut moves, &mut middle, l.start, l.fade, jet);
+        }
+        Style::Pan => middle += &pan(l.start, l.fade),
+        Style::Gate => middle += &gate(l.start, l.fade, l.beat, l.beat_at),
+        Style::Riser => riser(sound, &mut moves, &mut middle, l.start, l.fade),
+        _ => {}
     }
     // Only for what the effects add: a song that fits passes untouched.
     middle += ",alimiter=limit=1:level=disabled:latency=1";
@@ -225,6 +269,106 @@ fn low_pass(sound: &Sound, moves: &mut Moves, middle: &mut String, start: f64, s
         middle,
         "lowpass@l1=f={top}:t=q:w=0.707107:mix=0,lowpass@l2=f={top}:t=q:w=0.707107:mix=0,"
     );
+}
+
+/// The song becomes what `filters` make of it, early in the fade.
+fn turn_into(moves: &mut Moves, middle: &mut String, start: f64, fade: f64, filters: &str) {
+    let (from, to) = (start + 0.05 * fade, start + 0.25 * fade);
+    moves.ramp(from, to, &["volume@plain volume"], &format!("1-{SMOOTH}"), 0.0);
+    moves.ramp(from, to, &["volume@made volume"], SMOOTH, 1.0);
+    let _ = write!(
+        middle,
+        ",asplit[p][m];[p]volume@plain=1[plain];[m]{filters},volume@made=0[made];\
+         [plain][made]amix=inputs=2:normalize=0:duration=first"
+    );
+}
+
+/// 0.8 turns a second from one side to the other.
+fn pan(start: f64, fade: f64) -> String {
+    let from = start + 0.05 * fade;
+    let much = format!("clip((t-{from:.6})/{:.6},0,1)", 0.15 * fade);
+    let much = format!("0.9*{much}*{much}*(3-2*{much})");
+    let turn = format!("sin(2*PI*0.8*(t-{start:.6}))");
+    format!(
+        ",aeval=exprs='val(0)*(1-{much}*max(0,{turn}))|val(1)*(1-{much}*max(0,-{turn}))':c=same"
+    )
+}
+
+/// Each half beat, and from the middle on each quarter, is heard for its first half.
+fn gate(start: f64, fade: f64, beat: Option<f64>, beat_at: Option<f64>) -> String {
+    const EDGE: f64 = 0.004;
+    let beat = beat.filter(|b| (0.3..=1.0).contains(b)).unwrap_or(0.5);
+    let from = start + 0.25 * fade;
+    let from = beat_at.map_or(from, |at| at + ((from - at) / beat).ceil() * beat);
+    let faster = from + ((start + 0.5 * fade - from) / beat).ceil().max(0.0) * beat;
+    let open = |slice: f64| {
+        let at = format!("mod(t-{from:.6},{slice:.6})");
+        format!("clip({at}/{EDGE},0,1)*clip(({:.6}-{at})/{EDGE},0,1)", slice / 2.0 + EDGE)
+    };
+    let gain = format!(
+        "if(lt(t,{:.6}),1,if(lt(t,{faster:.6}),{},{}))",
+        from + EDGE,
+        open(beat / 2.0),
+        open(beat / 4.0)
+    );
+    format!(",aeval=exprs='val(ch)*{gain}':c=same")
+}
+
+/// Noise that climbs from 500 Hz to 8 kHz and stops where the new song drops in.
+fn riser(sound: &Sound, moves: &mut Moves, middle: &mut String, start: f64, fade: f64) {
+    let drop = start + 0.6 * fade;
+    moves.ramp(start, drop, &["bandpass@rise f"], "500*16^TI", sound.cutoff(8_000.0));
+    moves.add(start, drop, &["volume@rise volume"], "0.5*TI*TI");
+    moves.ramp(drop, drop + 0.02 * fade, &["volume@rise volume"], "0.5*(1-TI)", 0.0);
+    // Its own noise in each ear: one for both would be spread over them, and quieter.
+    let one = |seed: u8| format!("anoisesrc=r={}:a=1:c=white:seed={seed}", sound.rate);
+    let noise = if sound.channels == 2 {
+        format!("{}[n1];{}[n2];[n1][n2]join=inputs=2:channel_layout=stereo", one(1), one(2))
+    } else {
+        one(1)
+    };
+    let _ = write!(
+        middle,
+        "[old];{noise},bandpass@rise=f=500:t=q:w=1,volume@rise=0[rise];\
+         [old][rise]amix=inputs=2:normalize=0:duration=first"
+    );
+}
+
+/// From `at` the song is played backwards for `secs`, three times as fast at first and slowing to
+/// a stop. Then nothing.
+fn backspin(sound: &Sound, at: f64, secs: f64) -> String {
+    const PARTS: usize = 12;
+    const EDGE: f64 = 0.002;
+    let each = secs / PARTS as f64;
+    let back = |part: usize| {
+        let u = part as f64 / PARTS as f64;
+        3.0 * secs * (u - u * u / 2.0)
+    };
+    let mut graph = String::new();
+    let mut outs = String::from("[head]");
+    for part in 0..PARTS {
+        let (from, to) = (at - back(part + 1), at - back(part));
+        let rate = (f64::from(sound.rate) * (to - from) / each).round();
+        let gain = ((PARTS - part) as f64 / 3.0).min(1.0);
+        let _ = write!(
+            graph,
+            ";[b{part}]atrim=start={from:.6}:end={to:.6},asetpts=PTS-STARTPTS,areverse,\
+             asetrate={rate},aresample={},afade=t=in:d={EDGE},afade=t=out:st={:.6}:d={EDGE},\
+             volume={gain:.3}[s{part}]",
+            sound.rate,
+            each - EDGE
+        );
+        let _ = write!(outs, "[s{part}]");
+    }
+    let copies: String = (0..PARTS).map(|part| format!("[b{part}]")).collect();
+    let end = at + secs;
+    format!(
+        "asplit={}[h]{copies}[r];[h]atrim=end={at:.6}[head]{graph};\
+         [r]atrim=start={end:.6},asetpts=PTS-STARTPTS,volume=0[rest];\
+         {outs}[rest]concat=n={}:v=0:a=1",
+        PARTS + 2,
+        PARTS + 2
+    )
 }
 
 /// The beat at `at` is heard, and then its start again and again: two halves, two quarters and
