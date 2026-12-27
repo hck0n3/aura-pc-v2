@@ -55,7 +55,11 @@
 	});
 
 	const source = $derived(kept?.source ?? asked);
-	$effect(() => watchOwn(source));
+	$effect(() => {
+		const of = source;
+		// Following it reads what it writes.
+		return untrack(() => watchOwn(of));
+	});
 	const rules = $derived(rulesOf(slots));
 	const title = $derived(named.trim() || autoName(slots, t) || t('own.auto.new'));
 	const changed = $derived(

@@ -2,6 +2,7 @@
 	// The songs there are several files of, each with its copies side by side and the best one marked
 	// (`own/twice.rs`). It shows where they are; it deletes nothing.
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Folder01Icon, PauseIcon, PlayIcon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
@@ -17,7 +18,11 @@
 
 	const PAGE = 40;
 	const source = $derived<OwnSource>(page.url.searchParams.get('source') === 'cloud' ? 'cloud' : 'local');
-	$effect(() => watchOwn(source));
+	$effect(() => {
+		const of = source;
+		// Following it reads what it writes.
+		return untrack(() => watchOwn(of));
+	});
 
 	let found = $state.raw<{ token: number; songs: number; extra: number } | null>(null);
 	let songs = $state.raw<OwnCopy[][]>([]);
@@ -115,7 +120,7 @@
 		<p class="mt-3 max-w-2xl text-sm text-muted-foreground">
 			{found.songs ? t('own.twice.extra', { size: bytes(found.extra) }) : t('own.twice.none_desc')}
 		</p>
-		<div class="mt-6 grid gap-4 min-[62rem]:grid-cols-2">
+		<div class="mt-6 grid items-start gap-4 min-[62rem]:grid-cols-2">
 			{#each songs as copies (copies[0].file)}
 				{@const best = copies[0]}
 				<article class="content-in flex flex-col gap-4 rounded-3xl border bg-card/60 p-4">
