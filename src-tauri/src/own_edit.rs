@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lofty::config::WriteOptions;
-use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::tag::{ItemKey, Tag, TagExt};
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,9 @@ pub struct Sheet {
 
 type Refused = &'static str;
 
+/// What the copy being written is called, after the name of the file.
+const PART: &str = ".aura-part";
+
 const TEXTS: [(ItemKey, fn(&mut Details) -> &mut String); 7] = [
     (ItemKey::TrackTitle, |d| &mut d.title),
     (ItemKey::TrackArtist, |d| &mut d.artist),
@@ -56,7 +59,21 @@ const TEXTS: [(ItemKey, fn(&mut Details) -> &mut String); 7] = [
 fn read(path: &Path) -> Result<lofty::file::TaggedFile, Refused> {
     let read = || lofty::probe::Probe::open(path).ok()?.guess_file_type().ok()?.read().ok();
     // Some broken files make the reader panic.
-    std::panic::catch_unwind(read).ok().flatten().ok_or("format")
+    let tagged = std::panic::catch_unwind(read).ok().flatten().ok_or("format")?;
+    // These two are told by a pattern that turns up by chance in files of other kinds, FLAC inside
+    // Ogg among them, and their tags would spoil those.
+    let guessed = matches!(tagged.file_type(), FileType::Aac | FileType::Mpeg);
+    if guessed && FileType::from_ext(kind_of(path)) != Some(tagged.file_type()) {
+        return Err("format");
+    }
+    Ok(tagged)
+}
+
+/// The extension that tells its kind, also in the copy being written.
+fn kind_of(path: &Path) -> String {
+    let name = path.to_string_lossy();
+    let name = name.strip_suffix(PART).unwrap_or(&name);
+    Path::new(name).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// What the library shows of the file, without what it made up for want of a tag.
@@ -157,7 +174,7 @@ fn write(path: &Path, new: Option<&Details>, cover: Option<&Picture>) -> Result<
         tag.push_picture(cover.clone());
     }
 
-    let part = PathBuf::from(format!("{}.aura-part", file.display()));
+    let part = PathBuf::from(format!("{}{PART}", file.display()));
     let done = (|| {
         std::fs::copy(&file, &part).map_err(disk)?;
         for tag in tagged.tags().iter().filter(|t| !t.is_empty()) {
@@ -356,7 +373,9 @@ mod tests {
                 "-metadata",
                 "track=7/9",
             ];
-            if !ffmpeg(&tags, &file) {
+            // Without this encoder ffmpeg puts FLAC in an Ogg file.
+            let vorbis: &[&str] = if ext == "ogg" { &["-c:a", "libvorbis"] } else { &[] };
+            if !ffmpeg(&[&tags, vorbis].concat(), &file) {
                 eprintln!("no ffmpeg for {ext}, skipped");
                 continue;
             }
@@ -384,6 +403,19 @@ mod tests {
         let left = std::fs::read_dir(&dir).unwrap().flatten();
         let parts = left.filter(|f| f.file_name().to_string_lossy().ends_with(".aura-part"));
         assert_eq!(parts.count(), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn flac_inside_ogg_is_left_as_it_was() {
+        let dir = std::env::temp_dir().join(format!("aura-own-edit-ogg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.ogg");
+        if ffmpeg(&["-c:a", "flac", "-metadata", "title=Mine"], &file) {
+            let before = std::fs::read(&file).unwrap();
+            assert_eq!(write(&file, Some(&details()), None), Err("format"));
+            assert!(std::fs::read(&file).unwrap() == before);
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
