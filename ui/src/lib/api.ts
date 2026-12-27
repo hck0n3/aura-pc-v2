@@ -74,6 +74,9 @@ export interface SongItem {
 	is_upload?: boolean;
 }
 
+/** Where a song plays from. */
+export type SongSource = 'cloud' | 'computer' | 'streaming';
+
 export interface NowPlaying {
 	videoId: string;
 	title: string;
@@ -85,6 +88,10 @@ export interface NowPlaying {
 	duration?: string;
 	album?: string | null;
 	streamClient: string;
+	/** Where it plays from. */
+	source?: SongSource;
+	/** Aura keeps a copy of it, from the cloud or from streaming. */
+	downloaded?: boolean;
 	/** The user's rating of the track (null if unknown). */
 	rating?: Rating | null;
 	/** YouTube's `musicVideoType` says this is a video upload, not the generated audio track.

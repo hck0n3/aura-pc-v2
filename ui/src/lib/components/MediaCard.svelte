@@ -12,6 +12,7 @@
 	import FollowMark from './FollowMark.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import LiveBadge from './LiveBadge.svelte';
+	import SourceLine from './SourceLine.svelte';
 	import PlaylistCover from './PlaylistCover.svelte';
 	import { playlistLine } from '$lib/playlistline';
 	import { t } from '$lib/i18n.svelte';
@@ -20,12 +21,15 @@
 		item,
 		compact = false,
 		own,
+		cloud = false,
 		onplay
 	}: {
 		item: BrowseItem;
 		compact?: boolean;
 		/** Its songs, where they are the user's own files: what the menu works with. */
 		own?: OwnAsk;
+		/** Says on its cover that it is in the user's cloud, among what is not. */
+		cloud?: boolean;
 		/** What playing it is, for a song out of a list. */
 		onplay?: () => void;
 	} = $props();
@@ -139,6 +143,14 @@
 				{/if}
 				{#if item.live}
 					<div class="absolute left-2 top-2"><LiveBadge onArt /></div>
+				{/if}
+				{#if cloud}
+					<!-- The menu button takes its corner under the pointer. -->
+					<div
+						class="absolute right-1.5 top-1.5 rounded-full bg-black/85 px-2 py-1 text-[0.6875rem] leading-none group-hover:invisible"
+					>
+						<SourceLine source="cloud" />
+					</div>
 				{/if}
 				{#if item.kind !== 'artist'}
 					<button

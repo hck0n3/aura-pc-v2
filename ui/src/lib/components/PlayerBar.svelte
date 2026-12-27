@@ -50,6 +50,7 @@
 	import { coverMissed } from '$lib/cover';
 	import { songLinks } from '$lib/songlinks.svelte';
 	import ArtistLine from './ArtistLine.svelte';
+	import SourceLine from './SourceLine.svelte';
 	import M3SeekWave from './M3SeekWave.svelte';
 	import Marquee from './Marquee.svelte';
 	import SpeedPicker from './SpeedPicker.svelte';
@@ -257,6 +258,12 @@
 					text={shown?.artists ?? ''}
 					marquee
 					class="block max-w-full text-xs text-muted-foreground"
+				/>
+				<!-- While a song opens, the last one's stays: the bar keeps its height. -->
+				<SourceLine
+					source={playback.now?.source}
+					downloaded={playback.now?.downloaded}
+					class="mt-0.5 text-[0.6875rem] leading-4 {playback.opening ? 'invisible' : ''}"
 				/>
 			</div>
 		{/if}

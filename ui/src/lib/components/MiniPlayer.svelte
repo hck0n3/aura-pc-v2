@@ -50,6 +50,7 @@
 	import M3SeekWave from './M3SeekWave.svelte';
 	import Marquee from './Marquee.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { sourceText } from '$lib/songsource';
 	import LiveBadge from './LiveBadge.svelte';
 
 	// Which of the two the right column is showing. Local, and reset when the widget is destroyed:
@@ -123,6 +124,9 @@
 		seekDrag = null;
 		api.seek(v);
 	}
+	const byline = $derived(
+		[now?.artists, now?.source && sourceText(now.source, now.downloaded)].filter(Boolean).join(' · ')
+	);
 </script>
 
 <!-- On the window, not the slider: a range drag that ends with the pointer somewhere else never
@@ -176,7 +180,7 @@
 				text={now?.title ?? t('player.not_playing')}
 				class="mr-6 font-heading text-sm font-semibold leading-tight"
 			/>
-			<Marquee text={now?.artists ?? ''} class="text-xs leading-snug text-muted-foreground" />
+			<Marquee text={byline} class="text-xs leading-snug text-muted-foreground" />
 			<div class="mt-1 flex items-center gap-1">
 				<button class={panelBtn} onclick={() => api.prevTrack()} aria-label={t('a11y.previous')}>
 					<HugeiconsIcon icon={PreviousIcon} class="h-4 w-4" />
@@ -373,7 +377,7 @@
 					text={now?.title ?? t('player.not_playing')}
 					class="font-heading text-[0.95rem] font-semibold leading-tight text-white"
 				/>
-				<Marquee text={now?.artists ?? ''} class="text-xs leading-snug text-white/75" />
+				<Marquee text={byline} class="text-xs leading-snug text-white/75" />
 			</div>
 
 			<div class="flex items-center gap-2">

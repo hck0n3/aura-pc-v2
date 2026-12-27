@@ -1872,6 +1872,12 @@
 			"other": "Something went wrong with your cloud. Try again."
 		}
 	},
+	"source": {
+		"cloud": "Cloud",
+		"computer": "On this computer",
+		"streaming": "Streaming",
+		"downloaded": "Downloaded"
+	},
 	"own": {
 		"genres": "Genres",
 		"years": "Years",

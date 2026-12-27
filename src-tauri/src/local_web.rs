@@ -338,6 +338,31 @@ pub async fn own_file(
     Err(why)
 }
 
+/// Where a song plays from, as the player says it: "cloud", "computer" or "streaming"; and whether
+/// that is a copy Aura downloaded. `client` is what served it, when it has been loaded.
+pub fn source_of(db: &Db, song: &SongItem, client: &str) -> (&'static str, bool) {
+    let own = song.own || client == LOCAL || client == CLOUD;
+    let path = match local::song_path(&song.video_id) {
+        Some(path) => Some(path.to_owned()),
+        None if own => db.files_of(&song.video_id).into_iter().next(),
+        None => None,
+    };
+    match path {
+        Some(id) if id.starts_with(crate::cloud::SCHEME) => {
+            // The same song on this disk plays in its place when it sounds as good.
+            if local::is_local_song(&song.video_id) && nearer_copy(db, &id).is_some() {
+                return ("computer", false);
+            }
+            ("cloud", crate::cloud::offline::file_of(db, &id).is_some())
+        }
+        Some(_) => ("computer", false),
+        None => {
+            let kept = db.downloaded_file(&song.video_id, crate::downloads::Kind::Offline);
+            ("streaming", client == crate::downloads::OFFLINE || kept.is_some())
+        }
+    }
+}
+
 /// Whether [`own_file`] has one on this disk: it plays with no connection.
 pub fn on_disk(db: &Db, video_id: &str) -> bool {
     db.files_of(video_id).iter().any(|p| Path::new(p).is_file())
@@ -1268,6 +1293,23 @@ mod tests {
             db.twins_of(&[&track.path])[&track.path].is_none(),
             "and it is not looked for at once"
         );
+    }
+
+    #[test]
+    fn a_song_says_where_it_plays_from() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        let of = |id: &str, own: bool, client: &str| {
+            let item = SongItem { own, ..song(id, "Ben", "x", "2:46") };
+            source_of(&db, &item, client).0
+        };
+        assert_eq!(of("a", false, "WEB_REMIX"), "streaming");
+        assert_eq!(of("LOCAL:/m/1.mp3", false, "current"), "computer");
+        assert_eq!(of("LOCAL:aura-cloud://x/1", false, "current"), "cloud");
+        let twin = song("a", "Ben", "x", "2:46");
+        db.put_twins(&[("aura-cloud://x/1".into(), Some(twin))]);
+        assert_eq!(of("a", true, "current"), "cloud", "picked in their cloud");
+        assert_eq!(of("a", false, CLOUD), "cloud", "or found there");
+        assert_eq!(of("a", false, "WEB_REMIX"), "streaming", "and not when a stream plays");
     }
 
     #[test]

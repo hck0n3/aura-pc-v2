@@ -249,7 +249,7 @@ impl Db {
     }
 
     /// The file of a finished download, if it is still where it was written.
-    fn downloaded_file(&self, video_id: &str, kind: Kind) -> Option<String> {
+    pub(crate) fn downloaded_file(&self, video_id: &str, kind: Kind) -> Option<String> {
         let d = self.download(video_id, kind).filter(|d| d.status == "done")?;
         d.path.filter(|p| Path::new(p).is_file())
     }
