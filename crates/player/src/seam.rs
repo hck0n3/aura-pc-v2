@@ -1,17 +1,17 @@
-//! The song playing changes for its other version (the music video, or the song without it) with no
-//! gap and nothing heard twice. The other version opens on the idle deck, silent, while this one
+//! The song playing changes for its other version (the music video, the song without it, or the one
+//! with no voice, for karaoke) with no gap and nothing heard twice. The other version opens on the idle deck, silent, while this one
 //! goes on; there it is brought to the very moment being heard, and the decks change over in a
 //! blink. Neither the crossfade nor the DJ mix has a say in it.
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use libmpv2::Mpv;
 
 use crate::dj::position;
-use crate::{Decks, Error, Player};
+use crate::{Decks, Error, Player, WAV_STREAM_OPTS};
 
 /// From a moment of the version playing to the same one of the version coming in, in seconds.
 pub(crate) type Map = Arc<dyn Fn(f64) -> f64 + Send + Sync>;
@@ -19,6 +19,8 @@ pub(crate) type Map = Arc<dyn Fn(f64) -> f64 + Send + Sync>;
 /// How long the change takes, and how often its volumes move.
 const FADE: f64 = 0.15;
 pub(crate) const STEP: Duration = Duration::from_millis(10);
+/// More than an audio device holds: 0.1 s measured with PulseAudio.
+pub(crate) const DRAIN: Duration = Duration::from_millis(250);
 /// The new version waits this far ahead for the old one to get there. Longer each time the network
 /// did not make it.
 const LEADS: [f64; 3] = [0.4, 1.0, 2.5];
@@ -34,8 +36,19 @@ const ATTEMPTS: usize = 8;
 const WANTED: Duration = Duration::from_millis(1000);
 const FIRST_FRAME: Duration = Duration::from_secs(3);
 
+/// What a change of version needs to know, for [`Player::load_overlapping`].
+pub(crate) struct Change {
+    map: Map,
+    picture: bool,
+    same_song: bool,
+}
+
 #[derive(Default)]
-pub(crate) struct Slot(Mutex<Seam>);
+pub(crate) struct Slot {
+    seam: Mutex<Seam>,
+    /// The decks are changing over.
+    pub crossing: AtomicBool,
+}
 
 #[derive(Default)]
 struct Seam {
@@ -43,6 +56,8 @@ struct Seam {
     /// The user went somewhere else while it opened, in the new version's time.
     seek: Option<f64>,
     picture: Picture,
+    /// The app's queue did not move: if the new version does not open, the old one just goes on.
+    same_song: bool,
 }
 
 /// The picture of the version coming in. Bringing one up holds mpv for a moment, on Windows long
@@ -59,14 +74,29 @@ enum Picture {
 
 impl Slot {
     /// `None` for a change to another song.
-    pub fn set(&self, map: Option<Map>, picture: bool) {
-        let picture = if picture { Picture::Due } else { Picture::None };
-        *self.0.lock().unwrap() = Seam { map, seek: None, picture };
+    pub fn set(&self, change: Option<Change>) {
+        *self.seam.lock().unwrap() = change.map_or_else(Seam::default, |c| Seam {
+            map: Some(c.map),
+            seek: None,
+            picture: if c.picture { Picture::Due } else { Picture::None },
+            same_song: c.same_song,
+        });
+    }
+
+    /// The change under way, if there is one, is to another source of the very same song.
+    pub fn same_song(&self) -> bool {
+        self.seam.lock().unwrap().same_song
+    }
+
+    /// A version is opening beside the one heard, or the decks are changing over.
+    pub fn busy(&self, decks: &Decks) -> bool {
+        self.crossing.load(Ordering::Acquire)
+            || (decks.manual_fade_ms.load(Ordering::Acquire) > 0 && self.get().is_some())
     }
 
     /// The new version's deck has its file open.
     pub fn open_picture(&self) {
-        let mut seam = self.0.lock().unwrap();
+        let mut seam = self.seam.lock().unwrap();
         if seam.picture == Picture::Due {
             seam.picture = Picture::Open;
         }
@@ -74,28 +104,28 @@ impl Slot {
 
     /// The new version's deck is the one to show a picture.
     pub fn has_picture(&self) -> bool {
-        self.0.lock().unwrap().picture != Picture::None
+        self.seam.lock().unwrap().picture != Picture::None
     }
 
     /// That deck still has no file to put it on.
     pub fn picture_due(&self) -> bool {
-        self.0.lock().unwrap().picture == Picture::Due
+        self.seam.lock().unwrap().picture == Picture::Due
     }
 
     pub fn get(&self) -> Option<Map> {
-        self.0.lock().unwrap().map.clone()
+        self.seam.lock().unwrap().map.clone()
     }
 
     /// Where the new version is while the old one is at `pos`. `None` when it is another song.
     pub fn map(&self, pos: f64) -> Option<f64> {
-        let seam = self.0.lock().unwrap();
+        let seam = self.seam.lock().unwrap();
         let map = seam.map.as_ref()?;
         Some(seam.seek.unwrap_or_else(|| map(pos)))
     }
 
     /// True when a change of version is under way and will start there instead.
     pub fn seek(&self, decks: &Decks, to: f64) -> bool {
-        let mut seam = self.0.lock().unwrap();
+        let mut seam = self.seam.lock().unwrap();
         let under_way = seam.map.is_some() && decks.manual_fade_ms.load(Ordering::Acquire) > 0;
         if under_way {
             seam.seek = Some(to);
@@ -104,7 +134,7 @@ impl Slot {
     }
 
     fn sought(&self) -> Option<f64> {
-        self.0.lock().unwrap().seek
+        self.seam.lock().unwrap().seek
     }
 }
 
@@ -120,16 +150,81 @@ impl Player {
         picture: bool,
         map: impl Fn(f64) -> f64 + Send + Sync + 'static,
     ) -> Result<bool, Error> {
+        let picture = picture && self.decks.embedded();
+        let change = Change { map: Arc::new(map), picture, same_song: false };
+        self.change_version(url, headers, gain_db, &[], change)
+    }
+
+    /// Change the song playing for another source of it with the same clock: with or without the
+    /// voice (karaoke). As [`Player::swap_version`], but the app's queue has not moved, so one
+    /// that does not open is a [`PlayerEvent::SwapFailed`] and the song goes on as it was.
+    /// `growing`: a WAV still being written, see [`Player::load_wav_stream`].
+    ///
+    /// [`PlayerEvent::SwapFailed`]: crate::PlayerEvent::SwapFailed
+    pub fn swap_source(
+        &self,
+        url: &str,
+        headers: &HashMap<String, String>,
+        gain_db: Option<f64>,
+        picture: bool,
+        growing: bool,
+    ) -> Result<bool, Error> {
+        // Another song is on its way in: this deck's clock is not the one to follow.
+        if self.decks.manual_fade_ms.load(Ordering::Acquire) > 0 {
+            return Ok(false);
+        }
+        // Through the render API only one in view is worth bringing up ahead.
+        let picture =
+            picture && (self.decks.embedded() || self.decks.video_visible.load(Ordering::SeqCst));
+        let opts = if growing { &WAV_STREAM_OPTS[..] } else { &[] };
+        let change = Change { map: Arc::new(|pos| pos), picture, same_song: true };
+        self.change_version(url, headers, gain_db, opts, change)
+    }
+
+    fn change_version(
+        &self,
+        url: &str,
+        headers: &HashMap<String, String>,
+        gain_db: Option<f64>,
+        opts: &[&str],
+        change: Change,
+    ) -> Result<bool, Error> {
         self.settle_fade();
-        let heard = !self.is_idle() && !self.mpv().get_property::<bool>("pause").unwrap_or(true);
+        let is = |name: &str| self.mpv().get_property::<bool>(name).unwrap_or(false);
+        // One that ran dry is standing still: there is nothing to keep in step with.
+        let heard = !self.is_idle() && !is("pause") && !is("paused-for-cache");
         let Some(pos) = position(self.mpv()).filter(|_| heard && !self.on_air()) else {
             return Ok(false);
         };
-        let start = map(pos).max(0.0);
-        let picture = picture && self.decks.embedded();
-        let seam = Some((Arc::new(map) as Map, picture));
-        self.load_overlapping(url, headers, gain_db, Some(start), FADE, seam)?;
+        let start = (change.map)(pos).max(0.0);
+        self.load_overlapping(url, headers, gain_db, Some(start), FADE, opts, Some(change))?;
         Ok(true)
+    }
+
+    /// The song playing is about to go on from another source, or doing it right now.
+    pub fn is_changing(&self) -> bool {
+        self.decks.manual_fade_ms.load(Ordering::Acquire) > 0 || self.is_crossfading()
+    }
+
+    /// The file that will be heard once a change under way is done: the one playing without one.
+    pub fn heading_to(&self) -> Option<String> {
+        if self.decks.manual_fade_ms.load(Ordering::Acquire) > 0 {
+            if let Some(url) = self.decks.manual_fade_url.lock().unwrap().clone() {
+                return Some(url);
+            }
+        }
+        self.path()
+    }
+
+    /// Call off a [`Player::swap_source`] that is still opening: the song goes on as it is.
+    /// What was queued behind it goes too. False when there was none to call off.
+    pub fn stay(&self) -> bool {
+        let opening = self.decks.manual_fade_ms.load(Ordering::Acquire) > 0;
+        if !opening || !self.decks.seam.same_song() {
+            return false;
+        }
+        self.drop_preload(true);
+        true
     }
 }
 
@@ -207,6 +302,8 @@ pub(crate) fn align(decks: &Arc<Decks>, from: usize, map: &Map, armed: u64, gen:
 fn await_picture(decks: &Decks, incoming: &Mpv, steady: &dyn Fn() -> bool) {
     let started = Instant::now();
     let mut seen = None;
+    // The song had its video already: whoever wanted to look is looking.
+    let wanted = if decks.seam.same_song() { Duration::ZERO } else { WANTED };
     while steady() {
         if seen.is_none() && decks.video_visible.load(Ordering::SeqCst) {
             seen = Some(Instant::now());
@@ -214,7 +311,7 @@ fn await_picture(decks: &Decks, incoming: &Mpv, steady: &dyn Fn() -> bool) {
         let up = incoming.get_property::<i64>("video-out-params/w").is_ok();
         let late = match seen {
             Some(at) => at.elapsed() > FIRST_FRAME,
-            None => started.elapsed() > WANTED,
+            None => started.elapsed() > wanted,
         };
         if up || late {
             return;

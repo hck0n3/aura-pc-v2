@@ -11,7 +11,7 @@ mod shuffle;
 mod smart_mix;
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
@@ -3650,7 +3650,24 @@ impl AppState {
         self.karaoke_push_wants(&q);
     }
 
+    /// Wait until the player has finished changing over (a crossfade, the song going on as its
+    /// video), at most `limit`: a new change on top would cut it short.
+    async fn let_change_finish(&self, limit: Duration) {
+        let until = std::time::Instant::now() + limit;
+        while self.player.is_changing() && std::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// The current track goes on from the source karaoke wants for it now. With no gap: the new
+    /// one opens beside the one heard and takes over in step with it (`Player::swap_source`).
     pub async fn reload_current_source(self: &std::sync::Arc<Self>) {
+        self.change_current_source(true).await;
+    }
+
+    /// `heard`: what is playing can go on until the new source is ready. False when it has run
+    /// out, and then the new one is loaded in its place at once.
+    async fn change_current_source(self: &std::sync::Arc<Self>, heard: bool) {
         let gen = self.generation.load(Ordering::SeqCst);
         let Some(item) = self.current_item().await else { return };
         let resolved = self
@@ -3670,9 +3687,6 @@ impl AppState {
                 return;
             }
         };
-        let was_paused = self.player.is_paused();
-        let was_playing = !was_paused && !self.player.is_idle();
-        let pos = self.current_position();
         let stream_url = mpv_stream_url(&data);
         let dur_secs = parse_duration_ms(item.duration.as_deref()) / 1000;
         let req = karaoke_prepare_request(
@@ -3682,17 +3696,47 @@ impl AppState {
             &data.headers,
             dur_secs,
         );
-        let engine_model = self.karaoke_engine().map(|e| e.model());
-        let play_u = self.play_url(PinSlot::Current, &item.video_id, &stream_url);
-        let is_karaoke = play_u != stream_url;
-
+        if heard {
+            // A change of mind while the other source is still opening is settled below, at once.
+            let wanted = Some(self.play_url(PinSlot::Current, &item.video_id, &stream_url));
+            if self.player.current_path() != wanted || self.player.heading_to() == wanted {
+                self.let_change_finish(Duration::from_secs(4)).await;
+            }
+        }
         let _guard = self.reload_mutex.lock().await;
         if self.generation.load(Ordering::SeqCst) != gen {
             return;
         }
+        // Asked with the lock held: karaoke may have been switched again while this waited.
+        let engine_model = self.karaoke_engine().map(|e| e.model());
+        let play_u = self.play_url(PinSlot::Current, &item.video_id, &stream_url);
+        let is_karaoke = play_u != stream_url;
+        let was_paused = self.player.is_paused();
+        let was_playing = !was_paused && !self.player.is_idle();
+        let pos = self.current_position();
+        // The wanted source is the one still playing, with the other on its way in: keep it.
+        if self.player.current_path().as_deref() == Some(&play_u)
+            && self.player.heading_to().as_deref() != Some(&play_u)
+            && self.player.stay()
+        {
+            {
+                let mut q = self.queue.lock().await;
+                q.forget_lookahead();
+                q.karaoke_cur = Some(req);
+                q.current_is_karaoke = is_karaoke;
+                q.current_karaoke_model = if is_karaoke { engine_model } else { None };
+                self.karaoke_push_wants(&q);
+            }
+            if let Some(engine) = self.karaoke_engine() {
+                engine.set_playing_stream(None);
+            }
+            drop(_guard);
+            self.prime_lookahead(gen).await;
+            return;
+        }
         let already_loaded = {
             let q = self.queue.lock().await;
-            self.player.current_path().as_deref() == Some(&play_u)
+            self.player.heading_to().as_deref() == Some(&play_u)
                 || (q.current_is_karaoke
                     && q.current_karaoke_model == engine_model
                     && q.items.get(q.current).map_or(false, |i| i.video_id == item.video_id))
@@ -3707,37 +3751,30 @@ impl AppState {
             drop(_guard);
             return;
         }
-        if self.player.current_path().as_deref() == Some(&play_u) {
-            let mut q = self.queue.lock().await;
-            q.lookahead_loaded = None;
-            q.lookahead_is_karaoke = false;
-            q.lookahead_karaoke_model = None;
-            q.karaoke_cur = Some(req);
-            q.current_is_karaoke = is_karaoke;
-            q.current_karaoke_model = if is_karaoke { engine_model } else { None };
-            self.karaoke_push_wants(&q);
-            drop(_guard);
-            return;
-        }
-        // `load` replaces mpv's playlist; `prime_lookahead` below queues (and pins) the next again.
+        // Nothing stays queued behind it; `prime_lookahead` below queues (and pins) the next again.
         self.unpin_karaoke(PinSlot::Next);
-        if let Err(e) = self.player.load(
-            &play_u,
-            &data.headers,
-            self.track_gain(data.loudness_db),
-            Some(pos),
-            data.live,
-        ) {
-            self.emit_error(&item.video_id, &e.to_string());
-            return;
+        let gain = self.track_gain(data.loudness_db);
+        let picture = item.is_video && !data.live;
+        let swapped =
+            heard && !data.live && self.swap_source(&play_u, &data.headers, gain, picture, false);
+        if !swapped {
+            if let Err(e) = self.player.load(&play_u, &data.headers, gain, Some(pos), data.live) {
+                self.emit_error(&item.video_id, &e.to_string());
+                return;
+            }
         }
         // The picture is keyed by the file mpv plays, and that just changed.
-        self.attach_video(&item.video_id, item.is_video && !data.live, &play_u);
+        self.attach_video(&item.video_id, picture, &play_u);
+        if !data.live {
+            self.dj_handed(&item, &play_u, &req, data.loudness_db);
+        }
         // A cached instrumental or the original: not a stream any more.
         if let Some(engine) = self.karaoke_engine() {
             engine.set_playing_stream(None);
         }
-        if was_paused {
+        if swapped {
+            // Playing or paused, it goes on as it is.
+        } else if was_paused {
             let _ = self.player.pause();
         } else if was_playing {
             let _ = self.player.play();
@@ -3752,8 +3789,57 @@ impl AppState {
             q.current_karaoke_model = if is_karaoke { engine_model } else { None };
             self.karaoke_push_wants(&q);
         }
-        tracing::debug!(target: "app_lib::state", video_id = %item.video_id, karaoke = is_karaoke, position_s = pos, paused = was_paused, "karaoke: current source swapped");
+        tracing::debug!(target: "app_lib::state", video_id = %item.video_id, karaoke = is_karaoke, position_s = pos, paused = was_paused, swapped, "karaoke: current source swapped");
         drop(_guard);
+        self.prime_lookahead(gen).await;
+    }
+
+    /// `Player::swap_source`, with nothing left queued behind the source going out: it must not
+    /// walk into the next song meanwhile. False when a plain load is needed.
+    fn swap_source(
+        &self,
+        url: &str,
+        headers: &HashMap<String, String>,
+        gain_db: Option<f64>,
+        picture: bool,
+        growing: bool,
+    ) -> bool {
+        let _ = self.player.clear_playlist();
+        self.player.swap_source(url, headers, gain_db, picture, growing).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the other source did not open beside this one");
+            false
+        })
+    }
+
+    /// The source karaoke wanted for the playing song did not open, and the song goes on from the
+    /// one it had.
+    pub async fn on_swap_failed(self: &std::sync::Arc<Self>) {
+        let gen = self.generation.load(Ordering::SeqCst);
+        let to_karaoke = {
+            let _guard = self.reload_mutex.lock().await;
+            let mut q = self.queue.lock().await;
+            let to_karaoke = q.current_is_karaoke;
+            if to_karaoke {
+                q.current_is_karaoke = false;
+                q.current_karaoke_model = None;
+                q.forget_lookahead();
+                let _ = self.player.clear_playlist();
+            }
+            to_karaoke
+        };
+        if !to_karaoke {
+            // Karaoke was turned off and the song's own link is dead: get a fresh one.
+            self.on_track_failed().await;
+            return;
+        }
+        if let Some(engine) = self.karaoke_engine() {
+            engine.unpin(PinSlot::Current);
+            if let Some(vid) = engine.playing_stream().filter(|v| engine.take_playing_stream(v)) {
+                let _ = self
+                    .app
+                    .emit("karaoke-streaming", serde_json::json!({ "videoId": vid, "on": false }));
+            }
+        }
         self.prime_lookahead(gen).await;
     }
 
@@ -3981,31 +4067,40 @@ impl AppState {
             return;
         }
         let gen = self.generation.load(Ordering::SeqCst);
+        // The song may have only just come in, still over the one before it or over its video.
+        self.let_change_finish(Duration::from_secs(15)).await;
         let _guard = self.reload_mutex.lock().await;
-        if self.generation.load(Ordering::SeqCst) != gen {
+        if self.generation.load(Ordering::SeqCst) != gen || !self.karaoke_active() {
             return;
         }
-        let (is_video, loudness) = {
+        let (item, req, loudness) = {
             let q = self.queue.lock().await;
             let Some(item) = q.items.get(q.current) else { return };
             if item.video_id != video_id || q.current_is_karaoke {
                 return;
             }
-            (item.is_video, q.current_loudness_db)
+            (item.clone(), q.karaoke_cur.clone(), q.current_loudness_db)
         };
         let pos = self.current_position();
         if engine.stream_ready_secs(video_id, pos) < LEAD {
             return;
         }
         let was_paused = self.player.is_paused();
-        // `load` replaces mpv's playlist; `prime_lookahead` below queues the next again.
+        // Nothing stays queued behind it; `prime_lookahead` below queues the next again.
         self.unpin_karaoke(PinSlot::Next);
-        if let Err(e) = self.player.load_wav_stream(url, self.track_gain(loudness), Some(pos)) {
-            tracing::warn!(target: "app_lib::karaoke", error = %e, "karaoke stream load failed");
-            return;
+        let gain = self.track_gain(loudness);
+        let swapped = self.swap_source(url, &HashMap::new(), gain, item.is_video, true);
+        if !swapped {
+            if let Err(e) = self.player.load_wav_stream(url, gain, Some(pos)) {
+                tracing::warn!(target: "app_lib::karaoke", error = %e, "karaoke stream load failed");
+                return;
+            }
         }
-        self.attach_video(video_id, is_video, url);
-        if was_paused {
+        self.attach_video(video_id, item.is_video, url);
+        if let Some(req) = req.filter(|r| r.video_id == video_id) {
+            self.dj_handed(&item, url, &req, loudness);
+        }
+        if was_paused && !swapped {
             let _ = self.player.pause();
         }
         engine.set_playing_stream(Some(video_id.to_string()));
@@ -4020,7 +4115,7 @@ impl AppState {
         let _ = self
             .app
             .emit("karaoke-streaming", serde_json::json!({ "videoId": video_id, "on": true }));
-        tracing::debug!(target: "app_lib::karaoke", video_id, position_s = pos, rate, "karaoke: playing the stream");
+        tracing::debug!(target: "app_lib::karaoke", video_id, position_s = pos, rate, swapped, "karaoke: playing the stream");
         drop(_guard);
         self.prime_lookahead(gen).await;
     }
@@ -4053,8 +4148,13 @@ impl AppState {
             .app
             .emit("karaoke-streaming", serde_json::json!({ "videoId": video_id, "on": false }));
         if was_current {
-            tracing::debug!(target: "app_lib::karaoke", video_id, "karaoke: off the stream");
-            self.reload_current_source().await;
+            // A seek to where nothing is written has nothing to play meanwhile.
+            let left = self
+                .karaoke_engine()
+                .map_or(0.0, |e| e.stream_ready_secs(video_id, self.current_position()));
+            let heard = left > 5.0;
+            tracing::debug!(target: "app_lib::karaoke", video_id, left, "karaoke: off the stream");
+            self.change_current_source(heard).await;
         }
     }
 
@@ -4090,7 +4190,12 @@ impl AppState {
             )
         };
         if is_current {
-            self.reload_current_source().await;
+            self.let_change_finish(Duration::from_secs(15)).await;
+            // Turned off, or on to another song, meanwhile.
+            let still = self.current_item().await.is_some_and(|i| i.video_id == video_id);
+            if still && self.karaoke_active() {
+                self.reload_current_source().await;
+            }
         } else if is_next && primed && (!lookahead_karaoke || !lookahead_model_matches) {
             let gen = self.generation.load(Ordering::SeqCst);
             {
