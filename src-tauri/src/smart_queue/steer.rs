@@ -132,7 +132,7 @@ impl SmartQueue {
     }
 
     /// The queue goes somewhere else than what it started from.
-    pub(super) fn steered(&self, mem: &QueueMemory) -> bool {
+    pub fn steered(&self, mem: &QueueMemory) -> bool {
         lock(&self.mood).is_some() || mem.state().session.chip.is_some()
     }
 

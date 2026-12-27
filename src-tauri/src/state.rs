@@ -1527,6 +1527,7 @@ impl AppState {
         video_id: &str,
         is_upload: bool,
         duration_secs: i64,
+        own: bool,
     ) -> Result<PlaybackData, ResolveError> {
         // A local file is its own "stream": no network, no cache, no extraction (local.rs).
         if let Some(path) = crate::local::song_path(video_id) {
@@ -1572,8 +1573,11 @@ impl AppState {
             return Ok(data);
         }
         // Or the user's own file of it (local_web.rs).
-        if let Some(data) = crate::local_web::own_file(&self.db, video_id).await {
-            return Ok(data);
+        match crate::local_web::own_file(&self.db, video_id).await {
+            Ok(data) => return Ok(data),
+            // Picked in their cloud or their files: a stream in its place is not what they asked.
+            Err(Some(e)) if own => return Err(e),
+            Err(_) => {}
         }
         // Callers asking for the same id at once take turns, and every turn after the first finds
         // the first one's URL in the cache just below instead of asking YouTube again.
@@ -1702,7 +1706,8 @@ impl AppState {
         // keep) is a guaranteed-failing request. `extend_queue` finds what follows one. Autoplay
         // off means the song plays and the queue ends there (#238): the radio hydrated below is
         // exactly the "recommended tracks" that setting turns off.
-        let no_radio = radio.is_none() && !(is_video_id(&video_id) && self.autoplay_enabled());
+        let no_radio =
+            radio.is_none() && (seed.own || !(is_video_id(&video_id) && self.autoplay_enabled()));
         // Picked by itself (a shortcut, a saved row), an episode goes on from where it was left.
         if crate::podcast::is_url_id(&video_id) {
             self.set_start(&video_id, crate::podcast::resume_at(&self.db, &video_id));
@@ -2756,11 +2761,12 @@ impl AppState {
             tracing::info!("track failed while the next one loads, ignored");
             return true;
         }
-        let (video_id, client, already_retried) = {
+        let (video_id, client, already_retried, own) = {
             let q = self.queue.lock().await;
             let vid = q.items.get(q.current).map(|i| i.video_id.clone());
             let retried = vid.is_some() && vid == q.retried;
-            (vid, q.current_client.clone(), retried)
+            let own = q.items.get(q.current).is_some_and(|i| i.own);
+            (vid, q.current_client.clone(), retried, own)
         };
         if let (Some(vid), Some(c)) = (video_id, client) {
             // Whatever served it, the URL is dead — evict so the retry can't replay it from cache.
@@ -2769,7 +2775,8 @@ impl AppState {
                 // A damaged file on disk: the retry below streams it instead.
                 self.db.distrust_offline_copy(&vid);
             }
-            if c == crate::local_web::LOCAL || c == crate::local_web::CLOUD {
+            let from_file = c == crate::local_web::LOCAL || c == crate::local_web::CLOUD;
+            if from_file && !own {
                 self.db.distrust_own_files(&vid);
             }
             if c == MAIN_CLIENT {
@@ -3037,6 +3044,7 @@ impl AppState {
                     &item.video_id,
                     item.is_upload,
                     parse_duration_ms(item.duration.as_deref()) / 1000,
+                    item.own,
                 )
                 .await;
             // A resolve takes seconds; a skip during it bumps the generation. Re-check before
@@ -3341,7 +3349,7 @@ impl AppState {
                 }
                 next
             };
-            let (next_video, next_title, next_upload, next_secs) = {
+            let (next_video, next_title, next_upload, next_secs, next_own) = {
                 let q = self.queue.lock().await;
                 match q.items.get(next_idx) {
                     Some(item) => (
@@ -3349,11 +3357,12 @@ impl AppState {
                         item.title.clone(),
                         item.is_upload,
                         parse_duration_ms(item.duration.as_deref()) / 1000,
+                        item.own,
                     ),
                     None => return,
                 }
             };
-            match self.resolve(&next_video, next_upload, next_secs).await {
+            match self.resolve(&next_video, next_upload, next_secs, next_own).await {
                 Ok(d) => {
                     self.enqueue_lookahead(gen, next_idx, &next_video, d).await;
                     return;
@@ -3431,12 +3440,14 @@ impl AppState {
                             item.video_id.clone(),
                             item.is_upload,
                             parse_duration_ms(item.duration.as_deref()) / 1000,
+                            item.own,
                         )
                     })
                 })
             };
-            if let Some((next2_idx, next2_video, next2_upload, next2_secs)) = next2_info {
-                match self.resolve(&next2_video, next2_upload, next2_secs).await {
+            if let Some((next2_idx, next2_video, next2_upload, next2_secs, next2_own)) = next2_info
+            {
+                match self.resolve(&next2_video, next2_upload, next2_secs, next2_own).await {
                     Ok(d2) => {
                         tracing::debug!(target: "app_lib::state", video_id = %next2_video, "karaoke: next2 resolved");
                         if self.generation.load(Ordering::SeqCst) == gen {
@@ -3677,6 +3688,7 @@ impl AppState {
                 &item.video_id,
                 item.is_upload,
                 parse_duration_ms(item.duration.as_deref()) / 1000,
+                item.own,
             )
             .await;
         if self.generation.load(Ordering::SeqCst) != gen {
@@ -3986,10 +3998,10 @@ impl AppState {
 
     async fn karaoke_request_for(
         self: &std::sync::Arc<Self>,
-        info: (String, bool, u64),
+        info: (String, bool, u64, bool),
     ) -> Option<crate::karaoke::PrepareRequest> {
-        let (vid, upload, secs) = info;
-        if let Ok(data) = self.resolve(&vid, upload, secs as i64).await {
+        let (vid, upload, secs, own) = info;
+        if let Ok(data) = self.resolve(&vid, upload, secs as i64, own).await {
             let stream_url = mpv_stream_url(&data);
             Some(karaoke_prepare_request(
                 &vid,
@@ -6676,7 +6688,7 @@ pub(crate) fn wants_video(db: &Db) -> bool {
 
 /// Put a row on the version [`wants_video`] picked. False when it is already there or has no other.
 pub(crate) fn prefer_version(item: &mut SongItem, video: bool) -> bool {
-    item.is_video != video && swap_version(item)
+    !item.own && item.is_video != video && swap_version(item)
 }
 
 /// Fill a missing item duration from the player response's `lengthSeconds` (e.g. "167") — the
@@ -6852,12 +6864,13 @@ pub(crate) fn mpv_stream_url(data: &PlaybackData) -> String {
     data.stream_url.clone()
 }
 
-fn karaoke_slot_info(q: &QueueState, idx: usize) -> Option<(String, bool, u64)> {
+fn karaoke_slot_info(q: &QueueState, idx: usize) -> Option<(String, bool, u64, bool)> {
     q.items.get(idx).map(|item| {
         (
             item.video_id.clone(),
             item.is_upload,
             (parse_duration_ms(item.duration.as_deref()) / 1000) as u64,
+            item.own,
         )
     })
 }
@@ -7151,6 +7164,9 @@ mod tests {
         let mut lone =
             innertube::SongItem { video_id: "v".into(), is_video: true, ..Default::default() };
         assert!(!prefer_version(&mut lone, false));
+        // Nor does one picked in the user's own music: the other version is a stream.
+        let mut own = innertube::SongItem { own: true, ..it.clone() };
+        assert!(!prefer_version(&mut own, true) && !prefer_version(&mut own, false));
     }
 
     #[test]

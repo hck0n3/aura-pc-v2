@@ -20,7 +20,6 @@
         Vynil02Icon,
     } from "@hugeicons/core-free-icons";
     import { downloadItem } from "$lib/browse";
-    import { openDownload } from "$lib/downloads.svelte";
     import { artistHref } from "$lib/podcasts";
     import FollowMark from "$lib/components/FollowMark.svelte";
     import SectionHeading from "$lib/components/SectionHeading.svelte";
@@ -91,8 +90,8 @@
     const id = $derived(page.params.id ?? "");
     const isLocal = $derived(api.isLocalId(id));
     const isLocalArtist = $derived(id.startsWith(api.LOCAL_ARTIST_PREFIX));
-    // A local album holds the tracks the user doesn't have too, streamed like any other. With no
-    // connection it is only theirs, which play from their files.
+    // A local album is what the user has of it, on this computer or in their cloud, and only that is
+    // played from it. The whole album is its page on YouTube Music (`openWeb`).
     let online = $state(navigator.onLine);
     const own = $derived(new Set(album?.own));
     /** A hidden album or a hidden artist's, opened on purpose, is whole. */
@@ -105,14 +104,7 @@
                   !!album.artistRuns?.some((r) => hiddenArtist(r.id, r.text))),
     );
     const allowed = <T extends SongItem | BrowseItem>(list: T[]): T[] => (whole ? list : seen(list));
-    const items = $derived(
-        allowed(
-            isLocal && !online
-                ? (album?.items.filter((s) => own.has(s.video_id)) ?? [])
-                : (album?.items ?? []),
-        ),
-    );
-    const missing = $derived(items.filter((s) => !own.has(s.video_id)));
+    const items = $derived(allowed(album?.items ?? []));
     // The rows actually on screen. Identical to `items` with no query typed.
     const shown = $derived(filterTracks(items, query));
     const selection = trackSelection(() => items, () => shown, () => `${auth.epoch}:${id}`);
@@ -338,13 +330,16 @@
     const openWeb = () =>
         goto(isLocalArtist ? artistHref(webId!) : `/album/${encodeURIComponent(webId!)}`);
 
+    // The web's list of an album has the songs the user doesn't, so what plays theirs doesn't name it.
+    const listId = $derived(isLocal ? undefined : album?.playlistId);
+
     // `start` indexes the rows on screen, which a filter narrows. The queue is always the whole
     // album: the search box finds a track, it doesn't decide what plays after it, so playing a
     // match has to leave the same queue behind as scrolling to that row would.
     function playAll(start: number | null) {
         if (!album) return;
         const at = start === null ? null : items.indexOf(shown[start]);
-        playFrom(asItem(), items, at === -1 ? null : at, album.playlistId);
+        playFrom(asItem(), items, at === -1 ? null : at, listId);
     }
     function radio() {
         if (isLocalArtist) {
@@ -360,7 +355,7 @@
         if (!album || !items.length) return;
         menuOpen = false;
         // Real order + shuffle flag — the backend shuffles (fresh each time, restorable).
-        playFrom(asItem(), items, null, album.playlistId, true);
+        playFrom(asItem(), items, null, listId, true);
     }
     let mixing = $state(false);
     async function smartMix() {
@@ -564,7 +559,7 @@
                     >
                         <HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t("common.shuffle")}
                     </button>
-                    {#if onWeb && album.playlistId}
+                    {#if !isLocal && album.playlistId}
                         <button
                             class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground disabled:opacity-50"
                             onclick={smartMix}
@@ -584,7 +579,7 @@
                             onclick={openWeb}
                         >
                             <HugeiconsIcon icon={isLocalArtist ? UserListIcon : Vynil02Icon} class="h-4 w-4" />
-                            {t("local.view_online")}
+                            {t(isLocalArtist ? "local.view_online" : "local.view_album")}
                         </button>
                     {/if}
                     <!-- Everything YouTube Music has is savable, signed in or not. -->
@@ -613,16 +608,12 @@
                             {/if}
                         </button>
                     {/if}
-                    {#if onWeb && !isLocalArtist && (!isLocal || missing.length)}
-                        <!-- On a local album, what is missing from it. -->
+                    {#if !isLocal}
                         <button
                             class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border text-muted-foreground transition hover:bg-accent/10 hover:text-foreground"
-                            onclick={() =>
-                                isLocal
-                                    ? openDownload(missing, album?.title ?? "")
-                                    : downloadItem(asItem())}
-                            title={isLocal ? t("local.download_missing") : t("downloads.action")}
-                            aria-label={isLocal ? t("local.download_missing") : t("downloads.action")}
+                            onclick={() => downloadItem(asItem())}
+                            title={t("downloads.action")}
+                            aria-label={t("downloads.action")}
                         >
                             <HugeiconsIcon icon={Download04Icon} class="h-5 w-5" />
                         </button>
@@ -768,9 +759,6 @@
                             active={item.video_id === nowId}
                             onplay={() => playAll(i)}
                             onAdd={() => openAddManyToPlaylist([item])}
-                            note={isLocal && !isLocalArtist && missing.length && own.has(item.video_id)
-                                ? t("local.on_this_computer")
-                                : undefined}
                         />
                     {/each}
                 </div>

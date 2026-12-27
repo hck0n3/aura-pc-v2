@@ -17,7 +17,7 @@
 	}: {
 		id: string;
 		album: AlbumPage;
-		/** The rows on screen: with no connection, a local album is only what is on this computer. */
+		/** The rows on screen. */
 		items: SongItem[];
 		genre?: string;
 		/** `YYYY-MM-DD`. */
@@ -37,15 +37,14 @@
 			: items.find((i) => i.year)?.year;
 	});
 	const online = $derived(!api.isLocalId(id) || !!album.webId);
-	const local = $derived(api.isLocalId(id) && !!album.own);
+	const local = $derived(api.isLocalId(id));
 	/** Every song of theirs on this computer: no record with a date. */
 	const artist = $derived(id.startsWith(api.LOCAL_ARTIST_PREFIX));
-	const own = $derived(new Set(album.own));
 	const part = (count: number) => t('album_info.of', { count, total: items.length });
 	const here = $derived.by(() => {
-		if (artist || !(local || online)) return '';
+		if (artist || local) return '';
 		const saved = (s: SongItem) => downloads.any(s.video_id)?.status === 'done';
-		return part(items.filter((s) => (local ? own.has(s.video_id) : saved(s))).length);
+		return part(items.filter(saved).length);
 	});
 	const facts = $derived([
 			{ label: t('album_info.released'), value: artist ? '' : date },
@@ -57,7 +56,7 @@
 			},
 			{ label: t('album_info.favourites'), value: online ? part(items.filter(isLiked).length) : '' },
 			{
-				label: local ? t('local.on_this_computer') : t('album_info.downloaded'),
+				label: t('album_info.downloaded'),
 				value: here
 			}
 	]);

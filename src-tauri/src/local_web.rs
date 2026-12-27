@@ -26,10 +26,9 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::db::{now_secs, Db, LocalTrack};
-use crate::local::{
-    self, primary_artist, ALBUM_PREFIX, ARTIST_PREFIX, SONG_PREFIX, UNKNOWN_ARTIST,
-};
+use crate::local::{self, primary_artist, ALBUM_PREFIX, ARTIST_PREFIX, UNKNOWN_ARTIST};
 use crate::lookup;
+use crate::orchestrator::ResolveError;
 use crate::state::AppState;
 
 pub const SCHEMA: &str = r#"
@@ -316,19 +315,27 @@ pub(crate) fn nearer_copy(db: &Db, id: &str) -> Option<String> {
     near.into_iter().filter(same).max_by_key(|t| rank(Some(t))).map(|t| t.path)
 }
 
-/// The user's own file of this song, to play instead of the stream.
-pub async fn own_file(db: &Db, video_id: &str) -> Option<crate::orchestrator::PlaybackData> {
+/// The user's own file of this song, to play instead of the stream. When it can't be opened now,
+/// why; `Err(None)` when there is none.
+pub async fn own_file(
+    db: &Db,
+    video_id: &str,
+) -> Result<crate::orchestrator::PlaybackData, Option<ResolveError>> {
+    let mut why = None;
     for path in db.files_of(video_id) {
-        let data = if path.starts_with(crate::cloud::SCHEME) {
-            crate::cloud::playback_data(db, video_id, &path).await.ok()
-        } else {
-            local::playback_data(video_id, &path).ok()
-        };
-        if data.is_some() {
-            return data;
+        if path.starts_with(crate::cloud::SCHEME) {
+            match crate::cloud::playback_data(db, video_id, &path).await {
+                Ok(data) => return Ok(data),
+                Err("missing") => {}
+                Err(code) => why = Some(ResolveError::cloud(code)),
+            }
+        } else if let Ok(data) = local::playback_data(video_id, &path) {
+            return Ok(data);
+        } else if local::is_out_of_reach(db, &path) {
+            why = Some(ResolveError::DriveUnplugged);
         }
     }
-    None
+    Err(why)
 }
 
 /// Whether [`own_file`] has one on this disk: it plays with no connection.
@@ -743,6 +750,7 @@ fn linked(own: SongItem, web: &SongItem) -> SongItem {
         // On this disk, so it is there with no connection.
         thumbnail: own.thumbnail.or_else(|| web.thumbnail.clone()),
         set_video_id: None,
+        own: true,
         ..web.clone()
     }
 }
@@ -779,8 +787,9 @@ fn downloaded_songs(db: &Db) -> HashMap<String, SongItem> {
     audio.filter_map(|d| Some((d.path?, SongItem { rating: None, ..d.song }))).collect()
 }
 
-/// The album page: the web's, with the user's own tracks in their place in it and played from their
-/// files. Tracks the web's edition doesn't have come last.
+/// The album page: the user's own tracks and no others, in the order of the web's edition and with
+/// what the web says of the album. Tracks that edition doesn't have come last. The whole album is a
+/// page of its own (`web_id`).
 fn album_page(db: &Db, key: &str, web: Option<&Web>) -> AlbumPage {
     let mut page = local::album_page(db, key);
     let kept = web.and_then(|w| Some((w.id.clone(), w.album()?)));
@@ -790,7 +799,7 @@ fn album_page(db: &Db, key: &str, web: Option<&Web>) -> AlbumPage {
         return page;
     };
     let tracks = album_tracks(db, key);
-    merge(page, &tracks, web_id, kept, crate::state::wants_video(db))
+    merge(page, &tracks, web_id, kept)
 }
 
 fn album_tracks(db: &Db, key: &str) -> Vec<LocalTrack> {
@@ -799,39 +808,22 @@ fn album_tracks(db: &Db, key: &str) -> Vec<LocalTrack> {
     tracks
 }
 
-fn merge(
-    page: AlbumPage,
-    tracks: &[LocalTrack],
-    web_id: String,
-    kept: Kept,
-    video: bool,
-) -> AlbumPage {
+fn merge(page: AlbumPage, tracks: &[LocalTrack], web_id: String, kept: Kept) -> AlbumPage {
     let pairs = pair(tracks, &kept.items);
-    let mut own: Vec<String> = Vec::new();
-    let mut items = kept.items;
-    let mut left: Vec<SongItem> = Vec::new();
-    let mut owned = HashSet::new();
-    for (track, at) in tracks.iter().zip(&pairs) {
-        match at {
-            Some(i) => {
-                owned.insert(*i);
-                own.push(items[*i].video_id.clone());
-            }
-            None => {
-                own.push(format!("{SONG_PREFIX}{}", track.path));
-                left.push(local::to_song(track));
-            }
-        }
-    }
+    let owned: HashSet<usize> = pairs.iter().flatten().copied().collect();
+    let left = tracks.iter().zip(&pairs).filter(|(_, at)| at.is_none());
+    let left: Vec<SongItem> = left.map(|(track, _)| local::to_song(track)).collect();
     let cover = page.thumbnail.clone().or(kept.thumbnail);
-    for (i, item) in items.iter_mut().enumerate() {
+    let mut items: Vec<SongItem> = Vec::new();
+    for (i, mut item) in kept.items.into_iter().enumerate() {
         if owned.contains(&i) {
             item.thumbnail = cover.clone().or(item.thumbnail.take());
-        } else {
-            crate::state::prefer_version(item, video);
+            item.own = true;
+            items.push(item);
         }
     }
     items.extend(left);
+    let own = items.iter().map(|i| i.video_id.clone()).collect();
     let total: i64 =
         items.iter().filter_map(|s| seconds(s.duration.as_deref())).map(i64::from).sum();
     AlbumPage {
@@ -1240,7 +1232,7 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_the_whole_album_with_the_users_files_in_it() {
+    fn the_page_is_what_the_user_has_of_the_album() {
         let mut tracks = files();
         tracks.push(file(9, "A Bonus Nobody Lists", "Michael Jackson", 100));
         let db = Db::open(Path::new(":memory:")).unwrap();
@@ -1248,13 +1240,13 @@ mod tests {
         let kept: Kept = web_page().into();
         // As it is after being kept.
         let kept = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
-        let page = merge(local::album_page(&db, "k"), &tracks, "MPREx".into(), kept, false);
+        let page = merge(local::album_page(&db, "k"), &tracks, "MPREx".into(), kept);
         let ids: Vec<&str> = page.items.iter().map(|i| i.video_id.as_str()).collect();
-        assert_eq!(ids, ["a", "b", "c", "d", "LOCAL:/m/9.mp3"]);
-        assert_eq!(page.own, ["a", "b", "d", "LOCAL:/m/9.mp3"]);
-        assert_eq!(page.second_subtitle.as_deref(), Some("5 songs • 17:41"));
+        assert_eq!(ids, ["a", "b", "d", "LOCAL:/m/9.mp3"], "not Thriller, which they don't have");
+        assert_eq!(page.own, ids);
+        assert!(page.items[..3].iter().all(|i| i.own), "they play from their files");
+        assert_eq!(page.second_subtitle.as_deref(), Some("4 songs • 11:43"));
         assert_eq!(page.thumbnail.as_deref(), Some("/covers/k.jpg"));
-        assert_eq!(page.items[2].thumbnail, None, "the stream's own cover, not the disk's");
         assert_eq!(page.web_id.as_deref(), Some("MPREx"));
         assert_eq!(page.description.as_deref(), Some("About it"));
     }
@@ -1286,8 +1278,24 @@ mod tests {
         let mut rows: Vec<SongItem> = tracks.iter().map(local::to_song).collect();
         link_rows(&mut rows, &twins);
         assert_eq!(rows[0].video_id, "a");
+        assert!(rows[0].own, "it plays from the file it was picked as");
         assert_eq!(rows[0].artist_id.as_deref(), Some("UCMichael Jackson"));
         assert_eq!(rows[0].thumbnail.as_deref(), Some("/covers/k.jpg"));
         assert_eq!(rows[1].video_id, "LOCAL:/m/2.mp3");
+    }
+
+    #[tokio::test]
+    async fn a_file_out_of_reach_says_so_and_one_nobody_has_does_not() {
+        let db = Db::open(Path::new(":memory:")).unwrap();
+        db.set_setting("local_folders", r#"["/no-such-drive"]"#);
+        let track = LocalTrack {
+            path: "/no-such-drive/1.mp3".into(),
+            ..file(1, "Ben", "Michael Jackson", 166)
+        };
+        db.put_local_tracks(std::slice::from_ref(&track));
+        db.put_twins(&[(track.path, Some(song("a", "Ben", "Michael Jackson", "2:46")))]);
+        let why = own_file(&db, "a").await.unwrap_err();
+        assert!(matches!(why, Some(ResolveError::DriveUnplugged)), "so no stream takes its place");
+        assert!(own_file(&db, "b").await.unwrap_err().is_none());
     }
 }

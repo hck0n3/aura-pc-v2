@@ -25,6 +25,8 @@ export interface SongItem {
 	 * nothing is linked; render plain `artists` then. */
 	artist_runs?: ArtistRun[];
 	album?: string;
+	/** Picked among the user's own music, on this computer or in their cloud: it plays from there. */
+	own?: boolean;
 	/** The album's browseId (`MPRE…`), when linked — makes the album navigable. */
 	album_id?: string;
 	/** Release year ("2025"), off the queue byline or the album page header (#664). */

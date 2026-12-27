@@ -712,7 +712,7 @@
 	},
 	"local": {
 		"view_online": "View online",
-		"download_missing": "Download what's missing",
+		"view_album": "View full album",
 		"on_this_computer": "On this computer",
 		"scanning": "Scanning folder...",
 		"rescan": "Rescan",
