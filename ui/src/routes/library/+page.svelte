@@ -26,6 +26,7 @@
 	import * as Tabs from '$lib/components/ui/tabs';
 	import * as Tooltip from '$lib/components/ui/tooltip';
 	import LibrarySongs from '$lib/components/LibrarySongs.svelte';
+	import GuestBanner from '$lib/components/GuestBanner.svelte';
 	import CloudMusic from '$lib/components/CloudMusic.svelte';
 	import LocalMusic from '$lib/components/LocalMusic.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
@@ -235,6 +236,7 @@
 				<HugeiconsIcon icon={CloudIcon} class="h-4 w-4" /> {t('cloud.tab')}
 			</Tabs.Trigger>
 		</Tabs.List>
+		{#if isGuest}<GuestBanner cloud={tab === 'cloud'} />{/if}
 		<!-- Every branch below is gated on `tab`, because bits-ui never unmounts an inactive panel: it
 		     renders every one and hides the inactive ones. Left alone, opening Library builds each card twice
 		     (once for All, once for its own tab) and mounts the whole Local tab, disk scan included,

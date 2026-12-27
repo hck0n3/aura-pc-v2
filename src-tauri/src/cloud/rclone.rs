@@ -421,13 +421,26 @@ impl Rclone {
     async fn prepare_config(&self, binary: &Path) -> Result<String, &'static str> {
         use tokio::io::AsyncWriteExt;
         let (key, config) = (self.inner.dir.join("key"), self.config());
-        let encrypted =
-            |c: &Path| std::fs::read_to_string(c).is_ok_and(|s| s.contains("RCLONE_ENCRYPT_V0:"));
-        let stored = std::fs::read_to_string(&key).ok().and_then(|s| vault::open(&s));
-        if let Some(password) = stored.filter(|_| encrypted(&config)) {
-            return Ok(password);
+        // An antivirus or a rclone still closing can hold either for a moment, right after an
+        // update above all. That is no reason to lose the sign-in.
+        for wait in [0, 200, 500, 1000, 2000] {
+            tokio::time::sleep(Duration::from_millis(wait)).await;
+            match stored_password(&key, &config) {
+                Stored::Password(password) => return Ok(password),
+                Stored::Nothing => break,
+                Stored::Unreadable | Stored::Broken => {}
+            }
         }
-        let _ = std::fs::remove_file(&config);
+        match stored_password(&key, &config) {
+            Stored::Password(password) => return Ok(password),
+            Stored::Unreadable => return Err("config not readable"),
+            Stored::Broken => tracing::warn!("cloud: the sign-ins did not open, starting over"),
+            Stored::Nothing => {}
+        }
+        if config.exists() {
+            std::fs::rename(&config, config.with_extension("lost"))
+                .map_err(|_| "config not readable")?;
+        }
         let password = token(32);
         let sealed = vault::seal(&password).ok_or("could not seal the key")?;
         write_private(&key, sealed.as_bytes()).map_err(|_| "could not store the key")?;
@@ -446,7 +459,8 @@ impl Rclone {
         }
         let _ = tokio::time::timeout(Duration::from_secs(20), child.wait()).await;
         // Never carry on with tokens about to land in a plain file.
-        encrypted(&config).then_some(password).ok_or("config not encrypted")
+        let encrypted = std::fs::read_to_string(&config).is_ok_and(|s| s.contains(ENCRYPTED));
+        encrypted.then_some(password).ok_or("config not encrypted")
     }
 
     async fn quit_leftover(&self) {
@@ -493,6 +507,39 @@ impl Rclone {
     pub async fn shutdown(&self) {
         let mut running = self.inner.running.lock().await;
         self.stop(&mut running).await;
+    }
+}
+
+const ENCRYPTED: &str = "RCLONE_ENCRYPT_V0:";
+
+#[derive(Debug, PartialEq)]
+enum Stored {
+    Password(String),
+    /// Nobody has signed in yet.
+    Nothing,
+    /// They are there, and can't be read now.
+    Unreadable,
+    /// Read, and not a pair that opens.
+    Broken,
+}
+
+fn stored_password(key: &Path, config: &Path) -> Stored {
+    // rclone moves the config aside while it writes a new one: stopped right there, it is only
+    // under that name.
+    let aside = config.with_extension("conf.old");
+    if !config.exists() && aside.exists() {
+        let _ = std::fs::rename(&aside, config);
+    }
+    match (std::fs::read_to_string(key), std::fs::read_to_string(config)) {
+        (Ok(sealed), Ok(text)) if text.contains(ENCRYPTED) => {
+            vault::open(&sealed).map_or(Stored::Broken, Stored::Password)
+        }
+        (Ok(_), Ok(_)) => Stored::Broken,
+        (Err(e), _) | (_, Err(e)) => match e.kind() {
+            std::io::ErrorKind::NotFound => Stored::Nothing,
+            std::io::ErrorKind::InvalidData => Stored::Broken,
+            _ => Stored::Unreadable,
+        },
     }
 }
 
@@ -604,6 +651,28 @@ mod tests {
     fn a_path_is_encoded_piece_by_piece() {
         let s = Serve { port: 5, user: "u".into(), pass: "p".into() };
         assert_eq!(s.url("Música/a #1?.mp3"), "http://127.0.0.1:5/M%C3%BAsica/a%20%231%3F.mp3");
+    }
+
+    #[test]
+    fn a_sign_in_that_cannot_be_read_now_is_not_taken_for_none() {
+        let dir = std::env::temp_dir().join(format!("aura-rclone-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (key, config) = (dir.join("key"), dir.join("rclone.conf"));
+        assert_eq!(stored_password(&key, &config), Stored::Nothing);
+
+        write_private(&key, vault::seal("secret-1").unwrap().as_bytes()).unwrap();
+        let old = dir.join("rclone.conf.old");
+        std::fs::write(&old, format!("{ENCRYPTED}\nabc")).unwrap();
+        // rclone was stopped between putting the old one aside and naming the new one.
+        assert_eq!(stored_password(&key, &config), Stored::Password("secret-1".into()));
+        assert!(config.exists());
+
+        // A folder in its place reads as an error that is not "missing", as a locked file does.
+        std::fs::remove_file(&config).unwrap();
+        std::fs::create_dir(&config).unwrap();
+        assert_eq!(stored_password(&key, &config), Stored::Unreadable);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

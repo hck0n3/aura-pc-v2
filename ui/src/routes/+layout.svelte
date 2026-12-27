@@ -78,7 +78,8 @@
 	import { initZoom } from '$lib/zoom.svelte';
 	import { initShortcuts } from '$lib/shortcuts';
 	import { initErrorLog } from '$lib/errlog';
-	import { loadNews } from '$lib/news.svelte';
+	import { loadNews, news } from '$lib/news.svelte';
+	import GuestAfterUpdate from '$lib/components/GuestAfterUpdate.svelte';
 	import NewsDialog from '$lib/components/NewsDialog.svelte';
 	import UpdateCopyDialog from '$lib/components/UpdateCopyDialog.svelte';
 	import NewsList from '$lib/components/NewsList.svelte';
@@ -548,7 +549,9 @@
 		</div>
 	{/if}
 
-	{#if !locked}<NewsDialog />{/if}
+	{#if !locked}
+		{#if news.asGuest}<GuestAfterUpdate />{:else}<NewsDialog />{/if}
+	{/if}
 	<UpdateCopyDialog />
 
 	{#if ui.toast}
