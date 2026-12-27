@@ -664,7 +664,7 @@
 			"crossfade_duration_hint": "Las pistas cortas tienen un desvanecimiento más breve, para que nunca comience uno antes de que termine el anterior.",
 			"crossfade_seconds": "{secs}s",
 			"normalize_volume": "Normalización de volumen",
-			"normalize_volume_hint": "Nivela el volumen de las pistas para que una mezcla baja no sea opacada por la siguiente. Desactívalo para oír cada pista exactamente como fue masterizada.",
+			"normalize_volume_hint": "Baja las canciones más fuertes para que no tapen a las demás. Apagado, cada canción suena tal como fue grabada.",
 			"lyrics_sources": "Fuentes de letras",
 			"lyrics_sources_hint": "El orden de consulta es de arriba a abajo. Las letras sincronizadas de cualquier fuente tienen prioridad sobre el texto plano de las fuentes superiores, y las fuentes desactivadas no se consultarán.",
 			"lyrics_sources_reset": "Reiniciar orden",

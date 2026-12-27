@@ -915,7 +915,7 @@
 			"audio_quality": "Audio quality",
 			"audio_quality_hint": "Higher quality uses more bandwidth.",
 			"normalize_volume": "Volume normalization",
-			"normalize_volume_hint": "Even out how loud tracks play, so a quiet master is not buried by the one after it. Turn it off to hear every track exactly as it was mastered.",
+			"normalize_volume_hint": "Turns the loudest songs down so they don't bury the others. Off, every song plays exactly as it was recorded.",
 			"quality_low": "Low",
 			"quality_auto": "Auto",
 			"quality_high": "High",

@@ -252,7 +252,7 @@ Bare unsigned bundles (no code signing / notarization — deferred to Phase 5), 
 
 1. **Audio plays** — search a song, hear it.
 2. **Gapless** — queue 3+ tracks; transitions have no gap.
-3. **Loudness** — quiet and loud tracks sound roughly equally loud (attenuation only).
+3. **Loudness** — off by default, tracks play as mastered; with volume normalization on, loud tracks come down and none is lifted.
 4. **OS media widget** — title/artist/artwork show in the platform widget (MPRIS/`playerctl` on
    Linux, SMTC flyout on Windows, Now Playing on macOS); play/pause/next/previous and the scrubber
    control playback.
