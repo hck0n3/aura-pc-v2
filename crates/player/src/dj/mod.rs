@@ -30,7 +30,7 @@ use libmpv2::Mpv;
 use crate::{apply_filters, start_crossfade, Decks, Error, PlayerEvent, Transition};
 use graph::{Leaving, Sound};
 use plan::{BeatMatch, Phase, Side};
-use style::{Ask, Flavor, Pair, Picker, Style};
+use style::{Ask, Flavor, Pair, Picker, Shape, Style};
 
 pub use facts::{measure, Facts, Grid};
 pub use style::Genre;
@@ -58,6 +58,11 @@ const PHASE_AGAIN: f64 = 0.15;
 const PHASE_CHECKS: usize = 4;
 /// One reading can be off by a hiccup: the middle one of these counts.
 const PHASE_READINGS: usize = 5;
+/// With less of the old song left than this share of the new one's fade, the volumes are those of a
+/// crossfade: held back for the effect, the new one would leave a gap.
+const MIN_OVERLAP: f64 = 0.8;
+/// A loop roll and the beat it repeats, in beats.
+const ROLL_BEATS: f64 = 3.5;
 
 #[derive(Default, Clone)]
 struct Part {
@@ -169,6 +174,8 @@ pub(crate) struct Mix {
     fade_out: f64,
     trim_db: f64,
     brake: Option<f64>,
+    /// `None` for the volumes of a crossfade.
+    shape: Option<Shape>,
     beats: Option<BeatMatch>,
     /// Where in the new song its filters are done.
     settled: f64,
@@ -386,17 +393,27 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
             None
         }
     };
+    let brake = (style == Style::TapeStop).then(|| flavor.brake_secs(ask.fade));
+    let fx_end = match (brake, roll) {
+        (Some(secs), _) => style::BRAKE_AT * ask.fade + secs,
+        (None, Some((at, beat))) => at - s.start + ROLL_BEATS * beat,
+        _ => 0.0,
+    };
+    let shape = (fade_out >= MIN_OVERLAP * fade).then(|| style.shape(ask.fade, fx_end)).flatten();
     let leaving = Leaving {
         style,
         start: s.start,
         fade: fade_out,
         roll,
+        shape,
+        beat: ask.bpm.map(|bpm| 60.0 / bpm),
+        beat_at: a.facts.ending.map(|g| s.duration - g.beat_ms / 1000.0),
         response: response.as_ref().map(|(path, option)| (path.as_path(), *option)),
     };
     let ratio = s.beats.map_or(1.0, |b| b.ratio);
     // Its clock runs at the stretched speed too.
     let in_fade = fade * ratio;
-    let in_graph = graph::incoming(&in_sound, s.incoming_start, in_fade, style);
+    let in_graph = graph::incoming(&in_sound, s.incoming_start, in_fade, style, shape);
     let set = put(decks, from, graph::outgoing(&out_sound, leaving), 0.0).and_then(|out_epoch| {
         let epoch = put(decks, to, in_graph, ratio).inspect_err(|_| clear(decks, from, None))?;
         Ok(if from == 0 { [out_epoch, epoch] } else { [epoch, out_epoch] })
@@ -430,7 +447,8 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     Some(Mix {
         fade_out: fade_out / s.speed,
         trim_db,
-        brake: (style == Style::TapeStop).then(|| flavor.brake_secs(ask.fade)),
+        brake,
+        shape,
         beats: s.beats,
         settled: s.incoming_start + in_fade + graph::BLEND_HIGH + 0.2,
         peaks: [peak(0), peak(1)],
@@ -663,8 +681,11 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
         let elapsed = started.elapsed().as_secs_f64();
         let gone = (elapsed / mix.fade_out.min(fade).max(0.001)).min(1.0);
         let come = (elapsed / fade.max(0.001)).min(1.0);
-        let mut old = landing((gone * FRAC_PI_2).cos().max(0.0), gone);
-        let new = (come * FRAC_PI_2).sin() * trim(mix.trim_db, come);
+        let (mut old, new) = match mix.shape {
+            Some(shape) => (shape.old_gain(gone), shape.new_gain(come)),
+            None => (landing((gone * FRAC_PI_2).cos().max(0.0), gone), (come * FRAC_PI_2).sin()),
+        };
+        let new = new * trim(mix.trim_db, come);
         if let Some(secs) = mix.brake {
             old *= brake(decks, from, out, speed, elapsed - style::BRAKE_AT * mix.fade_out, secs);
         }
