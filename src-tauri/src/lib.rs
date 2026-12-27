@@ -21,6 +21,7 @@ mod discography;
 mod discover;
 mod download_shelves;
 mod downloads;
+mod float;
 mod folder_art;
 mod guest;
 mod home_taste;
@@ -1292,6 +1293,7 @@ pub fn run() {
                 }
                 #[cfg(windows)]
                 allow_microphone(&w);
+                float::recover(&w, &db);
                 keep_on_screen(&w);
             }
             let cookie = db.get_setting("session_cookie").filter(|s| !s.is_empty());
@@ -1925,6 +1927,15 @@ pub fn run() {
             own::own_play,
             own::own_overview,
             own::own_missing,
+            float::float_window,
+            own::rules::own_auto_lists,
+            own::rules::own_auto_list,
+            own::rules::own_auto_save,
+            own::rules::own_auto_delete,
+            own::rules::own_formats,
+            own::twice::own_twice,
+            own::twice::own_twice_rows,
+            own::twice::own_show_file,
             commands::allow_font_file,
             commands::get_artist,
             discography::complete_artist,
@@ -2119,6 +2130,7 @@ pub fn run() {
                     state.flush_position();
                 }
                 mini::save_position(handle);
+                float::save_position(handle);
                 local_scan::shutdown();
                 cloud::shutdown();
             }

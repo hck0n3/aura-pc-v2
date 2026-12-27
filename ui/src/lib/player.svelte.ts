@@ -1605,6 +1605,8 @@ export const ui = $state({
 	settingsFocus: null as 'lyrics' | 'scrobbling' | 'karaoke' | null, // a section to open settings on, once
 	scrobbleTrack: null as SongItem | null, // "Edit scrobble" from a track menu: the track to edit
 	paletteOpen: false, // the Ctrl+K search palette
+	/** The video is in its small window, and the size the app had before it. */
+	float: null as { w: number; h: number } | null,
 	theaterOpen: false, // fullscreen theater view (artwork + lyrics and/or queue)
 	wrappedStory: null as Story | null, // the year (or month) told card by card over the app (WrappedStory.svelte)
 	shortcutsOpen: false, // the Ctrl+H (⌘/ on macOS) keyboard-shortcuts list

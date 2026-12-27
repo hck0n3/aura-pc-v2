@@ -29,6 +29,7 @@
 	import GuestBanner from '$lib/components/GuestBanner.svelte';
 	import CloudMusic from '$lib/components/CloudMusic.svelte';
 	import LocalMusic from '$lib/components/LocalMusic.svelte';
+	import AutoLists from '$lib/components/AutoLists.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
@@ -279,6 +280,7 @@
 			</Tabs.Content>
 			<Tabs.Content value="playlists">
 				{#if tab === 'playlists'}
+					<AutoLists sources={['local', 'cloud']} making={false} />
 					{@render grid(
 						playlists,
 						t('library.no_saved_playlists'),

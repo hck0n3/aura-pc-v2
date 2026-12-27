@@ -126,6 +126,7 @@ const SETTINGS: &[&str] = &[
     "music_videos",
     "normalize_volume",
     "onboarding_genres",
+    "own_auto_lists",
     "pinnedPodcasts",
     "play_on_start",
     "podcastProgress",
@@ -263,6 +264,7 @@ fn setting_part(key: &str) -> Part {
             Part::Following
         }
         "blocked_artists" | "onboarding_genres" => Part::Taste,
+        "own_auto_lists" => Part::Playlists,
         _ if SETTING_PREFIXES.iter().any(|p| key.starts_with(p)) => Part::Playlists,
         _ => Part::Settings,
     }

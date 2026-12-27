@@ -1292,6 +1292,8 @@ export interface OwnAsk {
 	lossless?: boolean;
 	mark?: OwnMark;
 	kind?: OwnKind;
+	/** Those of a list that fills itself. */
+	rules?: AutoRule[];
 	sort?: OwnSort;
 	desc?: boolean;
 }
@@ -1359,6 +1361,47 @@ export const ownRows = (token: number, offset: number, limit: number) =>
 	);
 export const ownPlay = (token: number, index: number | null, shuffle: boolean, name?: string) =>
 	invoke<void>('own_play', { token, index, shuffle, name });
+/** What a song has to be to be in a list that fills itself (`own/rules.rs`). Two of a kind are either
+ *  of them, different kinds are all of them. */
+export type AutoRule =
+	| { by: 'genre' | 'artist'; id: string; name: string }
+	/** "hires", "lossless", or a format: "FLAC". */
+	| { by: 'sound'; is: string }
+	| { by: 'years'; from: number; to: number }
+	| { by: 'added'; days: number }
+	| { by: 'done'; what: AutoDone };
+export type AutoDone = 'liked' | 'often' | 'never' | 'lately' | 'forgotten';
+export interface AutoList {
+	id: string;
+	source: OwnSource;
+	title: string;
+	rules: AutoRule[];
+}
+export interface AutoCard extends AutoList {
+	songs: number;
+	faces: string[];
+}
+export const ownAutoLists = (source: OwnSource) => invoke<AutoCard[]>('own_auto_lists', { source });
+export const ownAutoList = (id: string) => invoke<AutoList | null>('own_auto_list', { id });
+/** Make one, with no id, or change the one that has it. Answers its id. */
+export const ownAutoSave = (list: AutoList) => invoke<string>('own_auto_save', { list });
+export const ownAutoDelete = (id: string) => invoke<void>('own_auto_delete', { id });
+export const onOwnAutoLists = (cb: () => void): Promise<UnlistenFn> =>
+	listen('own-auto-lists', () => cb());
+/** The main window as the small one the video floats in, or itself again. */
+export const floatWindow = (on: boolean) => invoke<void>('float_window', { on });
+export const ownFormats = (source: OwnSource) => invoke<string[]>('own_formats', { source });
+
+/** One file of a song there are several of; the best one comes first. */
+export interface OwnCopy extends OwnSong {
+	folder: string;
+}
+export const ownTwice = (source: OwnSource) =>
+	invoke<{ token: number; songs: number; extra: number }>('own_twice', { source });
+export const ownTwiceRows = (token: number, from: number, to: number) =>
+	invoke<OwnCopy[][]>('own_twice_rows', { token, from, to });
+/** Open the folder of a file of this computer. */
+export const ownShowFile = (file: string) => invoke<void>('own_show_file', { file });
 export const ownOverview = (source: OwnSource) => invoke<OwnOverview>('own_overview', { source });
 /** The file of the user's own a song plays from, if it does. `kept` as in `OwnSong`. */
 export const ownFile = (id: string) =>

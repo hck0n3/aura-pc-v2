@@ -2,10 +2,12 @@
 	// The Library page's Cloud tab: the user's own music in OneDrive and Dropbox, played from there
 	// without downloading it, as a player of its own (`own.svelte.ts`). The accounts are cards on top.
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		ArrowRight01Icon,
 		CloudIcon,
+		Copy01Icon,
 		DropboxIcon,
 		Folder01Icon,
 		MoreHorizontalIcon,
@@ -19,6 +21,7 @@
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as Popover from '$lib/components/ui/popover';
 	import AuraLoader from './AuraLoader.svelte';
+	import AutoLists from './AutoLists.svelte';
 	import OwnBrowse from './OwnBrowse.svelte';
 	import * as api from '$lib/api';
 	import {
@@ -206,6 +209,14 @@
 				>
 					<HugeiconsIcon icon={ShuffleIcon} class="h-4 w-4" /> {t('common.shuffle')}
 				</Button>
+				<Button
+					size="sm"
+					variant="outline"
+					class="gap-2 rounded-full bg-background/60"
+					onclick={() => goto('/twice?source=cloud')}
+				>
+					<HugeiconsIcon icon={Copy01Icon} class="h-4 w-4" /> {t('own.twice.button')}
+				</Button>
 			</div>
 		{:else}
 			<h2 class="mt-2 font-heading text-5xl font-black leading-none tracking-[-0.04em] xl:text-6xl">
@@ -336,6 +347,7 @@
 
 <div class="mt-7">
 	{#if all?.songs}
+		<AutoLists sources={['cloud']} />
 		<OwnBrowse
 			source="cloud"
 			name={NAME}
