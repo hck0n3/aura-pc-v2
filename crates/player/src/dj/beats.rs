@@ -21,20 +21,34 @@ pub(super) struct Beat {
     pub bar: bool,
 }
 
-/// `None` without a steady, clear beat: a live, free or beatless passage.
-pub(super) fn analyse(bass_db: &[f32], hop_ms: f64) -> Option<Beat> {
-    let n = bass_db.len();
+/// `None` without a steady, clear beat: a live, free or beatless passage. The bass alone says it
+/// best; where it is busy or missing, all the drums together do: `others` are the levels of the
+/// whole song and of its highs.
+pub(super) fn analyse(bass_db: &[f32], others: [&[f32]; 2], hop_ms: f64) -> Option<Beat> {
+    let bass = onsets(bass_db);
+    find(&bass, bass_db, hop_ms).or_else(|| {
+        let [all, high] = others.map(onsets);
+        let sum = bass.iter().zip(all.iter().zip(&high)).map(|(b, (a, h))| b + a + h);
+        find(&sum.collect::<Vec<_>>(), bass_db, hop_ms)
+    })
+}
+
+/// How much a level rises from one hop to the next: kicks, bass notes and strokes.
+fn onsets(db: &[f32]) -> Vec<f64> {
+    let rises: Vec<f64> = (0..db.len())
+        .map(|i| match i {
+            0 => 0.0,
+            _ => f64::from(db[i].max(FLOOR_DB) - db[i - 1].max(FLOOR_DB)).max(0.0),
+        })
+        .collect();
+    smooth(&rises)
+}
+
+fn find(onset: &[f64], bass_db: &[f32], hop_ms: f64) -> Option<Beat> {
+    let n = onset.len();
     if n < MIN_HOPS {
         return None;
     }
-    // How much the bass rises from one hop to the next: kicks and bass notes.
-    let rises: Vec<f64> = (0..n)
-        .map(|i| match i {
-            0 => 0.0,
-            _ => f64::from(bass_db[i].max(FLOOR_DB) - bass_db[i - 1].max(FLOOR_DB)).max(0.0),
-        })
-        .collect();
-    let onset = smooth(&rises);
     let shortest = ((60_000.0 / MAX_BPM / hop_ms) as usize).max(2);
     let longest = (60_000.0 / MIN_BPM / hop_ms) as usize + 1;
     if longest * 8 > n {
@@ -51,7 +65,7 @@ pub(super) fn analyse(bass_db: &[f32], hop_ms: f64) -> Option<Beat> {
         .map(|lag| (lag, score(&lag)))
         .filter(|(_, s)| *s > 0.0)
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
-    let whole = refine(&onset, lag as f64 - 1.0, lag as f64 + 1.0)?;
+    let whole = refine(onset, lag as f64 - 1.0, lag as f64 + 1.0)?;
     if whole.peak_ratio < MIN_PEAK_RATIO {
         return None;
     }
