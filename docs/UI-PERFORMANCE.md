@@ -165,6 +165,13 @@ the drag cost 60 of 150 frames at 4x CPU on Chromium, the single preview none
 **A `requestAnimationFrame` loop runs only while its output is on screen and changing.** Gate it the
 way `LyricsView.svelte` gates the karaoke clock (`needsFrameClock`), so the app reaches idle frames.
 
+**A command that reads the database is `async` and goes through `from_db`.** Tauri runs a plain
+`#[tauri::command] fn` on the thread that draws the window, so the window stops for as long as the
+query takes, and for as long as it waits for whoever holds the database. With 60,000 plays and 12,000
+songs (debug build, Linux), what Home asks for held that thread for 667 ms and now holds it for 2 ms;
+the stats page went from 428 ms to 2 ms and the history from 211 ms to 2 ms. The answers take the same
+time to arrive.
+
 **Layout is read on demand, never at mount.** Reading `scrollWidth`, `clientWidth`,
 `getBoundingClientRect()` and friends right after content is inserted forces the engine to lay out
 everything just mounted, synchronously, before `content-visibility: auto` has skipped anything

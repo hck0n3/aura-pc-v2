@@ -318,6 +318,9 @@ impl Db {
         // is a query rather than a `pragma_update`.
         let _ = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0));
         let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+        // The statements run again and again stay prepared, which is most of what a small one costs.
+        // Room for all of them: rusqlite keeps 16 unless told otherwise.
+        conn.set_prepared_statement_cache_capacity(128);
         conn.execute_batch(
             r#"
             CREATE TABLE IF NOT EXISTS settings (
@@ -490,6 +493,13 @@ impl Db {
         // Older rows get pos = id so their relative order remains unchanged after adding position ordering.
         let _ = conn.execute("ALTER TABLE local_playlist_tracks ADD COLUMN pos INTEGER", []);
         let _ = conn.execute("UPDATE local_playlist_tracks SET pos = id WHERE pos IS NULL", []);
+        // The end of a playlist and its first song, without reading the whole of it: adding one
+        // song took as long as the playlist was, and importing a big one the square of that.
+        let _ = conn.execute(
+            "CREATE INDEX IF NOT EXISTS local_playlist_tracks_order
+             ON local_playlist_tracks(playlist_id, pos, id)",
+            [],
+        );
         // And the disc number (issue #315), refilled the same way.
         let _ = conn
             .execute("ALTER TABLE local_tracks ADD COLUMN disc_no INTEGER NOT NULL DEFAULT 0", []);
@@ -746,16 +756,17 @@ impl Db {
 
     pub fn try_get_setting(&self, key: &str) -> rusqlite::Result<Option<String>> {
         let conn = self.0.lock().unwrap();
-        conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()
+        let mut stmt = conn.prepare_cached("SELECT value FROM settings WHERE key = ?1")?;
+        stmt.query_row([key], |r| r.get(0)).optional()
     }
 
     pub fn try_set_setting(&self, key: &str, value: &str) -> rusqlite::Result<()> {
         let conn = self.0.lock().unwrap();
-        conn.execute(
+        conn.prepare_cached(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [key, value],
-        )?;
+        )?
+        .execute([key, value])?;
         Ok(())
     }
 
@@ -791,7 +802,8 @@ impl Db {
     pub fn reco_get(&self, name: &str, key: &str) -> Option<String> {
         let conn = self.0.lock().unwrap();
         let sql = "SELECT value FROM reco_store WHERE name = ?1 AND key = ?2";
-        conn.query_row(sql, [name, key], |r| r.get(0)).ok()
+        let mut stmt = conn.prepare_cached(sql).ok()?;
+        stmt.query_row([name, key], |r| r.get(0)).ok()
     }
 
     pub fn reco_put(&self, name: &str, rows: &[(String, String)]) {
@@ -819,11 +831,11 @@ impl Db {
         let write = || -> rusqlite::Result<()> {
             let tx = conn.unchecked_transaction()?;
             for (key, value) in rows {
-                tx.execute(
+                tx.prepare_cached(
                     "INSERT INTO reco_store(name, key, value) VALUES(?1, ?2, ?3)
                      ON CONFLICT(name, key) DO UPDATE SET value = excluded.value",
-                    [name, key, value],
-                )?;
+                )?
+                .execute([name, key, value])?;
             }
             for key in gone {
                 tx.execute("DELETE FROM reco_store WHERE name = ?1 AND key = ?2", [name, key])?;
@@ -1389,7 +1401,8 @@ impl Db {
     pub fn listened_song(&self, video_id: &str) -> Option<String> {
         let conn = self.0.lock().unwrap();
         let sql = "SELECT song_json FROM listen_songs WHERE video_id = ?1";
-        conn.query_row(sql, [video_id], |r| r.get(0)).ok()
+        let mut stmt = conn.prepare_cached(sql).ok()?;
+        stmt.query_row([video_id], |r| r.get(0)).ok()
     }
 
     /// This computer's distance from UTC right now, as SQLite sees it (the stats page's clock).
@@ -1505,15 +1518,15 @@ impl Db {
         let mut conn = self.0.lock().unwrap();
         let Ok(tx) = conn.transaction() else { return false };
         let saved = plays.iter().try_for_each(|(video_id, played_at, secs, json)| {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT OR IGNORE INTO listen_songs(video_id, song_json) VALUES(?1, ?2)",
-                [video_id, json],
-            )?;
-            tx.execute(
+            )?
+            .execute([video_id, json])?;
+            tx.prepare_cached(
                 "INSERT INTO listens(origin, video_id, played_at, secs) VALUES(?1, ?2, ?3, ?4)
                  ON CONFLICT DO UPDATE SET secs = max(secs, excluded.secs)",
-                rusqlite::params![origin, video_id, played_at, secs],
-            )
+            )?
+            .execute(rusqlite::params![origin, video_id, played_at, secs])
             .map(drop)
         });
         match saved.and_then(|()| tx.commit()) {
@@ -1975,12 +1988,14 @@ impl Db {
         }
         let mut added = Vec::with_capacity(songs.len());
         for (video_id, json) in songs {
-            let n = tx.execute(
-                "INSERT OR IGNORE INTO local_playlist_tracks(playlist_id, video_id, song_json, \
-                 added_at, pos) VALUES(?1, ?2, ?3, ?4, \
-                 (SELECT COALESCE(MAX(pos), 0) + 1 FROM local_playlist_tracks WHERE playlist_id = ?1))",
-                rusqlite::params![id, video_id, json, now],
-            )?;
+            let n = tx
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO local_playlist_tracks(playlist_id, video_id, song_json, \
+                     added_at, pos) VALUES(?1, ?2, ?3, ?4, \
+                     (SELECT COALESCE(MAX(pos), 0) + 1 FROM local_playlist_tracks \
+                      WHERE playlist_id = ?1))",
+                )?
+                .execute(rusqlite::params![id, video_id, json, now])?;
             added.push(n > 0);
         }
         if added.contains(&true) {
@@ -2782,7 +2797,7 @@ fn all<T>(
     args: impl rusqlite::Params,
     map: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
 ) -> Vec<T> {
-    let Ok(mut stmt) = conn.prepare(sql) else { return Vec::new() };
+    let Ok(mut stmt) = conn.prepare_cached(sql) else { return Vec::new() };
     let out = stmt.query_map(args, map).map(|rows| rows.flatten().collect()).unwrap_or_default();
     out
 }
@@ -3714,6 +3729,24 @@ mod tests {
     }
 
     /// One song's plays fold into local days; another song and the window's end stay out.
+    /// Adding a song and drawing the sidebar must not read a playlist from end to end.
+    #[test]
+    fn the_end_of_a_playlist_is_found_without_reading_it() {
+        let d = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let conn = d.conn();
+        for sql in [
+            "SELECT MAX(pos) FROM local_playlist_tracks WHERE playlist_id = 1",
+            "SELECT song_json FROM local_playlist_tracks WHERE playlist_id = 1 ORDER BY pos, id",
+        ] {
+            let plan: Vec<String> =
+                all(&conn, &format!("EXPLAIN QUERY PLAN {sql}"), [], |r| r.get(3));
+            assert!(
+                plan.len() == 1 && plan[0].contains("local_playlist_tracks_order"),
+                "{sql}: {plan:?}"
+            );
+        }
+    }
+
     #[test]
     fn song_days_count_one_song_per_local_day() {
         let d = db();

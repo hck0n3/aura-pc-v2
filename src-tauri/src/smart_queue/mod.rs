@@ -384,6 +384,10 @@ pub struct SmartQueue {
     served: Mutex<Served>,
     taste: Mutex<Cached<TasteProfile>>,
     past: Mutex<Cached<Past>>,
+    /// Held while the taste or the past is read: Home asks for them from several shelves at once,
+    /// and the later ones take the answer of the first.
+    reading_taste: tokio::sync::Mutex<()>,
+    reading_past: tokio::sync::Mutex<()>,
     own: Mutex<own::OwnState>,
     listening: Mutex<learn::Listening>,
     years: Mutex<HashMap<String, i32>>,
@@ -421,6 +425,8 @@ impl SmartQueue {
             served: Mutex::new(served),
             taste: Mutex::new(Cached(None)),
             past: Mutex::new(Cached(None)),
+            reading_taste: tokio::sync::Mutex::default(),
+            reading_past: tokio::sync::Mutex::default(),
             own: Mutex::default(),
             listening: Mutex::default(),
             years: Mutex::default(),
@@ -496,6 +502,10 @@ impl SmartQueue {
         if let Some(known) = lock(&self.taste).get() {
             return known;
         }
+        let _one_at_a_time = self.reading_taste.lock().await;
+        if let Some(known) = lock(&self.taste).get() {
+            return known;
+        }
         let db = self.db.clone();
         let read = tokio::task::spawn_blocking(move || taste::profile(&db)).await;
         let read = Arc::new(read.unwrap_or_default());
@@ -504,6 +514,10 @@ impl SmartQueue {
     }
 
     async fn past(self: &Arc<Self>) -> Arc<Past> {
+        if let Some(known) = lock(&self.past).get() {
+            return known;
+        }
+        let _one_at_a_time = self.reading_past.lock().await;
         if let Some(known) = lock(&self.past).get() {
             return known;
         }
