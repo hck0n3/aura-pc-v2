@@ -661,11 +661,24 @@ jobs:
           pid=$!
           sleep 30
           alive=0; kill -0 "$pid" 2>/dev/null && alive=1
+          # What the window shows: a page that a policy or a missing file left blank still runs.
+          screencapture -x /tmp/smoke.png || echo "::warning::no picture of the window"
           sudo mv "$BREW_PREFIX/lib.off" "$BREW_PREFIX/lib"
           tail -n 60 /tmp/smoke.log
           [ "$alive" = 1 ] || { echo "::error::the app exited within 30 seconds of starting"; exit 1; }
           kill "$pid" || true
           echo "the app started and was still running after 30 seconds"
+
+      - name: Dry run, keep the picture of the window
+        if: ${{ inputs.dry_run && always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: aura-smoke-macos
+          path: |
+            /tmp/smoke.png
+            /tmp/smoke.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Attach the DMG + teach latest.json about macOS
         if: ${{ !inputs.dry_run }}
