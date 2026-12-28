@@ -3728,7 +3728,6 @@ mod tests {
         assert_eq!(d.hour_songs(0, i64::MAX, 5, 12), vec![("D".to_string(), 1, 60)]);
     }
 
-    /// One song's plays fold into local days; another song and the window's end stay out.
     /// Adding a song and drawing the sidebar must not read a playlist from end to end.
     #[test]
     fn the_end_of_a_playlist_is_found_without_reading_it() {
@@ -3747,6 +3746,7 @@ mod tests {
         }
     }
 
+    /// One song's plays fold into local days; another song and the window's end stay out.
     #[test]
     fn song_days_count_one_song_per_local_day() {
         let d = db();
