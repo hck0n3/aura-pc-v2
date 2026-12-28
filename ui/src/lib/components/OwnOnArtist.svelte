@@ -46,7 +46,7 @@
 		<SectionHeading
 			{title}
 			icon={source === 'cloud' ? CloudIcon : ComputerIcon}
-			onMore={() => goto(`/album/${encodeURIComponent(id)}?own`)}
+			onMore={() => goto(`/album/${encodeURIComponent(id)}`)}
 		/>
 		<div
 			class="grid {covers ? '-mx-2 gap-2' : 'gap-x-6'}"
