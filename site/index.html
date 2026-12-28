@@ -38,6 +38,14 @@ h1{font-size:clamp(46px,7.4vw,104px);line-height:1.02;letter-spacing:-.035em;fon
 .notes{color:#a7afc0;font-size:14px;line-height:1.7}
 .notes a{text-decoration:underline;text-underline-offset:3px}
 code{background:#ffffff17;border-radius:6px;padding:2px 7px;font-size:13px;overflow-wrap:anywhere}
+.tvcode{display:grid;grid-template-columns:1fr auto;gap:28px;align-items:center;border-radius:26px;padding:26px 30px;border:1px solid #ffffff24;background:#16181fd9;margin:0 0 28px}
+.tvcode h2{font-size:23px;letter-spacing:-.01em;margin-bottom:10px}
+.tvcode ol{color:#b3bbcb;font-size:16px;line-height:1.75;padding-left:20px}
+.tvcode b{color:#edf2ff}
+.digits{text-align:center}
+.digits span{display:block;color:#a7afc0;font-size:14px}
+.digits strong{display:block;font-size:58px;letter-spacing:.08em;font-variant-numeric:tabular-nums;color:#3fe8cf;line-height:1.2}
+.digits a{display:inline-grid;place-items:center;height:42px;padding:0 20px;border-radius:99px;background:#ffffff1a;font-weight:650;font-size:15px;margin-top:10px}
 @media(max-width:1000px){.cards{grid-template-columns:repeat(6,1fr)}.card{grid-column:span 2}#android,#tv{grid-column:span 3}}
 @media(max-width:560px){
 	main{padding:52px 20px 30px;justify-content:flex-start}
@@ -50,6 +58,8 @@ code{background:#ffffff17;border-radius:6px;padding:2px 7px;font-size:13px;overf
 	.name{font-size:18px;align-self:end}.sub{grid-column:2;grid-row:2;font-size:13.5px;margin:2px 0 0;align-self:start}
 	.get{grid-column:3;grid-row:1/3;margin:0;height:42px;padding:0 17px;font-size:15px}
 	.version{display:none}
+	.tvcode{grid-template-columns:1fr;padding:20px;gap:18px}
+	.digits strong{font-size:46px}
 }
 </style>
 </head>
@@ -96,6 +106,22 @@ code{background:#ffffff17;border-radius:6px;padding:2px 7px;font-size:13px;overf
 			<span class="version"></span>
 		</a>
 	</div>
+	<!-- The code can never be edited: it leads to this same link, a file every stable release must carry. -->
+	<section class="tvcode">
+		<div>
+			<h2 data-en="Got a TV? Install Aura with a code">¿Tienes una TV? Instala Aura con un código</h2>
+			<ol>
+				<li data-en="In your TV's app store, install &lt;b&gt;Downloader&lt;/b&gt;.">En la tienda de tu TV, instala la app <b>Downloader</b>.</li>
+				<li data-en="Open it, type the code and press &lt;b&gt;Go&lt;/b&gt;.">Ábrela, escribe el código y pulsa <b>Go</b>.</li>
+				<li data-en="When the download ends, press &lt;b&gt;Install&lt;/b&gt;.">Cuando termine de descargar, pulsa <b>Instalar</b>.</li>
+			</ol>
+		</div>
+		<div class="digits">
+			<span data-en="Downloader code">Código de Downloader</span>
+			<strong>3028344</strong>
+			<a href="https://github.com/hck0n3/Aura-Hi-Res-v2/releases/latest/download/Aura-universal-TV.apk" data-en="Or download with the link">O descarga con el enlace</a>
+		</div>
+	</section>
 	<div class="notes">
 		<p><a id="universal" href="https://github.com/hck0n3/Aura-Hi-Res-v2/releases/latest" data-en="Your phone won't install the Android one? Use this one">¿Tu teléfono no deja instalar la de Android? Usa esta</a></p>
 		<p id="linux-more" hidden><span data-en="Another Linux:">Otro Linux:</span> <a id="rpm" data-en="Fedora and openSUSE">Fedora y openSUSE</a> · <a id="appimage" data-en="Any other (AppImage)">Cualquier otro (AppImage)</a>. <span data-en="For the AppImage, right-click it, open Properties, and in Permissions let it run as a program.">El AppImage necesita permiso: clic derecho, Propiedades, Permisos, y permite ejecutarlo como programa.</span></p>
