@@ -90,10 +90,8 @@
     const id = $derived(page.params.id ?? "");
     const isLocal = $derived(api.isLocalId(id));
     const isLocalArtist = $derived(id.startsWith(api.LOCAL_ARTIST_PREFIX));
-    // A local album is what the user has of it, on this computer or in their cloud, and only that is
-    // played from it. The whole album is its page on YouTube Music (`openWeb`).
-    let online = $state(navigator.onLine);
-    const own = $derived(new Set(album?.own));
+    // A local album or artist is what the user has of it, on this computer or in their cloud: only that
+    // is shown and played. The whole one is its page on YouTube Music (`openWeb`).
     /** A hidden album or a hidden artist's, opened on purpose, is whole. */
     const whole = $derived(
         !!album &&
@@ -152,7 +150,8 @@
         return () => (gone = true);
     });
     const others = $derived.by(() => {
-        const known = new Set([id, album?.webId]);
+        if (isLocal) return [];
+        const known = new Set([id]);
         const out: BrowseItem[] = [];
         for (const item of artist?.sections.flatMap((s) => s.items) ?? []) {
             if (item.kind !== "album" || known.has(item.id) || item.title === album?.title) continue;
@@ -162,19 +161,12 @@
         return allowed(out).slice(0, 6);
     });
     const shelves = $derived<ShelfRow[]>(
-        ((isLocalArtist ? artist?.sections : album?.sections) ?? []).map((s) => ({
+        ((isLocal ? null : album?.sections) ?? []).map((s) => ({
             ...s,
             items: allowed(s.items),
             onMore: s.moreBrowseId ? () => showMore(s) : undefined,
         })),
     );
-    // Their songs the user doesn't have, under the ones they do.
-    const popular = $derived(
-        isLocalArtist && online
-            ? allowed(artist?.topSongs ?? []).filter((s) => !own.has(s.video_id))
-            : [],
-    );
-    const popularList = new ListColumns(() => popular);
     // The same album or artist on YouTube Music, which a local page opens, saves and shares. While it
     // isn't known there is nothing to save or share; playing, shuffling and Shortcuts work the same.
     const webId = $derived(isLocal ? album?.webId : id);
@@ -185,23 +177,9 @@
     );
     const nowId = $derived(playback.now?.videoId);
 
-    /** An artist of the user's files opens on their own page, which has their whole discography and
-     *  what the user has of them. "See all" there comes back here, to the files alone. */
-    function moveToArtist(aid: string, found: AlbumPage | null | undefined): boolean {
-        const web = found?.webId;
-        if (aid !== id || !isLocalArtist || page.url.searchParams.has("own")) return false;
-        if (!web || api.isLocalId(web) || !navigator.onLine) return false;
-        const name = aid.slice(api.LOCAL_ARTIST_PREFIX.length);
-        goto(`${artistHref(web)}?own=${encodeURIComponent(name)}`, { replaceState: true });
-        return true;
-    }
-    /** How long an artist is looked for before the page opens with the files alone. */
-    const LOOK_MS = 5000;
-
     async function load(aid: string) {
         const key = `album:${aid}`;
         const hit = getCached<AlbumPage>(key);
-        if (moveToArtist(aid, hit)) return;
         if (hit) {
             album = hit;
             loading = filling = false;
@@ -238,15 +216,7 @@
                 await goto(`/album/${encodeURIComponent(fresh.movedTo)}`, { replaceState: true });
                 return;
             }
-            if (moveToArtist(aid, fresh)) return;
             const done = complete(aid);
-            if (isLocalArtist) {
-                const found = await Promise.race([
-                    done,
-                    new Promise<null>((r) => setTimeout(() => r(null), LOOK_MS)),
-                ]);
-                if (aid !== id || moveToArtist(aid, found)) return;
-            }
             // What the web had to add may be here already.
             if (!getCached<AlbumPage>(key)?.webId) {
                 album = fresh;
@@ -278,14 +248,11 @@
     });
     $effect(() => {
         const changed = () => {
-            online = navigator.onLine;
-            if (online) complete(id);
+            if (navigator.onLine) complete(id);
         };
         window.addEventListener("online", changed);
-        window.addEventListener("offline", changed);
         return () => {
             window.removeEventListener("online", changed);
-            window.removeEventListener("offline", changed);
         };
     });
 
@@ -328,7 +295,11 @@
               : album?.thumbnail,
     });
     const openWeb = () =>
-        goto(isLocalArtist ? artistHref(webId!) : `/album/${encodeURIComponent(webId!)}`);
+        goto(
+            isLocalArtist
+                ? `${artistHref(webId!)}?own=${encodeURIComponent(id.slice(api.LOCAL_ARTIST_PREFIX.length))}`
+                : `/album/${encodeURIComponent(webId!)}`,
+        );
 
     // The web's list of an album has the songs the user doesn't, so what plays theirs doesn't name it.
     const listId = $derived(isLocal ? undefined : album?.playlistId);
@@ -431,7 +402,6 @@
     function showMore(s: { title: string; moreBrowseId?: string; moreParams?: string }) {
         const q = new URLSearchParams({ id: s.moreBrowseId!, title: s.title });
         if (s.moreParams) q.set("params", s.moreParams);
-        if (isLocalArtist) q.set("artist", webId!);
         goto(`/list?${q.toString()}`);
     }
 </script>
@@ -579,7 +549,7 @@
                             onclick={openWeb}
                         >
                             <HugeiconsIcon icon={isLocalArtist ? UserListIcon : Vynil02Icon} class="h-4 w-4" />
-                            {t(isLocalArtist ? "local.view_online" : "local.view_album")}
+                            {t(isLocalArtist ? "local.view_artist" : "local.view_album")}
                         </button>
                     {/if}
                     <!-- Everything YouTube Music has is savable, signed in or not. -->
@@ -778,26 +748,8 @@
     <!-- Who made it, other versions of this release, and what sits near it. -->
     {#if artist || shelves.length}
         <div class="flex flex-col gap-8 px-6 pb-8">
-            {#if popular.length}
-                <section>
-                    <SectionHeading title={t("artist.top_songs")} />
-                    <div bind:clientWidth={popularList.px}>
-                        <TrackColumns available={popularList.available} columns={popularList.shown} numbered={false} sticky={false} />
-                        {#each popular as song, i (song.video_id + i)}
-                            <TrackRow
-                                {song}
-                                columns={popularList.shown}
-                                active={song.video_id === nowId}
-                                onplay={() => playFrom(asItem(), popular, i)}
-                                onAdd={() => openAddManyToPlaylist([song])}
-                            />
-                        {/each}
-                    </div>
-                </section>
-            {/if}
             {#if artist}
-                <!-- An artist's records are its shelves below. -->
-                <AlbumPanel {album} {artist} others={isLocalArtist ? [] : others} />
+                <AlbumPanel {album} {artist} {others} />
             {/if}
             <Shelves sections={shelves} />
         </div>

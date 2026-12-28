@@ -8,14 +8,24 @@
 /** How the glass looks. Heights and widths in CSS pixels, levels from 0 (black) to 1 (white). */
 export const GLASS = {
 	blur: 8,
-	/** How far in from the edge the glass is curved. */
+	/** How far in from the edge the glass is curved, where the pane has the room (see `curve`). */
 	rim: 32,
-	/** The most a point on the edge is moved. */
+	/** The most a point on the edge is moved, likewise. */
 	bend: 65,
 	saturation: 1.5,
 	/** What black, mid grey and white behind the pane come out as. */
 	levels: [0.04, 0.23, 0.33]
 } as const;
+
+/**
+ * The curve a `w` x `h` pane has room for. In a low pane, such as a button, the full one crosses the
+ * middle and reads past the far side, where there is no picture: the glass comes out empty along the
+ * edge, around a dark box with square ends.
+ */
+export function curve(w: number, h: number) {
+	const side = Math.min(w, h);
+	return { rim: Math.min(GLASS.rim, side / 2), bend: Math.min(GLASS.bend, Math.max(0, side - 1)) };
+}
 
 /**
  * Where a point of a `w` x `h` pane with corners of radius `r` takes its picture from, as a push of
@@ -38,7 +48,7 @@ export function push(x: number, y: number, w: number, h: number, r: number, rim:
 }
 
 /** The pushes as a picture an SVG filter can read: red moves across, green moves down. */
-function lensMap(w: number, h: number, r: number): string {
+function lensMap(w: number, h: number, r: number, rim: number): string {
 	// Half size: the curve is smooth, and the filter scales it back up.
 	const canvas = document.createElement('canvas');
 	canvas.width = Math.max(1, Math.round(w / 2));
@@ -48,7 +58,7 @@ function lensMap(w: number, h: number, r: number): string {
 	const img = ctx.createImageData(canvas.width, canvas.height);
 	for (let j = 0, o = 0; j < canvas.height; j++) {
 		for (let i = 0; i < canvas.width; i++, o += 4) {
-			const [dx, dy] = push(i * 2 + 1, j * 2 + 1, w, h, r, GLASS.rim);
+			const [dx, dy] = push(i * 2 + 1, j * 2 + 1, w, h, r, rim);
 			img.data[o] = 128 + dx * 127;
 			img.data[o + 1] = 128 + dy * 127;
 			img.data[o + 2] = 128;
@@ -64,11 +74,12 @@ let count = 0;
 
 function filterMarkup(w: number, h: number, r: number): string {
 	const levels = GLASS.levels.join(' ');
+	const { rim, bend } = curve(w, h);
 	const box = `x="0" y="0" width="${w}" height="${h}"`;
 	return (
 		`<feGaussianBlur stdDeviation="${GLASS.blur}" edgeMode="duplicate" result="soft"/>` +
-		`<feImage href="${lensMap(w, h, r)}" ${box} preserveAspectRatio="none" result="lens"/>` +
-		`<feDisplacementMap in="soft" in2="lens" scale="${GLASS.bend * 2}" xChannelSelector="R" yChannelSelector="G"/>` +
+		`<feImage href="${lensMap(w, h, r, rim)}" ${box} preserveAspectRatio="none" result="lens"/>` +
+		`<feDisplacementMap in="soft" in2="lens" scale="${bend * 2}" xChannelSelector="R" yChannelSelector="G"/>` +
 		`<feColorMatrix type="saturate" values="${GLASS.saturation}"/>` +
 		`<feComponentTransfer>${['R', 'G', 'B'].map((c) => `<feFunc${c} type="table" tableValues="${levels}"/>`).join('')}</feComponentTransfer>`
 	);
@@ -99,10 +110,12 @@ export function liquid(el: HTMLElement): (() => void) | undefined {
 
 	let size = '';
 	const fit = () => {
-		// offset*, not a client rect: panes open under a zoom.
-		const { offsetWidth: w, offsetHeight: h } = el;
+		// The laid out size, not a client rect: panes open under a zoom. Nor offset*, which rounds: a
+		// pane sized by its text is a fraction wider, and the lens would stop short of its edge.
+		const style = getComputedStyle(el);
+		const [w, h] = [parseFloat(style.width), parseFloat(style.height)];
 		if (!w || !h) return;
-		const r = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, w / 2, h / 2);
+		const r = Math.min(parseFloat(style.borderTopLeftRadius) || 0, w / 2, h / 2);
 		if (size === (size = `${w} ${h} ${r}`)) return;
 		el.dataset.lens = filter.id;
 		for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h }))

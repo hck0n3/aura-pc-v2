@@ -705,7 +705,9 @@ html.chromium.theme-aura [data-side-panel] {
 	--muted-foreground: #c3ccdb;
 	color: var(--foreground);
 	background: var(--glass-sheen), rgb(20 24 32 / 0.96);
-	border-color: transparent;
+	/* None, not a transparent one: the light is drawn inside the border, and the pane would show
+	   past it as a dark line all around. */
+	border-width: 0;
 	box-shadow:
 		var(--rim-light), inset 0 0 18px rgb(255 255 255 / 0.07), 0 22px 60px rgb(0 0 0 / 0.45);
 	--tw-ring-shadow: 0 0 #0000;
@@ -719,6 +721,9 @@ html.chromium.theme-aura [data-glass] {
 	);
 	/* Blurred without the lens for the moment before it is measured. */
 	backdrop-filter: var(--lens, blur(16px) brightness(0.4));
+	/* Puts the pane on whole pixels. One sized by its text is a fraction wide, and Chromium rounds the
+	   lens and the light apart: a dark sliver past the light, down one side. */
+	will-change: transform;
 }
 /* Where the pane clips what is in it, a picture can reach its edge: the light goes over that. */
 .theme-aura [data-glass].overflow-hidden {
@@ -760,7 +765,8 @@ html.chromium.theme-aura :is([data-slot='dialog-overlay'], [data-slot='alert-dia
 }
 /* The row over Home's photo. No lens of their own: they are many, and the page scrolls under them. */
 .theme-aura .glass-pill.glass-pill {
-	border-color: transparent;
+	border-width: 0;
+	margin-top: 0; /* Edit home is pulled up by the outline it has in the other themes */
 	background: linear-gradient(160deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.05)), rgb(12 15 21 / 0.55);
 	color: var(--foreground);
 	box-shadow: var(--rim-light);
