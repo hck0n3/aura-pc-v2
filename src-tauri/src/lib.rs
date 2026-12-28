@@ -1028,6 +1028,22 @@ pub fn run() {
             }
             Err(_) => no_wayland,
         };
+        // On X11 the whole window blinked out for a frame, the desktop showing through it, while the
+        // lyrics scrolled (reported on Linux Mint, video of 2026-12-28). Once a music video has been
+        // up, its GtkGLArea leaves GTK presenting the window with GL for good, and GTK then paints
+        // each frame into a new, transparent X pixmap and reads that back as a texture
+        // (gdk_x11_gl_context_texture_from_surface). Nothing makes the X server finish painting
+        // first; with the GPU busy the texture can still be empty. Painting into memory instead
+        // leaves no pixmap to read early, and GTK uploads the finished frame itself.
+        //
+        // The race needs a real GPU and was not reproduced as such: under Xvfb and Muffin, handing
+        // GTK the empty pixmap once in 50 frames gives the same blink, and with this set GTK never
+        // asks for one. UI process CPU there, a page with scrolling lyrics: 15 -> 13% presenting
+        // with GL, 2 -> 4% before any video.
+        if on_x11 && std::env::var_os("GDK_RENDERING").is_none() {
+            std::env::set_var("GDK_RENDERING", "image");
+        }
+
         let nvidia_draws = std::path::Path::new("/dev/nvidiactl").exists()
             && (!on_x11 || x11_egl_vendor().map_or(true, |v| v.contains("NVIDIA")));
         if on_x11
