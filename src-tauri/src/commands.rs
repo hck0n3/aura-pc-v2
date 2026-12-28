@@ -1444,8 +1444,8 @@ pub async fn set_playlist_sort(
 /// playlist page's "Most played" sort, which share it so the sort and the numbers beside it agree;
 /// a track the map doesn't mention has never been played.
 #[tauri::command]
-pub fn play_counts(state: St<'_>) -> std::collections::HashMap<String, i64> {
-    state.db.play_counts(0).into_iter().collect()
+pub async fn play_counts(state: St<'_>) -> Result<std::collections::HashMap<String, i64>, String> {
+    from_db(&state, |db| db.play_counts(0).into_iter().collect()).await
 }
 
 /// The stats page (#396): everything heard since `since` (unix secs, 0 for all time), up to `until`
@@ -1453,15 +1453,24 @@ pub fn play_counts(state: St<'_>) -> std::collections::HashMap<String, i64> {
 /// The Recap passes `until`, since in January it looks back at a year that has ended, and asks for
 /// more top songs (`top`, at most 100) to save as a playlist.
 #[tauri::command]
-pub fn listening_stats(
+pub async fn listening_stats(
     state: St<'_>,
+    since: i64,
+    until: Option<i64>,
+    top: Option<usize>,
+) -> Result<crate::stats::Stats, String> {
+    from_db(&state, move |db| stats_of(db, since, until, top)).await
+}
+
+fn stats_of(
+    db: &crate::db::Db,
     since: i64,
     until: Option<i64>,
     top: Option<usize>,
 ) -> crate::stats::Stats {
     let now = until.map_or(now_secs(), |u| u.clamp(0, now_secs()));
     let since = since.clamp(0, now);
-    let raw = state.db.listening(since, now);
+    let raw = db.listening(since, now);
     let all_time = !matches!(raw.first_at, Some(first) if since > first);
     let top = top.unwrap_or(crate::stats::TOP_SONGS).min(100);
     let mut stats = crate::stats::shape(raw, all_time, top);
@@ -1503,55 +1512,65 @@ pub struct Heard {
 /// What was played on this machine, newest first: a history that needs no account, and that knows
 /// the local files, which YouTube's own never sees.
 #[tauri::command]
-pub fn listen_log(state: St<'_>) -> Vec<Heard> {
+pub async fn listen_log(state: St<'_>) -> Result<Vec<Heard>, String> {
     const PLAYS: usize = 2_000;
-    let rows = state.db.listen_log(PLAYS).into_iter();
-    rows.filter_map(|(played_at, json)| {
-        let song = shed_queue_context(serde_json::from_str(&json).ok()?);
-        Some(Heard { played_at, song })
+    from_db(&state, |db| {
+        let rows = db.listen_log(PLAYS).into_iter();
+        rows.filter_map(|(played_at, json)| {
+            let song = shed_queue_context(serde_json::from_str(&json).ok()?);
+            Some(Heard { played_at, song })
+        })
+        .collect()
     })
-    .collect()
+    .await
 }
 
 /// The Recap's listening clock: the three songs played most in `[since, until)` at a local hour
 /// from `from` up to `to` (round past midnight when `from` is the larger).
 #[tauri::command]
-pub fn recap_hour_songs(
+pub async fn recap_hour_songs(
     state: St<'_>,
     since: i64,
     until: i64,
     from: i64,
     to: i64,
-) -> Vec<crate::stats::TopSong> {
-    let rows = state.db.hour_songs(since, until.min(now_secs()), from, to);
+) -> Result<Vec<crate::stats::TopSong>, String> {
+    let read = move |db: &crate::db::Db| db.hour_songs(since, until.min(now_secs()), from, to);
+    let rows = from_db(&state, read).await?;
     let mut songs = crate::stats::hour_songs(rows, 3);
     for t in &mut songs {
         t.song = shed_queue_context(std::mem::take(&mut t.song));
     }
-    songs
+    Ok(songs)
 }
 
 /// The Recap's day-by-day grid for its song of the year: plays of `video_id` per local day in
 /// `[since, until)`.
 #[tauri::command]
-pub fn recap_song_days(
+pub async fn recap_song_days(
     state: St<'_>,
     video_id: String,
     since: i64,
     until: i64,
-) -> Vec<(String, i64)> {
-    state.db.song_days(&video_id, since, until.min(now_secs()))
+) -> Result<Vec<(String, i64)>, String> {
+    from_db(&state, move |db| db.song_days(&video_id, since, until.min(now_secs()))).await
 }
 
 /// Home's Familiar Artists and the community shelf's seed (#497): the `limit` most played artists
 /// of all time, on the stats page's counts.
 #[tauri::command]
-pub fn top_artists(state: St<'_>, limit: usize) -> Vec<crate::stats::TopArtist> {
-    let hidden = crate::blocked::block_list(&state.db);
-    let mut top = crate::stats::top_artists(state.db.listened_songs(0, now_secs()), usize::MAX);
-    top.retain(|a| !hidden.blocks_artist(a.id.as_deref(), &a.name));
-    top.truncate(limit);
-    top
+pub async fn top_artists(
+    state: St<'_>,
+    limit: usize,
+) -> Result<Vec<crate::stats::TopArtist>, String> {
+    from_db(&state, move |db| {
+        let hidden = crate::blocked::block_list(db);
+        let mut top = crate::stats::top_artists(db.listened_songs(0, now_secs()), usize::MAX);
+        top.retain(|a| !hidden.blocks_artist(a.id.as_deref(), &a.name));
+        top.truncate(limit);
+        top
+    })
+    .await
 }
 
 /// "Clear listening history" on the stats page. On Repeat empties too: it is built from the same
@@ -2160,8 +2179,10 @@ pub(crate) const PLAYLIST_INDEX_MAX_PAGES: usize = 50;
 /// videoId → the ids of your playlists holding it, straight from SQLite with no network at all,
 /// so a track list can draw the "saved" mark on its first paint. Empty until the first sync.
 #[tauri::command]
-pub fn playlist_index(state: St<'_>) -> std::collections::HashMap<String, Vec<String>> {
-    state.db.playlist_memberships()
+pub async fn playlist_index(
+    state: St<'_>,
+) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+    from_db(&state, |db| db.playlist_memberships()).await
 }
 
 /// Rebuild that index by walking the playlists you own, then answer with it.
@@ -2968,8 +2989,12 @@ pub async fn import_read(
         return crate::import::read_link(&app, &link).await;
     }
     let path = path.ok_or("nothing_read")?;
-    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-    crate::import::read_file(&bytes, &path)
+    // An export can be hundreds of megabytes: read and unpacked off the runtime's threads.
+    blocking(move || {
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        crate::import::read_file(&bytes, &path)
+    })
+    .await?
 }
 
 /// A file dropped on the window. A webview drop has the bytes but no path, so they come over as
@@ -3239,6 +3264,16 @@ pub async fn backup_before_update(state: St<'_>, web: crate::backup::Web) -> Res
         crate::backup::before_update(&state.db, &web, &own, now)
     })
     .await?
+}
+
+/// What a page asks of the database. A command that isn't `async` runs on the thread that draws the
+/// window, so a long history, or the wait for whoever is using the database, would freeze it.
+pub(crate) async fn from_db<T: Send + 'static>(
+    state: &Arc<AppState>,
+    read: impl FnOnce(&crate::db::Db) -> T + Send + 'static,
+) -> Result<T, String> {
+    let state = state.clone();
+    blocking(move || read(&state.db)).await
 }
 
 /// Disk work off the async runtime's worker threads.
@@ -3534,8 +3569,8 @@ pub fn quit_app(app: tauri::AppHandle) {
 /// The bug-report blob for Settings ▸ About: environment header plus the redacted tail of
 /// `aura.log`. See `crate::diagnostics`.
 #[tauri::command]
-pub fn diagnostics(app: tauri::AppHandle, state: St<'_>) -> String {
-    crate::diagnostics::report(&app, &state.db)
+pub async fn diagnostics(app: tauri::AppHandle, state: St<'_>) -> Result<String, String> {
+    from_db(&state, move |db| crate::diagnostics::report(&app, db)).await
 }
 
 /// The environment block on its own, for prefilling the bug form's `system` field. GitHub's query
@@ -3549,8 +3584,14 @@ pub fn diagnostics_summary(app: tauri::AppHandle, state: St<'_>) -> String {
 /// The same text written to a path the user picked in a save dialog, for attaching to an issue
 /// when it is too long to paste comfortably.
 #[tauri::command]
-pub fn save_diagnostics(app: tauri::AppHandle, state: St<'_>, path: String) -> Result<(), String> {
-    std::fs::write(&path, crate::diagnostics::report(&app, &state.db)).map_err(|e| e.to_string())
+pub async fn save_diagnostics(
+    app: tauri::AppHandle,
+    state: St<'_>,
+    path: String,
+) -> Result<(), String> {
+    let write =
+        move |db: &crate::db::Db| std::fs::write(&path, crate::diagnostics::report(&app, db));
+    from_db(&state, write).await?.map_err(|e| e.to_string())
 }
 
 /// The webview's own errors, into the same log file as everything else. Without this a blank

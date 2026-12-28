@@ -70,10 +70,12 @@ fn shape(rows: Vec<(String, i64, i64, i64)>, blocked: &[BlockedArtist]) -> Vec<T
 }
 
 #[tauri::command]
-pub fn home_taste(state: State<'_, Arc<AppState>>) -> Vec<TasteArtist> {
-    let now = now_secs();
-    let rows = state.db.listened_songs(now - WINDOW_SECS, now);
-    shape(rows, &crate::blocked::list(&state.db))
+pub async fn home_taste(state: State<'_, Arc<AppState>>) -> Result<Vec<TasteArtist>, String> {
+    crate::commands::from_db(&state, |db| {
+        let now = now_secs();
+        shape(db.listened_songs(now - WINDOW_SECS, now), &crate::blocked::list(db))
+    })
+    .await
 }
 
 /// A Moods & Genres category with its shelves kept apart: a mood card picks one shelf by its title,

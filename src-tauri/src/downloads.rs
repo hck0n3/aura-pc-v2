@@ -741,7 +741,9 @@ async fn make_copies(state: &Arc<AppState>) -> bool {
 fn copy_into(from: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let target = dir.join(from.file_name().unwrap_or_default());
-    if target.is_file() && std::fs::read(&target)? == std::fs::read(from)? {
+    let same_size = std::fs::metadata(&target)
+        .is_ok_and(|m| m.is_file() && std::fs::metadata(from).is_ok_and(|f| f.len() == m.len()));
+    if same_size && std::fs::read(&target)? == std::fs::read(from)? {
         return Ok(target);
     }
     let part = part_of(&target);

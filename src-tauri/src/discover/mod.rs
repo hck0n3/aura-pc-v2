@@ -60,8 +60,8 @@ pub async fn keep_suggestion(state: St<'_>, video_id: String) -> Result<(), Stri
 // --- release radar -------------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn get_radar(state: St<'_>) -> radar::Radar {
-    radar::read(&state.db)
+pub async fn get_radar(state: St<'_>) -> Result<radar::Radar, String> {
+    crate::commands::from_db(&state, |db| radar::read(db)).await
 }
 
 /// Look for new releases now.
@@ -190,8 +190,8 @@ pub async fn find_song(
 }
 
 #[tauri::command]
-pub fn recognized_songs(state: St<'_>) -> Vec<recognize::Recognized> {
-    state.db.recognized()
+pub async fn recognized_songs(state: St<'_>) -> Result<Vec<recognize::Recognized>, String> {
+    crate::commands::from_db(&state, |db| db.recognized()).await
 }
 
 /// Forget one, or all of them.

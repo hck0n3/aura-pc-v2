@@ -90,8 +90,11 @@ pub fn suggestions(db: &Db, query: &str, mut r: SearchSuggestions) -> SearchSugg
 
 /// How a half-written search probably ends, from what was searched here: nothing to wait for.
 #[tauri::command]
-pub fn search_predictions(state: St<'_>, query: String) -> SearchSuggestions {
-    suggestions(&state.db, &query, SearchSuggestions::default())
+pub async fn search_predictions(state: St<'_>, query: String) -> Result<SearchSuggestions, String> {
+    crate::commands::from_db(&state, move |db| {
+        suggestions(db, &query, SearchSuggestions::default())
+    })
+    .await
 }
 
 #[tauri::command]
