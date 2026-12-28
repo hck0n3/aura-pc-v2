@@ -68,7 +68,7 @@ jobs:
     runs-on: windows-latest
     # A healthy run is ~13 min, and ~20 on a cold cache. The default is six hours, which is what a
     # wedged download or a stuck installer build would burn while the release sits incomplete.
-    timeout-minutes: 40
+    timeout-minutes: 80
     steps:
       - name: Resolve the tag
         id: rel
