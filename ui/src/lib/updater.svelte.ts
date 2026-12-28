@@ -22,7 +22,8 @@ import { followsBeta, isNewer, isPrerelease, quietCheckDue } from './version';
 import { getVersion } from '@tauri-apps/api/app';
 import { updatesConfigured } from './updatekey';
 
-const RELEASES_URL = 'https://github.com/hck0n3/aura-pc-v2/releases/latest';
+// Not `releases/latest`: that is never a beta, and `deps` until there is a stable release.
+const RELEASES_URL = 'https://github.com/hck0n3/aura-pc-v2/releases';
 
 /** How often the quiet check repeats while the app stays open. It is one small file. */
 const QUIET_INTERVAL_MS = 15 * 60 * 1000;
@@ -126,11 +127,10 @@ async function look(): Promise<boolean> {
 }
 
 /** The line announcing an available version. A rollback worded as "Version 0.8.2 is available!"
- *  to someone on 1.0.0 reads as a bug, so it says what is actually happening. */
+ *  to someone on 1.0.0 reads as a bug, so it says what is actually happening. A beta says it is one. */
 export function availableMessage(a: { version: string; rollback: boolean }): string {
-	return t(a.rollback ? 'settings.about.rollback_available' : 'settings.about.update_available', {
-		version: a.version
-	});
+	const beta = isPrerelease(a.version) ? 'settings.about.beta_available' : 'settings.about.update_available';
+	return t(a.rollback ? 'settings.about.rollback_available' : beta, { version: a.version });
 }
 
 let quietAt = 0; // when the last quiet check began
@@ -260,8 +260,9 @@ async function afterCopy(next: () => void | Promise<void>) {
 /** Send a packaged build to the releases page. Their package manager does the actual updating; all
  *  the app can do is say a new version exists and get out of the way. */
 export function openDownloadPage() {
+	const version = updateState.available?.version;
 	return afterCopy(() =>
-		openExternal(RELEASES_URL).catch((e) => toast.error(t('toasts.browser_failed', { error: String(e) })))
+		openExternal(version ? `${RELEASES_URL}/tag/v${version}` : RELEASES_URL).catch((e) => toast.error(t('toasts.browser_failed', { error: String(e) })))
 	);
 }
 

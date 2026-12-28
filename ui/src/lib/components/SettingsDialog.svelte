@@ -111,10 +111,6 @@
 		const at = url.includes('/tree/') ? url : `${url}/tree/main`;
 		await api.openExternal(file ? `${at}/${file}` : url);
 	};
-	// Release candidates ship only what the updater installs, so an .rpm, .deb or AUR install has
-	// nothing to take from the beta channel. Shown in dev, which is never the AppImage either.
-	let betaAvailable = $state(import.meta.env.DEV);
-	api.canSelfUpdate().then((v) => (betaAvailable ||= v)).catch(() => {});
 	// Result of the last "Check for updates" click — shown inline (a toast renders behind the modal).
 	let updateResult = $state<{ message: string; error: boolean } | null>(null);
 
@@ -462,7 +458,6 @@
 		new Set<string>([
 			...(IS_MAC ? ['settings.playback.auto_pause_other_audio'] : []),
 			...(systemTitlebarFixed ? ['settings.general.system_titlebar'] : []),
-			...(betaAvailable ? [] : ['settings.about.beta']),
 			...(karaokeAvailability.gpuSupported ? [] : ['karaoke.settings.device'])
 		])
 	);
@@ -1390,14 +1385,12 @@
 									control: bannerSwitch,
 									tall: true
 								})}
-								{#if betaAvailable}
-									{@render row({
-										title: t('settings.about.beta'),
-										desc: t('settings.about.beta_hint'),
-										control: betaSwitch,
-										tall: true
-									})}
-								{/if}
+								{@render row({
+									title: t('settings.about.beta'),
+									desc: t('settings.about.beta_hint'),
+									control: betaSwitch,
+									tall: true
+								})}
 							</div>
 						</section>
 

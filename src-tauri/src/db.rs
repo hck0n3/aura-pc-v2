@@ -607,24 +607,10 @@ impl Db {
                 Err(e) => tracing::warn!(error = %e, "capping listen times failed, will retry"),
             }
         }
-        // Betas used to be on unless switched off; now they are off unless switched on. An install
-        // from before that keeps receiving them, unless it already chose. A new file (version 0)
-        // starts with them off. Read again, so that a step above still to be retried holds this one.
+        // Betas used to be kept here for whoever had them from when they were on by default. That is
+        // undone below, so there is nothing left to write down.
         if conn.query_row("PRAGMA user_version", [], |r| r.get(0)) == Ok(5) {
-            let kept = if version == 0 {
-                Ok(0)
-            } else {
-                conn.execute(
-                    "INSERT OR IGNORE INTO settings(key, value) VALUES('update_channel', 'beta')",
-                    [],
-                )
-            };
-            match kept {
-                Ok(_) => {
-                    let _ = conn.execute_batch("PRAGMA user_version = 6");
-                }
-                Err(e) => tracing::warn!(error = %e, "keeping the beta channel failed, will retry"),
-            }
+            let _ = conn.execute_batch("PRAGMA user_version = 6");
         }
         // Which version last said what was new in it. An install from before it was written down has
         // it empty, so that the update which brings this shows its news too; a new one has none.
@@ -642,6 +628,14 @@ impl Db {
             && conn.execute("DELETE FROM settings WHERE key = 'normalize_volume'", []).is_ok()
         {
             let _ = conn.execute_batch("PRAGMA user_version = 8");
+        }
+        // Betas are only for who switches them on. Installs from when they came on by default had that
+        // written down as if it had been chosen, and nothing tells the two apart: off once for
+        // everybody, and whoever wants them switches them on again.
+        if conn.query_row("PRAGMA user_version", [], |r| r.get(0)) == Ok(8)
+            && conn.execute("DELETE FROM settings WHERE key = 'update_channel'", []).is_ok()
+        {
+            let _ = conn.execute_batch("PRAGMA user_version = 9");
         }
         // One-time migration of the pre-multi-account single session into `accounts`. The legacy
         // settings rows stay in place as projections of the active account (see `StoredAccount`).
@@ -3532,29 +3526,30 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 
-    /// Betas are off on a new install. One from before that default keeps them, unless it chose.
+    /// Betas are off for everybody until switched on, also where an older version turned them on.
     #[test]
-    fn opening_the_db_keeps_betas_only_for_older_installs() {
+    fn opening_the_db_switches_betas_off_once() {
         let path = std::env::temp_dir().join("aura-beta-channel-test.sqlite");
         for suffix in ["", "-wal", "-shm"] {
             std::fs::remove_file(format!("{}{suffix}", path.display())).ok();
         }
         let channel = || Db::open(&path).unwrap().get_setting("update_channel");
-        let rewind = |choice: Option<&str>| {
+        let rewind = |version: i64, stored: Option<&str>| {
             let d = Db::open(&path).unwrap();
             let conn = d.0.lock().unwrap();
             conn.execute("DELETE FROM settings WHERE key = 'update_channel'", []).unwrap();
-            if let Some(c) = choice {
+            if let Some(c) = stored {
                 conn.execute("INSERT INTO settings VALUES('update_channel', ?1)", [c]).unwrap();
             }
-            conn.execute_batch("PRAGMA user_version = 5").unwrap();
+            conn.execute_batch(&format!("PRAGMA user_version = {version}")).unwrap();
         };
         assert_eq!(channel(), None, "new install");
-        assert_eq!(channel(), None, "and it stays off on the next start");
-        rewind(None);
-        assert_eq!(channel().as_deref(), Some("beta"), "older install that never touched it");
-        rewind(Some("stable"));
-        assert_eq!(channel().as_deref(), Some("stable"), "older install that turned it off");
+        rewind(5, None);
+        assert_eq!(channel(), None, "install from when they were on by default");
+        rewind(8, Some("beta"));
+        assert_eq!(channel(), None, "install an older version had turned them on in");
+        Db::open(&path).unwrap().set_setting("update_channel", "beta");
+        assert_eq!(channel().as_deref(), Some("beta"), "switched on after that stays on");
         std::fs::remove_file(&path).ok();
     }
 
