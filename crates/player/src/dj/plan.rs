@@ -172,9 +172,11 @@ fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
         bar: g.bar,
     });
     if let Some((a, b)) = start.zip(end) {
-        let beats = (b.anchor - a.anchor) / ((a.beat + b.beat) / 2.0);
-        let whole = beats.round();
-        if (a.beat / b.beat - 1.0).abs() < 0.005 && whole >= 1.0 && (beats - whole).abs() < 0.2 {
+        // Each end counts them on its own: a song that wanders in between seldom says so twice.
+        let count = |beat: f64| (b.anchor - a.anchor) / beat;
+        let whole = count(a.beat).round();
+        let agree = |beat: f64| (count(beat) - whole).abs() < 0.25;
+        if whole >= 1.0 && agree(a.beat) && agree(b.beat) {
             let beat = (b.anchor - a.anchor) / whole;
             return Some(Pulse { beat, bar: a.bar && b.bar && whole % 4.0 == 0.0, ..a });
         }
@@ -188,7 +190,7 @@ pub(crate) struct Cue {
     pub beats: BeatMatch,
     /// Where the new song starts: up to a beat, or a bar, after `in_start`.
     pub incoming_start: f64,
-    /// It can also start this much later, or twice as much, in seconds of the old song.
+    /// If that moment is missed, it can start a beat later, in seconds of the old song.
     pub every: f64,
 }
 
@@ -214,7 +216,7 @@ pub(crate) fn cue(
     Some(Cue {
         beats,
         incoming_start: in_start + (on_beat - in_start).rem_euclid(period),
-        every: period / ratio,
+        every: b.beat / ratio,
     })
 }
 
@@ -399,7 +401,7 @@ mod tests {
             assert!((0.0..1.92).contains(&cue.incoming_start), "{at}: {cue:?}");
             assert!(cue.beats.error(at, cue.incoming_start).abs() < 1e-6);
             let bar = wrap((cue.incoming_start - 0.2) / cue.beats.ratio - (at - 0.3), 2.0);
-            assert!(bar.abs() < 1e-6 && (cue.every - 2.0).abs() < 1e-3, "{at}: {bar} {cue:?}");
+            assert!(bar.abs() < 1e-6 && (cue.every - 0.5).abs() < 1e-3, "{at}: {bar} {cue:?}");
         }
         // The new song from where it was left.
         let late = cue((&steady, 200.0, 50.0), (&steady, 200.0, 80.0)).unwrap();
@@ -409,6 +411,9 @@ mod tests {
         assert_eq!(cue((&live, 200.0, 100.0), (&next, 180.0, 0.0)), None);
         assert!(cue((&live, 200.0, 20.0), (&next, 180.0, 0.0)).is_some());
         assert!(cue((&live, 200.0, 150.0), (&next, 180.0, 0.0)).is_some());
+        // Nor is one whose ends say almost the same, but not the same number of beats.
+        let played = Facts { intro: grid(120.3, 300.0, true), ..steady };
+        assert_eq!(cue((&played, 200.0, 100.0), (&next, 180.0, 0.0)), None);
         // A station has no end to count from.
         assert_eq!(cue((&live, f64::MAX, 150.0), (&next, 180.0, 0.0)), None);
     }

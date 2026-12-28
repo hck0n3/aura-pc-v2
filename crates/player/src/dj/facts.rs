@@ -112,7 +112,7 @@ fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
     // comes out can stop short of that end, by 7 ms in an Opus file.
     let read_ms = ending.len() as f64 * 1000.0 / rate;
     let whole_ms = END_SECS * 1000.0;
-    let end_ms = if (read_ms - whole_ms).abs() < 500.0 { whole_ms } else { read_ms };
+    let end_ms = if (read_ms - whole_ms).abs() < 100.0 { whole_ms } else { read_ms };
     let rest_ms = end_ms - hops_ms;
     let body = body_db(&end.level);
     Facts {
