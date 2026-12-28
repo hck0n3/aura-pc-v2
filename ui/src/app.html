@@ -6,9 +6,8 @@
 		<meta name="text-scale" content="scale" />
 		<!-- WebView2 (Windows) is Chromium, where some paint tricks that help WebKitGTK cost frames
 		     instead. See `.art-wash` in layout.css. -->
-		<script>
-			if (/Chrome\//.test(navigator.userAgent)) document.documentElement.classList.add('chromium');
-		</script>
+		<!-- A file and not inline: the page's Content-Security-Policy (vite.config.ts) refuses inline scripts. -->
+		<script src="/engine.js"></script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

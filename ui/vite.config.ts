@@ -26,7 +26,14 @@ export default defineConfig({
 				runes: ({ filename }) => filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 			// SPA fallback so the dynamic /playlist/[id] route resolves on direct load. context/18.
-			adapter: adapter({ fallback: 'index.html' })
+			adapter: adapter({ fallback: 'index.html' }),
+			// Text from outside (titles, lyrics, names) can never run as a script in the app's own window. It
+			// lives in the page, not in tauri.conf.json: that one would also reach the hidden player webview,
+			// which needs inline script (src-tauri/src/webview.rs).
+			csp: {
+				mode: 'hash',
+				directives: { 'script-src': ['self'], 'object-src': ['none'], 'base-uri': ['self'] }
+			}
 		})
 	]
 });
