@@ -104,23 +104,38 @@ fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, lea
     }
 }
 
+/// How muffled a song is whose beat cannot meet the other's: it is heard, but not its drums.
+const NO_DRUMS_HZ: f64 = 700.0;
+
 /// The new song's side: from `start`, for `fade` seconds of it. Without its high-pass it only holds
-/// its bass back.
+/// its bass back. `apart`: its beat cannot meet that of the old song, and waits for it to leave.
 pub(crate) fn incoming(
     sound: &Sound,
     start: f64,
     fade: f64,
     style: Style,
     shape: Option<Shape>,
+    apart: bool,
 ) -> String {
     let mut moves = Moves::new();
     swap_bass(&mut moves, start, fade, shape, false);
+    let mut bass = shelf(-24.0);
+    if let Some(shape) = shape.filter(|_| apart) {
+        let top = sound.cutoff(20_000.0);
+        let (from, to) =
+            (start + (shape.drop() - 0.08) * fade, start + (shape.drop() + 0.08) * fade);
+        let opening = format!("{NO_DRUMS_HZ}*{:.6}^{SMOOTH}", top / NO_DRUMS_HZ);
+        moves.ramp(from, to, &["lowpass@o1 f", "lowpass@o2 f"], &opening, top);
+        moves.ramp(to, to + BLEND_LOW, &["lowpass@o1 mix", "lowpass@o2 mix"], "1-TI", 0.0);
+        let closed = format!("f={NO_DRUMS_HZ}:t=q:w=0.7071");
+        bass += &format!(",lowpass@o1={closed},lowpass@o2={closed}");
+    }
     if style == Style::Decks {
         let spin = turntable(sound, start + SPIN_UP.0 * fade, start + SPIN_UP.1 * fade, false);
-        return wrap(sound, &spin, &moves, &shelf(-24.0));
+        return wrap(sound, &spin, &moves, &bass);
     }
     if !style.opens_incoming() {
-        return wrap(sound, "", &moves, &shelf(-24.0));
+        return wrap(sound, "", &moves, &bass);
     }
     let cutoffs = ["highpass@h1 f", "highpass@h2 f"];
     let end = start + fade;
@@ -129,7 +144,7 @@ pub(crate) fn incoming(
     let from = 200.0 * 0.1f64.powf(1.0 / (1.0 + 3f64.exp()));
     let filters = format!(
         "highpass@h1=f={from:.3}:t=q:w=0.7071,highpass@h2=f={from:.3}:t=q:w=0.7071,{}",
-        shelf(-24.0)
+        bass
     );
     wrap(sound, "", &moves, &filters)
 }

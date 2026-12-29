@@ -57,6 +57,8 @@ const MIN_MANUAL_MIX: f64 = 10.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
 const STEP: Duration = Duration::from_millis(20);
+/// The time a change by hand gives itself to be ready for its beat.
+const CUE_LEAD: f64 = 0.4;
 /// The file of an effect stays at least this long: longer than any mix takes to be made ready.
 const RESPONSE_KEPT: Duration = Duration::from_secs(60);
 /// The beats are first compared this long into a mix, with the new song still hardly heard: how soon
@@ -341,24 +343,65 @@ impl Job {
     }
 }
 
-/// Both songs of a change by hand, ready to mix: the new one is open on the idle deck.
-pub(crate) fn manual(
-    decks: &Arc<Decks>,
+/// A change by hand, ready to mix.
+pub(crate) struct Manual {
+    pub mix: Option<Mix>,
+    /// Where the new song starts.
+    pub incoming_start: f64,
+    /// On the beat of the old song: where in it, and every how long there is another chance.
+    on: Option<(f64, f64)>,
     from: usize,
-    fade: f64,
-    incoming_start: f64,
-) -> Option<Mix> {
+}
+
+impl Manual {
+    /// Stay until the beat, which is a moment away. `stands` says whether the change still does.
+    pub fn wait(&self, decks: &Decks, stands: impl Fn() -> bool) {
+        let Some(((at, every), out)) = self.on.zip(decks.mpv(self.from)) else { return };
+        let Some(now) = position(out) else { return };
+        let target = at + ((now - at) / every).ceil().max(0.0) * every;
+        // Paused, the position stands still, and the change is made at once.
+        let limit = Instant::now() + Duration::from_secs_f64((target - now + 0.2).clamp(0.0, 4.0));
+        while stands() && Instant::now() < limit {
+            let Some(left) = position(out).map(|pos| target - pos).filter(|l| *l > 0.0) else {
+                return;
+            };
+            std::thread::sleep(Duration::from_secs_f64(left.clamp(0.001, 0.02)));
+        }
+    }
+}
+
+/// Both songs of a change by hand, ready to mix: the new one is open on the idle deck.
+pub(crate) fn manual(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -> Manual {
+    let plain = Manual { mix: None, incoming_start, on: None, from };
+    manual_mix(decks, from, fade, incoming_start).unwrap_or(plain)
+}
+
+fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -> Option<Manual> {
     let out = decks.mpv(from)?;
     let speed = decks.speed();
     let start = position(out)? + decks.buffered() * speed;
     // Unknown on a radio station: it has no end to reach.
-    let duration = out.get_property::<f64>("duration").ok().filter(|d| d.is_finite());
-    let track = |deck: usize| {
-        let path = decks.mpv(deck)?.get_property::<String>("path").ok()?;
-        Some(decks.dj.track(&path))
+    let length = |deck: usize| {
+        let secs = decks.mpv(deck)?.get_property::<f64>("duration").ok();
+        secs.filter(|d| d.is_finite() && *d > 0.0)
     };
-    let duration = duration.unwrap_or(f64::MAX);
+    let path = |deck: usize| decks.mpv(deck)?.get_property::<String>("path").ok();
+    let duration = length(from).unwrap_or(f64::MAX);
     let fade = fade * speed;
+    let next_path = path(1 - from)?;
+    let (out, next) = (decks.dj.track(&path(from)?), decks.dj.track(&next_path));
+    let own_sound = {
+        let af = decks.af.lock().unwrap();
+        speed == 1.0 && af.semitones == 0 && !af.reverb.enabled
+    };
+    // The picture of the new song keeps its own speed, as at the end of a song.
+    let matched = own_sound && decks.picture_seen(&next_path) == Some(false);
+    let cue = out.facts.zip(next.facts).filter(|_| matched).and_then(|(a, b)| {
+        let next_length = length(1 - from).unwrap_or(f64::MAX);
+        plan::cue((&a, duration, start + CUE_LEAD), (&b, next_length, incoming_start))
+    });
+    let start = start + cue.map_or(0.0, |_| CUE_LEAD);
+    let incoming_start = cue.map_or(incoming_start, |c| c.incoming_start);
     let setup = Setup {
         from,
         start,
@@ -367,11 +410,13 @@ pub(crate) fn manual(
         fade_out: plan::outgoing_fade(fade, duration - start),
         duration,
         speed,
-        beats: None,
+        beats: cue.map(|c| c.beats),
         manual: true,
         gen: decks.preload_gen.load(Ordering::SeqCst),
     };
-    prepare(decks, track(from)?, track(1 - from)?, setup)
+    let mix = prepare(decks, out, next, setup)?;
+    let on = cue.map(|c| (start, c.every));
+    Some(Manual { mix: Some(mix), incoming_start, on, from })
 }
 
 /// What the player hears of a deck right now, in seconds of its song.
@@ -408,11 +453,13 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let af = *decks.af.lock().unwrap();
     let own_sound = s.speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
     let roll = plan::roll(s.start, fade_out, s.duration, a.facts.ending.filter(|_| own_sound));
+    // Only a song that was measured is known to have no beat.
+    let has_beat = |track: Track, grid: Option<Grid>| track.facts.is_none() || grid.is_some();
     let ask = Ask {
-        pair: match (s.beats, a.facts.ending, b.facts.intro) {
-            (Some(_), ..) => Pair::Matched,
-            (None, Some(_), Some(_)) => Pair::Clash,
-            _ => Pair::Unknown,
+        pair: match s.beats {
+            Some(_) => Pair::Matched,
+            None if has_beat(out, a.facts.ending) && has_beat(next, b.facts.intro) => Pair::Clash,
+            None => Pair::Unknown,
         },
         hard_ending: a.facts.hard_ending && s.duration - s.start <= fade + 1.0,
         manual: s.manual,
@@ -446,6 +493,9 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         _ => 0.0,
     };
     let shape = (fade_out >= MIN_OVERLAP * fade).then(|| style.shape(ask.fade, fx_end)).flatten();
+    let apart = ask.pair == Pair::Clash;
+    let gone = style::drums_gone(style, fx_end / ask.fade);
+    let shape = shape.map(|shape| if apart { shape.apart(gone) } else { shape });
     let leaving = Leaving {
         style,
         start: s.start,
@@ -460,7 +510,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let ratio = s.beats.map_or(1.0, |b| b.ratio);
     // Its clock runs at the stretched speed too.
     let in_fade = fade * ratio;
-    let in_graph = graph::incoming(&in_sound, s.incoming_start, in_fade, style, shape);
+    let in_graph = graph::incoming(&in_sound, s.incoming_start, in_fade, style, shape, apart);
     let set = put(decks, from, graph::outgoing(&out_sound, leaving), 0.0).and_then(|out_epoch| {
         let epoch = put(decks, to, in_graph, ratio).inspect_err(|_| clear(decks, from, None))?;
         Ok(if from == 0 { [out_epoch, epoch] } else { [epoch, out_epoch] })

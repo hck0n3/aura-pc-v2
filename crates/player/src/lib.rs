@@ -1938,14 +1938,21 @@ fn start_manual_fade(decks: &Arc<Decks>, deck: usize, armed: u64) {
             }
             return;
         }
-        let mix = if decks.dj.is_on() { dj::manual(&decks, from, fade, rewind) } else { None };
+        let mix = decks.dj.is_on().then(|| dj::manual(&decks, from, fade, rewind));
         // Still armed: a newer skip would have re-armed it or dropped it. `start_crossfade` is
         // what clears it, once `fading` says the swap owns the decks.
-        if decks.manual_fade_ms.load(Ordering::Acquire) != armed
-            || decks.preload_gen.load(Ordering::SeqCst) != gen
-        {
+        let stands = || {
+            decks.manual_fade_ms.load(Ordering::Acquire) == armed
+                && decks.preload_gen.load(Ordering::SeqCst) == gen
+        };
+        if let Some(mix) = &mix {
+            mix.wait(&decks, || stands() && !decks.manual_fade_paused.load(Ordering::Acquire));
+        }
+        if !stands() {
             return;
         }
+        let rewind = mix.as_ref().map_or(rewind, |m| m.incoming_start);
+        let mix = mix.and_then(|m| m.mix);
         start_crossfade(
             &decks,
             from,

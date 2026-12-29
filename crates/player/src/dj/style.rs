@@ -134,12 +134,28 @@ impl Style {
     /// `fx_end`: where a tape stop or a loop roll ends, in seconds from the start.
     pub fn shape(self, fade: f64, fx_end: f64) -> Option<Shape> {
         let shape = |out_hold, out_gone, under, in_from, in_full| {
-            Some(Shape { out_hold, out_gone, under, in_from, in_full, cut_at: 2.0 })
+            Some(Shape {
+                out_hold,
+                out_gone,
+                under,
+                under_at: in_from,
+                in_from,
+                in_full,
+                cut_at: 2.0,
+            })
         };
         // For one that ends in silence: it goes away as it stops, and the new song lands on it.
         // Both songs together first, as loud as each other for half of the mix, and then the effect.
         let together = |out_hold, out_gone, in_full, cut_at| {
-            Some(Shape { out_hold, out_gone, under: 0.6, in_from: 0.3, in_full, cut_at })
+            Some(Shape {
+                out_hold,
+                out_gone,
+                under: 0.6,
+                under_at: 0.3,
+                in_from: 0.3,
+                in_full,
+                cut_at,
+            })
         };
         let after = |end: f64, going: f64| {
             let e = end.clamp(0.3, 0.95);
@@ -190,6 +206,16 @@ pub(super) fn backspin_secs(fade: f64) -> f64 {
     (0.35 * fade).min(1.0)
 }
 
+/// Where the drums of the old song leave, as a share of the mix. `brake_end`: of a tape stop.
+pub(super) fn drums_gone(style: Style, brake_end: f64) -> f64 {
+    match style {
+        TapeStop => brake_end - 0.1,
+        Space | TapeEcho => 0.66,
+        LowPassEcho | BrakeEcho => 0.72,
+        _ => 0.68,
+    }
+}
+
 /// How loud each song is while an effect plays, in shares of the mix. With the volumes of a plain
 /// crossfade the effect came in when the old song was already well under the new one, and they all
 /// sounded alike. A DJ lets it be heard and brings the new song in on it: the old one holds until
@@ -200,6 +226,8 @@ pub(crate) struct Shape {
     out_hold: f64,
     out_gone: f64,
     under: f64,
+    /// Where it gets there.
+    under_at: f64,
     in_from: f64,
     in_full: f64,
     /// Where the old song goes away from behind its effect; past the end, never.
@@ -214,7 +242,7 @@ impl Shape {
 
     pub fn new_gain(&self, p: f64) -> f64 {
         let rise = if p < self.in_from {
-            self.under * super::smooth(p / self.in_from)
+            self.under * super::smooth(p / self.under_at)
         } else {
             let last = super::smooth((p - self.in_from) / (self.in_full - self.in_from));
             self.under + (1.0 - self.under) * last
@@ -234,6 +262,12 @@ impl Shape {
         let moved = |p: f64| super::smooth((p - self.drop() + 0.08) / 0.16);
         let old = old * self.heard(gone) * (1.0 - BASS * moved(gone));
         old + new * (1.0 - BASS * (1.0 - moved(come)))
+    }
+
+    /// For two songs whose beats cannot meet: the new one has no drums (see [`super::graph`]) until
+    /// those of the old one are leaving, at `gone`, so that they are never heard against each other.
+    pub fn apart(self, gone: f64) -> Self {
+        Self { in_from: gone - 0.1, in_full: gone + 0.12, ..self }
     }
 
     /// Where the new song comes in, and the bass with it.
@@ -496,7 +530,9 @@ impl Picker {
             .filter(|s| match s {
                 Echo | LowPassEcho | Reverb | Pan => ask.stereo,
                 Space | TapeEcho | BrakeEcho | Decks => {
-                    ask.stereo && ask.whole && ask.fade >= SHOW_MIN
+                    // The new turntable starts while the old one still plays: only on one beat.
+                    let apart = *s == Decks && ask.pair == Pair::Clash;
+                    ask.stereo && ask.whole && ask.fade >= SHOW_MIN && !apart
                 }
                 TapeStop => ask.brake_fits,
                 LoopRoll => ask.roll_fits,
@@ -722,6 +758,27 @@ mod tests {
                 })
                 .count();
             assert!(together >= 75, "{style:?}: {} s", together as f64 / 10.0);
+        }
+    }
+
+    #[test]
+    fn beats_that_cannot_meet_take_turns_without_a_silence() {
+        let mut p = picker(3);
+        let clash = Ask { pair: Pair::Clash, ..ask() };
+        let picks: Vec<Style> = (0..200).map(|_| p.next(clash).0).collect();
+        assert!(!picks.contains(&Decks));
+        for style in CHOSEN.into_iter().filter(|s| *s != Decks) {
+            for fade in [10.0, 12.0, 16.0] {
+                let brake = BRAKE_AT + STANDARD.brake_secs(fade) / fade;
+                let gone = drums_gone(style, brake);
+                let shape = style.shape(fade, brake * fade).unwrap().apart(gone);
+                for p in (0..=100).map(|n| f64::from(n) / 100.0) {
+                    let (old, new) = (shape.old_gain(p), shape.new_gain(p));
+                    assert!(old.max(new) > 0.6, "{style:?} {fade} {p}: {old} {new}");
+                }
+                // Both are there from early on, and the new one whole with a good part to go.
+                assert!(shape.new_gain(0.35) > 0.5 && shape.new_gain(0.85) > 0.95, "{style:?}");
+            }
         }
     }
 

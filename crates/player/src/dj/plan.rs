@@ -6,7 +6,7 @@ use super::facts::{Facts, Grid};
 use super::style::Genre;
 
 /// The new song is stretched by this share at most, and not at all under the second.
-const MAX_STRETCH: f64 = 0.08;
+const MAX_STRETCH: f64 = 0.10;
 const MIN_STRETCH: f64 = 0.002;
 /// Closer than this to the mix, or to the end of the song, the start is not moved any more.
 const MIN_ALIGN: f64 = 2.0;
@@ -16,6 +16,10 @@ const PHRASE_BARS: f64 = 8.0;
 const PHRASE_MAX_EARLY_BARS: f64 = 4.0;
 /// The most a mix grows to reach a phrase or to cover a mastered fade-out: at most twice itself.
 const MAX_STRETCH_SECS: f64 = 8.0;
+/// How far from the ends of a song the beats measured there are trusted, when the two ends do not
+/// say that it keeps one tempo all along.
+const NEAR_START: f64 = 35.0;
+const NEAR_END: f64 = 65.0;
 /// The old song is silent this long before its file ends.
 const END_HEADROOM: f64 = 0.25;
 
@@ -147,6 +151,73 @@ fn align(
     });
     let found = BeatMatch { ratio, out_anchor, out_beat, in_anchor, in_beat };
     Some((start + shift - early, early > 0.0, found))
+}
+
+/// The beats around some place of a song.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Pulse {
+    anchor: f64,
+    beat: f64,
+    /// The anchor is the first of a bar.
+    bar: bool,
+}
+
+/// `at` is anywhere in the song. A song whose two ends agree has the same beat in between.
+fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
+    let start =
+        facts.intro.map(|g| Pulse { anchor: g.beat_ms / 1000.0, beat: 60.0 / g.bpm, bar: g.bar });
+    let end = facts.ending.filter(|_| duration < f64::MAX).map(|g| Pulse {
+        anchor: duration - g.beat_ms / 1000.0,
+        beat: 60.0 / g.bpm,
+        bar: g.bar,
+    });
+    if let Some((a, b)) = start.zip(end) {
+        // Each end counts them on its own: a song that wanders in between seldom says so twice.
+        let count = |beat: f64| (b.anchor - a.anchor) / beat;
+        let whole = count(a.beat).round();
+        let agree = |beat: f64| (count(beat) - whole).abs() < 0.25;
+        if whole >= 1.0 && agree(a.beat) && agree(b.beat) {
+            let beat = (b.anchor - a.anchor) / whole;
+            return Some(Pulse { beat, bar: a.bar && b.bar && whole % 4.0 == 0.0, ..a });
+        }
+    }
+    start.filter(|_| at <= NEAR_START).or(end.filter(|_| at >= duration - NEAR_END))
+}
+
+/// A change by hand put on the beat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Cue {
+    pub beats: BeatMatch,
+    /// Where the new song starts: up to a beat, or a bar, after `in_start`.
+    pub incoming_start: f64,
+    /// If that moment is missed, it can start a beat later, in seconds of the old song.
+    pub every: f64,
+}
+
+/// The old song is at `at` when the mix starts, and the new one was to start at `in_start`. Nobody
+/// waits for the beat: the new song gives up as much of its start as it takes.
+pub(crate) fn cue(
+    (out, duration, at): (&Facts, f64, f64),
+    (incoming, in_duration, in_start): (&Facts, f64, f64),
+) -> Option<Cue> {
+    let a = pulse(out, duration, at)?;
+    let b = pulse(incoming, in_duration, in_start)?;
+    let ratio = stretch_ratio(60.0 / a.beat, 60.0 / b.beat)?;
+    let same_octave = (b.beat / (a.beat * ratio) - 1.0).abs() < 0.01;
+    let period = if same_octave && a.bar && b.bar { 4.0 * b.beat } else { b.beat };
+    let on_beat = b.anchor + (at - a.anchor) * ratio;
+    let beats = BeatMatch {
+        ratio,
+        out_anchor: a.anchor,
+        out_beat: a.beat,
+        in_anchor: b.anchor,
+        in_beat: b.beat,
+    };
+    Some(Cue {
+        beats,
+        incoming_start: in_start + (on_beat - in_start).rem_euclid(period),
+        every: b.beat / ratio,
+    })
 }
 
 /// Where the new song starts: just before its first sound, when it is worth a jump.
@@ -314,6 +385,37 @@ mod tests {
         assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, false).beats, None);
         next.facts.intro = grid(100.0, 700.0, true);
         assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, true).beats, None);
+    }
+
+    #[test]
+    fn a_change_by_hand_lands_on_the_beat_anywhere_in_a_steady_song() {
+        // Bars of 2 s from 0.3 s on, to the end.
+        let steady = Facts {
+            intro: grid(120.01, 300.0, true),
+            ending: grid(119.99, 1_700.0, true),
+            ..Facts::default()
+        };
+        let next = Facts { intro: grid(125.0, 200.0, true), ..Facts::default() };
+        for at in [12.0, 47.13, 101.9, 190.0] {
+            let cue = cue((&steady, 200.0, at), (&next, 180.0, 0.0)).unwrap();
+            assert!((0.0..1.92).contains(&cue.incoming_start), "{at}: {cue:?}");
+            assert!(cue.beats.error(at, cue.incoming_start).abs() < 1e-6);
+            let bar = wrap((cue.incoming_start - 0.2) / cue.beats.ratio - (at - 0.3), 2.0);
+            assert!(bar.abs() < 1e-6 && (cue.every - 0.5).abs() < 1e-3, "{at}: {bar} {cue:?}");
+        }
+        // The new song from where it was left.
+        let late = cue((&steady, 200.0, 50.0), (&steady, 200.0, 80.0)).unwrap();
+        assert!((80.0..82.0).contains(&late.incoming_start));
+        // One that changes tempo is only known near its ends.
+        let live = Facts { intro: grid(117.0, 300.0, true), ..steady };
+        assert_eq!(cue((&live, 200.0, 100.0), (&next, 180.0, 0.0)), None);
+        assert!(cue((&live, 200.0, 20.0), (&next, 180.0, 0.0)).is_some());
+        assert!(cue((&live, 200.0, 150.0), (&next, 180.0, 0.0)).is_some());
+        // Nor is one whose ends say almost the same, but not the same number of beats.
+        let played = Facts { intro: grid(120.3, 300.0, true), ..steady };
+        assert_eq!(cue((&played, 200.0, 100.0), (&next, 180.0, 0.0)), None);
+        // A station has no end to count from.
+        assert_eq!(cue((&live, f64::MAX, 150.0), (&next, 180.0, 0.0)), None);
     }
 
     #[test]

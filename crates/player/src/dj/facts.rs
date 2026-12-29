@@ -14,6 +14,7 @@ const END_SECS: f64 = 60.0;
 /// About -72 dBFS: below it a sample is digital silence or dither, never music.
 const DIGITAL_SILENCE: f64 = 8.0 / 32_768.0;
 const BEAT_BAND_HZ: f64 = 150.0;
+const HIGH_BAND_HZ: f64 = 2_000.0;
 const FLOOR_DB: f32 = -100.0;
 const SILENCE_DB: f32 = -70.0;
 const BODY_PERCENTILE: f64 = 0.8;
@@ -44,6 +45,9 @@ pub struct Grid {
     pub bar: bool,
 }
 
+/// Of what is kept: a song measured in an older way is measured again.
+const VERSION: &str = "2";
+
 impl Facts {
     /// One line for the app to keep.
     pub fn encode(&self) -> String {
@@ -54,7 +58,7 @@ impl Facts {
             })
         };
         [
-            "1".to_owned(),
+            VERSION.to_owned(),
             num(self.lead_ms),
             num(self.tail_ms),
             u8::from(self.hard_ending).to_string(),
@@ -74,7 +78,7 @@ impl Facts {
             let (bpm, beat_ms) = (num(g.next()?)?, num(g.next()?)?);
             (bpm > 0.0).then_some(Grid { bpm, beat_ms, bar: g.next() == Some("1") })
         };
-        (version == "1").then(|| Self {
+        (version == VERSION).then(|| Self {
             lead_ms: num(lead),
             tail_ms: num(tail),
             hard_ending: hard == "1",
@@ -104,19 +108,20 @@ fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
     let end = Hops::of(ending, rate);
     let lead = intro.iter().position(|s| f64::from(*s).abs() / 32_768.0 > DIGITAL_SILENCE);
     let hops_ms = end.level.len() as f64 * end.hop_ms;
-    let rest_ms = ending.len() as f64 * 1000.0 / rate - hops_ms;
+    // It was read from exactly this long before the end of the file, as the player counts it. What
+    // comes out can stop short of that end, by 7 ms in an Opus file.
+    let read_ms = ending.len() as f64 * 1000.0 / rate;
+    let whole_ms = END_SECS * 1000.0;
+    let end_ms = if (read_ms - whole_ms).abs() < 100.0 { whole_ms } else { read_ms };
+    let rest_ms = end_ms - hops_ms;
     let body = body_db(&end.level);
     Facts {
         lead_ms: lead.map(|n| n as f64 * 1000.0 / rate),
-        tail_ms: body.map(|b| tail_hops(&end.level, b) as f64 * end.hop_ms + rest_ms),
+        tail_ms: body.map(|b| (tail_hops(&end.level, b) as f64 * end.hop_ms + rest_ms).max(0.0)),
         hard_ending: body.is_some_and(|b| hard_ending(&end.level, b)),
         fade_out_ms: fade_out(&end.level).map(|hop| hops_ms - hop as f64 * end.hop_ms + rest_ms),
-        intro: beats::analyse(&start.bass, start.hop_ms).map(|b| Grid {
-            bpm: b.bpm,
-            beat_ms: b.first_beat_ms,
-            bar: b.bar,
-        }),
-        ending: beats::analyse(&end.bass, end.hop_ms).map(|b| Grid {
+        intro: start.beat().map(|b| Grid { bpm: b.bpm, beat_ms: b.first_beat_ms, bar: b.bar }),
+        ending: end.beat().map(|b| Grid {
             bpm: b.bpm,
             beat_ms: last_beat_before_end(&b, hops_ms, rest_ms),
             bar: b.bar,
@@ -130,17 +135,19 @@ fn last_beat_before_end(beat: &Beat, hops_ms: f64, rest_ms: f64) -> f64 {
     hops_ms + rest_ms - last
 }
 
-/// The level and the bass level of every hundredth of a second, in dBFS.
+/// The level, the bass level and that of the highs of every hundredth of a second, in dBFS.
 struct Hops {
     level: Vec<f32>,
     bass: Vec<f32>,
+    high: Vec<f32>,
     hop_ms: f64,
 }
 
 impl Hops {
     fn of(samples: &[i16], rate: f64) -> Self {
         let size = ((rate * HOP_SECS) as usize).max(1);
-        let k = 1.0 - (-std::f64::consts::TAU * BEAT_BAND_HZ / rate).exp();
+        let one_pole = |hz: f64| 1.0 - (-std::f64::consts::TAU * hz / rate).exp();
+        let (k, k_high) = (one_pole(BEAT_BAND_HZ), one_pole(HIGH_BAND_HZ));
         let db = |energy: f64| {
             let mean = energy / size as f64;
             if mean > 1e-10 {
@@ -149,20 +156,27 @@ impl Hops {
                 FLOOR_DB
             }
         };
-        let mut low = 0.0;
-        let (mut level, mut bass) = (Vec::new(), Vec::new());
+        let (mut low, mut under) = (0.0, 0.0);
+        let (mut level, mut bass, mut high) = (Vec::new(), Vec::new(), Vec::new());
         for hop in samples.chunks_exact(size) {
-            let (mut all, mut deep) = (0.0, 0.0);
+            let (mut all, mut deep, mut bright) = (0.0, 0.0, 0.0);
             for s in hop {
                 let x = f64::from(*s) / 32_768.0;
                 low += k * (x - low);
                 all += x * x;
                 deep += low * low;
+                under += k_high * (x - under);
+                bright += (x - under) * (x - under);
             }
             level.push(db(all));
             bass.push(db(deep));
+            high.push(db(bright));
         }
-        Self { level, bass, hop_ms: size as f64 * 1000.0 / rate }
+        Self { level, bass, high, hop_ms: size as f64 * 1000.0 / rate }
+    }
+
+    fn beat(&self) -> Option<Beat> {
+        beats::analyse(&self.bass, [&self.level, &self.high], self.hop_ms)
     }
 }
 
@@ -302,6 +316,30 @@ mod tests {
         // Beats fall on the half seconds of a 60 s stretch: the last bar began 2 s before its end.
         let off = (ending.beat_ms + 1000.0) % 2000.0 - 1000.0;
         assert!(off.abs() < 25.0, "{ending:?}");
+    }
+
+    /// A bass line that wanders under a steady hi-hat: the bass alone gives no beat.
+    #[test]
+    fn a_beat_without_a_kick_is_found_in_the_strokes() {
+        let mut seed = 9;
+        let notes: Vec<f64> = (0..400).map(|_| super::super::xorshift(&mut seed)).collect();
+        let hats: Vec<i16> = (0..(60.0 * RATE) as usize)
+            .map(|i| {
+                let t = i as f64 / RATE;
+                let since = (t - 0.25).rem_euclid(0.5);
+                let hat = (t * 4_000.0 * std::f64::consts::TAU).sin() * (-since * 60.0).exp();
+                let (note, at) = ((t / 0.37) as usize, t % 0.37);
+                let begins = notes[note] * 0.3;
+                let bass = 0.3 + if at > begins { (-(at - begins) * 9.0).exp() } else { 0.0 };
+                ((hat * 0.4 + bass * 0.4 * (t * 70.0 * std::f64::consts::TAU).sin()) * 32_000.0)
+                    as i16
+            })
+            .collect();
+        let hops = Hops::of(&hats, RATE);
+        assert!(beats::analyse(&hops.bass, [&[], &[]], hops.hop_ms).is_none());
+        let beat = hops.beat().unwrap();
+        let off = beat.first_beat_ms.rem_euclid(500.0) - 250.0;
+        assert!((beat.bpm - 120.0).abs() < 0.2 && off.abs() < 15.0, "{} {off}", beat.bpm);
     }
 
     #[test]

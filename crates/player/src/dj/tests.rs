@@ -102,10 +102,36 @@ fn each_sweep_takes_away_what_it_should_and_nothing_before() {
     let clean = render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving(Style::Clean)));
     assert!(change(&clean, 1_000.0, 6.5).abs() < 0.5 && change(&clean, 60.0, 6.5) < -20.0);
 
-    let new =
-        render(dir.path(), &input, &graph::incoming(&sound("s16"), 2.0, 6.0, Style::LowPass, None));
+    let new = render(
+        dir.path(),
+        &input,
+        &graph::incoming(&sound("s16"), 2.0, 6.0, Style::LowPass, None, false),
+    );
     assert!(change(&new, 60.0, 2.0) < -40.0 && change(&new, 1_000.0, 2.0).abs() < 0.5);
     assert!(change(&new, 60.0, 9.3).abs() < 0.1, "whole again at the end");
+}
+
+/// Two beats that cannot meet are never heard against each other: the new song has no drums until
+/// the bass changes hands, and nothing of the filter is left after.
+#[test]
+fn a_beat_that_cannot_meet_the_other_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 14.0, |t| tones(t) + (TAU * 350.0 * t).sin() * 0.2);
+    let as_is = render(dir.path(), &input, "anull");
+    for style in [Style::LowPass, Style::Space] {
+        let shape = style.shape(10.0, 0.0).map(|s| s.apart(0.68));
+        let graph = graph::incoming(&sound("s16"), 2.0, 10.0, style, shape, true);
+        let new = render(dir.path(), &input, &graph);
+        let change = |hz, from| level(&new, hz, from, from + 0.3) - level(&as_is, hz, 1.0, 1.3);
+        for at in [2.5, 5.0, 7.5] {
+            assert!(change(9_000.0, at) < -40.0 && change(60.0, at) < -20.0, "{style:?} {at}");
+            assert!(change(350.0, at) > -3.0, "{style:?} {at}: the music is there");
+        }
+        for hz in [60.0, 1_000.0, 9_000.0] {
+            assert!(change(hz, 13.2).abs() < 0.1, "{style:?} {hz} whole again");
+        }
+    }
 }
 
 /// A graph that drops, repeats or delays a sample would show up as a jump in a pure tone.
@@ -127,7 +153,7 @@ fn nothing_clicks_as_the_filters_come_and_move() {
         let new = jump(&render(
             dir.path(),
             &input,
-            &graph::incoming(&sound("s16"), 2.0, 6.0, style, None),
+            &graph::incoming(&sound("s16"), 2.0, 6.0, style, None, false),
         ));
         // The other sound comes in 5 ms at a time.
         let most = if style == Style::Radio { 3e-3 } else { 1.5e-3 };
@@ -279,7 +305,7 @@ fn one_turntable_stops_and_the_other_starts_where_the_song_would_be() {
         assert!(old[(9.1 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
 
         // The other starts at 3.6 s and is where it should be from 5.52 s on.
-        let new = graph::incoming(&sound(format), 2.0, 8.0, Style::Decks, None);
+        let new = graph::incoming(&sound(format), 2.0, 8.0, Style::Decks, None, false);
         let new = render(dir.path(), &input, &new);
         assert!(new[..(3.59 * RATE as f64) as usize].iter().all(|x| x.abs() < 1e-3));
         assert!((pitch(&new, 4.46, 4.66) - 220.0).abs() < 25.0, "{}", pitch(&new, 4.46, 4.66));
