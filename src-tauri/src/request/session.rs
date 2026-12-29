@@ -12,7 +12,7 @@ use aura_reco::request::focus::{self, Focus, Reason};
 use aura_reco::request::karaoke;
 use aura_reco::request::song::{Artist, Song};
 use aura_reco::request::understood::Understood;
-use aura_reco::request::{intent, length, live, personal, refine, type_ahead, words};
+use aura_reco::request::{intent, length, live, named, personal, refine, type_ahead, words};
 use aura_reco::style_continuity::Target;
 use futures_util::FutureExt;
 use innertube::{BrowseItem, SongItem};
@@ -43,6 +43,8 @@ const MIN_OPTION: usize = 3;
 const MAX_OPTION_ATTEMPTS: usize = 3;
 const OPTION_SEEDS: usize = 3;
 const SUGGESTIONS: usize = 5;
+/// How long a dictated request waits for its names to be looked up.
+const HEARD_WAIT: Duration = Duration::from_millis(2_500);
 /// Covers shown while a search goes on.
 const SEEN: usize = 9;
 
@@ -362,7 +364,8 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Result<(), Phase> {
         tracing::warn!(unreachable, "request: no music");
         return Err(if unreachable { Phase::Unreachable } else { Phase::Empty });
     };
-    let Produced { name, songs: mut pool, karaoke, lock, discover_seed, .. } = found;
+    let Produced { name, songs: mut pool, karaoke, lock, discover_seed, pinned, named, .. } = found;
+    let asked_song = pool.first().filter(|_| pinned).cloned();
     request.lock = lock;
     request.seed = discover_seed;
     let (mut songs, mut relaxed) = request.select(&pool);
@@ -374,13 +377,17 @@ async fn search(state: &Arc<AppState>, asked: &Asked) -> Result<(), Phase> {
             (songs, relaxed) = request.select(&pool);
         }
     }
+    if let Some(song) = asked_song {
+        songs.retain(|s| s.id != song.id);
+        songs.insert(0, song);
+    }
     songs.truncate(first);
     if request.lock.is_some() {
         request.ctx(&|| {}).mark_served(&songs);
     }
 
     let closed = karaoke == Some(karaoke::Kind::Song);
-    targets::put(&request.source_id, aim_of(&intent, request.lock.clone(), closed));
+    targets::put(&request.source_id, aim_of(&intent, request.lock.clone(), named, closed));
     let items = request.youtube.items(&songs);
     let filling = songs.len() < total && !closed;
     let read = intent::parse(&live::search_prompt(&request.prompt), asked.year);
@@ -456,7 +463,11 @@ fn show(seen: &mut Vec<SongItem>, rows: &[SongItem]) -> bool {
 }
 
 /// What the queue goes on with after these songs.
-fn aim_of(intent: &intent::Intent, artist: Option<Lock>, closed: bool) -> Aim {
+fn aim_of(intent: &intent::Intent, artist: Option<Lock>, named: bool, closed: bool) -> Aim {
+    // A style or a "sin" in a song's name asks for nothing.
+    if named {
+        return Aim { style: None, artist, closed };
+    }
     let style = Target {
         styles: if artist.is_some() { Default::default() } else { intent.styles.clone() },
         language: intent.language.map(String::from),
@@ -675,11 +686,28 @@ pub async fn suggest(state: &Arc<AppState>, text: &str, picked: &str) -> Vec<Sug
         return Vec::new();
     };
     for name in &names {
-        let found = lookup::while_typing(&state.it, client, &state.db, &name.text).await;
-        let cards = found.map(|f| f.items).unwrap_or_default().into_iter();
-        let cards = cards.filter(|c| matches!(c.kind, "artist" | "song"));
-        let cards = cards.map(|c| (named_by(&c), c)).filter(|(song, _)| !taste.hides(song));
+        let mut cards = completed(state, client, &name.text).await;
+        // YouTube completes "despacito de luis fonsi" to other songs of his, and the names alone to it.
+        let sure = |c: &BrowseItem| named::covers(&name.text, &named_by(c));
+        if !cards.iter().any(sure) {
+            if let Some(words) = named::lookups(&name.text).first() {
+                let mut better = completed(state, client, words).await;
+                better.retain(|b| sure(b) && !cards.iter().any(|c| c.id == b.id));
+                cards.splice(0..0, better);
+            }
+        }
+        let cards = cards.into_iter().map(|c| (named_by(&c), c));
+        let mut cards: Vec<_> = cards.filter(|(song, _)| !taste.hides(song)).collect();
+        cards.sort_by_key(|(song, _)| !named::covers(&name.text, song));
+        if let Some(at) = {
+            let songs: Vec<Song> = cards.iter().map(|(song, _)| song.clone()).collect();
+            named::find(&name.text, &songs, true)
+        } {
+            let official = cards.remove(at);
+            cards.insert(0, official);
+        }
         let found: Vec<Suggestion> = cards
+            .into_iter()
             .take(SUGGESTIONS)
             .map(|(song, card)| {
                 let artists =
@@ -702,6 +730,31 @@ pub async fn suggest(state: &Arc<AppState>, text: &str, picked: &str) -> Vec<Sug
         }
     }
     Vec::new()
+}
+
+/// The artists and songs YouTube completes these words to.
+async fn completed(
+    state: &AppState,
+    client: &innertube::YouTubeClient,
+    words: &str,
+) -> Vec<BrowseItem> {
+    let found = lookup::while_typing(&state.it, client, &state.db, words).await;
+    let mut cards = found.map(|f| f.items).unwrap_or_default();
+    cards.retain(|c| matches!(c.kind, "artist" | "song"));
+    cards
+}
+
+/// What was dictated, with the song or the artist it names written as YouTube has it: the recognizer
+/// writes names by ear. As it was heard when nothing sounds like it, or no answer comes in time.
+pub async fn heard(state: &AppState, text: &str) -> String {
+    let look = async {
+        let client = state.clients.get(innertube::METADATA_CLIENT)?;
+        let lookups = named::lookups(text);
+        let cards = lookups.iter().map(|words| completed(state, client, words));
+        let cards = futures_util::future::join_all(cards).await.concat();
+        named::heard(text, &cards.iter().map(named_by).collect::<Vec<_>>())
+    };
+    timeout(HEARD_WAIT, look).await.ok().flatten().unwrap_or_else(|| text.to_owned())
 }
 
 fn named_by(card: &BrowseItem) -> Song {
@@ -740,8 +793,9 @@ mod tests {
 
     #[test]
     fn the_queue_goes_on_with_what_was_asked() {
-        let aim =
-            |asked: &str, lock: Option<Lock>| aim_of(&intent::parse(asked, 2026), lock, false);
+        let aim = |asked: &str, lock: Option<Lock>| {
+            aim_of(&intent::parse(asked, 2026), lock, false, false)
+        };
         let rock = aim("rock en español de los 80", None).style.unwrap();
         assert!(rock.styles.iter().next().is_some() && rock.era.is_some());
         assert_eq!(rock.language.as_deref(), Some("es"));

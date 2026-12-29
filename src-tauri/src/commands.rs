@@ -4131,6 +4131,12 @@ pub async fn suggest_for_music_request(
 
 // --- Dictating a request (see `dictation`) ---
 
+/// The request as it was dictated, with the names in it as they are written.
+#[tauri::command]
+pub async fn heard_music_request(state: St<'_>, text: String) -> Result<String, String> {
+    Ok(session::heard(&state, &text).await)
+}
+
 #[tauri::command]
 pub async fn dictation_model(app: tauri::AppHandle) -> Result<crate::dictation::Model, String> {
     Ok(crate::dictation::model(&app))

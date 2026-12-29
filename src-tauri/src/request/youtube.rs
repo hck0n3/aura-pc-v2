@@ -182,6 +182,12 @@ impl YouTube {
         self.keep(cards.into_iter().filter(|c| c.kind == "song").map(row_of).collect())
     }
 
+    /// The songs the search field completes these words to, the best known first.
+    pub async fn completed(&self, words: &str) -> Vec<Song> {
+        let cards = self.suggestions(words).await;
+        self.keep(cards.into_iter().filter(|c| c.kind == "song").map(row_of).collect())
+    }
+
     async fn suggestions(&self, words: &str) -> Vec<BrowseItem> {
         let Some(client) = self.client() else { return Vec::new() };
         let found = self.page(|it| async move { it.search_suggestions(client, words).await }).await;

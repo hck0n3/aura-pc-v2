@@ -70,6 +70,10 @@ pub struct Produced {
     pub karaoke: Option<karaoke_rules::Kind>,
     /// Every song is this artist's, and the queue goes on with them.
     pub lock: Option<Lock>,
+    /// The first is the very song asked for, whatever else is chosen.
+    pub pinned: bool,
+    /// And nothing but that song was asked for.
+    pub named: bool,
     /// The artist "discover" started from, to go on from the same one.
     pub discover_seed: Option<String>,
 }
@@ -104,8 +108,12 @@ pub async fn produce(
     if found.from_ai {
         found.songs = checked_ai(ctx, &prompt, &intent, found.songs, solo.is_some(), count).await;
     }
+    let first = found.songs.first().map(|s| s.id.clone());
     found.songs = live::apply(live_pref, instrumental::filter(&prompt, found.songs));
-    let found = without_disliked(ctx, found);
+    let mut found = without_disliked(ctx, found);
+    if let Some(found) = &mut found {
+        found.pinned &= found.songs.first().map(|s| &s.id) == first.as_ref();
+    }
     tracing::info!(
         songs = found.as_ref().map_or(0, |p| p.songs.len()),
         ms = started.elapsed().as_millis() as u64,
@@ -202,7 +210,9 @@ async fn race(
         }
     };
     let lock = outcome.as_ref().and_then(|o| o.lock.clone());
-    let lock = lock.or_else(|| solo.map(|name| Lock { name: name.into(), id: None }));
+    let named = outcome.as_ref().is_some_and(|o| o.named);
+    let lock =
+        lock.or_else(|| solo.filter(|_| !named).map(|name| Lock { name: name.into(), id: None }));
     let locked = |answer: Option<Produced>| {
         let mut p = answer?;
         p.songs.retain(|s| admits(lock.as_ref(), &s.artists));
@@ -219,8 +229,14 @@ async fn race(
         if let Some(answer) = ai_answer.filter(|_| !sure).and_then(locked) {
             return Some(answer);
         }
-        let songs = outcome.songs;
-        return Some(Produced { name: short_name(prompt), songs, lock, ..Produced::default() });
+        return Some(Produced {
+            name: short_name(prompt),
+            pinned: outcome.pinned,
+            named,
+            songs: outcome.songs,
+            lock,
+            ..Produced::default()
+        });
     }
     let answer = match ai_answer {
         Some(answer) => answer,

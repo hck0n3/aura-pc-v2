@@ -14,7 +14,7 @@ use aura_reco::request::intent::{self, Era, Intent};
 use aura_reco::request::query::{self, Parsed};
 use aura_reco::request::song::Song;
 use aura_reco::request::style_gate::{judge_with_fallback, Check, Knowledge, MIN_RESULT};
-use aura_reco::request::{live, matching, moods, ranking, region, titles};
+use aura_reco::request::{live, matching, moods, named, ranking, region, titles};
 use aura_reco::style_continuity::said_styles;
 use aura_reco::text::{fold, has_word, Edge};
 use rand::seq::SliceRandom;
@@ -44,6 +44,8 @@ pub struct Outcome {
     pub songs: Vec<Song>,
     /// The first is the very song asked for.
     pub pinned: bool,
+    /// And nothing else was asked for.
+    pub named: bool,
     /// The request named an artist.
     pub artist_locked: bool,
     pub lock: Option<Lock>,
@@ -110,6 +112,8 @@ struct Search<'a> {
     solo: Option<String>,
     solo_id: Option<String>,
     pinned: Option<Song>,
+    /// `pinned` is the request itself, its title and its singer: no word of it is a style or a mood.
+    named: bool,
     /// Words that narrow a style: a place, a sub-style.
     qualifiers: Vec<String>,
     ai_wanted: bool,
@@ -144,7 +148,13 @@ pub async fn search(
         _ => parsed.query.clone(),
     };
     if query.is_empty() && !only_like {
-        return Outcome { songs: Vec::new(), pinned: false, artist_locked: false, lock: None };
+        return Outcome {
+            songs: Vec::new(),
+            pinned: false,
+            named: false,
+            artist_locked: false,
+            lock: None,
+        };
     }
     let mut s = Search {
         ctx,
@@ -160,6 +170,7 @@ pub async fn search(
         solo: solo.map(String::from),
         solo_id: None,
         pinned: None,
+        named: false,
         qualifiers: Vec::new(),
         ai_wanted: asked_for(asked) || asked_for(prompt),
         ai_left_out: Vec::new(),
@@ -174,8 +185,11 @@ pub async fn search(
         unconfirmed: HashSet::new(),
         parsed,
     };
-    s.find_solo_id().await;
-    s.run(solo, &whole, only_like).await
+    let candidates = s.find_named(asked).await;
+    if !s.named {
+        s.find_solo_id().await;
+    }
+    s.run(solo, &whole, only_like, candidates).await
 }
 
 impl Search<'_> {
@@ -364,6 +378,56 @@ impl Search<'_> {
         }
     }
 
+    /// Pins the song the request names with its singer. What YouTube completes the names to is looked at
+    /// too: it knows the official one by heart, also misspelt or misheard, and answers when a search
+    /// does not. Returns the search made, when it is of the request's own words.
+    async fn find_named(&mut self, asked: &str) -> Option<Vec<Song>> {
+        let lookups = named::lookups(asked);
+        let names = lookups.first()?;
+        let refines = !self.intent.excluded_terms.is_empty()
+            || !self.intent.excluded_styles.is_empty()
+            || self.intent.like_artist.is_some();
+        let residual = query::residual_beyond_category(asked);
+        if !refines && !query::has_substance(&residual) {
+            return None;
+        }
+        let words: String = asked.trim().chars().take(MAX_QUERY).collect();
+        let found = self.youtube.songs(&words).await;
+        let mut song = named::find(asked, &found, true).map(|at| found[at].clone());
+        let by: Vec<Option<&str>> = found.iter().map(|s| s.primary()).collect();
+        if song.is_none() && confirm(names, &by).is_none() {
+            let completed = lookups.iter().map(|words| self.youtube.completed(words));
+            let mut all = futures_util::future::join_all(completed).await.concat();
+            all.extend(found.iter().cloned());
+            let at = named::find(asked, &all, true).or_else(|| named::find(asked, &all, false));
+            song = at.map(|at| all[at].clone());
+        }
+        if let Some(song) = song {
+            self.named = true;
+            self.solo = None;
+            self.pin(song).await;
+        }
+        (words == self.specific()).then_some(found)
+    }
+
+    /// What is searched for to find the song or the artist in the request.
+    fn specific(&self) -> String {
+        if self.parsed.prefer_playlists {
+            self.prompt.trim().chars().take(MAX_QUERY).collect()
+        } else {
+            self.query.clone()
+        }
+    }
+
+    /// First and always, with what YouTube plays after it behind.
+    async fn pin(&mut self, song: Song) {
+        self.seen.insert(song.id.clone());
+        self.seen_titles.insert(titles::dedup_key(&song.title, song.primary()));
+        let radio = self.youtube.radio(&song.id).await;
+        self.pinned = Some(song);
+        self.absorb_faithful(radio).await;
+    }
+
     /// The artist a name alone leads to.
     async fn probe(&self, name: &str) -> Option<String> {
         let songs = self.youtube.songs(name).await;
@@ -381,16 +445,16 @@ impl Search<'_> {
         &mut self,
         solo: Option<&str>,
         residual: &str,
+        searched: Option<Vec<Song>>,
     ) -> (bool, bool, Option<Vec<Song>>) {
         let prefer_lists = self.parsed.prefer_playlists;
         let own_words = live::without_live_words(self.prompt);
         let artist_residual = query::residual_beyond_category(&own_words);
-        let specific: String = if prefer_lists {
-            self.prompt.trim().chars().take(MAX_QUERY).collect()
-        } else {
-            self.query.clone()
+        let specific = self.specific();
+        let candidates = match searched {
+            Some(songs) => songs,
+            None => self.youtube.songs(&specific).await,
         };
-        let candidates = self.youtube.songs(&specific).await;
         let cache = (specific == self.query).then(|| candidates.clone());
         let artist_name = query::name_residual(&artist_residual);
         let confirmed = {
@@ -451,10 +515,7 @@ impl Search<'_> {
             }
         }
         if let Some(song) = self.pinned.clone() {
-            self.seen.insert(song.id.clone());
-            self.seen_titles.insert(titles::dedup_key(&song.title, song.primary()));
-            let radio = self.youtube.radio(&song.id).await;
-            self.absorb_faithful(radio).await;
+            self.pin(song).await;
         }
         (false, theme, cache)
     }
@@ -510,20 +571,27 @@ impl Search<'_> {
         }
     }
 
-    async fn run(mut self, solo: Option<&str>, whole: &str, only_like: bool) -> Outcome {
+    async fn run(
+        mut self,
+        solo: Option<&str>,
+        whole: &str,
+        only_like: bool,
+        searched: Option<Vec<Song>>,
+    ) -> Outcome {
         let intent = self.intent;
         let residual = query::residual_beyond_category(self.prompt);
         let has_substance = query::has_substance(&residual);
         let (mut artist_locked, mut theme, mut song_search) = (false, false, None);
-        if residual.encode_utf16().count() >= 3 && has_substance {
-            (artist_locked, theme, song_search) = self.read_the_rest(solo, &residual).await;
+        if !self.named && residual.encode_utf16().count() >= 3 && has_substance {
+            (artist_locked, theme, song_search) =
+                self.read_the_rest(solo, &residual, searched).await;
         }
 
         let style_lists = !intent.styles.is_empty() && self.solo.is_none() && self.pinned.is_none();
         if style_lists {
             self.lists_of_the_style().await;
         }
-        if let Some(artist) = intent.like_artist.as_ref().filter(|_| self.room()) {
+        if let Some(artist) = intent.like_artist.as_ref().filter(|_| self.room() && !self.named) {
             if self.in_budget() {
                 self.like(artist).await;
             }
@@ -546,7 +614,7 @@ impl Search<'_> {
             && !has_substance;
         self.drop_ai_between_steps().await;
         let by_lists = self.parsed.prefer_playlists || !intent.styles.is_empty() || theme;
-        if by_lists && self.solo.is_none() && self.in_budget() {
+        if by_lists && !self.named && self.solo.is_none() && self.in_budget() {
             self.matching_lists().await;
         }
         self.drop_ai_between_steps().await;
@@ -613,6 +681,7 @@ impl Search<'_> {
         }
         tracing::info!(
             pinned = self.pinned.is_some(),
+            named = self.named,
             artist_locked,
             theme,
             qualifiers = self.qualifiers.len(),
@@ -780,15 +849,15 @@ impl Search<'_> {
         solo_asked: bool,
         newest_only: bool,
     ) -> Outcome {
-        let one_artist = artist_locked || solo_asked;
-        let range = self.intent.era_range;
+        let one_artist = !self.named && (artist_locked || solo_asked);
+        let range = self.intent.era_range.filter(|_| !self.named);
         let gate_from = Instant::now();
         self.only_ai_was_found();
-        self.check_each(GATE_WAIT, one_artist, gate_from).await;
+        self.check_each(GATE_WAIT, one_artist || self.named, gate_from).await;
         if self.pool.is_empty() && !self.ai_left_out.is_empty() {
             self.only_ai_was_found();
             let wait = if range.is_none() { GATE_WAIT } else { Duration::ZERO };
-            self.check_each(wait, one_artist, gate_from).await;
+            self.check_each(wait, one_artist || self.named, gate_from).await;
         }
         let pinned = self.pinned.clone();
         let is_pinned = |s: &Song| pinned.as_ref().is_some_and(|p| p.id == s.id);
@@ -830,7 +899,8 @@ impl Search<'_> {
         let songs: Vec<Song> = pinned.iter().cloned().chain(picked).collect();
         ctx.mark_served(&songs);
         let lock = self.solo.filter(|_| one_artist).map(|name| Lock { name, id: self.solo_id });
-        Outcome { songs, pinned: pinned.is_some(), artist_locked, lock }
+        let named = self.named;
+        Outcome { songs, pinned: pinned.is_some(), named, artist_locked, lock }
     }
 }
 
