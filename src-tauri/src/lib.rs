@@ -10,6 +10,7 @@ mod backup;
 mod blocked;
 mod canvas;
 mod cipher;
+mod closing;
 mod cloud;
 mod commands;
 mod covers;
@@ -2098,6 +2099,8 @@ pub fn run() {
             discover::plan_playlist_edit,
             discover::my_taste,
             discover::correct_taste,
+            closing::close_question_shown,
+            closing::answer_close,
         ]))
         .on_window_event(|window, event| {
             // Windows/Linux do not tell the page about minimize/restore.
@@ -2108,24 +2111,11 @@ pub fn run() {
                 _ => {}
             }
 
-            // Close-to-tray: ✕ hides the main window and playback keeps running; real quit is
-            // the tray's Quit item (or the "close_to_tray=false" setting). Label-gated: the
-            // hidden cipher/PoToken webviews are windows too and must close normally.
+            // ✕ on the main window asks first (closing.rs). Label-gated: the hidden cipher/PoToken
+            // webviews are windows too and must close normally.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 match window.label() {
-                    "main" => {
-                        let hide = tray::available()
-                            && window
-                                .app_handle()
-                                .try_state::<Arc<AppState>>()
-                                .map(|s| close_hides(s.db.get_setting("close_to_tray").as_deref()))
-                                .unwrap_or(true);
-                        if hide {
-                            api.prevent_close();
-                            let _ = window.hide();
-                            tray::set_main_visible(window.app_handle(), false);
-                        }
-                    }
+                    "main" => closing::requested(window, api),
                     // Nothing in the widget closes it, but a WM shortcut still can. Turn that into
                     // the ordinary "back to the app" path — closing it on its own would leave the
                     // app running with no window at all.
@@ -2140,7 +2130,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|handle, event| {
-            // macOS: Clicking the Dock icon when close-to-tray hid the window brings it back.
+            // macOS: Clicking the Dock icon when ✕ hid the window brings it back.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = &event {
                 tray::show_main(handle);
@@ -2196,14 +2186,6 @@ fn only_ui<R: tauri::Runtime>(
         invoke.resolver.reject("not allowed from this webview");
         true
     }
-}
-
-/// ✕ hides to tray unless the user explicitly set close_to_tray=false (unset → default on).
-///
-/// Gated by [`tray::available`] at the call site: with no tray to click, hiding would strand the
-/// app with no window (#232).
-fn close_hides(setting: Option<&str>) -> bool {
-    setting != Some("false")
 }
 
 /// Decide whether a position tick is worth forwarding to the UI. Passes ~4 Hz of steady
@@ -2347,7 +2329,7 @@ fn spawn_event_pump(
 
 #[cfg(test)]
 mod tests {
-    use super::{close_hides, PositionThrottle};
+    use super::PositionThrottle;
     use std::time::{Duration, Instant};
 
     #[tauri::command]
@@ -2414,14 +2396,6 @@ mod tests {
             mac["app"]["windows"][0].clone(),
         )
         .expect("macOS window config is not a valid WindowConfig");
-    }
-
-    #[test]
-    fn close_hides_unless_explicitly_disabled() {
-        assert!(close_hides(None)); // fresh install → tray on
-        assert!(close_hides(Some("true")));
-        assert!(close_hides(Some("garbage")));
-        assert!(!close_hides(Some("false")));
     }
 
     #[test]

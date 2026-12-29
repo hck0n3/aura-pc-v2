@@ -372,7 +372,7 @@ pub(crate) const UI_SETTINGS: [&str; 43] = [
     crate::state::ANDROID_SOUND,
     "enable_history",
     "disabled_stream_clients",
-    "close_to_tray",
+    crate::closing::SETTING,
     "track_notifications",
     "track_notifications_focused",
     "play_on_start",

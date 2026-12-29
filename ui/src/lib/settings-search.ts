@@ -50,7 +50,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		'general',
 		'settings.sections.system',
 		[
-			['settings.general.close_to_tray', 'settings.general.close_to_tray_hint'],
+			['settings.general.close_action', 'settings.general.close_action_hint'],
 			['settings.general.track_notifications', 'settings.general.track_notifications_hint'],
 			[
 				'settings.general.track_notifications_focused',

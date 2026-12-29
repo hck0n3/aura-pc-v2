@@ -2039,6 +2039,11 @@ export const onQueueAppended = (cb: (q: QueueAppended) => void): Promise<Unliste
 /** Main window shown/hidden (close-to-tray, the mini player). WebKitGTK never tells the page. */
 export const onUiVisible = (cb: (v: boolean) => void): Promise<UnlistenFn> =>
 	listen<boolean>('ui-visible', (e) => cb(e.payload));
+/** ✕ on the window, with nothing chosen for good: the page puts the question (closing.rs). */
+export const onCloseAsked = (cb: () => void): Promise<UnlistenFn> => listen('close-asked', cb);
+export const closeQuestionShown = () => invoke<void>('close_question_shown');
+export const answerClose = (quit: boolean, remember: boolean) =>
+	invoke<void>('answer_close', { quit, remember });
 /** `aura-app <link>` (#348): the arguments a cold launch was given, handed over once... */
 export const takeLaunchArgs = () => invoke<string[]>('take_launch_args');
 /** Play the music files among launch arguments. False when there are none. */

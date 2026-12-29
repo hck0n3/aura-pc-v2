@@ -96,7 +96,7 @@ const SETTINGS: &[&str] = &[
     "auto_pause_other_audio",
     "autoplay",
     "blocked_artists",
-    "close_to_tray",
+    "close_action",
     "crossfade",
     "crossfade_secs",
     "disabled_stream_clients",
