@@ -1831,9 +1831,9 @@ export const backupSave = (path: string, web: Web, choice: BackupChoice | null) 
 export const backupContents = () => invoke<BackupContents>('backup_contents');
 /** Start again in the library of the account that just signed in (Rust `profiles.rs`). */
 export const openAccountProfile = (web: Web) => invoke<void>('open_account_profile', { web });
-/** `web`: all of localStorage, set aside for when the owner comes back. */
-export const switchGuestMode = (guest: boolean, web: Web) =>
-	invoke<void>('switch_guest_mode', { guest, web });
+/** `web`: all of localStorage, set aside for when the owner comes back. `remember`: as the guest with memory. */
+export const switchGuestMode = (guest: boolean, remember: boolean, web: Web) =>
+	invoke<void>('switch_guest_mode', { guest, remember, web });
 export const backupInspect = (path: string) => invoke<BackupSummary>('backup_inspect', { path });
 /** `keys`: every entry a restore owns; the ones missing from `entries` go back to their default. */
 export const backupRestore = (path: string, web: Web) =>

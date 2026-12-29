@@ -3,7 +3,7 @@
 <script lang="ts">
 	import { toast } from '$lib/player.svelte';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
-	import { switchGuestMode } from '$lib/guest';
+	import { guestRemembers, switchGuestMode } from '$lib/guest';
 	import { t } from '$lib/i18n.svelte';
 	import { news } from '$lib/news.svelte';
 
@@ -25,7 +25,9 @@
 	<AlertDialog.Content>
 		<AlertDialog.Header>
 			<AlertDialog.Title>{t('guest.here')}</AlertDialog.Title>
-			<AlertDialog.Description>{t('guest.after_update')}</AlertDialog.Description>
+			<AlertDialog.Description>
+				{guestRemembers ? t('guest.after_update_memory') : t('guest.after_update')}
+			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={busy}>{t('guest.stay')}</AlertDialog.Cancel>

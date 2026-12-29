@@ -480,11 +480,12 @@ impl Db {
         .is_ok()
     }
 
-    /// Let a guest's fresh database play what is downloaded here. It gets the rows and not the
-    /// files, which stay where they are and are only ever read.
+    /// Let a guest's database play what is downloaded here, instead of what it was lent before. It
+    /// gets the rows and not the files, which stay where they are and are only ever read.
     pub fn lend_downloads(&self, guest: &Db) -> rusqlite::Result<()> {
         let mut to = guest.conn();
         let to = to.transaction()?;
+        to.execute("DELETE FROM downloads WHERE borrowed = 1", [])?;
         for d in self.downloads().into_iter().rev().filter(|d| d.status == "done") {
             // What the song is, and nothing of the owner's: their rating, the playlist it came from,
             // the tokens that change their library.
@@ -510,8 +511,9 @@ impl Db {
             };
             let Ok(json) = serde_json::to_string(&song) else { continue };
             let loudness = self.download_loudness(&d.video_id).filter(|_| d.kind == Kind::Offline);
+            // Ignored: a song the guest downloaded too.
             to.execute(
-                "INSERT INTO downloads (video_id, kind, status, song_json, with_video, path,
+                "INSERT OR IGNORE INTO downloads (video_id, kind, status, song_json, with_video, path,
                     video_path, loudness, bytes, added_at, borrowed)
                  VALUES (?1, ?2, 'done', ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1)",
                 params![
