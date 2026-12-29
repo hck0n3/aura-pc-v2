@@ -629,7 +629,10 @@ fn a_mix_does_the_same_to_the_sound_of_android() {
     let input = dir.path().join("in.wav");
     // Quiet enough for its limiter to stay out of it.
     wav(&input, 14.0, |t| tones(t) * 0.2);
-    let android = crate::android_sound::filter(RATE as u32, (0.0, 0.0));
+    let android = crate::android_sound::filter(
+        crate::android_sound::Source::new(RATE as u32, "flac"),
+        (0.0, 0.0),
+    );
     let (plain, heard) =
         (render(dir.path(), &input, "anull"), render_chain(dir.path(), &input, &android));
     assert_eq!(plain.len(), heard.len());
@@ -729,8 +732,8 @@ fn every_effect(android: bool) {
         assert_eq!(af.contains("@android"), android, "{style:?}: {af}");
         // Its chain is the one a player with no mixes would have.
         let clean = if android {
-            let rate = p.decks.rate.load(Ordering::Relaxed) as u32;
-            crate::android_sound::filter(rate, crate::android_boost(&p.decks))
+            let source = *p.decks.source.lock().unwrap();
+            crate::android_sound::filter(source, crate::android_boost(&p.decks))
         } else {
             String::new()
         };

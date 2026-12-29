@@ -292,8 +292,10 @@ struct Decks {
     /// The native window mpv draws the picture into, 0 for none (the render API). See
     /// [`Player::set_video_window`].
     wid: AtomicI64,
-    /// The rate of the last song seen, for a deck that has nothing on it (see `apply_filters`).
-    rate: AtomicI64,
+    /// What the Android sound of each deck was made for, and the last song seen, for a deck that
+    /// has nothing on it.
+    sources: Mutex<[Option<android_sound::Source>; 2]>,
+    source: Mutex<android_sound::Source>,
     dj: dj::State,
     /// The manual change under way is the same song in its other version.
     seam: seam::Slot,
@@ -553,7 +555,8 @@ impl Player {
             video_gen: AtomicU64::new(0),
             on_new_deck: OnceLock::new(),
             wid: AtomicI64::new(0),
-            rate: AtomicI64::new(48_000),
+            sources: Mutex::default(),
+            source: Mutex::new(android_sound::Source::new(48_000, "opus")),
             dj: dj::State::new(),
             seam: seam::Slot::default(),
         });
@@ -1107,7 +1110,10 @@ impl Player {
         }
         if on {
             // A libmpv without one of its filters would leave every song silent.
-            validate_lavfi(&android_sound::filter(48_000, (0.0, 0.0)))?;
+            validate_lavfi(&android_sound::filter(
+                android_sound::Source::new(48_000, "opus"),
+                (0.0, 0.0),
+            ))?;
         }
         let mut af = self.decks.af.lock().unwrap();
         let previous = *af;
@@ -1305,13 +1311,15 @@ fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Er
         if !chain.is_empty() {
             chain.push(',');
         }
-        // The decoder's, so not what the filter made of it. This runs before a song opens, with the
-        // one before it still there: songs of one album share their rate.
-        if let Ok(rate) = mpv.get_property::<i64>("audio-params/samplerate") {
-            decks.rate.store(rate, Ordering::Relaxed);
-        }
-        let rate = decks.rate.load(Ordering::Relaxed) as u32;
-        chain.push_str(&android_sound::filter(rate, android_boost(decks)));
+        // This may run before a song opens, with the one before it still there. When that guess is
+        // wrong, `source_opened` puts it right.
+        let source = {
+            let mut last = decks.source.lock().unwrap();
+            *last = source_of(mpv).unwrap_or(*last);
+            *last
+        };
+        decks.sources.lock().unwrap()[deck] = Some(source);
+        chain.push_str(&android_sound::filter(source, android_boost(decks)));
     }
     let mix = decks.dj.filter(deck);
     if !mix.is_empty() {
@@ -1360,6 +1368,27 @@ fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Er
     })?;
     mpv.set_property("speed", af.speed * decks.dj.stretch(deck))?;
     Ok(())
+}
+
+/// What the file on a deck is, known as soon as it is open.
+fn source_of(mpv: &Mpv) -> Option<android_sound::Source> {
+    let rate = mpv.get_property::<i64>("current-tracks/audio/demux-samplerate").ok()?;
+    let codec = mpv.get_property::<String>("current-tracks/audio/codec").ok()?;
+    Some(android_sound::Source::new(rate as u32, &codec))
+}
+
+/// A file opened, and nothing of it has been heard yet: the Android sound was made for the song
+/// before, which may have been of another kind.
+fn source_opened(decks: &Decks, deck: usize) {
+    let af = decks.af.lock().unwrap();
+    let Some(source) = decks.mpv(deck).filter(|_| af.android).and_then(|m| source_of(m)) else {
+        return;
+    };
+    if decks.sources.lock().unwrap()[deck] != Some(source) {
+        if let Err(e) = apply_filters(decks, deck, &af) {
+            tracing::warn!("Android sound for the new song: {e}");
+        }
+    }
 }
 
 /// The bass and treble that Android adds at the volume of the slider.
@@ -1734,6 +1763,7 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                         // inside mpv and never loads the file again.
                         last_pos = f64::NAN;
                         refused_format = false;
+                        source_opened(&decks, deck);
                         let preload_due = !live()
                             && decks.preload_armed.load(Ordering::SeqCst)
                                 == decks.preload_gen.load(Ordering::SeqCst);
