@@ -298,7 +298,7 @@ fn enter(data_dir: &Path, owner: &Db, web: &Web, remember: bool) -> Result<(), S
     let guest_dir = folder(data_dir, remember);
     remove(data_dir).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&guest_dir).map_err(|e| e.to_string())?;
-    let db = Db::open(&guest_dir.join(DB_FILE)).map_err(|e| e.to_string())?;
+    let (db, _) = Db::open_or_quarantine(&guest_dir.join(DB_FILE)).map_err(|e| e.to_string())?;
     for (key, _) in db.all_settings().iter().filter(|(k, _)| is_guest_setting(k)) {
         db.delete_setting(key);
     }
