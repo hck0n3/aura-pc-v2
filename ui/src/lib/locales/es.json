@@ -2725,7 +2725,7 @@
 		"badge": "Invitado",
 		"not_available": "No disponible en modo invitado",
 		"not_available_hint": "El modo invitado nunca usa las cuentas, los dispositivos ni las copias del dueño.",
-		"enter_body": "Aura se abrirá sin tu cuenta, tu historial, tus me gusta ni tus recomendaciones. Podrá escuchar tus descargas, pero no borrarlas. Nada de lo que se escuche como invitado llega a tu perfil. La música se detendrá y la app se reiniciará.",
+		"enter_body": "Aura se abrirá sin tu cuenta, tu historial, tus me gusta ni tus recomendaciones. El invitado podrá escuchar tus descargas, pero no borrarlas. Nada de lo que se escuche como invitado llega a tu perfil. La música se detendrá y la app se reiniciará.",
 		"with_memory": "Con memoria",
 		"with_memory_desc": "Sigue donde quedó el invitado y guarda todo al salir.",
 		"without_memory": "Sin memoria",
