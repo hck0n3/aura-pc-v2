@@ -134,6 +134,30 @@ fn a_beat_that_cannot_meet_the_other_waits() {
     }
 }
 
+/// "A lot of noise": the voices of both songs used to sound whole against each other for half of the
+/// mix. The new one's waits for the old one's to leave; its beat does not, and nothing is left after.
+#[test]
+fn only_one_voice_is_heard_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 14.0, tones);
+    let as_is = render(dir.path(), &input, "anull");
+    for style in [Style::LowPass, Style::Space, Style::BrakeEcho] {
+        let shape = style.shape(10.0, 0.0).map(|s| s.one_voice(0.68));
+        let graph = graph::incoming(&sound("s16"), 2.0, 10.0, style, shape, false);
+        let new = render(dir.path(), &input, &graph);
+        let change = |hz, from| level(&new, hz, from, from + 0.3) - level(&as_is, hz, 1.0, 1.3);
+        for at in [2.5, 5.0, 7.0] {
+            assert!(change(1_000.0, at) < -16.0, "{style:?} {at}");
+            assert!(change(9_000.0, at) > -3.5, "{style:?} {at}: its beat is there");
+        }
+        assert!(change(1_000.0, 10.0).abs() < 0.5, "{style:?}: whole before the mix ends");
+        for hz in [60.0, 1_000.0, 9_000.0] {
+            assert!(change(hz, 13.2).abs() < 0.1, "{style:?} {hz} whole again");
+        }
+    }
+}
+
 /// A graph that drops, repeats or delays a sample would show up as a jump in a pure tone.
 #[test]
 fn nothing_clicks_as_the_filters_come_and_move() {
@@ -187,6 +211,23 @@ fn the_echo_and_the_room_ring_on_after_the_song() {
             assert!((-9.0..-6.0).contains(&step), "{step}");
         }
     }
+}
+
+/// The longest tape echo is over 30 s, and the song used to stop dead when its mix was made ready.
+#[test]
+fn the_longest_tape_echo_does_not_stop_the_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 9.5, |t| (TAU * 700.0 * t).sin() * 0.7);
+    let player = Player::new(dir.path().to_str().unwrap()).unwrap();
+    let option = crate::afir_normalization(&player.decks).unwrap();
+    let (_, flavor) = Picker::new(|| 0.5).next(Ask::default());
+    let wav = graph::response(RATE as u32, &flavor, Style::TapeEcho, 0.75);
+    let path = keep_response(&player.decks, &wav).unwrap();
+    let leaving = Leaving { response: Some((&path, option)), ..leaving(Style::TapeEcho) };
+    let out = render(dir.path(), &input, &graph::outgoing(&sound("s16"), leaving));
+    assert!(out.len() >= 9 * RATE, "{}", out.len());
+    assert!(level(&out, 700.0, 1.0, 1.3) > -10.0);
 }
 
 #[test]

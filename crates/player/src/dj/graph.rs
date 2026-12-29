@@ -106,6 +106,12 @@ fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, lea
 
 /// How muffled a song is whose beat cannot meet the other's: it is heard, but not its drums.
 const NO_DRUMS_HZ: f64 = 700.0;
+/// Where voices and tunes are, how wide that is and how far the new song's step back, in dB.
+const VOICE_HZ: f64 = 1000.0;
+const VOICE_Q: f64 = 0.3;
+const VOICE_DB: f64 = -18.0;
+/// And by how much when it has no drums either: together they would leave a hole.
+const VOICE_APART_DB: f64 = -9.0;
 
 /// The new song's side: from `start`, for `fade` seconds of it. Without its high-pass it only holds
 /// its bass back. `apart`: its beat cannot meet that of the old song, and waits for it to leave.
@@ -120,6 +126,12 @@ pub(crate) fn incoming(
     let mut moves = Moves::new();
     swap_bass(&mut moves, start, fade, shape, false);
     let mut bass = shelf(-24.0);
+    if let Some((from, to)) = shape.and_then(|s| s.voice()) {
+        let (from, to) = (start + from * fade, start + to * fade);
+        let held = if apart { VOICE_APART_DB } else { VOICE_DB };
+        moves.ramp(from, to, &["equalizer@voice g"], &format!("{held}*(1-{SMOOTH})"), 0.0);
+        bass += &format!(",equalizer@voice=f={VOICE_HZ}:t=q:w={VOICE_Q}:g={held}");
+    }
     if let Some(shape) = shape.filter(|_| apart) {
         let top = sound.cutoff(20_000.0);
         let (from, to) =
@@ -276,12 +288,13 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
     wrap(sound, &brake, &moves, &middle)
 }
 
-/// The song, and next to it what `path` makes of the part of it that is sent there.
+/// The song, and next to it what `path` makes of the part of it that is sent there. `maxir`: a tape
+/// echo on a slow beat lasts over the 30 s that afir takes by itself, and it stops the song on more.
 fn convolved(path: &Path, option: &str, send: &str, back: f64) -> String {
     format!(
         ",asplit[song][fx];[song]volume@song=1[dry];[fx]{send}[send];\
          amovie=filename={}[ir];\
-         [send][ir]afir=dry=1:wet=1:irfmt=input:irgain=1:{option}:minp=1024:maxp=8192,\
+         [send][ir]afir=dry=1:wet=1:irfmt=input:irgain=1:{option}:minp=1024:maxp=8192:maxir=60,\
          volume@back={back}[wet];[dry][wet]amix=inputs=2:normalize=0:duration=first",
         crate::filter_path(path)
     )

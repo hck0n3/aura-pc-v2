@@ -142,6 +142,7 @@ impl Style {
                 in_from,
                 in_full,
                 cut_at: 2.0,
+                voice_at: None,
             })
         };
         // For one that ends in silence: it goes away as it stops, and the new song lands on it.
@@ -155,6 +156,7 @@ impl Style {
                 in_from: 0.3,
                 in_full,
                 cut_at,
+                voice_at: None,
             })
         };
         let after = |end: f64, going: f64| {
@@ -206,6 +208,9 @@ pub(super) fn backspin_secs(fade: f64) -> f64 {
     (0.35 * fade).min(1.0)
 }
 
+/// Where a song that ends in a fade-out of its own has left, at the latest.
+pub(super) const FADED: f64 = 0.5;
+
 /// Where the drums of the old song leave, as a share of the mix. `brake_end`: of a tape stop.
 pub(super) fn drums_gone(style: Style, brake_end: f64) -> f64 {
     match style {
@@ -213,6 +218,15 @@ pub(super) fn drums_gone(style: Style, brake_end: f64) -> f64 {
         Space | TapeEcho => 0.66,
         LowPassEcho | BrakeEcho => 0.72,
         _ => 0.68,
+    }
+}
+
+/// And its voice: the low-pass and the echo together take it before the drums.
+pub(super) fn voice_gone(style: Style, brake_end: f64) -> f64 {
+    if style == LowPassEcho {
+        0.66
+    } else {
+        drums_gone(style, brake_end)
     }
 }
 
@@ -232,6 +246,8 @@ pub(crate) struct Shape {
     in_full: f64,
     /// Where the old song goes away from behind its effect; past the end, never.
     cut_at: f64,
+    /// Where the voice changes hands: until then the new song holds its own back.
+    voice_at: Option<f64>,
 }
 
 impl Shape {
@@ -268,6 +284,17 @@ impl Shape {
     /// those of the old one are leaving, at `gone`, so that they are never heard against each other.
     pub fn apart(self, gone: f64) -> Self {
         Self { in_from: gone - 0.1, in_full: gone + 0.12, ..self }
+    }
+
+    /// One voice and one tune at a time: those of the new song wait for the old one to leave, at
+    /// `gone`. Until then only its beat is heard under the other.
+    pub fn one_voice(self, gone: f64) -> Self {
+        Self { voice_at: Some(gone), ..self }
+    }
+
+    /// From where to where the voice of the new song comes in.
+    pub fn voice(&self) -> Option<(f64, f64)> {
+        self.voice_at.map(|at| (at - 0.1, at + 0.1))
     }
 
     /// Where the new song comes in, and the bass with it.
