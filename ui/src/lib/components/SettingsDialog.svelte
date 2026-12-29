@@ -387,6 +387,7 @@
 	const historyOn = $derived(settings.enable_history !== 'false');
 	// Off unless turned on: every song plays exactly as it was mastered (#298, #300).
 	const normalizeOn = $derived(settings.normalize_volume === 'true');
+	const androidSoundOn = $derived(settings.android_sound === 'true');
 	// On by default (`FACTORY` in db.rs, like the others below that `getSettings` always answers).
 	// Experimental, and it runs a second decoder while tracks overlap.
 	const crossfadeOn = $derived(settings.crossfade === 'true');
@@ -563,6 +564,17 @@
 	async function setNormalize(on: boolean) {
 		settings.normalize_volume = on ? 'true' : 'false';
 		await api.setSetting('normalize_volume', settings.normalize_volume);
+	}
+
+	// Heard at once, on the song that is playing. Rust refuses it when this libmpv has no way to.
+	async function setAndroidSound(on: boolean) {
+		settings.android_sound = on ? 'true' : 'false';
+		try {
+			await api.setSetting('android_sound', settings.android_sound);
+		} catch (e) {
+			settings.android_sound = on ? 'false' : 'true';
+			toast.error(String(e));
+		}
 	}
 
 	async function setCrossfade(on: boolean) {
@@ -1054,6 +1066,12 @@
 									title: t('settings.playback.normalize_volume'),
 									desc: t('settings.playback.normalize_volume_hint'),
 									control: normalizeSwitch,
+									tall: true
+								})}
+								{@render row({
+									title: t('settings.playback.android_sound'),
+									desc: t('settings.playback.android_sound_hint'),
+									control: androidSoundSwitch,
 									tall: true
 								})}
 								{@render row({
@@ -1568,6 +1586,7 @@
 		checked={shuffleWholeOn}
 		onCheckedChange={setShuffleWhole}
 	/>{/snippet}
+{#snippet androidSoundSwitch()}<Switch checked={androidSoundOn} onCheckedChange={setAndroidSound} />{/snippet}
 {#snippet normalizeSwitch()}<Switch checked={normalizeOn} onCheckedChange={setNormalize} />{/snippet}
 {#snippet musicVideoSwitch()}<Switch checked={musicVideosOn} onCheckedChange={setMusicVideos} />{/snippet}
 {#snippet videosFirstSwitch()}<Switch checked={videosFirstOn} onCheckedChange={setVideosFirst} />{/snippet}

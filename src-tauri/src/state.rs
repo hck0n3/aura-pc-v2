@@ -6740,6 +6740,10 @@ fn backfill_metadata(
     }
 }
 
+/// Play with the sound Aura for Android has from the factory. Off unless the user asks for it: Aura
+/// plays the file as it is.
+pub(crate) const ANDROID_SOUND: &str = "android_sound";
+
 /// The level to come up at: what the user left the slider on last run. Written by the UI on
 /// commit rather than by `set_volume`, which a drag calls every frame (and every settings write
 /// is an fsync). mpv would start at 100 otherwise.

@@ -91,6 +91,7 @@ const TABLES: [(&str, &str); 13] = [
 /// (guest.rs). The same for [`WEB_KEYS`].
 const SETTINGS: &[&str] = &[
     "ambient_light",
+    "android_sound",
     "animated_covers",
     "auto_pause_other_audio",
     "autoplay",

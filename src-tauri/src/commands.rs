@@ -364,11 +364,12 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 42] = [
+pub(crate) const UI_SETTINGS: [&str; 43] = [
     "volume",
     "proxy",
     "quality",
     "normalize_volume",
+    crate::state::ANDROID_SOUND,
     "enable_history",
     "disabled_stream_clients",
     "close_to_tray",
@@ -675,6 +676,11 @@ pub async fn set_setting(
             Ok(())
         };
         res.map_err(|e| format!("autostart: {e}"))?;
+    }
+    // Before the write too: a libmpv that cannot make this sound leaves the switch off.
+    if key == crate::state::ANDROID_SOUND {
+        let on = value == "true";
+        state.player.set_android_sound(on).map_err(|e| format!("android sound: {e}"))?;
     }
     state.db.set_setting(&key, &value);
     // A music video track already playing gets its picture now rather than from the next track.
