@@ -74,7 +74,7 @@ fn fix(folded: &str) -> Option<&'static str> {
 }
 
 /// How the word sounds in Spanish.
-fn key(folded: &str) -> String {
+pub(super) fn key(folded: &str) -> String {
     let s = folded.replace("ch", "\u{1}").replace("ph", "f").replace('h', "");
     let s = s.replace("ll", "y").replace(['v', 'w'], "b");
     let s = rx!(r"gu(?=[ei])").replace_all(&s, "g").into_owned();

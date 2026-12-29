@@ -13,6 +13,7 @@ pub mod length;
 pub mod live;
 pub mod matching;
 pub mod moods;
+pub mod named;
 pub mod personal;
 pub mod query;
 pub mod ranking;

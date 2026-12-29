@@ -1765,6 +1765,7 @@ pub fn run() {
             commands::dismiss_music_request,
             commands::forget_music_request,
             commands::suggest_for_music_request,
+            commands::heard_music_request,
             commands::dictation_model,
             commands::dictation_download,
             commands::dictation_cancel_download,

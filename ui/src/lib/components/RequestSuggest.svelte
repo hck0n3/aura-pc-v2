@@ -51,9 +51,13 @@
 
 	// Rows stay while the next letter is looked up.
 	function typed(e: Event & { currentTarget: HTMLInputElement }) {
-		clearTimeout(timer);
 		const text = e.currentTarget.value;
 		if (!text.trim() || e.currentTarget.selectionStart !== text.length) return close();
+		look(text);
+	}
+
+	function look(text: string) {
+		clearTimeout(timer);
 		const mine = ++turn;
 		timer = setTimeout(async () => {
 			const next = await api.suggestForMusicRequest(text, picked).catch(() => []);
@@ -64,6 +68,7 @@
 	}
 
 	function pick(suggestion: api.MusicSuggestion) {
+		cancelDictation();
 		value = picked = suggestion.text;
 		close();
 		input.focus();
@@ -80,9 +85,13 @@
 	const model = $derived(dictation.model);
 	const talking = $derived(dictation.stage !== 'off');
 
+	let gone = false;
 	onMount(() => {
 		connectDictation();
-		return cancelDictation;
+		return () => {
+			gone = true;
+			cancelDictation();
+		};
 	});
 	// A search that starts another way ends the dictation.
 	$effect(() => {
@@ -97,9 +106,17 @@
 		else {
 			offering = false;
 			dictate(
-				(text) => (value = text),
 				(text) => {
 					value = text;
+					if (text.trim()) look(text);
+				},
+				async (text) => {
+					close();
+					value = text;
+					const written = await api.heardMusicRequest(text).catch(() => text);
+					// They went on by hand, or left.
+					if (gone || value !== text) return;
+					value = written;
 					send();
 				}
 			);

@@ -2764,6 +2764,8 @@ export const forgetMusicRequest = (text?: string) =>
 	invoke<void>('forget_music_request', { text });
 export const suggestForMusicRequest = (text: string, picked: string) =>
 	invoke<MusicSuggestion[]>('suggest_for_music_request', { text, picked });
+/** What was dictated, with the names in it as they are written. */
+export const heardMusicRequest = (text: string) => invoke<string>('heard_music_request', { text });
 
 // --- Dictating a request (Rust `dictation.rs`) ---
 
