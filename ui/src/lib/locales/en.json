@@ -789,8 +789,9 @@
 			"play_on_start_hint": "Start playing your last queue when Aura opens.",
 			"autostart": "Launch on startup",
 			"autostart_hint": "Automatically start Aura when your system boots.",
-			"close_to_tray": "Close to system tray",
-			"close_to_tray_hint": "Keep Aura running in the background when closing the window.",
+			"close_action": "When closing the window",
+			"close_action_hint": "What the X does. Minimized to the tray, the music goes on and you come back from the Aura icon.",
+			"close_ask": "Always ask",
 			"track_notifications": "Song notifications",
 			"track_notifications_hint": "Show a notification when a new song starts while Aura is in the background.",
 			"track_notifications_focused": "Also while using Aura",
@@ -2726,5 +2727,13 @@
 		"enter_confirm": "Enter",
 		"exit_confirm": "Exit",
 		"needs_account": "You are in guest mode, which never uses your account, and YouTube asks for one to play this song. Exit guest mode to play it with your account."
+	},
+	"closing": {
+		"title": "Minimize or close Aura?",
+		"minimize": "Minimize",
+		"minimize_desc": "The music keeps playing. Come back from the Aura icon.",
+		"quit": "Close Aura",
+		"quit_desc": "The music stops and Aura closes completely.",
+		"remember": "Remember my choice and don't ask again"
 	}
 }

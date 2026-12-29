@@ -101,6 +101,14 @@
 	const queueFocus = $derived(
 		QUEUE_FOCUS.find((f) => f.value === settings.queue_focus)?.value ?? 'BALANCED'
 	);
+	const CLOSE_ACTIONS = [
+		{ value: 'ask', label: 'settings.general.close_ask' },
+		{ value: 'minimize', label: 'closing.minimize' },
+		{ value: 'quit', label: 'closing.quit' }
+	] as const;
+	const closeAction = $derived(
+		CLOSE_ACTIONS.find((a) => a.value === settings.close_action)?.value ?? 'ask'
+	);
 	let loaded = $state(false);
 	let clearing = $state(false);
 	let version = $state('');
@@ -422,7 +430,6 @@
 	const shuffleWholeOn = $derived(settings.shuffle_whole_queue === 'true');
 	const updateBannerOn = $derived(settings.update_banner !== 'false');
 	const betaOn = $derived(followsBeta(settings.update_channel));
-	const trayOn = $derived(settings.close_to_tray !== 'false');
 	const trackNotificationsOn = $derived(settings.track_notifications === 'true');
 	const trackNotificationsFocusedOn = $derived(settings.track_notifications_focused === 'true');
 	const playOnStartOn = $derived(settings.play_on_start === 'true');
@@ -673,11 +680,6 @@
 		settings.update_channel = on ? 'beta' : 'stable';
 		await api.setSetting('update_channel', settings.update_channel);
 		await recheckForUpdates();
-	}
-
-	async function setTray(on: boolean) {
-		settings.close_to_tray = on ? 'true' : 'false';
-		await api.setSetting('close_to_tray', settings.close_to_tray);
 	}
 
 	async function setTrackNotifications(on: boolean) {
@@ -1011,9 +1013,9 @@
 							<h3 class={LABEL}>{t('settings.sections.system')}</h3>
 							<div data-settings-card class={CARD}>
 								{@render row({
-									title: t('settings.general.close_to_tray'),
-									desc: t('settings.general.close_to_tray_hint'),
-									control: traySwitch
+									title: t('settings.general.close_action'),
+									desc: t('settings.general.close_action_hint'),
+									control: closeActionSelect
 								})}
 								{@render row({
 									title: t('settings.general.track_notifications'),
@@ -1511,7 +1513,27 @@
 		onCheckedChange={(on) => setDownloadOption('download_on_like', on)}
 	/>{/snippet}
 {#snippet historySwitch()}<Switch checked={historyOn} onCheckedChange={setHistory} />{/snippet}
-{#snippet traySwitch()}<Switch checked={trayOn} onCheckedChange={setTray} />{/snippet}
+{#snippet closeActionSelect()}
+	<Select.Root
+		type="single"
+		value={closeAction}
+		onValueChange={(v) => {
+			settings.close_action = v;
+			api.setSetting('close_action', v).catch((e) => toast.error(String(e)));
+		}}
+	>
+		<Select.Trigger class="w-48 shrink-0" aria-label={t('settings.general.close_action')}>
+			<span class="flex-1 truncate text-left">
+				{t(CLOSE_ACTIONS.find((a) => a.value === closeAction)!.label)}
+			</span>
+		</Select.Trigger>
+		<Select.Content>
+			{#each CLOSE_ACTIONS as a (a.value)}
+				<Select.Item value={a.value} label={t(a.label)}>{t(a.label)}</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+{/snippet}
 {#snippet trackNotificationsSwitch()}<Switch
 		checked={trackNotificationsOn}
 		onCheckedChange={setTrackNotifications}
