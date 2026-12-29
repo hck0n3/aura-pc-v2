@@ -802,7 +802,8 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
             None => most_old + most_new,
         };
         let room = if sum > 1.0 { 1.0 / sum } else { 1.0 };
-        let _ = out.set_property("volume", decks.level(old * room));
+        let level = mix.shape.map_or(1.0, |shape| shape.level(gone));
+        let _ = out.set_property("volume", decks.level(old * room * level));
         let _ = incoming.set_property("volume", decks.level(new * room));
         // A song that is being braked has no beat to follow.
         let braking = mix.brake.is_some() && elapsed >= style::BRAKE_AT * mix.fade_out;

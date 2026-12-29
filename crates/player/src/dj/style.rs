@@ -144,6 +144,8 @@ impl Style {
                 cut_at: 2.0,
                 voice_at: None,
                 voice_cut: VOICE_DB,
+                level: (0.0, 0.0),
+                tail_fall: TAIL_FALL,
             })
         };
         // For one that ends in silence: it goes away as it stops, and the new song lands on it.
@@ -159,6 +161,8 @@ impl Style {
                 cut_at,
                 voice_at: None,
                 voice_cut: VOICE_DB,
+                level: (0.0, 0.0),
+                tail_fall: TAIL_FALL,
             })
         };
         let after = |end: f64, going: f64| {
@@ -178,14 +182,28 @@ impl Style {
             Backspin => after(BACKSPIN_AT + backspin_secs(fade) / fade, 0.06),
             TapeStop => {
                 let e = (fx_end / fade).clamp(0.5, 0.95);
-                together(e - 0.2, e, 0.62, 2.0)
+                if e > 0.9 {
+                    // A long one: its slow end is loud next to a quiet song, and what it is turned
+                    // down by is room for the new one.
+                    together(e - 0.2, e, 0.62, 0.56).map(|s| Shape {
+                        level: (-3.5, 0.56),
+                        tail_fall: 0.33,
+                        ..s
+                    })
+                } else {
+                    together(e - 0.2, e, 0.62, 2.0)
+                }
             }
             LoopRoll => after(fx_end / fade, 0.06),
             Space => together(0.72, 1.0, 0.64, 0.72),
             TapeEcho => together(0.76, 1.0, 0.6, 0.62),
-            BrakeEcho => together(0.8, 1.0, 0.62, 0.78),
+            BrakeEcho => together(0.8, 1.0, 0.62, 0.78).map(|s| Shape { level: (-2.8, 0.5), ..s }),
             // Nothing of the new song until its turntable starts.
-            Decks => shape(0.8, 1.0, 0.0, SPIN_UP.0, 0.64).map(|s| Shape { cut_at: 0.78, ..s }),
+            Decks => shape(0.8, 1.0, 0.0, SPIN_UP.0, 0.64).map(|s| Shape {
+                cut_at: 0.78,
+                level: (-1.8, 0.15),
+                ..s
+            }),
         }
     }
 }
@@ -216,7 +234,8 @@ pub(super) const FADED: f64 = 0.5;
 /// Where the drums of the old song leave, as a share of the mix. `brake_end`: of a tape stop.
 pub(super) fn drums_gone(style: Style, brake_end: f64) -> f64 {
     match style {
-        TapeStop => brake_end - 0.1,
+        // A long brake is slow enough by then.
+        TapeStop => (brake_end - 0.1).min(0.78),
         Space | TapeEcho => 0.66,
         LowPassEcho | BrakeEcho => 0.72,
         _ => 0.68,
@@ -235,6 +254,8 @@ pub(super) fn voice_gone(style: Style, brake_end: f64) -> f64 {
 /// together would leave a hole.
 const VOICE_DB: f64 = -18.0;
 const VOICE_APART_DB: f64 = -9.0;
+/// The echo or the hall that is left of a song, against it.
+const TAIL_FALL: f64 = 0.65;
 
 /// How loud each song is while an effect plays, in shares of the mix. With the volumes of a plain
 /// crossfade the effect came in when the old song was already well under the new one, and they all
@@ -256,6 +277,10 @@ pub(crate) struct Shape {
     voice_at: Option<f64>,
     /// And by how much, in dB.
     pub voice_cut: f64,
+    /// What [`Self::level`] takes from the old song, in dB, and from where on.
+    level: (f64, f64),
+    /// How much of the old song is gone behind its effect, for [`Self::heard`].
+    tail_fall: f64,
 }
 
 impl Shape {
@@ -274,9 +299,16 @@ impl Shape {
         (FRAC_PI_2 * rise).sin()
     }
 
+    /// The old song's volume on top of [`Self::old_gain`] and of the room for both, so that every
+    /// effect is heard as loud as the others. Measured on whole mixes.
+    pub fn level(&self, p: f64) -> f64 {
+        let (db, at) = self.level;
+        10f64.powf(db * super::smooth((p - at) / 0.2) / 20.0)
+    }
+
     /// How much of the old song may still sound behind its effect, at `p`.
     pub fn heard(&self, p: f64) -> f64 {
-        1.0 - 0.65 * super::smooth((p - self.cut_at) / 0.2)
+        1.0 - self.tail_fall * super::smooth((p - self.cut_at) / 0.2)
     }
 
     /// The most both songs add up to, for the volumes `old` at `gone` and `new` at `come`. The one
@@ -796,6 +828,28 @@ mod tests {
                 .count();
             assert!(together >= 75, "{style:?}: {} s", together as f64 / 10.0);
         }
+    }
+
+    /// "I want all the transitions at the same volume": these came out up to 6 dB over the others.
+    #[test]
+    fn the_loud_effects_are_held_at_the_level_of_the_others() {
+        let db = |shape: &Shape, p| 20.0 * shape.level(p).log10();
+        for style in CHOSEN {
+            let shape = style.shape(16.0, 16.0 * 0.86).unwrap();
+            let want = match style {
+                BrakeEcho => -2.8,
+                Decks => -1.8,
+                _ => 0.0,
+            };
+            assert!((db(&shape, 0.8) - want).abs() < 1e-9 && shape.level(0.0) == 1.0, "{style:?}");
+        }
+        let long = TapeStop.shape(16.0, 16.0 * 0.986).unwrap();
+        assert!((db(&long, 0.8) + 3.5).abs() < 1e-9 && long.level(0.5) == 1.0);
+        // The room given away is really free: nothing goes past full scale.
+        assert!((0..=100)
+            .map(|n| f64::from(n) / 100.0)
+            .all(|p| long.level(p) <= long.heard(p) + 1e-3));
+        assert_eq!(drums_gone(TapeStop, 0.986), 0.78);
     }
 
     #[test]
