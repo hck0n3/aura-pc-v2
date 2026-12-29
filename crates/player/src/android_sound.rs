@@ -106,6 +106,11 @@ fn graph(rate: u32, (bass, treble): (f64, f64)) -> String {
         _ => ("aresample=96000,", 96_000),
     };
     g.push(format!("{resample}aformat=channel_layouts=stereo:sample_fmts=dblp"));
+    // A hiss at -400 dB. Without it the filters never finish ringing after the last note: they go on
+    // with numbers so small that the processor takes four times as long, and more than the song
+    // lasts at 192 kHz.
+    let hiss = |x: u8| format!("val({x})+0.00000000000000000001*(random({x})-0.5)");
+    g.push(format!("aeval=exprs='{}|{}':c=same", hiss(0), hiss(1)));
 
     let last = EQ.len() - 1;
     for (i, (hz, db, q)) in EQ.into_iter().enumerate() {

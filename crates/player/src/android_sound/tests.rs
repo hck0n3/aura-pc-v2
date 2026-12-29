@@ -220,3 +220,23 @@ fn low_volume_adds_bass_like_android() {
     let half = low_volume_boost(-21.2);
     assert!(half.0 == 8.0 && (2.6..2.9).contains(&half.1));
 }
+
+/// What a filter rings on with after a song's last note never quite ends: it shrinks into numbers a
+/// processor takes ages with, and a silence cost four times what the music did.
+#[test]
+fn silence_after_music_is_not_left_to_dwindle() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 48_000, 12.0, 2, |t| if t < 1.0 { 0.5 * (TAU * 60.0 * t).sin() } else { 0.0 });
+    let p = player(dir.path());
+    p.mpv().set_property("audio-format", "double").unwrap();
+    p.set_android_sound(true).unwrap();
+    play(&p, dir.path(), &[&input]);
+    let bytes = std::fs::read(dir.path().join("out.pcm")).unwrap();
+    let out: Vec<f64> =
+        bytes.chunks_exact(8).map(|b| f64::from_ne_bytes(b.try_into().unwrap())).collect();
+    assert_eq!(out.len(), 2 * 12 * 48_000);
+    let end = &out[2 * 11 * 48_000..];
+    assert_eq!(end.iter().filter(|x| x.is_subnormal()).count(), 0, "too small to work with");
+    assert!(end.iter().all(|x| x.abs() < 1e-15), "and it is silence");
+}
