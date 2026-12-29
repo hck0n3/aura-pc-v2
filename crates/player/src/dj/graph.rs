@@ -240,9 +240,9 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         let (from, to, level, duck, gate) = if l.style == Style::Reverb {
             (0.2, 0.6, 0.9, 0.7, false)
         } else if l.shape.is_some() {
-            (0.45, 0.65, 0.5, 0.6, true)
+            (0.45, 0.65, 0.5, 0.45, true)
         } else {
-            (0.15, 0.45, 0.5, 0.6, true)
+            (0.15, 0.45, 0.5, 0.45, true)
         };
         let (from, to) = (l.start + from * l.fade, l.start + to * l.fade);
         moves.ramp(from, to, &["volume@song volume"], &format!("1-{duck}*{SMOOTH}"), 1.0 - duck);
