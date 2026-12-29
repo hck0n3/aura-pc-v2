@@ -3075,6 +3075,7 @@ mod tests {
         assert_eq!(crate::state::saved_crossfade(&d), None);
         // Only what differs is listed: these stay off, and nothing is written.
         assert!(!d.is_on("crossfade"));
+        assert!(!d.is_on(crate::state::ANDROID_SOUND), "Aura plays the file as it is");
         assert_eq!(d.preference("update_channel"), None);
         assert!(db().all_settings().iter().all(|(k, _)| factory(k).is_none()));
     }

@@ -915,6 +915,8 @@
 		"playback": {
 			"audio_quality": "Audio quality",
 			"audio_quality_hint": "Higher quality uses more bandwidth.",
+			"android_sound": "Android sound",
+			"android_sound_hint": "Aura sounds like it does on your phone: the same factory equalizer, the Tidal signature and more bass when you turn Aura's volume down. Off, every song plays exactly as it was recorded.",
 			"normalize_volume": "Volume normalization",
 			"normalize_volume_hint": "Turns the loudest songs down so they don't bury the others. Off, every song plays exactly as it was recorded.",
 			"quality_low": "Low",

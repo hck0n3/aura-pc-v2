@@ -1394,6 +1394,11 @@ pub fn run() {
                 // The level a mute hotkey returns to, when the app muted before any change.
                 hotkeys::LAST_NONZERO_VOLUME.store(volume, std::sync::atomic::Ordering::Relaxed);
             }
+            if db.is_on(state::ANDROID_SOUND) {
+                if let Err(e) = player.set_android_sound(true) {
+                    tracing::warn!("no Android sound: {e}");
+                }
+            }
             player.set_crossfade(state::saved_crossfade(&db));
             player.set_dj(state::saved_dj(&db));
             if let Some(memory) = db.get_setting(state::DJ_MEMORY) {

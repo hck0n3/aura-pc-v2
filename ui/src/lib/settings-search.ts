@@ -120,6 +120,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		[
 			['settings.playback.audio_quality', 'settings.playback.audio_quality_hint'],
 			['settings.playback.normalize_volume', 'settings.playback.normalize_volume_hint'],
+			['settings.playback.android_sound', 'settings.playback.android_sound_hint'],
 			['settings.playback.autoplay', 'settings.playback.autoplay_hint'],
 			['hidden.focus.title', 'hidden.focus.desc'],
 			['settings.playback.crossfade', 'settings.playback.crossfade_hint'],

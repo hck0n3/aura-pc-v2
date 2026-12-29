@@ -1,0 +1,222 @@
+//! The sound as libmpv plays it, over real audio rendered to memory.
+use std::collections::HashMap;
+use std::path::Path;
+
+use super::*;
+use crate::Player;
+
+const TAU: f64 = std::f64::consts::TAU;
+
+/// A stereo file, both sides the same.
+fn wav(path: &Path, rate: u32, secs: f64, channels: u16, signal: impl Fn(f64) -> f64) {
+    let spec = hound::WavSpec {
+        channels,
+        sample_rate: rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut file = hound::WavWriter::create(path, spec).unwrap();
+    for i in 0..(secs * f64::from(rate)) as usize {
+        for _ in 0..channels {
+            file.write_sample(signal(i as f64 / f64::from(rate)) as f32).unwrap();
+        }
+    }
+    file.finalize().unwrap();
+}
+
+/// A player that writes what would be heard (the left side is every other sample).
+fn player(dir: &Path) -> Player {
+    let p = Player::new(dir.to_str().unwrap()).unwrap();
+    for (key, value) in [
+        ("ao", "pcm"),
+        ("ao-pcm-file", dir.join("out.pcm").to_str().unwrap()),
+        ("ao-pcm-waveheader", "no"),
+        ("audio-format", "float"),
+        ("audio-channels", "stereo"),
+        ("keep-open", "yes"),
+    ] {
+        p.mpv().set_property(key, value).unwrap();
+    }
+    p
+}
+
+fn wait(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "{what}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// These files one after the other, without a gap.
+fn play(p: &Player, dir: &Path, files: &[&Path]) -> Vec<f64> {
+    p.load(files[0].to_str().unwrap(), &HashMap::new(), None, None, false).unwrap();
+    for next in &files[1..] {
+        p.enqueue(next.to_str().unwrap()).unwrap();
+    }
+    p.play().unwrap();
+    let last = files.last().unwrap().to_str().unwrap();
+    wait("the end of the last file", || {
+        p.path().as_deref() == Some(last)
+            && p.mpv().get_property::<bool>("eof-reached").unwrap_or(false)
+    });
+    // As the app does with every song. It is also when the rate of this one is learnt.
+    p.set_gain(None).unwrap();
+    p.stop().unwrap();
+    wait("the output to close", || p.mpv().get_property::<String>("path").is_err());
+    let bytes = std::fs::read(dir.join("out.pcm")).unwrap();
+    bytes.chunks_exact(8).map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]).into()).collect()
+}
+
+/// One signal with the slider at `volume`, brought back to full level.
+fn render(rate: u32, secs: f64, signal: impl Fn(f64) -> f64, volume: i64) -> Vec<f64> {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, rate, secs, 2, signal);
+    let p = player(dir.path());
+    p.set_volume(volume).unwrap();
+    p.set_android_sound(true).unwrap();
+    // The rate of the song before, which is what the graph is made for.
+    play(&p, dir.path(), &[&input]);
+    let amp = (crate::perceptual_to_mpv(volume) / 100.0).powi(3);
+    play(&p, dir.path(), &[&input]).into_iter().map(|x| x / amp).collect()
+}
+
+/// The level of one tone between two instants, in dB.
+fn level(samples: &[f64], rate: u32, hz: f64, from: f64, to: f64) -> f64 {
+    let rate = f64::from(rate);
+    let part = &samples[(from * rate) as usize..(to * rate) as usize];
+    let n = part.len() as f64;
+    let (re, im) = part.iter().enumerate().fold((0.0, 0.0), |(re, im), (i, x)| {
+        let w = 1.0 - (TAU * i as f64 / n).cos();
+        let phase = TAU * hz * i as f64 / rate;
+        (re + x * w * phase.cos(), im + x * w * phase.sin())
+    });
+    20.0 * (2.0 * (re * re + im * im).sqrt() / n).max(1e-9).log10()
+}
+
+/// What Android's own code (its headers built and run on the same tones) does to a quiet tone: the
+/// equalizer and the Tidal signature, at 48 kHz.
+const ANDROID: [(f64, f64); 6] =
+    [(40.0, 2.40), (60.0, 2.83), (250.0, -1.46), (1000.0, 0.07), (3000.0, 1.36), (12000.0, 1.11)];
+
+#[test]
+fn a_quiet_song_gets_androids_curve_at_any_rate() {
+    for rate in [44_100, 48_000, 96_000] {
+        for (hz, db) in ANDROID {
+            let out = render(rate, 1.5, |t| 0.05 * (TAU * hz * t).sin(), 100);
+            let got = level(&out, rate, hz, 0.5, 1.4) - 20.0 * 0.05f64.log10();
+            assert!((got - db).abs() < 0.2, "{hz} Hz at {rate}: {got} for {db}");
+        }
+    }
+}
+
+#[test]
+fn the_song_keeps_its_length_and_its_place() {
+    for rate in [44_100, 48_000, 88_200, 96_000] {
+        // One click in the middle, quiet enough for nothing to act on it.
+        let at = f64::from(rate).recip() * f64::from(rate / 2);
+        let click = |t: f64| if (t - at).abs() < 0.4 / f64::from(rate) { 0.3 } else { 0.0 };
+        let out = render(rate, 1.0, click, 100);
+        assert_eq!(out.len(), rate as usize, "as many samples out as in");
+        let peak = (0..out.len()).max_by(|a, b| out[*a].abs().total_cmp(&out[*b].abs())).unwrap();
+        assert!(peak.abs_diff(rate as usize / 2) <= 1, "{peak} at {rate}");
+    }
+}
+
+/// The reason for the bass yield: on Android the whole song went down with every bass note.
+#[test]
+fn a_bass_note_that_does_not_fit_leaves_the_voice_alone() {
+    let rate = 48_000;
+    let song = |t: f64| {
+        let voice = 0.2 * (TAU * 1_000.0 * t).sin();
+        let bass = if (1.0..2.0).contains(&t) { 0.75 * (TAU * 60.0 * t).sin() } else { 0.0 };
+        voice + bass
+    };
+    let out = render(rate, 3.0, song, 50);
+    let voice = |from| level(&out, rate, 1_000.0, from, from + 0.5);
+    let moved = voice(1.3) - voice(0.4);
+    assert!(moved.abs() < 0.7, "the voice moved {moved} dB");
+    let bass = level(&out, rate, 60.0, 1.3, 1.8) - 20.0 * 0.75f64.log10();
+    assert!(bass > -1.0, "the song's own bass stays: {bass} dB");
+    assert!(out.iter().all(|x| x.abs() < 0.9), "and nothing goes past the ceiling");
+}
+
+/// Whatever the file is, it comes out as loud as it does with the sound off.
+#[test]
+fn every_kind_of_file_plays_at_its_own_level() {
+    for (rate, channels) in [(22_050, 1), (32_000, 2), (48_000, 1), (48_000, 6), (192_000, 2)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, input) = (dir.path().join("first.wav"), dir.path().join("in.wav"));
+        wav(&first, rate, 0.2, channels, |_| 0.0);
+        wav(&input, rate, 1.0, channels, |t| 0.02 * (TAU * 1_000.0 * t).sin());
+        let p = player(dir.path());
+        // The output takes one rate, so that both can be read alike.
+        p.mpv().set_property("audio-samplerate", 48_000i64).unwrap();
+        let heard = || {
+            play(&p, dir.path(), &[&first]);
+            level(&play(&p, dir.path(), &[&input]), 48_000, 1_000.0, 0.3, 0.8)
+        };
+        let plain = heard();
+        p.set_android_sound(true).unwrap();
+        let on = heard();
+        assert!((on - plain).abs() < 0.3, "{rate} Hz, {channels} channels: {on} for {plain}");
+    }
+}
+
+#[test]
+fn off_is_the_file_itself_and_two_songs_join_without_a_gap() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
+    // One tone across both files: a gap at the join would be a hole in it.
+    let tone = |t: f64| 0.05 * (TAU * 500.0 * t).sin();
+    wav(&a, 48_000, 1.0, 2, tone);
+    wav(&b, 48_000, 1.0, 2, tone);
+    let p = player(dir.path());
+    assert!(!p.android_sound());
+    let off = play(&p, dir.path(), &[&a, &b]);
+    assert_eq!(off.len(), 96_000);
+    assert!(off
+        .iter()
+        .enumerate()
+        .all(|(i, x)| *x == f64::from(tone((i % 48_000) as f64 / 48_000.0) as f32)));
+
+    p.set_android_sound(true).unwrap();
+    let on = play(&p, dir.path(), &[&a, &b]);
+    assert_eq!(on.len(), 96_000);
+    let around = &on[47_000..49_000];
+    let hole =
+        around.chunks(48).map(|c| c.iter().fold(0.0f64, |m, x| m.max(x.abs()))).fold(1.0, f64::min);
+    assert!(hole > 0.03, "a hole at the join: {hole}");
+
+    p.set_android_sound(false).unwrap();
+    assert_eq!(play(&p, dir.path(), &[&a, &b]), off, "and off again it is the file itself");
+}
+
+#[test]
+fn the_slider_moves_the_bass_of_the_song_that_is_playing() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 48_000, 30.0, 2, |t| 0.05 * (TAU * 60.0 * t).sin());
+    let p = player(dir.path());
+    p.mpv().set_property("ao", "null").unwrap();
+    p.set_android_sound(true).unwrap();
+    p.load(input.to_str().unwrap(), &HashMap::new(), None, None, false).unwrap();
+    p.play().unwrap();
+    wait("the song", || p.mpv().get_property::<i64>("audio-params/samplerate").is_ok());
+    let chain = p.mpv().get_property::<String>("af").unwrap();
+    for (option, value, target) in retune((8.0, 3.0)) {
+        p.mpv().command("af-command", &[LABEL, option, &value, target]).unwrap();
+    }
+    p.set_volume(40).unwrap();
+    assert_eq!(p.mpv().get_property::<String>("af").unwrap(), chain, "nothing is rebuilt");
+}
+
+#[test]
+fn low_volume_adds_bass_like_android() {
+    assert_eq!(low_volume_boost(0.0), (0.0, 0.0));
+    assert_eq!(low_volume_boost(-3.0), (1.6, 0.5));
+    assert_eq!(low_volume_boost(-60.0), (8.0, 3.0));
+    let half = low_volume_boost(-21.2);
+    assert!(half.0 == 8.0 && (2.6..2.9).contains(&half.1));
+}

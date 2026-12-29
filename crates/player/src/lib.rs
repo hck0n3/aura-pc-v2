@@ -19,6 +19,7 @@ pub use video::{GlDisplay, Thumbnail, VideoRenderer};
 mod decode;
 pub use decode::{decode_edge, decode_file, decode_to_wav, DecodeOptions, EDGE_RATE};
 
+mod android_sound;
 mod starve;
 
 pub mod dj;
@@ -166,6 +167,8 @@ struct AudioFilters {
     speed: f64,
     semitones: i32,
     reverb: Reverb,
+    /// Aura for Android's factory sound (see [`android_sound`]). Off, it leaves no filter behind.
+    android: bool,
 }
 
 /// Session reverb controls. Dry and wet are independent signal levels, not a crossfade.
@@ -289,6 +292,8 @@ struct Decks {
     /// The native window mpv draws the picture into, 0 for none (the render API). See
     /// [`Player::set_video_window`].
     wid: AtomicI64,
+    /// The rate of the last song seen, for a deck that has nothing on it (see `apply_filters`).
+    rate: AtomicI64,
     dj: dj::State,
     /// The manual change under way is the same song in its other version.
     seam: seam::Slot,
@@ -519,6 +524,7 @@ impl Player {
                 speed: 1.0,
                 semitones: 0,
                 reverb: Reverb::default(),
+                android: false,
             }),
             speed_bits: AtomicU64::new(1.0_f64.to_bits()),
             a: a.clone(),
@@ -547,6 +553,7 @@ impl Player {
             video_gen: AtomicU64::new(0),
             on_new_deck: OnceLock::new(),
             wid: AtomicI64::new(0),
+            rate: AtomicI64::new(48_000),
             dj: dj::State::new(),
             seam: seam::Slot::default(),
         });
@@ -1085,8 +1092,40 @@ impl Player {
         self.mpv().set_property("volume", fade_volume(volume, sleep))?;
         // Remembered because a crossfade scales it on both decks, and because the deck that
         // fades in is not the one this was last set on.
-        self.decks.volume.store(volume, Ordering::Relaxed);
+        let before = self.decks.volume.swap(volume, Ordering::Relaxed);
+        if before != volume {
+            retune_android_sound(&self.decks);
+        }
         Ok(())
+    }
+
+    /// Play with the sound Aura for Android has from the factory, or as the file is. Heard at once,
+    /// on the song that is playing.
+    pub fn set_android_sound(&self, on: bool) -> Result<(), Error> {
+        if self.decks.af.lock().unwrap().android == on {
+            return Ok(());
+        }
+        if on {
+            // A libmpv without one of its filters would leave every song silent.
+            validate_lavfi(&android_sound::filter(48_000, (0.0, 0.0)))?;
+        }
+        let mut af = self.decks.af.lock().unwrap();
+        let previous = *af;
+        let wanted = AudioFilters { android: on, ..previous };
+        for deck in 0..2 {
+            if let Err(e) = apply_filters(&self.decks, deck, &wanted) {
+                for rollback in 0..2 {
+                    let _ = apply_filters(&self.decks, rollback, &previous);
+                }
+                return Err(e);
+            }
+        }
+        *af = wanted;
+        Ok(())
+    }
+
+    pub fn android_sound(&self) -> bool {
+        self.decks.af.lock().unwrap().android
     }
 
     /// Scale what is heard without touching the user's volume: the sleep timer's fade out, `amp`
@@ -1262,6 +1301,18 @@ fn ensure_reverb_asset(decks: &Decks, preset: u8) -> Result<std::path::PathBuf, 
 fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Error> {
     let Some(mpv) = decks.mpv(deck) else { return Ok(()) };
     let mut chain = af_chain(af.gain[deck], 0, 1.0);
+    if af.android {
+        if !chain.is_empty() {
+            chain.push(',');
+        }
+        // The decoder's, so not what the filter made of it. This runs before a song opens, with the
+        // one before it still there: songs of one album share their rate.
+        if let Ok(rate) = mpv.get_property::<i64>("audio-params/samplerate") {
+            decks.rate.store(rate, Ordering::Relaxed);
+        }
+        let rate = decks.rate.load(Ordering::Relaxed) as u32;
+        chain.push_str(&android_sound::filter(rate, android_boost(decks)));
+    }
     let mix = decks.dj.filter(deck);
     if !mix.is_empty() {
         if !chain.is_empty() {
@@ -1309,6 +1360,33 @@ fn apply_filters(decks: &Decks, deck: usize, af: &AudioFilters) -> Result<(), Er
     })?;
     mpv.set_property("speed", af.speed * decks.dj.stretch(deck))?;
     Ok(())
+}
+
+/// The bass and treble that Android adds at the volume of the slider.
+fn android_boost(decks: &Decks) -> (f64, f64) {
+    let volume = perceptual_to_mpv(decks.volume.load(Ordering::Relaxed)) / 100.0;
+    android_sound::low_volume_boost(60.0 * volume.max(1e-3).log10())
+}
+
+/// The slider moved: turn the two shelves that follow it without rebuilding the graph, which would
+/// be heard. An mpv that cannot aim a command at one filter (before 0.37) gets there with the next
+/// song, whose chain is set again.
+fn retune_android_sound(decks: &Decks) {
+    let af = decks.af.lock().unwrap();
+    if !af.android {
+        return;
+    }
+    let commands = android_sound::retune(android_boost(decks));
+    for deck in 0..2 {
+        let Some(mpv) = decks.mpv(deck) else { continue };
+        let live = commands.iter().all(|(option, value, filter)| {
+            mpv.command("af-command", &[android_sound::LABEL, option, value, filter]).is_ok()
+        });
+        // The next song, loaded but with no graph yet: its chain is only a setting.
+        if !live && deck == decks.idle_deck() {
+            let _ = apply_filters(decks, deck, &af);
+        }
+    }
 }
 
 fn set_filter_chain(mpv: &Mpv, chain: &str) -> Result<(), libmpv2::Error> {
@@ -1825,7 +1903,8 @@ fn preload(decks: &Decks, mpv: &Arc<Mpv>, url: &str) -> Result<(), Error> {
         }
     }
     // The deck playing may still have the last mix on, and that is not to be inherited.
-    if decks.dj.is_on() || !decks.dj.filter(1 - decks.idle_deck()).is_empty() {
+    // Nor is a graph made for another volume.
+    if af.android || decks.dj.is_on() || !decks.dj.filter(1 - decks.idle_deck()).is_empty() {
         apply_filters(decks, decks.idle_deck(), &af)?;
     }
     mpv.set_property("pause", true)?;
