@@ -849,7 +849,8 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             echo "$TAG is a release candidate: never Latest, beta channel only"
           else
-            retry 3 gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
+            # publish-beta.sh --stable makes it as a prerelease, so that nobody sees it half built.
+            retry 3 gh release edit "$TAG" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
             echo "Every platform present, marked $TAG as Latest: $HAVE"
           fi
 

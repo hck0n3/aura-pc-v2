@@ -54,10 +54,15 @@ on:
         default: false
         type: boolean
       beta_commit:
-        description: Create the tag as a beta's prerelease on this commit first (scripts/publish-beta.sh)
+        description: Create the tag as a prerelease on this commit first (scripts/publish-beta.sh)
         required: false
         default: ""
         type: string
+      stable:
+        description: That tag is a release for everyone, not a beta. Only when the owner orders it
+        required: false
+        default: false
+        type: boolean
       notes:
         description: What that prerelease says, in Markdown
         required: false
@@ -100,10 +105,11 @@ jobs:
           [ -n "$TAG" ] || { echo "::error::no tag to build for"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
-      # How Aura for Android publishes its betas too (gradle.yml, `beta_tag`). Betas only, never
-      # Latest, so nobody gets one without having asked for them: a release for everyone is still
-      # made by the owner. Only the owner's account may start this.
-      - name: Create the beta's prerelease
+      # How Aura for Android publishes its betas too (gradle.yml, `beta_tag`). A beta is never Latest,
+      # so nobody gets one without having asked for them. A release for everyone has to be asked for
+      # with `stable`, on the owner's order, and starts as a prerelease as well: the last step turns
+      # it into the Latest one once its files are there. Only the owner's account may start this.
+      - name: Create the prerelease
         if: ${{ inputs.beta_commit != '' && !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,13 +117,18 @@ jobs:
           COMMIT: ${{ inputs.beta_commit }}
           NOTES: ${{ inputs.notes }}
           ACTOR: ${{ github.triggering_actor }}
+          STABLE: ${{ inputs.stable }}
         run: |
           set -euo pipefail
           stop() { echo "::error::$*"; exit 1; }
           [ "$ACTOR" = "$GITHUB_REPOSITORY_OWNER" ] || stop "only the owner publishes betas, not $ACTOR"
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || stop "$TAG is not a beta"
+          if [ "$STABLE" = true ]; then
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "$TAG is not a stable version"
+          else
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || stop "$TAG is not a beta"
+          fi
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || stop "beta_commit is not a full commit SHA"
-          [ -n "$NOTES" ] || stop "a beta needs notes"
+          [ -n "$NOTES" ] || stop "a release needs notes"
           VERSION="$(gh api "repos/$GITHUB_REPOSITORY/contents/src-tauri/tauri.conf.json?ref=$COMMIT" \
             -H "Accept: application/vnd.github.raw" | jq -r .version)"
           [ "v$VERSION" = "$TAG" ] || stop "the app at $COMMIT is $VERSION, not $TAG"
@@ -676,7 +687,8 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             echo "$TAG is a release candidate: never Latest, beta channel only"
           else
-            retry 3 gh release edit "$TAG" --latest --repo "$GITHUB_REPOSITORY"
+            # publish-beta.sh --stable makes it as a prerelease, so that nobody sees it half built.
+            retry 3 gh release edit "$TAG" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
             echo "Every platform present, marked $TAG as Latest: $HAVE"
           fi
 
