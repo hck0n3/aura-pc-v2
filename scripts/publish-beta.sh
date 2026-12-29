@@ -50,7 +50,7 @@ TAGS="$(gh api "repos/$REPO/releases?per_page=100" --jq '.[].tag_name')"
 # `sort -V` puts a release before its own betas, so the release is given a suffix that sorts last.
 rank() { sed -n 's/^v\([0-9][^-]*\)$/\1-zz/p; s/^v\([0-9].*-.*\)$/\1/p'; }
 TOP="$( (echo "$TAGS"; echo "$TAG") | rank | sort -V | tail -1)"
-[ "$TOP" = "$VERSION" ] || die "$VERSION is not above ${TOP%-zz}, so nobody would be offered it"
+[ "${TOP%-zz}" = "$VERSION" ] || die "$VERSION is not above ${TOP%-zz}, so nobody would be offered it"
 
 echo "$([ "$STABLE" = true ] && echo stable || echo beta) $TAG from $BRANCH ($SHA)"
 # The pointer installs read (BETA_MANIFEST in commands.rs). Made once by the owner, filled by the builds.
