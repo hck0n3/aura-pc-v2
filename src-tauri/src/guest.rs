@@ -438,6 +438,34 @@ mod tests {
     }
 
     #[test]
+    fn the_next_guest_finds_nothing_of_the_last() {
+        let dir = data_dir("again");
+        let owner = Db::open(&dir.join(DB_FILE)).unwrap();
+        owner.record_listen("own", "{}", 100, 60);
+        let page = web(&[("primary-theme", "aura"), ("home_hero", "{owner}")]);
+        enter(&dir, &owner, &page).unwrap();
+        {
+            let guest = Db::open(&dir.join(DIR).join(DB_FILE)).unwrap();
+            assert!(guest.recent_listens(10).is_empty(), "the owner's plays");
+            guest.record_listen("heard", "{}", 200, 60);
+            guest.set_setting("visitor_data", "guest");
+            let guest_page = web(&[("primary-theme", "aura"), ("home_hero", "{guest}")]);
+            carry_back(&dir, &owner, &guest, &guest_page).unwrap();
+        }
+        leave(&dir).unwrap();
+        assert_eq!(owner.recent_listens(10).len(), 1, "the owner's stay theirs");
+
+        // With no owner's start in between, whose clean-up would hide what `enter` leaves.
+        enter(&dir, &owner, &page).unwrap();
+        let guest = Db::open(&dir.join(DIR).join(DB_FILE)).unwrap();
+        assert!(guest.recent_listens(10).is_empty());
+        assert_eq!(guest.get_setting("visitor_data"), None);
+        let next: NextWeb = read_json(&dir.join(NEXT_WEB)).unwrap();
+        assert_eq!(next.entries, web(&[("primary-theme", "aura")]));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn what_a_guest_sets_up_stays() {
         let dir = data_dir("carry");
         let owner = Db::open(&dir.join(DB_FILE)).unwrap();
