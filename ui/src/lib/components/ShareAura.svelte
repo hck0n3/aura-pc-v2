@@ -27,6 +27,8 @@
 	import { t } from '$lib/i18n.svelte';
 
 	const PAGE = 'https://hck0n3.github.io/aura-pc-v2/';
+	/** What the Downloader app on a TV takes instead of a link: the same as in Aura for Android. */
+	const TV_CODE = '3028344';
 	// Two Android files: most phones take the small 64-bit one; TVs and older devices are often 32-bit
 	// and take the one with every architecture.
 	const SYSTEMS = [
@@ -41,8 +43,13 @@
 	const url = $derived(only ? `${PAGE}#${only.id}` : PAGE);
 	const onlyName = $derived(only?.id === 'tv' ? t('share_aura.tv_name') : only?.name);
 	const message = $derived(
-		onlyName ? t('share_aura.message_one', { system: onlyName }) : t('share_aura.message')
+		only?.id === 'tv'
+			? t('share_aura.message_tv', { system: t('share_aura.tv_name'), code: TV_CODE })
+			: onlyName
+				? t('share_aura.message_one', { system: onlyName })
+				: t('share_aura.message', { code: TV_CODE })
 	);
+	const tvCode = $derived(t('share_aura.code_message', { code: TV_CODE }));
 
 	let qr = $state<[string, number] | null>(null);
 	$effect(() => {
@@ -74,12 +81,12 @@
 		}
 	]);
 
-	let copied = $state(false);
-	function copy() {
-		copyText(url).then(
+	let copied = $state<'link' | 'code' | null>(null);
+	function copy(what: 'link' | 'code') {
+		copyText(what === 'link' ? url : tvCode).then(
 			() => {
-				copied = true;
-				setTimeout(() => (copied = false), 1500);
+				copied = what;
+				setTimeout(() => (copied = null), 1500);
 			},
 			() => toast.error(t('toasts.could_not_copy_link'))
 		);
@@ -138,10 +145,10 @@
 					>{t('share_aura.title')}</h1>
 					<p class="mt-5 text-lg leading-relaxed text-muted-foreground">{t('share_aura.body')}</p>
 					<div class="mt-8 flex flex-wrap items-center gap-3">
-						<Button class="h-13 gap-2.5 rounded-full px-7 text-base" onclick={copy}>
+						<Button class="h-13 gap-2.5 rounded-full px-7 text-base" onclick={() => copy('link')}>
 							<!-- altIcon/showAlt, not a ternary: `icon` is read once at mount. -->
-							<HugeiconsIcon icon={Copy01Icon} altIcon={Tick02Icon} showAlt={copied} class="size-5" />
-							{copied ? t('common.done') : t('share_aura.copy')}
+							<HugeiconsIcon icon={Copy01Icon} altIcon={Tick02Icon} showAlt={copied === 'link'} class="size-5" />
+							{copied === 'link' ? t('common.done') : t('share_aura.copy')}
 						</Button>
 						{#each via as v (v.icon)}
 							<Button
@@ -202,6 +209,29 @@
 						</button>
 					{/each}
 				</div>
+
+				<section
+					class="glass mt-4 flex flex-wrap items-center justify-between gap-x-10 gap-y-6 rounded-3xl border p-6 lg:px-8"
+				>
+					<div class="min-w-0 flex-1 basis-80">
+						<h2 class="text-xl font-bold">{t('share_aura.code_title')}</h2>
+						<ol class="mt-3 list-inside list-decimal space-y-1.5 text-muted-foreground">
+							<li>{t('share_aura.code_step_1')}</li>
+							<li>{t('share_aura.code_step_2')}</li>
+							<li>{t('share_aura.code_step_3')}</li>
+						</ol>
+					</div>
+					<div class="flex flex-col items-center gap-1 text-center">
+						<span class="text-sm text-muted-foreground">{t('share_aura.code_label')}</span>
+						<strong class="font-heading text-5xl font-extrabold tracking-[0.08em] text-primary select-text"
+							>{TV_CODE}</strong
+						>
+						<Button variant="secondary" class="mt-2 gap-2 rounded-full px-5" onclick={() => copy('code')}>
+							<HugeiconsIcon icon={Copy01Icon} altIcon={Tick02Icon} showAlt={copied === 'code'} class="size-4" />
+							{copied === 'code' ? t('common.done') : t('share_aura.code_copy')}
+						</Button>
+					</div>
+				</section>
 			</div>
 		</div>
 	</div>
