@@ -1372,5 +1372,9 @@ fn a_video_keeps_its_picture_through_karaoke() {
             assert_eq!(crate::video::video_count(&decks[1 - from]), 1);
         }
         p.stop().unwrap();
+        // mpv stops when it gets to it. Until then the next round would take this round's picture
+        // and clock for its own, and change a song that has barely opened.
+        decks.iter().for_each(|m| m.set_property("force-window", "no").unwrap());
+        wait_for("the stop", 5.0, || p.clock().is_none() && !shows(0) && !shows(1));
     }
 }
