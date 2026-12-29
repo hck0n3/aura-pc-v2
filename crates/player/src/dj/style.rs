@@ -254,6 +254,10 @@ pub(super) fn voice_gone(style: Style, brake_end: f64) -> f64 {
 /// together would leave a hole.
 const VOICE_DB: f64 = -18.0;
 const VOICE_APART_DB: f64 = -9.0;
+/// How much louder the new song is under its limiter while the old one still takes room, in dB.
+pub(super) const LIFT_DB: f64 = 3.0;
+/// From where to where it goes back to its own level.
+const LIFT_GOES: (f64, f64) = (0.74, 0.94);
 /// The echo or the hall that is left of a song, against it.
 const TAIL_FALL: f64 = 0.65;
 
@@ -315,7 +319,7 @@ impl Shape {
     /// without its bass takes less room: counted whole, a mix would sink by 5 dB while both sound.
     pub fn sum(&self, old: f64, gone: f64, new: f64, come: f64) -> f64 {
         const BASS: f64 = 0.3;
-        const VOICE: f64 = 0.35;
+        const VOICE: f64 = 0.5;
         let moved = |p: f64| super::smooth((p - self.drop() + 0.08) / 0.16);
         let old = old * self.heard(gone) * (1.0 - BASS * moved(gone));
         let held = self.voice().map_or(0.0, |(a, b)| 1.0 - super::smooth((come - a) / (b - a)));
@@ -337,6 +341,14 @@ impl Shape {
     /// From where to where the voice of the new song comes in.
     pub fn voice(&self) -> Option<(f64, f64)> {
         self.voice_at.map(|at| (at - 0.1, at + 0.1))
+    }
+
+    /// From where to where the new song is made up for the room it leaves the old one, once it has
+    /// its voice, and back: both turned down by it, the mix sank by 4 dB just as the songs changed,
+    /// which was heard as a space between them.
+    pub fn lift(&self) -> [(f64, f64); 2] {
+        let (from, to) = self.voice().unwrap_or((self.in_from, self.in_full));
+        [(from, to.min(LIFT_GOES.0)), LIFT_GOES]
     }
 
     /// Where the new song comes in, and the bass with it.

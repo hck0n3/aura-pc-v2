@@ -150,11 +150,34 @@ fn only_one_voice_is_heard_at_a_time() {
             assert!(change(1_000.0, at) < -16.0, "{style:?} {at}");
             assert!(change(9_000.0, at) > -3.5, "{style:?} {at}: its beat is there");
         }
-        assert!(change(1_000.0, 10.0).abs() < 0.5, "{style:?}: whole before the mix ends");
+        assert!(change(1_000.0, 10.0) > -0.5, "{style:?}: whole before the mix ends");
+        assert!(change(1_000.0, 11.6).abs() < 0.5, "{style:?}: at its own level by then");
         for hz in [60.0, 1_000.0, 9_000.0] {
             assert!(change(hz, 13.2).abs() < 0.1, "{style:?} {hz} whole again");
         }
     }
+}
+
+/// "Quite a space between one and the other": the mix sank just as the songs changed. The new one is
+/// lifted there, and a song at full scale still never goes past it.
+#[test]
+fn the_new_song_makes_up_for_the_room_it_gives_and_never_goes_past_full_scale() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    let shape = Style::BrakeEcho.shape(10.0, 0.0).map(|s| s.one_voice(0.6));
+    let graph = graph::incoming(&sound("s16"), 2.0, 10.0, Style::BrakeEcho, shape, false);
+    wav(&input, 14.0, tones);
+    let new = render(dir.path(), &input, &graph);
+    let as_is = render(dir.path(), &input, "anull");
+    let change = |from| level(&new, 9_000.0, from, from + 0.2) - level(&as_is, 9_000.0, 1.0, 1.2);
+    assert!((change(9.15) - 3.0).abs() < 0.3, "{}", change(9.15));
+    assert!(change(6.0) < 0.1 && change(11.7).abs() < 0.2 && change(13.2).abs() < 0.1);
+    wav(&input, 14.0, |t| tones(t) * 1.16);
+    let loud = render(dir.path(), &input, &graph);
+    assert!(loud.iter().all(|s| s.abs() <= 1.0));
+    // Turned down as a whole, not cut flat.
+    let flat = loud.windows(3).filter(|w| w.iter().all(|s| s.abs() > 0.9999)).count();
+    assert!(flat < 20, "{flat}");
 }
 
 /// A graph that drops, repeats or delays a sample would show up as a jump in a pure tone.
