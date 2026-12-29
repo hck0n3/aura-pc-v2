@@ -322,7 +322,11 @@ fn each_song_gets_the_sound_made_for_what_it_is() {
         wait("the sound for this song", || {
             p.decks.sources.lock().unwrap()[0] == Some(Source { rate: *rate, lossy: false })
         });
-        wait("its chain", || chain().contains("aresample=96000") == (*rate == 192_000));
-        assert!(!chain().contains("highshelf=f=170"));
+        // Noted down a moment before the chain is set.
+        wait("its chain", || {
+            let chain = chain();
+            chain.contains("aresample=96000") == (*rate == 192_000)
+                && !chain.contains("highshelf=f=170")
+        });
     }
 }
