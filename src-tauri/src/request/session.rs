@@ -765,15 +765,35 @@ fn named_by(card: &BrowseItem) -> Song {
     let mut song = Song { id: card.id.clone(), title: card.title.clone(), ..Song::default() };
     let linked = card.artist_runs.iter().filter(|r| r.id.is_some());
     song.artists = linked.map(|r| Artist { name: r.text.clone(), id: r.id.clone() }).collect();
-    if let Some(line) = card.subtitle.as_ref().filter(|_| song.artists.is_empty()) {
+    let line = card.subtitle.as_ref().filter(|line| !counts_views(line));
+    if let Some(line) = line.filter(|_| song.artists.is_empty()) {
         song.artists = vec![Artist { name: line.clone(), id: None }];
     }
     song
 }
 
+/// "36K views": all a video somebody uploaded says where a song has its artists.
+fn counts_views(line: &str) -> bool {
+    let line = line.to_lowercase();
+    line.starts_with(|c: char| c.is_ascii_digit())
+        && ["view", "vista", "visualiza", "reproduc", "plays", "vues"]
+            .iter()
+            .any(|w| line.contains(w))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_of_views_is_no_artist() {
+        for line in ["36K views", "1.4M views", "36\u{a0}k vistas", "1.2 M de reproducciones"] {
+            assert!(counts_views(line), "{line}");
+        }
+        for artist in ["50 Cent", "2 Chainz", "Luis Fonsi", "Vista Alegre"] {
+            assert!(!counts_views(artist), "{artist}");
+        }
+    }
 
     fn item(id: &str, title: &str, artist: &str) -> SongItem {
         let row = serde_json::json!({ "video_id": id, "title": title, "artists": artist });
