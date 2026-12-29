@@ -1,5 +1,7 @@
-; Tauri's own NSIS template (tauri-bundler, tag tauri-cli-v2.11.5, MIT OR Apache-2.0) with one change:
-; opening a newer installer updates Aura in place, without the page that offers to uninstall first.
+; Tauri's own NSIS template (tauri-bundler, tag tauri-cli-v2.11.5, MIT OR Apache-2.0) with two changes:
+; opening a newer installer updates Aura in place, without the page that offers to uninstall first; and
+; the files of a copy from when Aura was installed for one user can be removed (AuraDeleteCopy, for
+; installer-hooks.nsh).
 ; The edits are marked "Aura:". When the pinned Tauri CLI moves, take the template of the new tag from
 ; crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi and make them again.
 
@@ -652,6 +654,22 @@ Section WebView2
     !endif
   ${EndIf}
 SectionEnd
+
+; Aura: remove the files of a copy in another folder, and only those: it may not be Aura's alone.
+!macro AuraDeleteCopy dir
+  Delete /REBOOTOK "${dir}\${MAINBINARYNAME}.exe"
+  {{#each resources}}
+    Delete /REBOOTOK "${dir}\\{{this.[1]}}"
+  {{/each}}
+  {{#each binaries}}
+    Delete /REBOOTOK "${dir}\\{{this}}"
+  {{/each}}
+  Delete /REBOOTOK "${dir}\uninstall.exe"
+  {{#each resources_ancestors}}
+  RMDir "${dir}\\{{this}}"
+  {{/each}}
+  RMDir "${dir}"
+!macroend
 
 Section Install
   SetOutPath $INSTDIR

@@ -40,7 +40,6 @@ Function AuraSetIcons
   Push $3
   !insertmacro AuraSetIcon "$DESKTOP\$AuraShortcut"
   !insertmacro AuraSetIcon "$SMPROGRAMS\$AuraShortcut"
-  !insertmacro AuraSetIcon "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\$AuraShortcut"
   ; SHCNE_ASSOCCHANGED: Explorer redraws every icon, the ones it reads from the exe included.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   Pop $3
@@ -124,11 +123,110 @@ FunctionEnd
   Pop $R9
 !macroend
 
+; Aura used to be installed for one user, in AppData, and is now installed for the whole computer, in
+; Program Files. What the old copy left with each user is taken over here: its files, its entry in the
+; installed apps, its shortcuts and its place in "Open with". Left alone, it would stay as a second
+; Aura, opened by the same icons as before. The library, the session and the licence are elsewhere and
+; are not touched, and the login entry is repointed by the app when it starts.
+;
+; Every user signed in, and not HKCU: when the password asked for is that of another account, HKCU is
+; that account's.
+Var AuraIndex
+Var AuraUser
+Var AuraOld
+Var AuraLink
+Var AuraHadDesktop
+Var AuraHadMenu
+
+!macro AuraUserFolder name
+  ReadRegStr $AuraLink HKU "$AuraUser\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" "${name}"
+!macroend
+
+; $0 = 1 when $AuraLink is a shortcut to the old copy.
+!macro AuraOpensOld
+  StrCpy $0 0
+  ${If} ${FileExists} "$AuraLink"
+    !insertmacro IsShortcutTarget "$AuraLink" "$AuraOld\${MAINBINARYNAME}.exe"
+    Pop $0
+  ${EndIf}
+!macroend
+
+!macro AuraForgetFormat ext
+  DeleteRegKey HKU "$AuraUser\${AURA_CLASSES}\AuraHiRes.${ext}"
+  DeleteRegValue HKU "$AuraUser\${AURA_CLASSES}\.${ext}\OpenWithProgids" "AuraHiRes.${ext}"
+  DeleteRegKey /ifempty HKU "$AuraUser\${AURA_CLASSES}\.${ext}\OpenWithProgids"
+  DeleteRegKey /ifempty HKU "$AuraUser\${AURA_CLASSES}\.${ext}"
+!macroend
+
+!macro AuraTakeOver
+  StrCpy $AuraIndex 0
+  ${Do}
+    EnumRegKey $AuraUser HKU "" $AuraIndex
+    ${If} $AuraUser == ""
+      ${ExitDo}
+    ${EndIf}
+    IntOp $AuraIndex $AuraIndex + 1
+
+    ReadRegStr $AuraOld HKU "$AuraUser\${MANUPRODUCTKEY}" ""
+    ${If} $AuraOld != ""
+    ${AndIf} $AuraOld != $INSTDIR
+      !insertmacro AuraUserFolder "Desktop"
+      StrCpy $AuraLink "$AuraLink\${PRODUCTNAME}.lnk"
+      !insertmacro AuraOpensOld
+      ${If} $0 = 1
+        Delete "$AuraLink"
+        StrCpy $AuraHadDesktop 1
+      ${EndIf}
+      !insertmacro AuraUserFolder "Programs"
+      StrCpy $AuraLink "$AuraLink\${PRODUCTNAME}.lnk"
+      !insertmacro AuraOpensOld
+      ${If} $0 = 1
+        Delete "$AuraLink"
+        StrCpy $AuraHadMenu 1
+      ${EndIf}
+      !insertmacro AuraUserFolder "AppData"
+      StrCpy $AuraLink "$AuraLink\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${PRODUCTNAME}.lnk"
+      !insertmacro AuraOpensOld
+      ${If} $0 = 1
+        !insertmacro SetShortcutTarget "$AuraLink" "$INSTDIR\${MAINBINARYNAME}.exe"
+      ${EndIf}
+      !insertmacro AuraDeleteCopy "$AuraOld"
+    ${EndIf}
+    ${If} $AuraOld != ""
+      DeleteRegKey HKU "$AuraUser\${UNINSTKEY}"
+      !insertmacro AuraEachFormat AuraForgetFormat
+      DeleteRegKey HKU "$AuraUser\${AURA_CLASSES}\Applications\${MAINBINARYNAME}.exe"
+      DeleteRegKey HKU "$AuraUser\${MANUPRODUCTKEY}\Capabilities"
+      DeleteRegValue HKU "$AuraUser\Software\RegisteredApplications" "${AURA_APP}"
+      DeleteRegValue HKU "$AuraUser\${MANUPRODUCTKEY}" ""
+    ${EndIf}
+
+    !insertmacro AuraUserFolder "AppData"
+    ${If} $AuraLink != ""
+      StrCpy $AuraLink "$AuraLink\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${PRODUCTNAME}.lnk"
+      !insertmacro AuraSetIcon "$AuraLink"
+    ${EndIf}
+  ${Loop}
+
+  ; An in-app update makes no shortcuts of its own, so that one the user deleted stays deleted.
+  ${If} $AuraHadDesktop = 1
+  ${AndIfNot} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+    CreateShortcut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME}.lnk"
+  ${EndIf}
+  ${If} $AuraHadMenu = 1
+  ${AndIfNot} ${FileExists} "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    CreateShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro SetLnkAppUserModelId "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+  ${EndIf}
+!macroend
+
 ; Covers silent and passive installs and in-app updates, which never reach the finish page.
 !macro NSIS_HOOK_POSTINSTALL
   StrCpy $AuraExe "$INSTDIR\${MAINBINARYNAME}.exe"
   StrCpy $AuraShortcut "${PRODUCTNAME}.lnk"
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\${AURA_ICON}$\""
+  !insertmacro AuraTakeOver
   !insertmacro AuraOffer
   Call AuraSetIcons
 !macroend

@@ -668,7 +668,7 @@ pub async fn set_setting(
         use tauri_plugin_autostart::ManagerExt;
         let al = app.autolaunch();
         let res = if value == "true" {
-            al.enable()
+            crate::enable_autostart(&app)
         } else if al.is_enabled().unwrap_or(false) {
             al.disable()
         } else {

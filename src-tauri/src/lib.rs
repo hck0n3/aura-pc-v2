@@ -929,6 +929,29 @@ fn autostart_entry_lost(name: &str) -> bool {
     !disabled
 }
 
+/// Open Aura at login. The plugin writes the path without quotes, and in `C:\Program Files` that one
+/// has a space: Windows would first try `C:\Program.exe`, and lists the entry as "Program".
+pub(crate) fn enable_autostart(
+    app: &tauri::AppHandle,
+) -> Result<(), tauri_plugin_autostart::Error> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().enable()?;
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+        let write = || {
+            let exe = std::env::current_exe()?;
+            let (run, _) = RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run")?;
+            run.set_value(&app.package_info().name, &format!("\"{}\" --autostart", exe.display()))
+        };
+        if let Err(e) = write() {
+            tracing::warn!(error = %e, "could not quote the login entry");
+        }
+    }
+    Ok(())
+}
+
 /// Tauri entry point. Applies the platform boot fixes (open-fd limit, NVIDIA/WebKit env), restores
 /// the persisted session, wires every command and plugin, and runs the event loop. context/01
 /// §startup.
@@ -1495,7 +1518,7 @@ pub fn run() {
                     tracing::info!("autostart is on but its login entry was gone, registering it again");
                 }
                 if lost || al.is_enabled().unwrap_or(false) {
-                    if let Err(e) = al.enable() {
+                    if let Err(e) = enable_autostart(app.handle()) {
                         tracing::warn!(error = %e, "could not repoint the autostart entry");
                     }
                 }
