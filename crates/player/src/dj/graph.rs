@@ -106,12 +106,9 @@ fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, lea
 
 /// How muffled a song is whose beat cannot meet the other's: it is heard, but not its drums.
 const NO_DRUMS_HZ: f64 = 700.0;
-/// Where voices and tunes are, how wide that is and how far the new song's step back, in dB.
+/// Where voices and tunes are, and how wide that is.
 const VOICE_HZ: f64 = 1000.0;
 const VOICE_Q: f64 = 0.3;
-const VOICE_DB: f64 = -18.0;
-/// And by how much when it has no drums either: together they would leave a hole.
-const VOICE_APART_DB: f64 = -9.0;
 
 /// The new song's side: from `start`, for `fade` seconds of it. Without its high-pass it only holds
 /// its bass back. `apart`: its beat cannot meet that of the old song, and waits for it to leave.
@@ -126,9 +123,8 @@ pub(crate) fn incoming(
     let mut moves = Moves::new();
     swap_bass(&mut moves, start, fade, shape, false);
     let mut bass = shelf(-24.0);
-    if let Some((from, to)) = shape.and_then(|s| s.voice()) {
+    if let Some((held, (from, to))) = shape.and_then(|s| Some((s.voice_cut, s.voice()?))) {
         let (from, to) = (start + from * fade, start + to * fade);
-        let held = if apart { VOICE_APART_DB } else { VOICE_DB };
         moves.ramp(from, to, &["equalizer@voice g"], &format!("{held}*(1-{SMOOTH})"), 0.0);
         bass += &format!(",equalizer@voice=f={VOICE_HZ}:t=q:w={VOICE_Q}:g={held}");
     }
