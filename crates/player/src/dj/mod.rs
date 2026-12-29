@@ -494,8 +494,14 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     };
     let shape = (fade_out >= MIN_OVERLAP * fade).then(|| style.shape(ask.fade, fx_end)).flatten();
     let apart = ask.pair == Pair::Clash;
-    let gone = style::drums_gone(style, fx_end / ask.fade);
-    let shape = shape.map(|shape| if apart { shape.apart(gone) } else { shape });
+    let brake_end = fx_end / ask.fade;
+    // One that is fading away by itself as the mix starts leaves room for the new one sooner.
+    let left = s.duration - s.start - 0.1 * fade_out;
+    let fades = !s.manual && a.facts.fade_out_ms.is_some_and(|ms| ms / 1000.0 >= left);
+    let latest = if fades { style::FADED } else { 1.0 };
+    let gone = style::drums_gone(style, brake_end).min(latest);
+    let voice = style::voice_gone(style, brake_end).min(latest);
+    let shape = shape.map(|shape| if apart { shape.apart(gone) } else { shape }.one_voice(voice));
     let leaving = Leaving {
         style,
         start: s.start,

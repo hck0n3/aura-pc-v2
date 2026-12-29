@@ -142,6 +142,8 @@ impl Style {
                 in_from,
                 in_full,
                 cut_at: 2.0,
+                voice_at: None,
+                voice_cut: VOICE_DB,
             })
         };
         // For one that ends in silence: it goes away as it stops, and the new song lands on it.
@@ -155,6 +157,8 @@ impl Style {
                 in_from: 0.3,
                 in_full,
                 cut_at,
+                voice_at: None,
+                voice_cut: VOICE_DB,
             })
         };
         let after = |end: f64, going: f64| {
@@ -206,6 +210,9 @@ pub(super) fn backspin_secs(fade: f64) -> f64 {
     (0.35 * fade).min(1.0)
 }
 
+/// Where a song that ends in a fade-out of its own has left, at the latest.
+pub(super) const FADED: f64 = 0.5;
+
 /// Where the drums of the old song leave, as a share of the mix. `brake_end`: of a tape stop.
 pub(super) fn drums_gone(style: Style, brake_end: f64) -> f64 {
     match style {
@@ -215,6 +222,19 @@ pub(super) fn drums_gone(style: Style, brake_end: f64) -> f64 {
         _ => 0.68,
     }
 }
+
+/// And its voice: the low-pass and the room take it before the drums.
+pub(super) fn voice_gone(style: Style, brake_end: f64) -> f64 {
+    match style {
+        LowPass | LowPassEcho | Space | TapeEcho => 0.61,
+        _ => drums_gone(style, brake_end),
+    }
+}
+
+/// How far the voice of the new song steps back, and by how much when it has no drums either: both
+/// together would leave a hole.
+const VOICE_DB: f64 = -18.0;
+const VOICE_APART_DB: f64 = -9.0;
 
 /// How loud each song is while an effect plays, in shares of the mix. With the volumes of a plain
 /// crossfade the effect came in when the old song was already well under the new one, and they all
@@ -232,6 +252,10 @@ pub(crate) struct Shape {
     in_full: f64,
     /// Where the old song goes away from behind its effect; past the end, never.
     cut_at: f64,
+    /// Where the voice changes hands: until then the new song holds its own back.
+    voice_at: Option<f64>,
+    /// And by how much, in dB.
+    pub voice_cut: f64,
 }
 
 impl Shape {
@@ -259,15 +283,28 @@ impl Shape {
     /// without its bass takes less room: counted whole, a mix would sink by 5 dB while both sound.
     pub fn sum(&self, old: f64, gone: f64, new: f64, come: f64) -> f64 {
         const BASS: f64 = 0.3;
+        const VOICE: f64 = 0.35;
         let moved = |p: f64| super::smooth((p - self.drop() + 0.08) / 0.16);
         let old = old * self.heard(gone) * (1.0 - BASS * moved(gone));
-        old + new * (1.0 - BASS * (1.0 - moved(come)))
+        let held = self.voice().map_or(0.0, |(a, b)| 1.0 - super::smooth((come - a) / (b - a)));
+        old + new * (1.0 - BASS * (1.0 - moved(come)) - VOICE * held * self.voice_cut / VOICE_DB)
     }
 
     /// For two songs whose beats cannot meet: the new one has no drums (see [`super::graph`]) until
     /// those of the old one are leaving, at `gone`, so that they are never heard against each other.
     pub fn apart(self, gone: f64) -> Self {
-        Self { in_from: gone - 0.1, in_full: gone + 0.12, ..self }
+        Self { in_from: gone - 0.1, in_full: gone + 0.12, voice_cut: VOICE_APART_DB, ..self }
+    }
+
+    /// One voice and one tune at a time: those of the new song wait for the old one to leave, at
+    /// `gone`. Until then only its beat is heard under the other.
+    pub fn one_voice(self, gone: f64) -> Self {
+        Self { voice_at: Some(gone), ..self }
+    }
+
+    /// From where to where the voice of the new song comes in.
+    pub fn voice(&self) -> Option<(f64, f64)> {
+        self.voice_at.map(|at| (at - 0.1, at + 0.1))
     }
 
     /// Where the new song comes in, and the bass with it.
