@@ -29,14 +29,13 @@ fn wav(path: &std::path::Path, secs: f64, signal: impl Fn(f64) -> f64) {
 
 /// The left side of `input` through `graph`.
 fn render(dir: &std::path::Path, input: &std::path::Path, graph: &str) -> Vec<f64> {
+    render_chain(dir, input, &format!("@dj:lavfi=graph=%{}%{graph}", graph.len()))
+}
+
+/// The same through a whole filter chain, as it is given to mpv.
+fn render_chain(dir: &std::path::Path, input: &std::path::Path, filters: &str) -> Vec<f64> {
     let out = dir.join("out.wav");
-    let filters = format!("@dj:lavfi=graph=%{}%{graph}", graph.len());
-    let opts = crate::DecodeOptions {
-        filters: &filters,
-        float: true,
-        max_secs: None,
-        progress: &mut |_| {},
-    };
+    let opts = crate::DecodeOptions { filters, float: true, max_secs: None, progress: &mut |_| {} };
     crate::decode_file(input.to_str().unwrap(), &out, &Default::default(), &false.into(), opts)
         .unwrap();
     let mut file = hound::WavReader::open(&out).unwrap();
@@ -613,9 +612,57 @@ fn the_switch_leaves_the_song_playing_alone() {
     }
 }
 
-/// The effects that need a room, a clock or the speed, one song after another on the same decks.
+/// The effects that need a room, a clock or the speed, one song after another on the same decks,
+/// with the sound of Android off and on.
 #[test]
 fn every_effect_leaves_the_decks_as_it_found_them() {
+    std::thread::scope(|s| {
+        s.spawn(|| every_effect(false));
+        s.spawn(|| every_effect(true));
+    });
+}
+
+/// The mix comes after the sound of Android and does to it what it does to the plain song.
+#[test]
+fn a_mix_does_the_same_to_the_sound_of_android() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    // Quiet enough for its limiter to stay out of it.
+    wav(&input, 14.0, |t| tones(t) * 0.2);
+    let android = crate::android_sound::filter(RATE as u32, (0.0, 0.0));
+    let (plain, heard) =
+        (render(dir.path(), &input, "anull"), render_chain(dir.path(), &input, &android));
+    assert_eq!(plain.len(), heard.len());
+    for style in [Style::LowPass, Style::Space, Style::Decks] {
+        let shape = style.shape(10.0, 0.0).map(|s| s.one_voice(0.68));
+        for graph in [
+            graph::incoming(&sound("s16"), 2.0, 10.0, style, shape, false),
+            graph::outgoing(&sound("s16"), leaving(Style::LowPass)),
+        ] {
+            let alone = render(dir.path(), &input, &graph);
+            let chain = format!("{android},@dj:lavfi=graph=%{}%{graph}", graph.len());
+            let both = render_chain(dir.path(), &input, &chain);
+            assert_eq!(both.len(), alone.len(), "{style:?}");
+            for hz in [60.0, 1_000.0, 9_000.0] {
+                for at in [1.0, 3.0, 5.0, 7.0, 10.0, 13.0] {
+                    let change = |out: &[f64], of: &[f64]| {
+                        level(out, hz, at, at + 0.3) - level(of, hz, at, at + 0.3)
+                    };
+                    let (with, without) = (change(&both, &heard), change(&alone, &plain));
+                    // Under that there is nothing left to hear.
+                    if with.max(without) > -40.0 {
+                        assert!(
+                            (with - without).abs() < 0.5,
+                            "{style:?} {hz} Hz at {at}: {with} for {without}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn every_effect(android: bool) {
     let dir = tempfile::tempdir().unwrap();
     let styles = [
         Style::Echo,
@@ -637,6 +684,7 @@ fn every_effect_leaves_the_decks_as_it_found_them() {
     let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
     let p = decks(dir.path());
     p.set_crossfade(Some(3.0));
+    p.set_android_sound(android).unwrap();
     for n in 0..=styles.len() {
         wav(path(n).as_ref(), 8.0, drum(180.0));
     }
@@ -645,6 +693,7 @@ fn every_effect_leaves_the_decks_as_it_found_them() {
     for (n, style) in styles.into_iter().enumerate() {
         let from = p.decks.active.load(Ordering::SeqCst);
         let get = |name: &str| p.decks.mpv(from).unwrap().get_property::<String>(name).unwrap();
+        assert_eq!(get("af").contains("@android"), android);
         let ending = Some(Grid { bpm: 180.0, beat_ms: 0.0, bar: false });
         let facts = Facts { ending, tail_ms: Some(0.0), ..Facts::default() };
         p.set_dj_track(&path(n), Track { facts: Some(facts), ..Track::default() });
@@ -677,8 +726,16 @@ fn every_effect_leaves_the_decks_as_it_found_them() {
             !p.is_crossfading()
         });
         assert_eq!(slowest < 0.3, style == Style::TapeStop, "{style:?}: {slowest}");
+        assert_eq!(af.contains("@android"), android, "{style:?}: {af}");
+        // Its chain is the one a player with no mixes would have.
+        let clean = if android {
+            let rate = p.decks.rate.load(Ordering::Relaxed) as u32;
+            crate::android_sound::filter(rate, crate::android_boost(&p.decks))
+        } else {
+            String::new()
+        };
         let left = (get("af"), get("speed").parse::<f64>().unwrap(), get("audio-pitch-correction"));
-        assert_eq!(left, (String::new(), 1.0, "yes".into()), "{style:?}");
+        assert_eq!(left, (clean, 1.0, "yes".into()), "{style:?}");
     }
 }
 
