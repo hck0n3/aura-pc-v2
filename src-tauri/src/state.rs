@@ -6740,8 +6740,8 @@ fn backfill_metadata(
     }
 }
 
-/// Play with the sound Aura for Android has from the factory. Off unless the user asks for it: Aura
-/// plays the file as it is.
+/// Play with the sound Aura for Android has from the factory. On unless the user switches it off,
+/// and then Aura plays the file as it is.
 pub(crate) const ANDROID_SOUND: &str = "android_sound";
 
 /// The level to come up at: what the user left the slider on last run. Written by the UI on
