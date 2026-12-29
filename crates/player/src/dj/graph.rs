@@ -138,7 +138,7 @@ pub(crate) fn incoming(
         let closed = format!("f={NO_DRUMS_HZ}:t=q:w=0.7071");
         bass += &format!(",lowpass@o1={closed},lowpass@o2={closed}");
     }
-    if let Some([(from, to), (back, end)]) = shape.map(|s| s.lift()) {
+    if let Some([(from, to), (back, end)]) = shape.and_then(|s| s.lift()) {
         let at = |share: f64| start + share * fade;
         let whole = 10f64.powf(LIFT_DB / 20.0);
         let more = whole - 1.0;

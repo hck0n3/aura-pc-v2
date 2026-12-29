@@ -171,11 +171,13 @@ impl Style {
         };
         match self {
             Clean => None,
-            LowPass => together(0.62, 1.0, 0.66, 2.0),
+            LowPass => together(0.62, 1.0, 0.66, 0.62),
             HighPass => shape(0.6, 0.95, 0.45, 0.4, 0.8),
             Radio => shape(0.55, 0.95, 0.45, 0.4, 0.8),
             Jet | Pan => shape(0.6, 1.0, 0.45, 0.4, 0.85),
-            Echo | LowPassEcho => together(0.75, 1.0, 0.62, ECHO_CUT),
+            Echo => together(0.75, 1.0, 0.62, ECHO_CUT),
+            // The low-pass takes its peaks before the song goes.
+            LowPassEcho => together(0.75, 1.0, 0.62, 0.66),
             Reverb => shape(0.7, 1.0, 0.4, 0.5, 0.78).map(|s| Shape { cut_at: REVERB_CUT, ..s }),
             Gate => shape(0.65, 0.85, 0.4, 0.5, 0.8),
             Riser => shape(0.58, 0.66, 0.35, 0.56, 0.64),
@@ -256,8 +258,8 @@ const VOICE_DB: f64 = -18.0;
 const VOICE_APART_DB: f64 = -9.0;
 /// How much louder the new song is under its limiter while the old one still takes room, in dB.
 pub(super) const LIFT_DB: f64 = 3.0;
-/// From where to where it goes back to its own level.
-const LIFT_GOES: (f64, f64) = (0.74, 0.94);
+/// From where on it goes back to its own level, at the latest.
+const LIFT_BACK: f64 = 0.74;
 /// The echo or the hall that is left of a song, against it.
 const TAIL_FALL: f64 = 0.65;
 
@@ -323,7 +325,9 @@ impl Shape {
         let moved = |p: f64| super::smooth((p - self.drop() + 0.08) / 0.16);
         let old = old * self.heard(gone) * (1.0 - BASS * moved(gone));
         let held = self.voice().map_or(0.0, |(a, b)| 1.0 - super::smooth((come - a) / (b - a)));
-        old + new * (1.0 - BASS * (1.0 - moved(come)) - VOICE * held * self.voice_cut / VOICE_DB)
+        let share = 1.0 - BASS * (1.0 - moved(come)) - VOICE * held * self.voice_cut / VOICE_DB;
+        // Its limiter keeps what is lifted within full scale.
+        old + new * (share * self.lifted(come)).min(1.0)
     }
 
     /// For two songs whose beats cannot meet: the new one has no drums (see [`super::graph`]) until
@@ -346,9 +350,18 @@ impl Shape {
     /// From where to where the new song is made up for the room it leaves the old one, once it has
     /// its voice, and back: both turned down by it, the mix sank by 4 dB just as the songs changed,
     /// which was heard as a space between them.
-    pub fn lift(&self) -> [(f64, f64); 2] {
-        let (from, to) = self.voice().unwrap_or((self.in_from, self.in_full));
-        [(from, to.min(LIFT_GOES.0)), LIFT_GOES]
+    pub fn lift(&self) -> Option<[(f64, f64); 2]> {
+        let (from, to) = self.voice()?;
+        let back = LIFT_BACK.min(self.out_gone - 0.12).max(from + 0.08);
+        Some([(from, to.min(back)), (back, back + 0.2)])
+    }
+
+    /// The lift at `p`, as a gain.
+    fn lifted(&self, p: f64) -> f64 {
+        self.lift().map_or(1.0, |[(from, to), (back, end)]| {
+            let share = |a: f64, b: f64| super::smooth((p - a) / (b - a));
+            1.0 + (10f64.powf(LIFT_DB / 20.0) - 1.0) * share(from, to) * (1.0 - share(back, end))
+        })
     }
 
     /// Where the new song comes in, and the bass with it.
