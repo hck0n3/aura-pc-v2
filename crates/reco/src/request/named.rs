@@ -101,7 +101,7 @@ fn needed(asked: &[String]) -> Vec<&str> {
 /// then the title alone. Empty when the request is too short or too long to name a song and a singer.
 pub fn lookups(request: &str) -> Vec<String> {
     let asked = asked_words(request);
-    if asked.len() < 2 || asked.len() > MAX_WORDS || needed(&asked).is_empty() {
+    if asked.len() < 2 || asked.len() > MAX_WORDS || needed(&asked).len() < 2 {
         return Vec::new();
     }
     let label = |w: &&String| LABELS.contains(&w.as_str());
