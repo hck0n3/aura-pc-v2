@@ -10,6 +10,9 @@
 //! owner's next start and before a new guest begins. Caches of public data (streams, lyrics models,
 //! discographies) stay shared.
 //!
+//! That is the guest without memory. The one with memory ([`MEMORY_DIR`]), asked for on the way in,
+//! is kept and goes on where it was left. Neither sees the other.
+//!
 //! The guest can also play what the owner has downloaded, from the owner's own files, which they
 //! can't delete (`Db::lend_downloads`).
 //!
@@ -39,8 +42,14 @@ pub const NOT_FOR_GUESTS: &str = "guest_mode";
 
 const DB_FILE: &str = "aura.sqlite";
 const DIR: &str = "guest";
+/// [`DIR`] of the guest with memory, which nothing deletes.
+const MEMORY_DIR: &str = "guest-memory";
 /// There while the guest profile is the one in use.
 const MARKER: &str = "guest-mode";
+/// What [`MARKER`] says for the guest with memory. It is empty for the other.
+const WITH_MEMORY: &str = "memory";
+/// The localStorage the guest with memory left, in their folder.
+const MEMORY_WEB: &str = "web.json";
 /// The owner's localStorage, set aside.
 const OWNER_WEB: &str = "guest-owner-web.json";
 /// The localStorage the next window starts with.
@@ -66,6 +75,8 @@ const PERSONAL_WEB: &[&str] =
     &["aura:personal", "new_playlist_where", "playlist_sort", "playlist_suggestions_hidden"];
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The guest in is the one with memory.
+static REMEMBERS: AtomicBool = AtomicBool::new(false);
 /// Clearing out the last guest and preparing the next one never overlap.
 static TIDYING: Mutex<()> = Mutex::new(());
 
@@ -123,7 +134,9 @@ pub fn init(data_dir: &Path) -> Option<Db> {
             None
         }
         Ok(owner) => {
-            tracing::info!("guest: starting in the guest profile");
+            let remembers = remembers(data_dir);
+            tracing::info!(remembers, "guest: starting in the guest profile");
+            REMEMBERS.store(remembers, Ordering::Relaxed);
             ACTIVE.store(true, Ordering::Relaxed);
             Some(owner)
         }
@@ -135,6 +148,15 @@ pub fn init(data_dir: &Path) -> Option<Db> {
     }
 }
 
+/// Whether the guest who is in, or about to be, is the one with memory.
+fn remembers(data_dir: &Path) -> bool {
+    std::fs::read_to_string(data_dir.join(MARKER)).is_ok_and(|m| m == WITH_MEMORY)
+}
+
+fn folder(data_dir: &Path, remember: bool) -> PathBuf {
+    data_dir.join(if remember { MEMORY_DIR } else { DIR })
+}
+
 /// Aura asks for a Google account, and a guest is let in on the owner's.
 fn signed_in(owner: &Db) -> bool {
     owner.get_setting("session_cookie").is_some_and(|c| !c.is_empty())
@@ -143,7 +165,7 @@ fn signed_in(owner: &Db) -> bool {
 /// [`leave`] with no page to ask for its localStorage: the settings in the database still stay.
 fn end_without_owner(data_dir: &Path, owner: &Db) {
     let web = read_json::<Web>(&data_dir.join(OWNER_WEB)).unwrap_or_default();
-    let kept = Db::open(&data_dir.join(DIR).join(DB_FILE))
+    let kept = Db::open(&folder(data_dir, remembers(data_dir)).join(DB_FILE))
         .map_err(|e| e.to_string())
         .and_then(|guest| carry_back(data_dir, owner, &guest, &web));
     if let Err(e) = kept.and_then(|()| leave(data_dir)) {
@@ -154,7 +176,7 @@ fn end_without_owner(data_dir: &Path, owner: &Db) {
 /// Where the profile in use keeps what is its own: the app's data folder, or the guest's inside it.
 pub fn dir(data_dir: &Path) -> PathBuf {
     if active() {
-        data_dir.join(DIR)
+        folder(data_dir, REMEMBERS.load(Ordering::Relaxed))
     } else {
         data_dir.to_owned()
     }
@@ -224,7 +246,7 @@ fn carry_back(data_dir: &Path, owner: &Db, guest: &Db, web: &Web) -> Result<(), 
             None => owner.delete_setting(&key),
         }
     }
-    let icon = data_dir.join(DIR).join("app-icon.png");
+    let icon = folder(data_dir, remembers(data_dir)).join("app-icon.png");
     if icon.exists() {
         let _ = std::fs::copy(icon, data_dir.join("app-icon.png"));
     }
@@ -269,26 +291,49 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-/// Prepare a fresh guest. The marker goes last: until it is there, the next start is the owner's.
-fn enter(data_dir: &Path, owner: &Db, web: &Web) -> Result<(), String> {
+/// Prepare a fresh guest, or the one with memory as they left it, with the app set up as the owner
+/// has it now. The marker goes last: until it is there, the next start is the owner's.
+fn enter(data_dir: &Path, owner: &Db, web: &Web, remember: bool) -> Result<(), String> {
     let _turn = TIDYING.lock().unwrap();
-    let guest_dir = data_dir.join(DIR);
+    let guest_dir = folder(data_dir, remember);
     remove(data_dir).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&guest_dir).map_err(|e| e.to_string())?;
-    let db = Db::open(&guest_dir.join(DB_FILE)).map_err(|e| e.to_string())?;
+    let (db, _) = Db::open_or_quarantine(&guest_dir.join(DB_FILE)).map_err(|e| e.to_string())?;
+    for (key, _) in db.all_settings().iter().filter(|(k, _)| is_guest_setting(k)) {
+        db.delete_setting(key);
+    }
     for (key, value) in guest_settings(owner.all_settings()) {
         db.set_setting(&key, &value);
     }
+    // An update the owner has seen since is not news to a guest who comes back.
+    if let Some(seen) = owner.get_setting("seen_version").filter(|_| remember) {
+        db.set_setting("seen_version", &seen);
+    }
     owner.lend_downloads(&db).map_err(|e| e.to_string())?;
     // The picked app icon is part of how the app looks.
+    let _ = std::fs::remove_file(guest_dir.join("app-icon.png"));
     let _ = std::fs::copy(data_dir.join("app-icon.png"), guest_dir.join("app-icon.png"));
     write_json(&data_dir.join(OWNER_WEB), web)?;
-    write_next_web(data_dir, true, guest_web(web))?;
-    std::fs::write(data_dir.join(MARKER), b"").map_err(|e| e.to_string())
+    let mut page = read_json::<Web>(&guest_dir.join(MEMORY_WEB)).unwrap_or_default();
+    for key in guest_web(&page).keys() {
+        page.remove(key);
+    }
+    page.extend(guest_web(web));
+    write_next_web(data_dir, true, page)?;
+    let marker = if remember { WITH_MEMORY } else { "" };
+    std::fs::write(data_dir.join(MARKER), marker).map_err(|e| e.to_string())
+}
+
+/// What the page of the guest with memory holds, for when they come back.
+fn keep_page(data_dir: &Path, web: &Web) -> Result<(), String> {
+    if !remembers(data_dir) {
+        return Ok(());
+    }
+    write_json(&folder(data_dir, true).join(MEMORY_WEB), web)
 }
 
 /// Back to the owner's profile from the next start on. The guest's files are open until then, so
-/// that start is what deletes them.
+/// that start is what deletes them, unless this guest is the one with memory.
 fn leave(data_dir: &Path) -> Result<(), String> {
     if let Some(web) = read_json::<Web>(&data_dir.join(OWNER_WEB)) {
         write_next_web(data_dir, false, web)?;
@@ -301,6 +346,9 @@ fn leave(data_dir: &Path) -> Result<(), String> {
 pub fn page_script(data_dir: &Path) -> String {
     let guest = active();
     let mut script = format!("window.__auraGuest={guest};");
+    if guest && REMEMBERS.load(Ordering::Relaxed) {
+        script.push_str("window.__auraGuestMemory=true;");
+    }
     let next = read_json::<NextWeb>(&data_dir.join(NEXT_WEB)).filter(|n| n.guest == guest);
     if let Some(next) = next {
         let next = serde_json::to_string(&next).unwrap_or_default();
@@ -317,11 +365,12 @@ pub fn page_script(data_dir: &Path) -> String {
 }
 
 /// Enter the guest profile, or leave it, and start the app again in the other one. `web` is all of
-/// the page's localStorage.
+/// the page's localStorage. `remember`: enter as the guest with memory.
 #[tauri::command]
 pub async fn switch_guest_mode(
     state: tauri::State<'_, Arc<AppState>>,
     guest: bool,
+    remember: bool,
     web: Web,
 ) -> Result<(), String> {
     if guest == active() {
@@ -337,7 +386,7 @@ pub async fn switch_guest_mode(
     let profile = state.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if guest {
-            enter(&data_dir, &profile.db, &web)
+            enter(&data_dir, &profile.db, &web, remember)
         } else {
             // Not worth staying a guest for: the settings are kept if they can be.
             let kept = Db::open(&data_dir.join(DB_FILE))
@@ -345,6 +394,9 @@ pub async fn switch_guest_mode(
                 .and_then(|owner| carry_back(&data_dir, &owner, &profile.db, &web));
             if let Err(e) = kept {
                 tracing::warn!(error = %e, "guest: the settings changed as a guest are lost");
+            }
+            if let Err(e) = keep_page(&data_dir, &web) {
+                tracing::warn!(error = %e, "guest: the page is not remembered");
             }
             leave(&data_dir)
         }
@@ -398,7 +450,7 @@ mod tests {
         let page = web(&[("primary-theme", "aura"), ("aura:personal", "{}"), ("foryou", "[]")]);
         // Something a previous guest left behind.
         std::fs::create_dir_all(dir.join(DIR).join("offline")).unwrap();
-        enter(&dir, &owner, &page).unwrap();
+        enter(&dir, &owner, &page, false).unwrap();
 
         assert!(!dir.join(DIR).join("offline").exists());
         let guest = Db::open(&dir.join(DIR).join(DB_FILE)).unwrap();
@@ -420,7 +472,7 @@ mod tests {
         let dir = data_dir("back");
         let owner = Db::open(&dir.join(DB_FILE)).unwrap();
         let page = web(&[("aura:personal", "{\"pins\":[1]}"), ("foryou", "[]")]);
-        enter(&dir, &owner, &page).unwrap();
+        enter(&dir, &owner, &page, false).unwrap();
         assert!(dir.join(MARKER).exists());
         // Interrupted or not, the owner never gets the guest's page.
         assert_eq!(page_script(&dir), "window.__auraGuest=false;");
@@ -438,6 +490,86 @@ mod tests {
     }
 
     #[test]
+    fn the_next_guest_finds_nothing_of_the_last() {
+        let dir = data_dir("again");
+        let owner = Db::open(&dir.join(DB_FILE)).unwrap();
+        owner.record_listen("own", "{}", 100, 60);
+        let page = web(&[("primary-theme", "aura"), ("home_hero", "{owner}")]);
+        enter(&dir, &owner, &page, false).unwrap();
+        {
+            let guest = Db::open(&dir.join(DIR).join(DB_FILE)).unwrap();
+            assert!(guest.recent_listens(10).is_empty(), "the owner's plays");
+            guest.record_listen("heard", "{}", 200, 60);
+            guest.set_setting("visitor_data", "guest");
+            let guest_page = web(&[("primary-theme", "aura"), ("home_hero", "{guest}")]);
+            carry_back(&dir, &owner, &guest, &guest_page).unwrap();
+        }
+        leave(&dir).unwrap();
+        assert_eq!(owner.recent_listens(10).len(), 1, "the owner's stay theirs");
+
+        // With no owner's start in between, whose clean-up would hide what `enter` leaves.
+        enter(&dir, &owner, &page, false).unwrap();
+        let guest = Db::open(&dir.join(DIR).join(DB_FILE)).unwrap();
+        assert!(guest.recent_listens(10).is_empty());
+        assert_eq!(guest.get_setting("visitor_data"), None);
+        let next: NextWeb = read_json(&dir.join(NEXT_WEB)).unwrap();
+        assert_eq!(next.entries, web(&[("primary-theme", "aura")]));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_guest_with_memory_goes_on_where_they_were() {
+        let dir = data_dir("memory");
+        let owner = Db::open(&dir.join(DB_FILE)).unwrap();
+        owner.record_listen("own", "{}", 100, 60);
+        owner.set_setting("quality", "HIGH");
+        owner.set_setting("crossfade", "true");
+        owner.set_setting("session_cookie", "SAPISID=x");
+        let page = web(&[("primary-theme", "aura"), ("home_hero", "{owner}")]);
+        let memory = dir.join(MEMORY_DIR).join(DB_FILE);
+        enter(&dir, &owner, &page, true).unwrap();
+        assert!(remembers(&dir));
+        {
+            let guest = Db::open(&memory).unwrap();
+            assert!(guest.recent_listens(10).is_empty(), "the owner's plays");
+            assert_eq!(guest.get_setting("session_cookie"), None);
+            guest.record_listen("heard", "{}", 200, 60);
+            guest.set_setting("visitor_data", "guest");
+            guest.set_setting("quality", "LOW");
+            let left = web(&[("primary-theme", "nord"), ("home_hero", "{guest}")]);
+            carry_back(&dir, &owner, &guest, &left).unwrap();
+            keep_page(&dir, &left).unwrap();
+        }
+        assert_eq!(owner.get_setting("quality").as_deref(), Some("LOW"));
+        leave(&dir).unwrap();
+        discard(&dir).unwrap();
+        // The owner changes how the app is set up, and a guest without memory comes and goes.
+        owner.set_setting("quality", "MAX");
+        owner.delete_setting("crossfade");
+        owner.set_setting("seen_version", "9.9.9");
+        enter(&dir, &owner, &page, false).unwrap();
+        assert!(!remembers(&dir));
+        let other = Db::open(&dir.join(DIR).join(DB_FILE)).unwrap();
+        assert!(other.recent_listens(10).is_empty(), "the other guest's plays");
+        drop(other);
+        keep_page(&dir, &web(&[("home_hero", "{other}")])).unwrap();
+        leave(&dir).unwrap();
+        discard(&dir).unwrap();
+
+        enter(&dir, &owner, &page, true).unwrap();
+        let guest = Db::open(&memory).unwrap();
+        assert_eq!(guest.recent_listens(10).len(), 1);
+        assert_eq!(guest.get_setting("visitor_data").as_deref(), Some("guest"));
+        assert_eq!(guest.get_setting("quality").as_deref(), Some("MAX"));
+        assert_eq!(guest.get_setting("crossfade"), None);
+        assert_eq!(guest.get_setting("seen_version").as_deref(), Some("9.9.9"));
+        let next: NextWeb = read_json(&dir.join(NEXT_WEB)).unwrap();
+        assert_eq!(next.entries, web(&[("primary-theme", "aura"), ("home_hero", "{guest}")]));
+        assert_eq!(owner.recent_listens(10).len(), 1, "the owner's stay theirs");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn what_a_guest_sets_up_stays() {
         let dir = data_dir("carry");
         let owner = Db::open(&dir.join(DB_FILE)).unwrap();
@@ -451,7 +583,7 @@ mod tests {
             owner.set_setting(k, v);
         }
         let page = web(&[("primary-theme", "aura"), ("zoom", "1"), ("aura:personal", "{1}")]);
-        enter(&dir, &owner, &page).unwrap();
+        enter(&dir, &owner, &page, false).unwrap();
 
         let guest = Db::open(&dir.join(DIR).join(DB_FILE)).unwrap();
         guest.set_setting("prevent_duplicates", "true");
@@ -487,7 +619,7 @@ mod tests {
         let owner = Db::open(&dir.join(DB_FILE)).unwrap();
         owner.set_setting("quality", "HIGH");
         let page = web(&[("primary-theme", "aura"), ("aura:personal", "{1}")]);
-        enter(&dir, &owner, &page).unwrap();
+        enter(&dir, &owner, &page, false).unwrap();
         Db::open(&dir.join(DIR).join(DB_FILE)).unwrap().set_setting("quality", "LOW");
 
         assert!(!signed_in(&owner));

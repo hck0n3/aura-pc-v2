@@ -995,9 +995,8 @@ fn tally_data_dir(dir: &std::path::Path) -> StorageUsage {
             // Also a quarantined `aura.corrupt-<stamp>.sqlite`.
             n if n.starts_with("aura.") && n.contains("sqlite") => &mut u.library,
             n if n.starts_with("aura.") => &mut u.other,
-            "cipher_cache" | "covers" | "app-icon.png" | "lyric-drafts" | "guest" | "accounts" => {
-                &mut u.other
-            }
+            "cipher_cache" | "covers" | "app-icon.png" | "lyric-drafts" | "guest"
+            | "guest-memory" | "accounts" => &mut u.other,
             _ => &mut u.web,
         };
         *slot += disk_size(&entry.path());

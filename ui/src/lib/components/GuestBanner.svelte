@@ -3,6 +3,7 @@
 	import { UserSwitchIcon } from '@hugeicons/core-free-icons';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Button } from '$lib/components/ui/button';
+	import { guestRemembers } from '$lib/guest';
 	import { t } from '$lib/i18n.svelte';
 	import GuestSwitchDialog from './GuestSwitchDialog.svelte';
 
@@ -17,7 +18,11 @@
 	<div class="min-w-60 flex-1">
 		<p class="font-semibold">{t('guest.here')}</p>
 		<p class="mt-0.5 text-sm text-muted-foreground">
-			{cloud ? t('guest.cloud_kept') : t('guest.library_kept')}
+			{#if !cloud}
+				{t('guest.library_kept')}
+			{:else}
+				{guestRemembers ? t('guest.cloud_kept_memory') : t('guest.cloud_kept')}
+			{/if}
 		</p>
 	</div>
 	<Button class="rounded-full" onclick={() => (open = true)}>{t('guest.back')}</Button>

@@ -480,11 +480,12 @@ impl Db {
         .is_ok()
     }
 
-    /// Let a guest's fresh database play what is downloaded here. It gets the rows and not the
-    /// files, which stay where they are and are only ever read.
+    /// Let a guest's database play what is downloaded here, instead of what it was lent before. It
+    /// gets the rows and not the files, which stay where they are and are only ever read.
     pub fn lend_downloads(&self, guest: &Db) -> rusqlite::Result<()> {
         let mut to = guest.conn();
         let to = to.transaction()?;
+        to.execute("DELETE FROM downloads WHERE borrowed = 1", [])?;
         for d in self.downloads().into_iter().rev().filter(|d| d.status == "done") {
             // What the song is, and nothing of the owner's: their rating, the playlist it came from,
             // the tokens that change their library.
@@ -510,6 +511,24 @@ impl Db {
             };
             let Ok(json) = serde_json::to_string(&song) else { continue };
             let loudness = self.download_loudness(&d.video_id).filter(|_| d.kind == Kind::Offline);
+            // The guest's own copy stays only if it plays, and is not a file the owner has since
+            // made in the same place: that one is not theirs to delete.
+            let own = to
+                .query_row(
+                    "SELECT status, path FROM downloads WHERE video_id = ?1 AND kind = ?2",
+                    params![d.video_id, d.kind.key()],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
+                )
+                .optional()?;
+            if own.is_some_and(|(status, path)| {
+                status == "done" && path != d.path && path.is_some_and(|p| Path::new(&p).is_file())
+            }) {
+                continue;
+            }
+            to.execute(
+                "DELETE FROM downloads WHERE video_id = ?1 AND kind = ?2",
+                params![d.video_id, d.kind.key()],
+            )?;
             to.execute(
                 "INSERT INTO downloads (video_id, kind, status, song_json, with_video, path,
                     video_path, loudness, bytes, added_at, borrowed)
@@ -1715,6 +1734,40 @@ mod tests {
         assert!(offline_copy(&owner, "a").is_some());
         assert!(!owner.download("a", Kind::Offline).unwrap().borrowed);
         std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn a_guest_who_comes_back_is_lent_what_the_owner_has_now() {
+        let (owner, guest) = (db(), db());
+        let at = |n: &str| {
+            let file = std::env::temp_dir().join(format!("aura-again-{n}-{}", std::process::id()));
+            std::fs::write(&file, b"x").unwrap();
+            file
+        };
+        let (lent, own) = (at("lent"), at("own"));
+        let download = |db: &Db, id: &str, file: &Path| {
+            db.queue_download(&song(id), Kind::Offline, false, None);
+            let seq = db.claim_download(Lane::Offline).unwrap().seq;
+            assert!(db.finish_download(seq, &made(file)));
+        };
+        download(&owner, "gone", &lent);
+        owner.lend_downloads(&guest).unwrap();
+        download(&guest, "own", &own);
+        download(&guest, "same", &lent);
+        guest.queue_download(&song("waiting"), Kind::Offline, false, None);
+
+        owner.conn().execute("DELETE FROM downloads", []).unwrap();
+        for id in ["own", "same", "waiting"] {
+            download(&owner, id, &lent);
+        }
+        owner.lend_downloads(&guest).unwrap();
+        let borrowed = |id: &str| guest.download(id, Kind::Offline).map(|d| d.borrowed);
+        assert_eq!(borrowed("gone"), None);
+        assert_eq!(borrowed("own"), Some(false));
+        assert_eq!(borrowed("same"), Some(true));
+        assert_eq!(borrowed("waiting"), Some(true));
+        std::fs::remove_file(&lent).unwrap();
+        std::fs::remove_file(&own).unwrap();
     }
 
     #[test]
