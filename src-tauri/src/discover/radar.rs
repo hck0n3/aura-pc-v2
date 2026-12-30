@@ -1,24 +1,25 @@
 //! The release radar: what the artists the user follows have put out in the last two months, and
-//! what they have announced. The dates come from iTunes, which has the day where YouTube has only
-//! the year; an artist there counts as the same one only if two of their titles match. What plays
-//! is always YouTube's own release.
+//! what they have announced. What is out comes from each artist's own YouTube Music page
+//! (own_pages.rs); what is announced comes from iTunes, where an artist counts as the same one only
+//! if two of their titles match.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use innertube::{BrowseItem, SongItem};
 use serde::{Deserialize, Serialize};
-use tauri::Emitter;
+use tauri::{AppHandle, Emitter, Manager};
 
+use super::own_pages;
 use crate::db::{now_secs, Db};
 use crate::state::AppState;
+use crate::taste;
 
 /// How long a release counts as new.
-const MAX_AGE_DAYS: i64 = 60;
+pub const MAX_AGE_DAYS: i64 = 60;
 /// Late news is still news for this long; past it, no notice.
 const FRESH_DAYS: i64 = 14;
-const MAX_ARTISTS: usize = 80;
 /// Titles an iTunes artist has to share with the YouTube one to be taken for them.
 const PROOF: usize = 2;
 /// Apart enough to stay under iTunes' limit of some twenty requests a minute.
@@ -27,17 +28,28 @@ const YOUTUBE_GAP: Duration = Duration::from_millis(700);
 const LOOKUP_BATCH: usize = 10;
 /// An artist iTunes doesn't have is looked for again after this.
 const IDENTITY_RETRY_SECS: i64 = 30 * 86_400;
-const REFRESH_SECS: i64 = 12 * 3_600;
+/// The account is asked who it subscribes to this often while the page is not opened.
+const SUBSCRIPTIONS_SECS: i64 = 6 * 3_600;
+/// iTunes, one slow request after another, is asked for what is announced this often.
+const ANNOUNCED_SECS: i64 = 12 * 3_600;
+/// This many artists in a row it doesn't answer for: the rest wait for the next time.
+const GIVE_UP_AFTER: u32 = 5;
 /// No notice before nine or after ten at night.
 const NOTICE_HOURS: std::ops::Range<i64> = 9..22;
 
 const FOLLOWED: &str = "radar_followed";
-const LAST_RUN: &str = "radar_last_run";
+const LAST_RUN: &str = "radar_last_read";
+const LAST_SUBSCRIPTIONS: &str = "radar_last_subscriptions";
+const LAST_ANNOUNCED: &str = "radar_last_announced";
 const LAST_NOTICE: &str = "radar_last_notice";
 /// The setting that turns the notices off.
 const NOTICES: &str = "radar_notifications";
 
 static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static ASKING_ITUNES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static JUST_FOLLOWED: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Changing the list of the followed: read, change, write.
+static FOLLOWING: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Followed {
@@ -84,7 +96,7 @@ pub struct Radar {
 // --- the pure part ---------------------------------------------------------------------------
 
 /// Days since 1970-01-01 of a `YYYY-MM-DD`.
-fn day(date: &str) -> Option<i64> {
+pub fn day(date: &str) -> Option<i64> {
     let mut parts = date.get(..10)?.split('-').map(|p| p.parse::<i64>());
     let (y, m, d) = (parts.next()?.ok()?, parts.next()?.ok()?, parts.next()?.ok()?);
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
@@ -98,6 +110,19 @@ fn day(date: &str) -> Option<i64> {
     Some(era * 146_097 + day_of_era - 719_468)
 }
 
+/// The `YYYY-MM-DD` of [`day`].
+pub fn date_of(day: i64) -> String {
+    let z = day + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 /// iTunes writes the format into the title: "X - Single", "X - EP".
 fn split_kind(title: &str, tracks: i64) -> (&str, Kind) {
     if let Some(t) = title.strip_suffix(" - Single") {
@@ -109,7 +134,7 @@ fn split_kind(title: &str, tracks: i64) -> (&str, Kind) {
     (title, if tracks <= 3 { Kind::Single } else { Kind::Album })
 }
 
-fn title_key(title: &str) -> String {
+pub fn title_key(title: &str) -> String {
     aura_reco::no_repeat_key::normalize_title(split_kind(title, 0).0)
 }
 
@@ -191,11 +216,12 @@ fn release_of(who: &Followed, album: &ItunesAlbum, today: i64) -> Option<Release
     })
 }
 
-/// One release per artist, the newest; dated ones newest first and then those of only a year.
-fn newest_each(mut all: Vec<Release>) -> Vec<Release> {
+/// Every release once, the newest first and those of only a year last. An artist followed under two
+/// channels has their releases twice.
+fn newest_first(mut all: Vec<Release>) -> Vec<Release> {
     all.sort_by(|a, b| b.date.cmp(&a.date));
-    let mut artists = HashSet::new();
-    all.retain(|r| artists.insert(r.artist_id.clone()));
+    let mut albums = HashSet::new();
+    all.retain(|r| r.album_id.as_ref().is_none_or(|id| albums.insert(id.clone())));
     all
 }
 
@@ -209,6 +235,17 @@ fn notice_title(names: &[String], spanish: bool) -> Option<String> {
         [a, b] => format!("{new} {a} {and} {b}"),
         [a, rest @ ..] => format!("{new} {a} {and} {} {more}", rest.len()),
     })
+}
+
+/// Whose they are, each once.
+fn artists_of(news: &[Release]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for release in news {
+        if !names.contains(&release.artist) {
+            names.push(release.artist.clone());
+        }
+    }
+    names
 }
 
 fn worth_a_notice(release: &Release, today: i64) -> bool {
@@ -232,24 +269,41 @@ fn as_song(r: &Release) -> SongItem {
     }
 }
 
+/// How [`Db::radar_seen`] knows a release.
+pub fn seen_as(r: &Release) -> &str {
+    r.album_id.as_deref().unwrap_or(&r.id)
+}
+
+/// How many artists they are: one can be followed by two channels.
+fn following(ids: &HashSet<String>, channels: &HashMap<String, String>) -> usize {
+    ids.iter().map(|id| channels.get(id).unwrap_or(id)).collect::<HashSet<_>>().len()
+}
+
+/// Whether a song of the release was heard.
+fn played(db: &Db) -> impl Fn(&Release) -> bool {
+    let albums = db.played_albums(now_secs() - (MAX_AGE_DAYS + 30) * 86_400);
+    move |r| r.album_id.as_ref().is_some_and(|id| albums.contains(id))
+}
+
 pub fn read(db: &Db) -> Radar {
     let today = day(&db.local_now().0).unwrap_or(0);
     let follows: HashSet<String> = followed(db).into_iter().map(|f| f.id).collect();
-    let played = db.played_albums(now_secs() - (MAX_AGE_DAYS + 30) * 86_400);
+    let played = played(db);
+    let seen = db.radar_seen();
     let mut all: Vec<Release> = db.radar_releases();
-    all.retain(|r| {
-        follows.contains(&r.artist_id) && !r.album_id.as_ref().is_some_and(|id| played.contains(id))
-    });
+    // One heard before the page ever showed it is still news there.
+    all.retain(|r| follows.contains(&r.artist_id) && !(seen.contains(seen_as(r)) && played(r)));
     let hidden = crate::taste::hidden_from_home(db);
     all.retain(|r| !hidden.leaves_out(&as_song(r)));
     let days = |r: &Release| r.date.as_deref().and_then(day);
+    all.retain(|r| days(r).is_none_or(|d| today - d <= MAX_AGE_DAYS));
     let (mut upcoming, out): (Vec<_>, Vec<_>) =
         all.into_iter().partition(|r| days(r).is_some_and(|d| d > today));
     upcoming.sort_by(|a, b| a.date.cmp(&b.date));
     Radar {
-        out: newest_each(out),
+        out: newest_first(out),
         upcoming,
-        following: follows.len(),
+        following: following(&follows, &db.radar_channels()),
         refreshing: RUNNING.try_lock().is_err(),
         updated_at: db.get_setting(LAST_RUN).and_then(|s| s.parse().ok()),
     }
@@ -280,11 +334,13 @@ async fn on_youtube(state: &AppState, id: &str) -> Vec<BrowseItem> {
 /// Which iTunes artist each followed one is, asking only for those not known yet.
 async fn identities(state: &AppState, artists: &[Followed]) -> HashMap<i64, Followed> {
     let mut out = HashMap::new();
+    let mut silent = 0;
     for who in artists {
         let known = state.db.radar_identity(&who.id);
         let itunes_id = match known {
             Some((Some(id), _)) => Some(id),
             Some((None, at)) if now_secs() - at < IDENTITY_RETRY_SECS => None,
+            _ if silent >= GIVE_UP_AFTER => None,
             _ => {
                 let titles: HashSet<String> = on_youtube(state, &who.id)
                     .await
@@ -300,6 +356,7 @@ async fn identities(state: &AppState, artists: &[Followed]) -> HashMap<i64, Foll
                 ];
                 let page: Option<ItunesPage> = itunes("search", &query).await;
                 // No answer is not an answer: ask again on the next pass.
+                silent = if page.is_some() { 0 } else { silent + 1 };
                 let Some(page) = page.filter(|_| !titles.is_empty()) else { continue };
                 let id = identify(&who.name, &titles, &page.results);
                 state.db.set_radar_identity(&who.id, id, now_secs());
@@ -313,14 +370,34 @@ async fn identities(state: &AppState, artists: &[Followed]) -> HashMap<i64, Foll
     out
 }
 
-/// Look for what is new. The rows found stay until they are old or played.
-pub async fn refresh(state: &Arc<AppState>) {
+/// Read the page of every followed artist not read in `min_age` seconds. The rows found stay until
+/// they are old, or seen and played.
+pub async fn refresh(state: &Arc<AppState>, min_age: i64) {
     let Ok(_one) = RUNNING.try_lock() else { return };
-    let mut artists = followed(&state.db);
-    artists.truncate(MAX_ARTISTS);
-    let today = day(&state.db.local_now().0).unwrap_or(0);
+    let due = own_pages::due_now(&state.db, followed(&state.db), min_age);
+    if due.is_empty() {
+        return;
+    }
     let _ = state.app.emit("radar-changed", ());
-    let known = identities(state, &artists).await;
+    if own_pages::read(state, due).await {
+        state.db.save_radar(&[], now_secs(), now_secs() - (MAX_AGE_DAYS + 5) * 86_400);
+        state.db.set_setting(LAST_RUN, &now_secs().to_string());
+    }
+}
+
+fn is_time(db: &Db, last: &str, every: i64) -> bool {
+    let last = db.get_setting(last).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+    now_secs() - last >= every
+}
+
+/// Ask iTunes what the followed artists have announced, when it is time.
+pub async fn look_for_announced(state: &Arc<AppState>) {
+    let Ok(_one) = ASKING_ITUNES.try_lock() else { return };
+    if !is_time(&state.db, LAST_ANNOUNCED, ANNOUNCED_SECS) {
+        return;
+    }
+    let known = identities(state, &followed(&state.db)).await;
+    let today = day(&state.db.local_now().0).unwrap_or(0);
     let ids: Vec<String> = known.keys().map(i64::to_string).collect();
     let mut found: Vec<Release> = Vec::new();
     let mut answered = ids.is_empty();
@@ -335,67 +412,79 @@ pub async fn refresh(state: &Arc<AppState>) {
             found.extend(albums.iter().filter_map(|a| release_of(who, a, today)));
         }
     }
-
-    // YouTube's page for each, where it is out. One request per artist, whatever they released.
-    let stored: HashMap<String, Release> =
-        state.db.radar_releases().into_iter().map(|r| (r.id.clone(), r)).collect();
-    let proven: HashSet<&str> = known.values().map(|f| f.id.as_str()).collect();
-    for who in &artists {
-        let mut mine: Vec<&mut Release> =
-            found.iter_mut().filter(|r| r.artist_id == who.id).collect();
-        for release in &mut mine {
-            release.album_id = stored.get(&release.id).and_then(|r| r.album_id.clone());
-        }
-        let is_out = |r: &Release| r.date.as_deref().and_then(day).is_some_and(|d| d <= today);
-        let missing = mine.iter().any(|r| r.album_id.is_none() && is_out(r));
-        if !missing && proven.contains(who.id.as_str()) {
-            continue;
-        }
-        let page = on_youtube(state, &who.id).await;
-        for release in mine.iter_mut().filter(|r| r.album_id.is_none()) {
-            let key = title_key(&release.title);
-            if let Some(item) = page.iter().find(|i| title_key(&i.title) == key) {
-                release.album_id = Some(item.id.clone());
-                release.thumbnail = item.thumbnail.clone().or(release.thumbnail.take());
-            }
-        }
-        if !proven.contains(who.id.as_str()) {
-            // Not on iTunes for sure: YouTube's year is all there is, so this year's newest.
-            found.extend(this_years(who, &page, &state.db.local_now().0[..4]));
-        }
-    }
     if !answered {
         return; // offline or turned away: keep what there is and try on the next pass
     }
-    state.db.save_radar(&found, now_secs(), now_secs() - (MAX_AGE_DAYS + 5) * 86_400);
-    state.db.set_setting(LAST_RUN, &now_secs().to_string());
-    tracing::info!(artists = artists.len(), releases = found.len(), "release radar refreshed");
+    announced(&mut found, &state.db.radar_releases(), today);
+    state.db.add_radar(&found, now_secs());
+    state.db.set_setting(LAST_ANNOUNCED, &now_secs().to_string());
+    tracing::info!(artists = known.len(), releases = found.len(), "release radar: announced");
+    let _ = state.app.emit("radar-changed", ());
 }
 
-fn this_years(who: &Followed, page: &[BrowseItem], year: &str) -> Option<Release> {
-    let item = page.iter().find(|i| i.subtitle.as_deref().is_some_and(|s| s.contains(year)))?;
-    let subtitle = item.subtitle.as_deref().unwrap_or("").to_lowercase();
-    let kind = if subtitle.contains("ep") && !subtitle.contains("sep") {
-        Kind::Ep
-    } else if subtitle.contains("single") || subtitle.contains("sencillo") {
-        Kind::Single
-    } else {
-        Kind::Album
-    };
-    Some(Release {
-        id: format!("{}|{}", who.id, title_key(&item.title)),
-        artist_id: who.id.clone(),
-        artist: who.name.clone(),
-        title: item.title.clone(),
-        kind,
-        date: None,
-        album_id: Some(item.id.clone()),
-        thumbnail: item.thumbnail.clone(),
-    })
+/// Leave only what is not out yet. One with the title of a release that is (its first single) goes
+/// beside it.
+fn announced(found: &mut Vec<Release>, kept: &[Release], today: i64) {
+    found.retain(|r| r.date.as_deref().and_then(day).is_some_and(|d| d > today));
+    for release in found {
+        if kept.iter().any(|k| k.id == release.id && k.album_id.is_some()) {
+            release.id.push_str("|next");
+        }
+    }
+}
+
+/// The artists the account subscribes to, with what was tapped lately put right.
+pub async fn subscriptions(state: &AppState) -> Result<Vec<Followed>, String> {
+    let client = state.clients.get(innertube::METADATA_CLIENT).ok_or("no metadata client")?;
+    let cards = state.it.library_subscriptions(client).await.map_err(|e| e.to_string())?;
+    let mut artists = cards.into_iter().map(|a| (a.id, a.title)).collect();
+    taste::with_recent_follows(&state.db, &mut artists);
+    Ok(artists.into_iter().map(|(id, name)| Followed { id, name }).collect())
+}
+
+/// An artist followed just now, here or on another device: their releases don't wait for a pass.
+pub fn follow_tapped(app: &AppHandle, channel: &str, name: &str, on: bool) {
+    let Some(state) = app.try_state::<Arc<AppState>>() else { return };
+    let state = state.inner().clone();
+    if !channel.starts_with("UC") {
+        return;
+    }
+    follow_one(&state.db, channel, name, on);
+    let _ = state.app.emit("radar-changed", ());
+    if on {
+        state.db.forget_radar_page(channel);
+        let who = Followed { id: channel.to_owned(), name: name.to_owned() };
+        tauri::async_runtime::spawn(async move {
+            // Another device can bring hundreds at once.
+            let _one = JUST_FOLLOWED.lock().await;
+            let due = own_pages::due_now(&state.db, vec![who], own_pages::NEW_ONES);
+            own_pages::read(&state, due).await;
+        });
+    }
+}
+
+/// Answers whether the list changed.
+fn follow_one(db: &Db, channel: &str, name: &str, on: bool) -> bool {
+    let _one = FOLLOWING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut artists = followed(db);
+    let before = artists.len();
+    let channels = db.radar_channels();
+    let theirs =
+        |a: &Followed| a.id == channel || channels.get(&a.id).is_some_and(|c| c == channel);
+    if !on {
+        artists.retain(|a| !theirs(a));
+    } else if !artists.iter().any(theirs) {
+        artists.push(Followed { id: channel.to_owned(), name: name.to_owned() });
+    }
+    if artists.len() != before {
+        db.set_setting(FOLLOWED, &serde_json::to_string(&artists).unwrap_or_default());
+    }
+    artists.len() != before
 }
 
 /// Keep who is followed. Answers whether it is not the same as before.
 pub fn follow(db: &Db, artists: &[Followed]) -> bool {
+    let _one = FOLLOWING.lock().unwrap_or_else(|e| e.into_inner());
     if followed(db) == artists {
         return false;
     }
@@ -416,8 +505,9 @@ fn announce(state: &AppState) {
     }
     let told = db.radar_announced();
     let mut news = read(db).out;
-    news.retain(|r| !told.contains(&r.id) && worth_a_notice(r, today));
-    let names: Vec<String> = news.iter().map(|r| r.artist.clone()).collect();
+    let played = played(db);
+    news.retain(|r| !told.contains(&r.id) && worth_a_notice(r, today) && !played(r));
+    let names = artists_of(&news);
     let spanish = db.get_setting("locale").is_some_and(|l| l.starts_with("es"));
     let Some(title) = notice_title(&names, spanish) else { return };
     let body = news.iter().take(3).map(|r| r.title.as_str()).collect::<Vec<_>>().join(" · ");
@@ -426,16 +516,24 @@ fn announce(state: &AppState) {
     db.set_setting(LAST_NOTICE, &date);
 }
 
-/// Look twice a day while the app is open, tray included, and tell the user what came out.
+/// Read each page a few times a day while the app is open, tray included, and tell the user what came out.
 pub async fn watch(state: Arc<AppState>) {
     tokio::time::sleep(Duration::from_secs(90)).await;
     loop {
-        let last = state.db.get_setting(LAST_RUN).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
-        if now_secs() - last >= REFRESH_SECS && !followed(&state.db).is_empty() {
-            refresh(&state).await;
-            let _ = state.app.emit("radar-changed", ());
+        if state.it.is_logged_in() && is_time(&state.db, LAST_SUBSCRIPTIONS, SUBSCRIPTIONS_SECS) {
+            // Followed since with YouTube Music itself. Nobody is taken off here: only the page knows
+            // who is saved on this computer.
+            if let Ok(artists) = subscriptions(&state).await {
+                for artist in artists {
+                    follow_one(&state.db, &artist.id, &artist.name, true);
+                }
+                state.db.set_setting(LAST_SUBSCRIPTIONS, &now_secs().to_string());
+            }
         }
+        refresh(&state, own_pages::PASS_AGE_SECS).await;
+        let _ = state.app.emit("radar-changed", ());
         announce(&state);
+        look_for_announced(&state).await;
         tokio::time::sleep(Duration::from_secs(20 * 60)).await;
     }
 }
@@ -465,6 +563,9 @@ mod tests {
         assert_eq!(day("2000-03-01"), Some(11_017));
         assert_eq!(day("2026-12-24").unwrap() - day("2026-02-28").unwrap(), 299);
         assert_eq!(day("2026"), None);
+        for date in ["1970-01-01", "2024-02-29", "2026-12-29", "2027-01-01"] {
+            assert_eq!(date_of(day(date).unwrap()), date);
+        }
         assert_eq!(day("2026-13-01"), None);
     }
 
@@ -493,15 +594,60 @@ mod tests {
         assert!(!worth_a_notice(&of("2027-01-15").unwrap(), today), "not out yet");
     }
 
+    fn out(title: &str, date: &str, album: Option<&str>) -> Release {
+        let row = &super::tests::album(1, "Karol G", title, date);
+        let row = release_of(&who(), row, day("2026-12-24").unwrap()).unwrap();
+        Release { album_id: album.map(str::to_owned), ..row }
+    }
+
     #[test]
-    fn each_artist_shows_the_newest_one() {
+    fn an_artist_shows_everything_that_came_out_once() {
+        let shown = newest_first(vec![
+            out("Old", "2026-11-01", Some("MPREb_1")),
+            out("New", "2026-12-03", Some("MPREb_2")),
+            out("New", "2026-12-03", Some("MPREb_2")),
+        ]);
+        let titles: Vec<&str> = shown.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, ["New", "Old"]);
+        assert_eq!(artists_of(&shown), ["KAROL G"]);
+    }
+
+    #[test]
+    fn itunes_only_says_what_is_not_out_yet() {
         let today = day("2026-12-24").unwrap();
-        let make = |title: &str, date| {
-            release_of(&who(), &album(1, "Karol G", title, date), today).unwrap()
+        let mut found = vec![
+            out("Out", "2026-12-20", None),
+            out("Soon", "2027-01-15", None),
+            out("Song", "2027-01-20", None),
+        ];
+        announced(&mut found, &[out("Song", "2026-12-01", Some("MPREb_1"))], today);
+        let ids: Vec<&str> = found.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["UC1|soon", "UC1|song|next"]);
+    }
+
+    #[test]
+    fn a_release_stays_until_it_was_shown_and_played() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let today = db.local_now().0;
+        let old = date_of(day(&today).unwrap() - MAX_AGE_DAYS - 1);
+        let new = Release { date: Some(today), ..out("New", "2026-12-20", Some("MPREb_1")) };
+        let past = Release { date: Some(old), ..out("Past", "2026-12-20", Some("MPREb_2")) };
+        db.add_radar(&[new.clone(), past], now_secs());
+        assert!(read(&db).out.is_empty(), "nobody is followed");
+        assert!(follow_one(&db, "UC1", "KAROL G", true));
+        assert!(!follow_one(&db, "UC1", "KAROL G", true));
+        assert_eq!(read(&db).out, [new.clone()]);
+        let song = SongItem {
+            video_id: "abcdefghijk".into(),
+            album_id: Some("MPREb_1".into()),
+            ..Default::default()
         };
-        let shown = newest_each(vec![make("Old", "2026-11-01"), make("New", "2026-12-03")]);
-        assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].title, "New");
+        db.record_listen("abcdefghijk", &serde_json::to_string(&song).unwrap(), now_secs(), 200);
+        assert_eq!(read(&db).out.len(), 1, "never shown");
+        db.mark_radar_seen([seen_as(&new)].into_iter());
+        assert!(read(&db).out.is_empty());
+        assert!(follow_one(&db, "UC1", "", false));
+        assert!(followed(&db).is_empty());
     }
 
     #[test]

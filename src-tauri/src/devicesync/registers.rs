@@ -470,6 +470,11 @@ pub fn encode_follow(name: &str, cover: &str, on: bool, at: i64) -> String {
     format!("{{\"n\":{n},\"c\":{c},\"on\":\"{on}\",\"at\":\"{at}\"}}")
 }
 
+/// When the follow was tapped, in ms.
+pub fn follow_tapped_at(value: &str) -> Option<i64> {
+    text(&serde_json::from_str(value).ok()?, "at").parse().ok()
+}
+
 /// Name, and whether they are followed.
 pub fn decode_follow(value: &str) -> Option<(String, bool)> {
     let v: Value = serde_json::from_str(value).ok()?;

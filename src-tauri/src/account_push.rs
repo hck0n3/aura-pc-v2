@@ -136,6 +136,11 @@ impl AccountPush {
         }
     }
 
+    /// The account just took this by another way: nothing older about it goes after it.
+    pub fn forget(&self, db: &Db, op: Op, id: &str) {
+        db.reco_edit(STORE, |rows| rows.remove(&key(op, id)));
+    }
+
     /// Something is waiting, or was only just done, about this song: what YouTube says of it is old.
     pub fn knows_better(&self, db: &Db, video_id: &str) -> bool {
         db.reco_get(STORE, &key(Op::Like, video_id))
@@ -220,6 +225,11 @@ enum Outcome {
     Unreachable,
 }
 
+/// No connection, or YouTube is not answering: worth sending again.
+pub fn unreachable(error: &innertube::Error) -> bool {
+    matches!(error, innertube::Error::Http(e) if e.status().is_none_or(|s| s.is_server_error()))
+}
+
 async fn send(it: &InnerTube, client: &YouTubeClient, entry: &Entry) -> Outcome {
     let id = entry.id.as_str();
     let sent = match entry.op {
@@ -233,9 +243,7 @@ async fn send(it: &InnerTube, client: &YouTubeClient, entry: &Entry) -> Outcome 
     };
     match sent {
         Ok(()) => Outcome::Done,
-        Err(innertube::Error::Http(e)) if e.status().is_none_or(|s| s.is_server_error()) => {
-            Outcome::Unreachable
-        }
+        Err(e) if unreachable(&e) => Outcome::Unreachable,
         Err(innertube::Error::SessionExpired) => Outcome::Unreachable,
         Err(_) => Outcome::Refused,
     }

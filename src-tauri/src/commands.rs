@@ -14,6 +14,7 @@ use tauri::{Emitter, Manager, State};
 use aura_reco::dislikes::Kind as HiddenKind;
 use aura_reco::soft_like_log::Source as SoftLikeSource;
 
+use crate::account_push::{unreachable, Op};
 use crate::request::session;
 use crate::search_memory;
 use crate::state::likes::{HiddenItem, LessOf};
@@ -1046,7 +1047,9 @@ pub async fn switch_account(
     state: St<'_>,
     selection_key: String,
 ) -> Result<serde_json::Value, String> {
-    state.switch_account(&selection_key).await
+    let account = state.switch_account(&selection_key).await?;
+    crate::taste::account_changed(&state.db);
+    Ok(account)
 }
 
 #[tauri::command]
@@ -1815,7 +1818,13 @@ fn pair_tracks(heard: &[SongItem], tracks: &[SongItem]) -> Vec<(String, String, 
 #[tauri::command]
 pub async fn get_artist(state: St<'_>, id: String) -> Result<ArtistPage, String> {
     let client = metadata_client(&state)?;
-    let page = state.it.artist(client, &id).await.map_err(|e| e.to_string())?;
+    let mut page = state.it.artist(client, &id).await.map_err(|e| e.to_string())?;
+    // The page can be older than a tap on its button.
+    let just_now = crate::music_facts::now_ms() - 10 * 60_000;
+    let taps = crate::taste::recent_follows(&state.db);
+    if let Some(tap) = taps.iter().find(|t| t.channel == page.channel_id && t.at_ms >= just_now) {
+        page.subscribed = tap.on;
+    }
     crate::discography::remember(&id, &page);
     Ok(page)
 }
@@ -2957,9 +2966,32 @@ pub async fn subscribe(
     cover: Option<String>,
 ) -> Result<(), String> {
     let client = require_login(&state)?;
-    state.it.subscribe(client, &channel_id, subscribed).await.map_err(|e| e.to_string())?;
+    let op = if subscribed { Op::Follow } else { Op::Unfollow };
+    match state.it.subscribe(client, &channel_id, subscribed).await {
+        Ok(()) => state.account_push.forget(&state.db, op, &channel_id),
+        Err(e) if unreachable(&e) => state.tell_account(&[(op, &channel_id)]),
+        Err(e) => return Err(e.to_string()),
+    }
     state.set_followed(&channel_id, name.as_deref(), cover.as_deref(), subscribed);
+    if subscribed {
+        tauri::async_runtime::spawn(check_follow_landed(state.inner().clone(), channel_id));
+    }
     Ok(())
+}
+
+/// YouTube answers yes to a follow it now and then doesn't keep: ask the account a little later, and
+/// follow again if it isn't there.
+async fn check_follow_landed(state: Arc<AppState>, channel: String) {
+    let account = || crate::account_push::account(&state.db, &state.it);
+    let theirs = account();
+    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    let Ok(client) = require_login(&state) else { return };
+    let Ok(page) = state.it.artist(client, &channel).await else { return };
+    let lost = page.channel_id == channel && !page.subscribed && account() == theirs;
+    if lost && crate::taste::follows(&state.db, &channel) {
+        tracing::info!("a follow did not reach the account: following again");
+        state.tell_account(&[(Op::Follow, &channel)]);
+    }
 }
 
 // --- blocked artists (blocked.rs, plan 046) ----------------------------------------------------

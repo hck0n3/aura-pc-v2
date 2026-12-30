@@ -7,6 +7,7 @@ mod fingerprint;
 pub mod live_radio;
 mod local_edit;
 mod my_taste;
+mod own_pages;
 pub mod radar;
 pub mod recognize;
 mod taste_summary;
@@ -61,14 +62,24 @@ pub async fn keep_suggestion(state: St<'_>, video_id: String) -> Result<(), Stri
 
 #[tauri::command]
 pub async fn get_radar(state: St<'_>) -> Result<radar::Radar, String> {
-    crate::commands::from_db(&state, |db| radar::read(db)).await
+    crate::commands::from_db(&state, |db| {
+        let radar = radar::read(db);
+        db.mark_radar_seen(radar.out.iter().map(radar::seen_as));
+        radar
+    })
+    .await
 }
 
 /// Look for new releases now.
 #[tauri::command]
 pub async fn refresh_radar(state: St<'_>) -> Result<radar::Radar, String> {
     let state = state.inner().clone();
-    radar::refresh(&state).await;
+    radar::refresh(&state, own_pages::PULL_AGE_SECS).await;
+    let _ = state.app.emit("radar-changed", ());
+    tauri::async_runtime::spawn({
+        let state = state.clone();
+        async move { radar::look_for_announced(&state).await }
+    });
     Ok(radar::read(&state.db))
 }
 
@@ -82,16 +93,14 @@ pub async fn follow_in_radar(
     let state = state.inner().clone();
     let mut artists = saved;
     if state.it.is_logged_in() {
-        let client = state.clients.get(innertube::METADATA_CLIENT).ok_or("no metadata client")?;
-        let subscribed = state.it.library_subscriptions(client).await.map_err(|e| e.to_string())?;
-        artists.extend(subscribed.into_iter().map(|a| radar::Followed { id: a.id, name: a.title }));
+        artists.extend(radar::subscriptions(&state).await?);
     }
     let mut seen = std::collections::HashSet::new();
     artists.retain(|a| a.id.starts_with("UC") && seen.insert(a.id.clone()));
     if radar::follow(&state.db, &artists) {
         let state = state.clone();
         tauri::async_runtime::spawn(async move {
-            radar::refresh(&state).await;
+            radar::refresh(&state, own_pages::PASS_AGE_SECS).await;
             let _ = state.app.emit("radar-changed", ());
         });
     }

@@ -16,6 +16,7 @@ use super::{next_index, AppState, Leaving, QueueState, RepeatMode};
 use crate::account_push::{self, Op};
 use crate::blocked::{self, BlockedArtist};
 use crate::db::Db;
+use crate::discover::radar;
 use crate::music_facts::now_ms;
 use crate::taste::{self, HiddenName, Like};
 
@@ -463,6 +464,7 @@ impl AppState {
     pub fn apply_remote_follow(&self, channel: &str, name: &str, on: bool) {
         taste::set_followed_one(&self.db, channel, on.then_some(name));
         self.smart.taste_changed();
+        radar::follow_tapped(&self.app, channel, name, on);
         let what = serde_json::json!({ "channelId": channel, "name": name, "on": on });
         let _ = self.app.emit("followed", what);
     }
@@ -475,7 +477,7 @@ impl AppState {
 
     // --- the account ---------------------------------------------------------------------------
 
-    fn tell_account(&self, actions: &[(Op, &str)]) {
+    pub fn tell_account(&self, actions: &[(Op, &str)]) {
         // The user's own files mean nothing to it.
         let theirs: Vec<(Op, &str)> =
             actions.iter().filter(|(_, id)| !crate::local::off_youtube(id)).copied().collect();
@@ -495,8 +497,15 @@ impl AppState {
         let known = taste::hidden_name(&self.db, Kind::Artist, id).map(|n| n.title);
         let name = name.map(str::to_owned).or(known).unwrap_or_default();
         taste::set_followed_one(&self.db, id, on.then_some(name.as_str()));
+        if !on {
+            // The page of an artist and what its button subscribes can be two channels.
+            for (page, _) in self.db.radar_channels().iter().filter(|(_, c)| *c == id) {
+                taste::set_followed_one(&self.db, page, None);
+            }
+        }
         taste::note_follow(&self.db, id, &name, cover.unwrap_or_default(), on);
         self.taste_changed_here();
+        radar::follow_tapped(&self.app, id, &name, on);
     }
 
     /// Keep the account up to date with what is done here, for as long as the app runs.
@@ -519,11 +528,12 @@ impl AppState {
     /// The artists the account follows, just read.
     pub fn sync_followed(&self, cards: Vec<innertube::models::browse::BrowseItem>) {
         let hidden = taste::dislikes(&self.db).artists;
-        let artists: Vec<(String, String)> = cards
+        let mut artists: Vec<(String, String)> = cards
             .into_iter()
             .filter(|c| c.id.starts_with("UC") && !hidden.contains(&c.id))
             .map(|c| (c.id, c.title))
             .collect();
+        taste::with_recent_follows(&self.db, &mut artists);
         taste::set_followed(&self.db, &artists);
         let _ = self.app.emit("follows-read", ());
     }
