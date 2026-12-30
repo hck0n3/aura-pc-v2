@@ -6,8 +6,8 @@ use std::fmt::Write;
 use std::path::Path;
 
 use super::style::{
-    Flavor, Shape, Style, BACKSPIN_AT, CUT_LENGTH, DECK_BRAKE, ECHO_CUT, LONG_BRAKE, REVERB_CUT,
-    SPIN_UP, TAPE_AT,
+    Flavor, Shape, Style, BACKSPIN_AT, CUT_LENGTH, DECK_BRAKE, ECHO_CUT, LIFT_DB, LONG_BRAKE,
+    REVERB_CUT, SPIN_UP, TAPE_AT,
 };
 
 /// The sound a deck is playing, as mpv names it.
@@ -137,6 +137,15 @@ pub(crate) fn incoming(
         moves.ramp(to, to + BLEND_LOW, &["lowpass@o1 mix", "lowpass@o2 mix"], "1-TI", 0.0);
         let closed = format!("f={NO_DRUMS_HZ}:t=q:w=0.7071");
         bass += &format!(",lowpass@o1={closed},lowpass@o2={closed}");
+    }
+    if let Some([(from, to), (back, end)]) = shape.and_then(|s| s.lift()) {
+        let at = |share: f64| start + share * fade;
+        let whole = 10f64.powf(LIFT_DB / 20.0);
+        let more = whole - 1.0;
+        let volume = ["volume@lift volume"];
+        moves.ramp(at(from), at(to), &volume, &format!("1+{more:.6}*{SMOOTH}"), whole);
+        moves.ramp(at(back), at(end), &volume, &format!("1+{more:.6}*(1-{SMOOTH})"), 1.0);
+        bass += ",volume@lift=1,alimiter=limit=1:level=disabled:latency=1";
     }
     if style == Style::Decks {
         let spin = turntable(sound, start + SPIN_UP.0 * fade, start + SPIN_UP.1 * fade, false);
@@ -327,8 +336,10 @@ fn leave_behind(
             );
             go(moves, from + beat / 2.0, from + beat / 2.0 + 0.24 * l.fade);
         }
-        Style::BrakeEcho => moves.ramp(at(0.46), at(0.61), &send, SMOOTH, 1.0),
-        _ => moves.ramp(at(0.52), at(0.68), &send, SMOOTH, 1.0),
+        Style::BrakeEcho => {
+            moves.ramp(at(LONG_BRAKE.0), at(LONG_BRAKE.0 + 0.15), &send, SMOOTH, 1.0);
+        }
+        _ => moves.ramp(at(DECK_BRAKE.0), at(DECK_BRAKE.0 + 0.16), &send, SMOOTH, 1.0),
     }
     *middle += &convolved(path, option, &sent, 1.0);
 }

@@ -171,11 +171,13 @@ impl Style {
         };
         match self {
             Clean => None,
-            LowPass => together(0.62, 1.0, 0.66, 2.0),
+            LowPass => together(0.62, 1.0, 0.66, 0.62),
             HighPass => shape(0.6, 0.95, 0.45, 0.4, 0.8),
             Radio => shape(0.55, 0.95, 0.45, 0.4, 0.8),
             Jet | Pan => shape(0.6, 1.0, 0.45, 0.4, 0.85),
-            Echo | LowPassEcho => together(0.75, 1.0, 0.62, ECHO_CUT),
+            Echo => together(0.75, 1.0, 0.62, ECHO_CUT),
+            // The low-pass takes its peaks before the song goes.
+            LowPassEcho => together(0.75, 1.0, 0.62, 0.66),
             Reverb => shape(0.7, 1.0, 0.4, 0.5, 0.78).map(|s| Shape { cut_at: REVERB_CUT, ..s }),
             Gate => shape(0.65, 0.85, 0.4, 0.5, 0.8),
             Riser => shape(0.58, 0.66, 0.35, 0.56, 0.64),
@@ -197,11 +199,11 @@ impl Style {
             LoopRoll => after(fx_end / fade, 0.06),
             Space => together(0.72, 1.0, 0.64, 0.72),
             TapeEcho => together(0.76, 1.0, 0.6, 0.62),
-            BrakeEcho => together(0.8, 1.0, 0.62, 0.78).map(|s| Shape { level: (-2.8, 0.5), ..s }),
+            BrakeEcho => together(0.8, 1.0, 0.62, 0.78).map(|s| Shape { level: (-1.8, 0.5), ..s }),
             // Nothing of the new song until its turntable starts.
             Decks => shape(0.8, 1.0, 0.0, SPIN_UP.0, 0.64).map(|s| Shape {
                 cut_at: 0.78,
-                level: (-1.8, 0.15),
+                level: (-1.0, 0.15),
                 ..s
             }),
         }
@@ -218,8 +220,8 @@ pub(super) const REVERB_CUT: f64 = 0.6;
 /// And how long it takes to.
 pub(super) const CUT_LENGTH: f64 = 0.2;
 /// From where to where the long brakes last, and the new turntable takes to start, as shares too.
-pub(super) const LONG_BRAKE: (f64, f64) = (0.46, 0.88);
-pub(super) const DECK_BRAKE: (f64, f64) = (0.46, 0.86);
+pub(super) const LONG_BRAKE: (f64, f64) = (0.62, 0.84);
+pub(super) const DECK_BRAKE: (f64, f64) = (0.6, 0.84);
 pub(super) const SPIN_UP: (f64, f64) = (0.2, 0.44);
 /// Where a tape echo takes its beat.
 pub(super) const TAPE_AT: f64 = 0.5;
@@ -254,6 +256,10 @@ pub(super) fn voice_gone(style: Style, brake_end: f64) -> f64 {
 /// together would leave a hole.
 const VOICE_DB: f64 = -18.0;
 const VOICE_APART_DB: f64 = -9.0;
+/// How much louder the new song is under its limiter while the old one still takes room, in dB.
+pub(super) const LIFT_DB: f64 = 3.0;
+/// From where on it goes back to its own level, at the latest.
+const LIFT_BACK: f64 = 0.74;
 /// The echo or the hall that is left of a song, against it.
 const TAIL_FALL: f64 = 0.65;
 
@@ -315,11 +321,13 @@ impl Shape {
     /// without its bass takes less room: counted whole, a mix would sink by 5 dB while both sound.
     pub fn sum(&self, old: f64, gone: f64, new: f64, come: f64) -> f64 {
         const BASS: f64 = 0.3;
-        const VOICE: f64 = 0.35;
+        const VOICE: f64 = 0.5;
         let moved = |p: f64| super::smooth((p - self.drop() + 0.08) / 0.16);
         let old = old * self.heard(gone) * (1.0 - BASS * moved(gone));
         let held = self.voice().map_or(0.0, |(a, b)| 1.0 - super::smooth((come - a) / (b - a)));
-        old + new * (1.0 - BASS * (1.0 - moved(come)) - VOICE * held * self.voice_cut / VOICE_DB)
+        let share = 1.0 - BASS * (1.0 - moved(come)) - VOICE * held * self.voice_cut / VOICE_DB;
+        // Its limiter keeps what is lifted within full scale.
+        old + new * (share * self.lifted(come)).min(1.0)
     }
 
     /// For two songs whose beats cannot meet: the new one has no drums (see [`super::graph`]) until
@@ -337,6 +345,23 @@ impl Shape {
     /// From where to where the voice of the new song comes in.
     pub fn voice(&self) -> Option<(f64, f64)> {
         self.voice_at.map(|at| (at - 0.1, at + 0.1))
+    }
+
+    /// From where to where the new song is made up for the room it leaves the old one, once it has
+    /// its voice, and back: both turned down by it, the mix sank by 4 dB just as the songs changed,
+    /// which was heard as a space between them.
+    pub fn lift(&self) -> Option<[(f64, f64); 2]> {
+        let (from, to) = self.voice()?;
+        let back = LIFT_BACK.min(self.out_gone - 0.12).max(from + 0.08);
+        Some([(from, to.min(back)), (back, back + 0.2)])
+    }
+
+    /// The lift at `p`, as a gain.
+    fn lifted(&self, p: f64) -> f64 {
+        self.lift().map_or(1.0, |[(from, to), (back, end)]| {
+            let share = |a: f64, b: f64| super::smooth((p - a) / (b - a));
+            1.0 + (10f64.powf(LIFT_DB / 20.0) - 1.0) * share(from, to) * (1.0 - share(back, end))
+        })
     }
 
     /// Where the new song comes in, and the bass with it.
@@ -497,9 +522,10 @@ const FLAVORS: [Flavor; 3] = [TIGHT, STANDARD, WIDE];
 
 const BRAKE_SECS: f64 = 2.4;
 /// And its least share of a long mix, or the song would be gone long before the end.
-const BRAKE_SHARE: f64 = 0.36;
-/// The share of the fade at which the brake begins.
-pub(super) const BRAKE_AT: f64 = 0.5;
+const BRAKE_SHARE: f64 = 0.2;
+/// The share of the fade at which the brake begins. "Too long", the owner said of the one that
+/// took from the middle of the mix to its end.
+pub(super) const BRAKE_AT: f64 = 0.62;
 /// Two delays or two brakes closer than this sound alike.
 const SOUND_ALIKE: f64 = 1.15;
 
@@ -837,8 +863,8 @@ mod tests {
         for style in CHOSEN {
             let shape = style.shape(16.0, 16.0 * 0.86).unwrap();
             let want = match style {
-                BrakeEcho => -2.8,
-                Decks => -1.8,
+                BrakeEcho => -1.8,
+                Decks => -1.0,
                 _ => 0.0,
             };
             assert!((db(&shape, 0.8) - want).abs() < 1e-9 && shape.level(0.0) == 1.0, "{style:?}");
@@ -909,10 +935,10 @@ mod tests {
         assert_eq!(STANDARD.echo_secs(None), 0.375);
         assert_eq!(STANDARD.echo_secs(Some(120.0)), 0.375);
         assert_eq!(WIDE.echo_secs(Some(70.0)), 0.75);
-        assert!(TIGHT.brake_secs(5.0) > 1.7 && WIDE.brake_secs(2.0) < 1.0);
-        assert!((WIDE.brake_secs(6.0) - 3.0).abs() < 1e-9);
-        assert!((WIDE.brake_secs(16.0) - 7.776).abs() < 1e-9);
-        assert!((WIDE.brake_secs(4.0) - 1.5).abs() < 1e-9);
-        assert!((STANDARD.brake_secs(2.0) - 1.0).abs() < 1e-9);
+        assert!((TIGHT.brake_secs(7.0) - 1.8).abs() < 1e-9 && WIDE.brake_secs(2.0) < 1.0);
+        assert!((WIDE.brake_secs(8.0) - 3.04).abs() < 1e-9);
+        assert!((WIDE.brake_secs(16.0) - 4.32).abs() < 1e-9);
+        assert!((WIDE.brake_secs(4.0) - 1.14).abs() < 1e-9);
+        assert!((STANDARD.brake_secs(2.0) - 0.76).abs() < 1e-9);
     }
 }
