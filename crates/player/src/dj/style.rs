@@ -228,7 +228,7 @@ impl Style {
             }),
             Wave => shape(0.86, 1.0, 0.6, 0.58, 0.72).map(|s| Shape {
                 under_at: 0.3,
-                cut_at: 0.48,
+                cut_at: 0.52,
                 tail_fall: 0.8,
                 ..s
             }),
