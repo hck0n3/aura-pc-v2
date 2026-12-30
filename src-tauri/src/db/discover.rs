@@ -1,7 +1,7 @@
 //! What the "discover music" features keep on this machine: the shuffle's no-repeat memory, the
 //! followed artists and their releases, the live stations and the recognized songs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, OptionalExtension};
 
@@ -35,6 +35,23 @@ pub(super) const SCHEMA: &str = r#"
         json      TEXT NOT NULL,
         found_at  INTEGER NOT NULL,
         announced INTEGER NOT NULL DEFAULT 0
+    );
+    -- When each followed artist's own page was last read whole, and last tried in vain. `channel`
+    -- is what its button subscribes, often not `artist_id`.
+    CREATE TABLE IF NOT EXISTS radar_pages (
+        artist_id TEXT PRIMARY KEY,
+        read_at   INTEGER NOT NULL DEFAULT 0,
+        tried_at  INTEGER NOT NULL DEFAULT 0,
+        channel   TEXT
+    );
+    -- The day an album came out, which never changes: days since 1970-01-01.
+    CREATE TABLE IF NOT EXISTS radar_days (
+        album_id TEXT PRIMARY KEY,
+        day      INTEGER NOT NULL
+    );
+    -- The releases the page has shown: the album, or the release's id without one.
+    CREATE TABLE IF NOT EXISTS radar_seen (
+        id TEXT PRIMARY KEY
     );
     CREATE TABLE IF NOT EXISTS live_stations (
         id          TEXT PRIMARY KEY,
@@ -211,6 +228,10 @@ impl Db {
         rows.iter().filter_map(|json| serde_json::from_str(json).ok()).collect()
     }
 
+    pub fn add_radar(&self, found: &[Release], now: i64) {
+        self.save_radar(found, now, i64::MIN);
+    }
+
     /// Add what a pass found and drop what no pass has found since `stale`. A row keeps whether it
     /// was announced.
     pub fn save_radar(&self, found: &[Release], now: i64, stale: i64) {
@@ -225,6 +246,85 @@ impl Db {
             );
         }
         let _ = tx.execute("DELETE FROM radar_releases WHERE found_at < ?1", [stale]);
+        let _ = tx.commit();
+    }
+
+    /// A moment (`2026-12-29T05:00:00+00:00`) as a date on the user's clock.
+    pub fn local_date(&self, moment: &str) -> Option<String> {
+        let conn = self.0.lock().unwrap();
+        conn.query_row("SELECT date(?1, 'localtime')", [moment], |r| r.get(0)).ok()
+    }
+
+    /// Per artist, when their page was read whole and when it was last tried in vain.
+    pub fn radar_pages(&self) -> HashMap<String, (i64, i64)> {
+        let sql = "SELECT artist_id, read_at, tried_at FROM radar_pages";
+        let row = |r: &rusqlite::Row| Ok((r.get(0)?, (r.get(1)?, r.get(2)?)));
+        all(&self.0.lock().unwrap(), sql, [], row).into_iter().collect()
+    }
+
+    pub fn radar_page_read(&self, artist_id: &str, whole: bool, now: i64) {
+        let column = if whole { "read_at" } else { "tried_at" };
+        let sql = format!(
+            "INSERT INTO radar_pages(artist_id, {column}) VALUES(?1, ?2)
+                ON CONFLICT(artist_id) DO UPDATE SET {column} = excluded.{column}"
+        );
+        let _ = self.0.lock().unwrap().execute(&sql, params![artist_id, now]);
+    }
+
+    pub fn set_radar_channel(&self, artist_id: &str, channel: &str) {
+        let sql = "UPDATE radar_pages SET channel = ?2 WHERE artist_id = ?1";
+        let _ = self.0.lock().unwrap().execute(sql, [artist_id, channel]);
+    }
+
+    /// Per artist, what their page's button subscribes, where it is another channel.
+    pub fn radar_channels(&self) -> HashMap<String, String> {
+        let sql = "SELECT artist_id, channel FROM radar_pages WHERE channel <> artist_id";
+        all(&self.0.lock().unwrap(), sql, [], |r| Ok((r.get(0)?, r.get(1)?))).into_iter().collect()
+    }
+
+    /// Their page is due again.
+    pub fn forget_radar_page(&self, artist_id: &str) {
+        let conn = self.0.lock().unwrap();
+        let _ = conn.execute(
+            "UPDATE radar_pages SET read_at = 0, tried_at = 0 WHERE artist_id = ?1",
+            [artist_id],
+        );
+    }
+
+    pub fn radar_days(&self) -> HashMap<String, i64> {
+        let sql = "SELECT album_id, day FROM radar_days";
+        all(&self.0.lock().unwrap(), sql, [], |r| Ok((r.get(0)?, r.get(1)?))).into_iter().collect()
+    }
+
+    pub fn save_radar_days(&self, days: &[(String, i64)]) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for (album, day) in days {
+            let sql = "INSERT OR REPLACE INTO radar_days(album_id, day) VALUES(?1, ?2)";
+            let _ = tx.execute(sql, params![album, day]);
+        }
+        let _ = tx.commit();
+    }
+
+    pub fn drop_radar(&self, ids: &[String]) {
+        let conn = self.0.lock().unwrap();
+        for id in ids {
+            let _ = conn.execute("DELETE FROM radar_releases WHERE id = ?1", [id]);
+        }
+    }
+
+    pub fn radar_seen(&self) -> HashSet<String> {
+        let sql = "SELECT id FROM radar_seen";
+        all(&self.0.lock().unwrap(), sql, [], |r| r.get(0)).into_iter().collect()
+    }
+
+    /// The page showed these.
+    pub fn mark_radar_seen<'a>(&self, ids: impl Iterator<Item = &'a str>) {
+        let mut conn = self.0.lock().unwrap();
+        let Ok(tx) = conn.transaction() else { return };
+        for id in ids {
+            let _ = tx.execute("INSERT OR IGNORE INTO radar_seen(id) VALUES(?1)", [id]);
+        }
         let _ = tx.commit();
     }
 

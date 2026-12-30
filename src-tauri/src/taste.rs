@@ -318,6 +318,53 @@ pub fn note_follow(db: &Db, channel: &str, name: &str, cover: &str, on: bool) {
     crate::devicesync::library_changed();
 }
 
+/// A follow tapped lately, on any of the user's devices, or taken back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tap {
+    pub channel: String,
+    pub name: String,
+    pub on: bool,
+    pub at_ms: i64,
+}
+
+/// For this long the account's own list can lag behind a tap.
+const TAP_KNOWS_BETTER_MS: i64 = 24 * 60 * 60_000;
+
+/// When the account in use last changed: taps from before were another's.
+const TAPS_SINCE: &str = "follow_taps_since";
+
+pub fn account_changed(db: &Db) {
+    db.set_setting(TAPS_SINCE, &now_ms().to_string());
+}
+
+/// Oldest first.
+pub fn recent_follows(db: &Db) -> Vec<Tap> {
+    let changed = db.get_setting(TAPS_SINCE).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let since = changed.max(now_ms() - TAP_KNOWS_BETTER_MS);
+    let tap = |(key, value): (String, String)| {
+        let channel = key.strip_prefix("fo:")?.to_owned();
+        let (name, on) = registers::decode_follow(&value)?;
+        let at_ms = registers::follow_tapped_at(&value)?;
+        (at_ms >= since).then_some(Tap { channel, name, on, at_ms })
+    };
+    let mut out: Vec<Tap> = taps(db).into_iter().filter_map(tap).collect();
+    out.sort_by_key(|t| t.at_ms);
+    out
+}
+
+/// The account's list (id, name) with what was tapped lately put right in it.
+pub fn with_recent_follows(db: &Db, artists: &mut Vec<(String, String)>) {
+    let channels = db.radar_channels();
+    for tap in &recent_follows(db) {
+        let theirs = |id: &str| id == tap.channel || channels.get(id) == Some(&tap.channel);
+        if !tap.on {
+            artists.retain(|(id, _)| !theirs(id));
+        } else if !artists.iter().any(|(id, _)| theirs(id)) {
+            artists.push((tap.channel.clone(), tap.name.clone()));
+        }
+    }
+}
+
 /// An album saved here (title, cover, audio playlist and how many songs), or taken out.
 pub fn note_album(db: &Db, id: &str, album: Option<(&str, &str, &str, usize)>) {
     if !id.starts_with("MPRE") || !registers::syncable(id) {
@@ -448,6 +495,28 @@ mod tests {
             duration: Some("3:20".into()),
             ..SongItem::default()
         }
+    }
+
+    #[test]
+    fn a_follow_just_tapped_survives_an_account_that_lags() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        note_follow(&db, "UCnew", "New", "", true);
+        note_follow(&db, "UCgone", "Gone", "", false);
+        let old = registers::encode_follow("Old", "", true, now_ms() - TAP_KNOWS_BETTER_MS - 1);
+        remember_tap(&db, "fo:UCold", &old);
+        db.radar_page_read("UCpage", true, 1);
+        db.set_radar_channel("UCpage", "UCgone");
+        let ids = ["UCgone", "UCpage", "UCkept"];
+        let lagging: Vec<(String, String)> = ids.map(|id| (id.into(), "A".into())).to_vec();
+        let right = || {
+            let mut artists = lagging.clone();
+            with_recent_follows(&db, &mut artists);
+            artists.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+        };
+        assert_eq!(right(), ["UCkept", "UCnew"]);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        account_changed(&db);
+        assert_eq!(right(), ids);
     }
 
     #[test]

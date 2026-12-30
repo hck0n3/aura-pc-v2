@@ -779,8 +779,8 @@ impl InnerTube {
         keep(&mut items);
         let mut token = browse::continuation_token(&value);
         // ponytail: page cap, so a token that never resolves can't spin forever. Raise it if
-        // anyone turns up with a library past ~500 entries.
-        for _ in 0..20 {
+        // anyone turns up with a library past ~2,000 entries.
+        for _ in 0..80 {
             let Some(t) = token else { break };
             // A failed page must not throw away the ones that worked: a short library beats an
             // error where the grid should be.

@@ -11,6 +11,7 @@ pub mod ctoken;
 pub mod endpoints;
 pub mod models;
 pub mod radio;
+pub mod releases;
 pub mod rustypipe_fallback;
 #[cfg(test)]
 mod test_server;
