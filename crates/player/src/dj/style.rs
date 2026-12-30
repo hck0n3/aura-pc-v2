@@ -44,10 +44,14 @@ pub enum Style {
     BrakeEcho,
     /// Its turntable is stopped while the new one's is started.
     Decks,
+    /// Its middle empties and it opens to both sides, like a curtain, with the new one between them.
+    Curtain,
+    /// A wave of the sea covers it, and leaves the new one when it goes back.
+    Wave,
 }
 
 impl Style {
-    const ALL: [Style; 18] = [
+    const ALL: [Style; 20] = [
         LowPass,
         HighPass,
         Echo,
@@ -66,6 +70,8 @@ impl Style {
         TapeEcho,
         BrakeEcho,
         Decks,
+        Curtain,
+        Wave,
     ];
 
     pub fn name(self) -> &'static str {
@@ -88,6 +94,8 @@ impl Style {
             TapeEcho => "tape-echo",
             BrakeEcho => "brake-echo",
             Decks => "decks",
+            Curtain => "curtain",
+            Wave => "wave",
         }
     }
 
@@ -101,12 +109,16 @@ impl Style {
 
     /// Whether it needs a room or an echo made for it.
     pub(super) fn rings(self) -> bool {
-        self.echoes() || matches!(self, Reverb | Space | TapeEcho | BrakeEcho | Decks)
+        self.echoes()
+            || matches!(self, Reverb | Space | TapeEcho | BrakeEcho | Decks | Curtain | Wave)
     }
 
     /// Whether the new song opens its high-pass. If not, it only holds its bass back.
     pub(super) fn opens_incoming(self) -> bool {
-        !matches!(self, HighPass | Clean | Radio | Space | TapeEcho | BrakeEcho | Decks)
+        !matches!(
+            self,
+            HighPass | Clean | Radio | Space | TapeEcho | BrakeEcho | Decks | Curtain | Wave
+        )
     }
 
     fn varies(self) -> bool {
@@ -116,7 +128,7 @@ impl Style {
     fn tier(self) -> Tier {
         match self {
             LowPass | Clean | HighPass | Radio | Jet | Pan => Tier::Base,
-            Echo | Reverb | LowPassEcho | Gate | Space | TapeEcho => Tier::Accent,
+            Echo | Reverb | LowPassEcho | Gate | Space | TapeEcho | Curtain | Wave => Tier::Accent,
             LoopRoll | TapeStop | Riser | Backspin | BrakeEcho | Decks => Tier::Show,
         }
     }
@@ -206,6 +218,19 @@ impl Style {
                 level: (-1.0, 0.15),
                 ..s
             }),
+            // The effect is over the new song, which waits until it has had its say.
+            Curtain => shape(0.56, 0.9, 0.75, 0.54, 0.7).map(|s| Shape {
+                under_at: 0.3,
+                cut_at: 0.4,
+                tail_fall: 0.35,
+                ..s
+            }),
+            Wave => shape(0.86, 1.0, 0.6, 0.58, 0.72).map(|s| Shape {
+                under_at: 0.3,
+                cut_at: 0.56,
+                tail_fall: 0.8,
+                ..s
+            }),
         }
     }
 }
@@ -223,6 +248,10 @@ pub(super) const CUT_LENGTH: f64 = 0.2;
 pub(super) const LONG_BRAKE: (f64, f64) = (0.62, 0.84);
 pub(super) const DECK_BRAKE: (f64, f64) = (0.6, 0.84);
 pub(super) const SPIN_UP: (f64, f64) = (0.2, 0.44);
+/// From where to where the middle of a song goes away and its sides open, and from where, over
+/// where and to where a wave comes and goes back.
+pub(super) const OPENS: (f64, f64) = (0.32, 0.52);
+pub(super) const SEA: (f64, f64, f64) = (0.24, 0.66, 0.98);
 /// Where a tape echo takes its beat.
 pub(super) const TAPE_AT: f64 = 0.5;
 
@@ -467,7 +496,7 @@ impl Genre {
 
 /// The effects a mix plays, for any music: the ones the owner chose after hearing them all. The
 /// others stay here, never picked.
-const CHOSEN: [Style; 7] = [LowPass, LowPassEcho, TapeStop, Space, TapeEcho, BrakeEcho, Decks];
+const CHOSEN: [Style; 4] = [LowPass, Space, Curtain, Wave];
 
 /// How the beats of the two songs meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -623,8 +652,8 @@ impl Picker {
         let candidates: Vec<Style> = CHOSEN
             .into_iter()
             .filter(|s| match s {
-                Echo | LowPassEcho | Reverb | Pan => ask.stereo,
-                Space | TapeEcho | BrakeEcho | Decks => {
+                Echo | LowPassEcho | Reverb | Pan | Curtain => ask.stereo,
+                Space | TapeEcho | BrakeEcho | Decks | Wave => {
                     // The new turntable starts while the old one still plays: only on one beat.
                     let apart = *s == Decks && ask.pair == Pair::Clash;
                     ask.stereo && ask.whole && ask.fade >= SHOW_MIN && !apart
@@ -640,13 +669,12 @@ impl Picker {
         let effects_in_a_row = self.history.len() >= EFFECTS_IN_A_ROW
             && self.history.iter().rev().take(EFFECTS_IN_A_ROW).all(|s| s.tier() != Tier::Base);
         let base = || candidates.iter().filter(|s| s.tier() == Tier::Base).copied().collect();
-        let mut pool: Vec<Style> =
-            if rapid || effects_in_a_row { base() } else { candidates.clone() };
+        let mut pool: Vec<Style> = if effects_in_a_row { base() } else { candidates.clone() };
         if pool.is_empty() {
             pool = vec![LowPass];
         }
         // Never the last one; a plain one alone in its pool gives way to another.
-        let rest = if rapid { 1 } else { (CHOSEN.len() / 2).clamp(1, NO_REPEAT) };
+        let rest = (CHOSEN.len() / 2).clamp(1, NO_REPEAT);
         let last = |s: &Style, n: usize| self.history.iter().rev().take(n).any(|h| h == s);
         let others = [(&pool, rest), (&candidates, rest), (&pool, 1), (&candidates, 1)]
             .into_iter()
@@ -777,7 +805,7 @@ mod tests {
         assert!(picks.iter().all(|p| CHOSEN.contains(&p.0)));
         for style in CHOSEN {
             let at: Vec<usize> = (0..400).filter(|i| picks[*i].0 == style).collect();
-            assert!((35..=85).contains(&at.len()), "{style:?} {}", at.len());
+            assert!((70..=130).contains(&at.len()), "{style:?} {}", at.len());
             let gap = at.windows(2).map(|w| w[1] - w[0]).min().unwrap() as i64;
             assert!(gap >= 2, "{style:?} {gap}");
             if style.varies() {
@@ -819,6 +847,8 @@ mod tests {
                 (Space, 0.4, 0.8),
                 (TapeEcho, TAPE_AT, 0.8),
                 (BrakeEcho, LONG_BRAKE.0, 0.84),
+                (Curtain, OPENS.0, 0.7),
+                (Wave, 0.4, 0.75),
                 (Decks, DECK_BRAKE.0, 0.8),
             ] {
                 let shape = style.shape(fade, brake * fade).unwrap();
@@ -899,16 +929,17 @@ mod tests {
         }
     }
 
+    /// "I only hear two transitions": skipping fast used to play the plain one every other time.
     #[test]
-    fn skipping_fast_stays_as_plain_as_it_can() {
+    fn skipping_fast_goes_through_all_of_them_too() {
         let mut p = picker(11);
         let mut picks = Vec::new();
         for n in 0..60 {
             let quick = Ask { manual: true, now_ms: 1_000 * n, ..ask() };
             picks.push(p.next(quick).0);
         }
-        // The only plain one as often as it can, and still never twice in a row.
-        assert!(picks.windows(2).all(|w| w[0] != w[1] && w.contains(&LowPass)), "{picks:?}");
+        assert!(picks.windows(3).all(|w| w[0] != w[1] && w[1] != w[2] && w[0] != w[2]));
+        assert!(picks.windows(12).all(|w| CHOSEN.iter().all(|s| w.contains(s))), "{picks:?}");
     }
 
     #[test]

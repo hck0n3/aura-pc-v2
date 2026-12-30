@@ -7,7 +7,7 @@ use std::path::Path;
 
 use super::style::{
     Flavor, Shape, Style, BACKSPIN_AT, CUT_LENGTH, DECK_BRAKE, ECHO_CUT, LIFT_DB, LONG_BRAKE,
-    REVERB_CUT, SPIN_UP, TAPE_AT,
+    OPENS, REVERB_CUT, SEA, SPIN_UP, TAPE_AT,
 };
 
 /// The sound a deck is playing, as mpv names it.
@@ -75,6 +75,9 @@ impl Moves {
         self.set(to, targets, last);
     }
 }
+
+/// How loud the sea is against the song at the top of the wave, at 44.1 kHz.
+const SEA_LEVEL: f64 = 1.8;
 
 const SMOOTH: &str = "(TI*TI*(3-2*TI))";
 
@@ -146,6 +149,14 @@ pub(crate) fn incoming(
         moves.ramp(at(from), at(to), &volume, &format!("1+{more:.6}*{SMOOTH}"), whole);
         moves.ramp(at(back), at(end), &volume, &format!("1+{more:.6}*(1-{SMOOTH})"), 1.0);
         bass += ",volume@lift=1,alimiter=limit=1:level=disabled:latency=1";
+    }
+    if style == Style::Wave {
+        // It comes out from under the water.
+        let top = sound.cutoff(20_000.0);
+        let (from, to) = (start + 0.6 * fade, start + 0.8 * fade);
+        moves.ramp(from, to, &["lowpass@w f"], &format!("500+{}*{SMOOTH}", top - 500.0), top);
+        moves.ramp(to, to + BLEND_LOW, &["lowpass@w mix"], "1-TI", 0.0);
+        bass += ",lowpass@w=f=500:t=q:w=0.7071";
     }
     if style == Style::Decks {
         let spin = turntable(sound, start + SPIN_UP.0 * fade, start + SPIN_UP.1 * fade, false);
@@ -224,6 +235,13 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
             if l.shape.is_some() { 0.85 * l.fade } else { sweep / 0.6 },
         ),
         Style::Space => low_pass(sound, &mut moves, &mut middle, mixed(0.35), 0.6 * l.fade),
+        Style::Wave => {
+            middle += &format!(
+                "asplit[whole][heard];[heard]{MIDDLE},aeval=exprs='abs(val(0))|abs(val(1))':c=same,\
+                 lowpass=f=0.3:p=1:r=f64[level];[whole]"
+            );
+            under_water(sound, &mut moves, &mut middle, l.start, l.fade);
+        }
         Style::HighPass | Style::Riser => {
             moves.ramp(
                 l.start,
@@ -239,9 +257,16 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
     }
     swap_bass(&mut moves, l.start, l.fade, l.shape, true);
     middle += &shelf(0.0);
-    if let (Style::Space | Style::TapeEcho | Style::BrakeEcho | Style::Decks, Some(response)) =
-        (l.style, l.response)
-    {
+    let leaves = matches!(
+        l.style,
+        Style::Space
+            | Style::TapeEcho
+            | Style::BrakeEcho
+            | Style::Decks
+            | Style::Curtain
+            | Style::Wave
+    );
+    if let Some(response) = l.response.filter(|_| leaves) {
         leave_behind(&mut moves, &mut middle, &l, response);
     } else if let Some((path, option)) = l.response {
         // How much of the effect, when, how loud it comes back and how far the song steps back. The
@@ -271,7 +296,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
                 moves.ramp(at, end, &["volume@back volume"], &lift, level + 0.35);
             }
         }
-        middle += &convolved(path, option, &format!("volume@send={}", u8::from(!gate)), 0.0);
+        middle += &convolved(path, option, "", &format!("volume@send={}", u8::from(!gate)), 0.0);
     }
     match l.style {
         Style::Radio => {
@@ -286,6 +311,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         Style::Pan => middle += &pan(l.start, l.fade),
         Style::Gate => middle += &gate(l.start, l.fade, l.beat, l.beat_at),
         Style::Riser => riser(sound, &mut moves, &mut middle, l.start, l.fade),
+        Style::Wave => sea(sound, &mut moves, &mut middle, l.start, l.fade),
         _ => {}
     }
     // Only for what the effects add: a song that fits passes untouched.
@@ -295,9 +321,10 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
 
 /// The song, and next to it what `path` makes of the part of it that is sent there. `maxir`: a tape
 /// echo on a slow beat lasts over the 30 s that afir takes by itself, and it stops the song on more.
-fn convolved(path: &Path, option: &str, send: &str, back: f64) -> String {
+/// `dry`: what is done to the song that is not sent.
+fn convolved(path: &Path, option: &str, dry: &str, send: &str, back: f64) -> String {
     format!(
-        ",asplit[song][fx];[song]volume@song=1[dry];[fx]{send}[send];\
+        ",asplit[song][fx];[song]{dry}volume@song=1[dry];[fx]{send}[send];\
          amovie=filename={}[ir];\
          [send][ir]afir=dry=1:wet=1:irfmt=input:irgain=1:{option}:minp=1024:maxp=8192:maxir=60,\
          volume@back={back}[wet];[dry][wet]amix=inputs=2:normalize=0:duration=first",
@@ -317,6 +344,7 @@ fn leave_behind(
     let at = |share: f64| l.start + share * l.fade;
     let send = ["volume@send volume"];
     let mut sent = "volume@send=0".to_owned();
+    let mut dry = String::new();
     let go = |moves: &mut Moves, from: f64, to: f64| {
         let expr = format!("cos(PI/2*{SMOOTH})");
         moves.ramp(from, to, &["volume@song volume"], &expr, 0.0);
@@ -339,9 +367,28 @@ fn leave_behind(
         Style::BrakeEcho => {
             moves.ramp(at(LONG_BRAKE.0), at(LONG_BRAKE.0 + 0.15), &send, SMOOTH, 1.0);
         }
+        Style::Curtain => {
+            let gone = format!("cos(PI/2*{SMOOTH})");
+            moves.ramp(at(OPENS.0), at(0.58), &["volume@mid volume"], &gone, 0.0);
+            let wider = format!("1+1.6*{SMOOTH}");
+            moves.ramp(at(OPENS.0), at(OPENS.1), &["volume@side volume"], &wider, 2.6);
+            moves.ramp(at(OPENS.0), at(OPENS.1), &send, SMOOTH, 1.0);
+            // Its middle is what is sent, and comes back from the sides.
+            sent = format!("{MIDDLE},volume@send=0");
+            dry = format!(
+                "asplit[m][s];[m]{MIDDLE},volume@mid=1[mid];\
+                 [s]pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c1-0.5*c0,volume@side=1[side];\
+                 [mid][side]amix=inputs=2:normalize=0:duration=first,"
+            );
+        }
+        Style::Wave => {
+            moves.ramp(at(0.35), at(0.5), &send, SMOOTH, 1.0);
+            moves.ramp(at(0.6), at(0.9), &["volume@back volume"], &format!("1-{SMOOTH}"), 0.0);
+            go(moves, at(0.5), at(0.76));
+        }
         _ => moves.ramp(at(DECK_BRAKE.0), at(DECK_BRAKE.0 + 0.16), &send, SMOOTH, 1.0),
     }
-    *middle += &convolved(path, option, &sent, 1.0);
+    *middle += &convolved(path, option, &dry, &sent, 1.0);
 }
 
 /// A turntable stopped by hand between two instants, and silent from then on; or silent until it
@@ -448,6 +495,56 @@ fn turn_into(moves: &mut Moves, middle: &mut String, start: f64, fade: f64, filt
         middle,
         ",asplit[p][m];[p]volume@plain=1[plain];[m]{filters},volume@made=0[made];\
          [plain][made]amix=inputs=2:normalize=0:duration=first"
+    );
+}
+
+/// The middle of a stereo song, in both ears.
+const MIDDLE: &str = "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1";
+
+/// What goes under a wave: it darkens to 900 Hz and sways.
+fn under_water(sound: &Sound, moves: &mut Moves, middle: &mut String, start: f64, fade: f64) {
+    let (from, to) = (start + 0.32 * fade, start + 0.7 * fade);
+    let top = sound.cutoff(18_000.0);
+    let cutoffs = ["lowpass@l1 f", "lowpass@l2 f"];
+    moves.ramp(from, to, &cutoffs, &format!("{top}*{:.6}^{SMOOTH}", 900.0 / top), 900.0);
+    blend_in(moves, "lowpass", from, BLEND_LOW);
+    let _ = write!(
+        middle,
+        "lowpass@l1=f={top}:t=q:w=0.8:mix=0,lowpass@l2=f={top}:t=q:w=0.8:mix=0,asplit[p][m];\
+         [p]volume@plain=1[plain];\
+         [m]flanger=delay=7:depth=10:regen=0:width=100:speed=0.5:phase=0,volume@made=0[made];\
+         [plain][made]amix=inputs=2:normalize=0:duration=first,"
+    );
+    let to = start + 0.5 * fade;
+    moves.ramp(from, to, &["volume@plain volume"], &format!("1-{SMOOTH}"), 0.0);
+    moves.ramp(from, to, &["volume@made volume"], &format!("1.2*{SMOOTH}"), 1.2);
+}
+
+/// The wave: noise that swells and brightens until it covers the song, goes back, and moves from
+/// side to side. As loud as the song is: `[level]` follows it, from before anything was done to it.
+fn sea(sound: &Sound, moves: &mut Moves, middle: &mut String, start: f64, fade: f64) {
+    let at = |share: f64| start + share * fade;
+    let (from, top, to) = SEA;
+    let (cutoff, volume) = (["lowpass@sea f"], ["volume@sea volume"]);
+    moves.add(at(from), at(top), &cutoff, "250+7500*TI^2.04");
+    moves.ramp(at(top), at(to), &cutoff, "250+7500*(1-TI)^1.8", 250.0);
+    // Noise is spread over the whole band: less of it is below the cutoff at a higher rate.
+    let loud = SEA_LEVEL * (f64::from(sound.rate) / 44_100.0).sqrt();
+    moves.add(at(from), at(top), &volume, &format!("{loud:.6}*TI^1.7"));
+    moves.ramp(at(top), at(to), &volume, &format!("{loud:.6}*(1-TI)^1.5"), 0.0);
+    let one = |seed: u8| format!("anoisesrc=r={}:a=1:c=white:seed={seed}", sound.rate);
+    let place = format!("(0.5+0.28*sin(2*PI*2.1*((t-{start:.6})/{fade:.6}-0.1)))");
+    let _ = write!(
+        middle,
+        "[old];{}[n1];{}[n2];[n1][n2]join=inputs=2:channel_layout=stereo,asplit[deep][bright];\
+         [deep]lowpass=f=500:p=1,volume=6[deep1];[bright]volume=0.35[bright1];\
+         [deep1][bright1]amix=inputs=2:normalize=0:duration=first,\
+         lowpass@sea=f=250:t=q:w=0.7071,volume@sea=0[noise];\
+         [level][noise]amultiply,\
+         aeval=exprs='val(0)*cos(PI/2*{place})|val(1)*sin(PI/2*{place})':c=same[water];\
+         [old][water]amix=inputs=2:normalize=0:duration=first",
+        one(1),
+        one(2)
     );
 }
 
@@ -576,6 +673,11 @@ pub(crate) fn response(rate: u32, flavor: &Flavor, style: Style, echo_secs: f64)
     let sides = match style {
         Style::Reverb => [0, 23].map(|spread| room(rate, spread, flavor.reverb_feedback)),
         Style::Space => hall(rate, 0.62, &click()),
+        Style::Wave => hall(rate, 0.5, &click()),
+        Style::Curtain => {
+            let sides = curtain(rate);
+            sum(&sides, 1.0, &hall(rate, 0.45, &sides))
+        }
         Style::Decks => hall(rate, 0.8, &click()),
         Style::TapeEcho => {
             let tape = tape(rate, echo_secs, 0.84);
@@ -640,6 +742,36 @@ fn sum(a: &Sides, gain: f32, b: &Sides) -> Sides {
         let frames = a[side].len().max(b[side].len());
         (0..frames).map(|i| gain * get(a, i) + get(b, i)).collect()
     })
+}
+
+/// The middle of a song taken to both sides: a cloud of sixty clicks in 45 ms, turned over in the
+/// right ear, so that nothing of it is left in the middle. Without its bass.
+fn curtain(rate: u32) -> Sides {
+    let r = f64::from(rate);
+    let mut cloud = vec![0.0; (0.045 * r) as usize + 1];
+    let mut seed = 1u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f64::from(seed >> 16) / 65_536.0
+    };
+    for _ in 0..60 {
+        let at = 0.004 + 0.041 * next();
+        let sign = if next() < 0.5 { -1.0 } else { 1.0 };
+        cloud[(at * r) as usize] += sign * (-at / 0.02).exp();
+    }
+    let loud = cloud.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let thin = (-std::f64::consts::TAU * 250.0 / r).exp();
+    let (mut last, mut high) = (0.0, 0.0);
+    let left: Vec<f32> = (0..cloud.len() + (0.01 * r) as usize)
+        .map(|i| {
+            let x = cloud.get(i).copied().unwrap_or(0.0);
+            high = thin * high + (1.0 + thin) / 2.0 * (x - last);
+            last = x;
+            (0.95 * high / loud) as f32
+        })
+        .collect();
+    let right = left.iter().map(|x| -x).collect();
+    [left, right]
 }
 
 /// A tape echo: each repeat darker and thinner than the one before, louder in one ear and then in

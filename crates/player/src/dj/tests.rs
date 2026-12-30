@@ -397,6 +397,7 @@ fn the_new_effects_die_away_and_are_never_cut() {
         (Style::TapeEcho, 0.77),
         (Style::BrakeEcho, 0.88),
         (Style::Decks, 0.86),
+        (Style::Wave, 0.76),
     ];
     for (style, gone) in gone {
         // Space darkens on its way: what is left at the end is low.
@@ -430,8 +431,63 @@ fn the_new_effects_die_away_and_are_never_cut() {
         let plain = roughest(&out, 1.0, 1.9);
         // The volumes move 5 ms at a time.
         let rough = roughest(&out, 2.0, 9.9);
-        assert!(rough < 2.5 * plain + 4e-3, "{style:?} clicks: {plain} {rough}");
+        // The sea is noise all along.
+        let smooth = style == Style::Wave || rough < 2.5 * plain + 4e-3;
+        assert!(smooth, "{style:?} clicks: {plain} {rough}");
     }
+}
+
+/// The middle of the old song goes to both sides, turned over in one ear, and leaves its place to the
+/// new one; before the mix it is as it was.
+#[test]
+fn a_curtain_opens_to_both_sides_and_leaves_the_middle() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    let player = Player::new(dir.path().to_str().unwrap()).unwrap();
+    let option = crate::afir_normalization(&player.decks).unwrap();
+    let (_, flavor) = Picker::new(|| 0.5).next(Ask::default());
+    wav(&input, 11.0, tones);
+    let bytes = graph::response(RATE as u32, &flavor, Style::Curtain, 0.375);
+    let path = keep_response(&player.decks, &bytes).unwrap();
+    let shape = Style::Curtain.shape(8.0, 0.0);
+    let response = Some((path.as_path(), option));
+    let l = Leaving { fade: 8.0, shape, response, ..leaving(Style::Curtain) };
+    let graph = graph::outgoing(&sound("s16"), l);
+    // What `render` gives is the left ear: here it is made of the middle, and then of the sides.
+    let middle = render(dir.path(), &input, &format!("{graph},pan=stereo|c0=0.5*c0+0.5*c1|c1=c1"));
+    let sides = render(dir.path(), &input, &format!("{graph},pan=stereo|c0=0.5*c0-0.5*c1|c1=c1"));
+    let loud = |out: &[f64], from: f64| {
+        let part = &out[(from * RATE as f64) as usize..((from + 0.5) * RATE as f64) as usize];
+        10.0 * (part.iter().map(|x| x * x).sum::<f64>() / part.len() as f64).max(1e-9).log10()
+    };
+    assert!((loud(&middle, 1.0) - loud(&sides, 1.0) - 9.5).abs() < 0.3, "as it was");
+    assert!(loud(&sides, 7.0) > loud(&middle, 7.0) + 6.0, "{}", loud(&middle, 7.0));
+    assert!(loud(&sides, 7.0) > loud(&middle, 1.0) - 9.0, "it is still heard");
+}
+
+/// The wave is as loud as the song it covers, comes and goes little by little, and a silent song has
+/// none.
+#[test]
+fn a_wave_follows_the_level_of_the_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    let l = Leaving { fade: 8.0, shape: Style::Wave.shape(8.0, 0.0), ..leaving(Style::Wave) };
+    let graph = graph::outgoing(&sound("s16"), l);
+    let noise = |gain: f64| {
+        wav(&input, 11.0, |t| (TAU * 220.0 * t).sin() * gain);
+        let out = render(dir.path(), &input, &graph);
+        // What is not the tone.
+        [1.0, 5.0, 7.0, 9.5].map(|from| {
+            let part = &out[(from * RATE as f64) as usize..((from + 0.3) * RATE as f64) as usize];
+            let turn = 2.0 * (TAU * 220.0 / RATE as f64).cos();
+            let left = part.windows(3).map(|w| (w[2] - turn * w[1] + w[0]).powi(2)).sum::<f64>();
+            10.0 * (left / part.len() as f64).max(1e-12).log10()
+        })
+    };
+    let (loud, quiet, none) = (noise(0.6), noise(0.15), noise(0.0));
+    assert!(loud[2] > loud[1] + 6.0 && loud[2] > loud[0] + 20.0 && loud[2] > loud[3] + 15.0);
+    assert!((loud[2] - quiet[2] - 12.0).abs() < 2.0, "{loud:?} {quiet:?}");
+    assert!(none[2] < quiet[2] - 40.0, "{none:?}");
 }
 
 #[test]
