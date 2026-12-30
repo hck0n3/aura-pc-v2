@@ -133,6 +133,16 @@
 	}
 </script>
 
+{#if isGuest}
+	<!-- At every width, unlike a name: it is what says whose Aura this is. The way out, too. -->
+	<button onclick={askGuest} title={t('guest.exit')} class="group flex h-full cursor-pointer items-center text-xs">
+		<span
+			class="rounded-full bg-primary/15 px-2.5 py-1 font-medium text-primary transition-colors group-hover:bg-primary/25"
+		>
+			{t('guest.badge')}
+		</span>
+	</button>
+{/if}
 <button
 	onclick={openMenu}
 	title={isGuest
@@ -156,12 +166,7 @@
 	{:else}
 		<HugeiconsIcon icon={UserCircleIcon} class="h-5 w-5 shrink-0 text-muted-foreground" />
 	{/if}
-	{#if isGuest}
-		<!-- At every width, unlike a name: it is what says whose Aura this is. -->
-		<span class="rounded-full bg-primary/15 px-2 py-0.5 font-medium text-primary">
-			{t('guest.badge')}
-		</span>
-	{:else}
+	{#if !isGuest}
 		<span class="hidden max-w-56 truncate font-medium lg:block">
 			{auth.account?.signedIn ? (auth.account.name ?? t('nav.account')) : t('nav.sign_in')}
 		</span>

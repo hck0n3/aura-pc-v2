@@ -41,7 +41,7 @@ fn player(dir: &Path) -> Player {
 }
 
 fn wait(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !done() {
         assert!(std::time::Instant::now() < deadline, "{what}");
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -182,6 +182,8 @@ fn off_is_the_file_itself_and_two_songs_join_without_a_gap() {
         .all(|(i, x)| *x == f64::from(tone((i % 48_000) as f64 / 48_000.0) as f32)));
 
     p.set_android_sound(true).unwrap();
+    // The first song of another kind changes its sound just as it starts.
+    play(&p, dir.path(), &[&a]);
     let on = play(&p, dir.path(), &[&a, &b]);
     assert_eq!(on.len(), 96_000);
     let around = &on[47_000..49_000];
@@ -204,9 +206,13 @@ fn the_slider_moves_the_bass_of_the_song_that_is_playing() {
     p.load(input.to_str().unwrap(), &HashMap::new(), None, None, false).unwrap();
     p.play().unwrap();
     wait("the song", || p.mpv().get_property::<i64>("audio-params/samplerate").is_ok());
-    let chain = p.mpv().get_property::<String>("af").unwrap();
+    // A WAV is not what the sound was first made for.
+    let af = || p.mpv().get_property::<String>("af").unwrap();
+    wait("its sound", || !af().contains("highshelf=f=170"));
+    let chain = af();
     for (option, value, target) in retune((8.0, 3.0)) {
-        p.mpv().command("af-command", &[LABEL, option, &value, target]).unwrap();
+        // Refused only until the new graph has its first sound.
+        wait(option, || p.mpv().command("af-command", &[LABEL, option, &value, target]).is_ok());
     }
     p.set_volume(40).unwrap();
     assert_eq!(p.mpv().get_property::<String>("af").unwrap(), chain, "nothing is rebuilt");
@@ -231,6 +237,8 @@ fn silence_after_music_is_not_left_to_dwindle() {
     let p = player(dir.path());
     p.mpv().set_property("audio-format", "double").unwrap();
     p.set_android_sound(true).unwrap();
+    // The first song of another kind changes its sound just as it starts.
+    play(&p, dir.path(), &[&input]);
     play(&p, dir.path(), &[&input]);
     let bytes = std::fs::read(dir.path().join("out.pcm")).unwrap();
     let out: Vec<f64> =
@@ -239,4 +247,86 @@ fn silence_after_music_is_not_left_to_dwindle() {
     let end = &out[2 * 11 * 48_000..];
     assert_eq!(end.iter().filter(|x| x.is_subnormal()).count(), 0, "too small to work with");
     assert!(end.iter().all(|x| x.abs() < 1e-15), "and it is silence");
+}
+
+/// Tones (Hz, level) for `secs`, through the graph of a song in that format.
+fn as_codec(codec: &str, secs: f64, tones: &[(f64, f64)]) -> Vec<f64> {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 48_000, secs, 2, |t| tones.iter().map(|(hz, a)| a * (TAU * hz * t).sin()).sum());
+    let p = player(dir.path());
+    p.load(input.to_str().unwrap(), &HashMap::new(), None, None, false).unwrap();
+    let chain = filter(Source::new(48_000, codec), (0.0, 0.0));
+    crate::set_filter_chain(p.mpv(), &chain).unwrap();
+    p.play().unwrap();
+    wait("the end", || p.mpv().get_property::<bool>("eof-reached").unwrap_or(false));
+    p.stop().unwrap();
+    wait("the output to close", || p.mpv().get_property::<String>("path").is_err());
+    let bytes = std::fs::read(dir.path().join("out.pcm")).unwrap();
+    bytes.chunks_exact(8).map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]).into()).collect()
+}
+
+/// What «Recuperar agudos» does to each tone: a compressed song against one that is not.
+fn recovered(secs: f64, tones: &[(f64, f64)]) -> Vec<f64> {
+    let (with, without) = (as_codec("opus", secs, tones), as_codec("flac", secs, tones));
+    let heard = |out: &[f64], hz| level(out, 48_000, hz, secs - 2.0, secs - 0.5);
+    tones.iter().map(|(hz, _)| heard(&with, *hz) - heard(&without, *hz)).collect()
+}
+
+/// `BassBalance.kt`: a song recorded with little bass turns down what is over it, and only that one.
+#[test]
+fn a_compressed_song_with_little_bass_is_balanced() {
+    // The bass 12 dB over the voice, and as loud as it.
+    let full = recovered(22.0, &[(60.0, 0.2), (1000.0, 0.05)]);
+    assert!(full[0].abs() < 0.2 && full[1].abs() < 0.2, "{full:?}");
+    let thin = recovered(22.0, &[(60.0, 0.05), (1000.0, 0.05)]);
+    assert!(thin[0].abs() < 0.2, "the bass is never raised: {thin:?}");
+    assert!((-1.3..-0.6).contains(&thin[1]), "{thin:?}");
+    let voice = recovered(22.0, &[(1000.0, 0.05)]);
+    assert!(voice[0].abs() < 0.2, "nor one with no bass at all: {voice:?}");
+}
+
+/// `TrebleAir.kt`: from 1 to 1.75 dB, the duller the song the more.
+#[test]
+fn a_compressed_song_gets_its_treble_lifted() {
+    let bright = recovered(12.0, &[(60.0, 0.2), (1000.0, 0.05), (12000.0, 0.03)]);
+    assert!((0.7..1.0).contains(&bright[2]) && bright[1].abs() < 0.2, "{bright:?}");
+    let dull = recovered(12.0, &[(60.0, 0.2), (1000.0, 0.05), (12000.0, 0.002)]);
+    assert!((1.3..1.75).contains(&dull[2]) && dull[1].abs() < 0.2, "{dull:?}");
+}
+
+#[test]
+fn each_song_gets_the_sound_made_for_what_it_is() {
+    for (codec, lossy) in
+        [("opus", true), ("aac", true), ("mp3float", true), ("flac", false), ("pcm_s16le", false)]
+    {
+        assert_eq!(Source::new(48_000, codec).lossy, lossy, "{codec}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let files: Vec<_> = [48_000, 96_000, 192_000]
+        .map(|rate| {
+            let path = dir.path().join(format!("{rate}.wav"));
+            wav(&path, rate, 2.0, 2, |t| 0.05 * (TAU * 500.0 * t).sin());
+            (path, rate)
+        })
+        .into();
+    let p = player(dir.path());
+    p.mpv().set_property("ao", "null").unwrap();
+    p.set_android_sound(true).unwrap();
+    // With no song yet, for the likeliest one.
+    let chain = || p.mpv().get_property::<String>("af").unwrap();
+    assert!(chain().contains("highshelf=f=170"));
+    // Then for the very first song that opens, and not from the one after it.
+    for (path, rate) in &files {
+        p.load(path.to_str().unwrap(), &HashMap::new(), None, None, false).unwrap();
+        wait("the sound for this song", || {
+            p.decks.sources.lock().unwrap()[0] == Some(Source { rate: *rate, lossy: false })
+        });
+        // Noted down a moment before the chain is set.
+        wait("its chain", || {
+            let chain = chain();
+            chain.contains("aresample=96000") == (*rate == 192_000)
+                && !chain.contains("highshelf=f=170")
+        });
+    }
 }

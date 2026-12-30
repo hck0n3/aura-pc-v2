@@ -4,7 +4,11 @@
 //! `AuraBassYield.h` and the Tidal signature of `SuperpoweredBridge.cpp`, written again as plain
 //! biquads. Nothing of the Superpowered SDK is used.
 //!
-//! Order, as on Android: equalizer, de-esser, bass and treble at low volume, Tidal signature, bass
+//! A compressed song first goes through «Recuperar agudos»: `BassBalance.kt` and `TrebleAir.kt`, but
+//! not the generator that rebuilds a missing band, which streaming never needs. FLAC and the like
+//! skip it.
+//!
+//! Order, as on Android: treble recovery, equalizer, de-esser, bass and treble at low volume, Tidal signature, bass
 //! yield, limiter. The bass yield is what keeps the voice still: when the added bass does not fit,
 //! only the bass gives way, instead of the limiter lowering the whole song.
 //!
@@ -61,6 +65,29 @@ pub fn low_volume_boost(volume_db: f64) -> (f64, f64) {
     (mix(b0, b1), mix(t0, t1))
 }
 
+/// What a file is, for the sound to be made to its measure.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Source {
+    pub rate: u32,
+    /// In one of the formats that «Recuperar agudos» works on.
+    pub lossy: bool,
+}
+
+impl Source {
+    pub fn new(rate: u32, codec: &str) -> Self {
+        let lossy = ["opus", "aac", "mp3", "vorbis"].iter().any(|c| codec.starts_with(c));
+        Self { rate, lossy }
+    }
+}
+
+/// `BassBalance`: what is over this turns down by up to this much in a song recorded with little bass.
+const TILT: (f64, f64) = (170.0, -1.25);
+/// `TrebleAir`: the shelf, and the lift of a bright song and of a dull one.
+const AIR_HZ: f64 = 9000.0;
+const AIR_DB: (f64, f64) = (1.0, 1.75);
+/// Under this the shelf has no room over it.
+const AIR_RATE: u32 = 32_000;
+
 fn amp(db: f64) -> f64 {
     10f64.powf(db / 20.0)
 }
@@ -87,22 +114,22 @@ pub fn retune((bass, treble): (f64, f64)) -> [(&'static str, String, &'static st
 }
 
 /// The filter, as `af` takes it.
-pub fn filter(rate: u32, boost: (f64, f64)) -> String {
-    let graph = graph(rate, boost);
+pub fn filter(source: Source, boost: (f64, f64)) -> String {
+    let graph = graph(source, boost);
     // Length quoting protects mpv's parser from the delimiters inside the graph.
     format!("@{LABEL}:lavfi=graph=%{}%{graph}", graph.len())
 }
 
-fn graph(rate: u32, (bass, treble): (f64, f64)) -> String {
+fn graph(source: Source, (bass, treble): (f64, f64)) -> String {
     let mut g: Vec<String> = Vec::new();
     // The curve reaches 16 kHz, which a file at a lower rate has no room for, and over 96 kHz the
     // work is for nothing anybody hears. ffmpeg cannot be told "the nearest of these", so this goes
     // by the rate of the song before when the new one is not open yet. A low one that gets past is
     // refused by ffmpeg, and mpv then plays it without the filter.
     // Two channels: a file with more is mixed down, as the output does with a stereo device.
-    let (resample, rate) = match rate {
+    let (resample, rate) = match source.rate {
         0..44_100 => ("aresample=48000,", 48_000),
-        44_100..=96_000 => ("", rate),
+        44_100..=96_000 => ("", source.rate),
         _ => ("aresample=96000,", 96_000),
     };
     g.push(format!("{resample}aformat=channel_layouts=stereo:sample_fmts=dblp"));
@@ -111,6 +138,10 @@ fn graph(rate: u32, (bass, treble): (f64, f64)) -> String {
     // lasts at 192 kHz.
     let hiss = |x: u8| format!("val({x})+0.00000000000000000001*(random({x})-0.5)");
     g.push(format!("aeval=exprs='{}|{}':c=same", hiss(0), hiss(1)));
+
+    if source.lossy && source.rate >= AIR_RATE {
+        recover_treble(&mut g, f64::from(rate));
+    }
 
     let last = EQ.len() - 1;
     for (i, (hz, db, q)) in EQ.into_iter().enumerate() {
@@ -227,6 +258,98 @@ fn graph(rate: u32, (bass, treble): (f64, f64)) -> String {
         amp(-1.0)
     ));
     g.join(",")
+}
+
+/// «Recuperar agudos» of Android. How much each part does is worked out from the song itself and
+/// moves over seconds, so the graph starts over with every song, and also with a seek.
+fn recover_treble(g: &mut Vec<String>, fs: f64) {
+    let pass = std::f64::consts::FRAC_1_SQRT_2;
+    let (tilt_hz, tilt_db) = TILT;
+
+    // Bass balance. Channels: the song, the song tilted, its 40-120 Hz and its 250 Hz-4 kHz.
+    g.push("pan=5.1|FL=FL|FR=FR|FC=FL|LFE=FR|BL=0.5*FL+0.5*FR|BR=0.5*FL+0.5*FR".into());
+    g.push(format!("highshelf=f={tilt_hz}:g={tilt_db}:t=s:w=1:c=FC+LFE:r=f64"));
+    for (kind, hz, channel) in [
+        ("highpass", 40, "BL"),
+        ("lowpass", 120, "BL"),
+        ("lowpass", 120, "BL"),
+        ("highpass", 250, "BR"),
+        ("lowpass", 4000, "BR"),
+    ] {
+        g.push(format!("{kind}=f={hz}:t=q:w={pass:.6}:c={channel}:r=f64"));
+    }
+    // The fullest 3 s of the song so far say how thin it is, from 0 to 1, once 4 of them have bass.
+    // 0-1: the powers. 2: windows with bass. 3: the fullest, dB. 4: this one. 5: goal. 6: thin.
+    g.push(
+        "aeval=exprs='val(0)|val(1)|val(2)|val(3)|\
+         st(0,ld(0)+val(4)*val(4));st(1,ld(1)+val(5)*val(5));\
+         if(eq(mod(n+1,3*s),0),\
+         st(4,10*log(ld(0)/(ld(1)+0.000000000001)+0.000000000001)/log(10));\
+         if(gt(ld(1),0.000003*s)*gt(ld(4),-18),\
+         st(3,if(ld(2),max(ld(3),ld(4)),ld(4)));st(2,ld(2)+1));\
+         st(5,if(gte(ld(2),4),clip((4-ld(3))/4,0,1)*clip((ld(3)+18)/6,0,1),0));\
+         st(0,0);st(1,0));\
+         st(6,ld(6)+(ld(5)-ld(6))/(8*s))|0':c=same"
+            .into(),
+    );
+
+    // Treble air. Channels: the song, the song tilted, how thin it is, its treble over 10 kHz and
+    // the song with its treble lifted all the way.
+    g.push("pan=7.1|FL=FL|FR=FR|FC=FC|LFE=LFE|BL=BL|BR=0.5*FL+0.5*FR|SL=FL|SR=FR".into());
+    g.push(format!("highpass=f=10000:t=q:w={pass:.6}:c=BR:r=f64"));
+    g.push(format!("highshelf=f={AIR_HZ}:g={}:t=s:w=1:c=SL+SR:r=f64", AIR_DB.1));
+    let most = amp(AIR_DB.1) - 1.0;
+    let least = (amp(AIR_DB.0) - 1.0) / most;
+    let pole = |hz: f64| 1.0 - (-std::f64::consts::TAU * hz / fs).exp();
+    let keep = (-1.0 / (4.0 * fs)).exp();
+    // How much of the lift, so that no peak grows: only the added treble gives way.
+    // 0-1: 200 Hz-4 kHz. 2-4: its power, the treble's and their weight. 5: this sample's peak.
+    // 6: share of the lift. 7: the song's own peak, held 50 ms (8: for how long yet). 9: what fits.
+    let x = |v: u8| format!("(val({v})+val(4)*(val({})-val({v})))", v + 2);
+    let limit = format!("clip(ld(7),{:.6},0.999969)", amp(-1.0));
+    // On a song with little bass the treble is turned down with the rest, and what is added too.
+    let lift = format!("ld(6)*(1+val(4)*{:.6})", amp(tilt_db) - 1.0);
+    let fits = |v: u8| {
+        let add = format!("{lift}*(val({})-val({v}))", v + 6);
+        format!("({limit}-{}*sgn({add}))/max(abs({add}),0.000000001)", x(v))
+    };
+    g.push(format!(
+        "aeval=exprs='val(0)|val(1)|val(2)|val(3)|val(4)|\
+         if(n,0,st(6,{least:.6});st(9,1));\
+         st(0,ld(0)+{low:.9}*((val(0)+val(1))/2-ld(0)));\
+         st(1,ld(1)+{high:.9}*((val(0)+val(1))/2-ld(0)-ld(1)));\
+         if(gt(ld(1)*ld(1),0.000001)+gt(ld(2),0.000001*ld(4)),\
+         st(2,{keep:.12}*ld(2)+ld(1)*ld(1));st(3,{keep:.12}*ld(3)+val(5)*val(5));\
+         st(4,{keep:.12}*ld(4)+1));\
+         if(mod(n,64),0,if(gt(ld(4)*{take:.12},0.1),\
+         st(6,ld(6)+((1-0.5*val(4))*(pow(10,({least_db}+{more_db}*\
+         clip((-12-10*log(ld(3)/ld(2)+0.000000000001)/log(10))/12,0,1))/20)-1)/{most:.9}\
+         -ld(6))*64/s)));\
+         st(5,max(abs({x0}),abs({x1})));\
+         if(gte(ld(5),ld(7)),st(7,ld(5));st(8,s/20),\
+         if(gt(ld(8),0),st(8,ld(8)-1),st(7,ld(7)*{fall:.12})));\
+         st(9,1-(1-ld(9))*{back:.9});\
+         if(gt(ld(5)+ld(6)*max(abs(val(6)-val(0)),abs(val(7)-val(1))),{limit}),\
+         st(9,clip(min({fit0},{fit1}),0,ld(9))));\
+         ld(9)*{lift}|val(6)|val(7)':c=same",
+        low = pole(200.0),
+        high = pole(4000.0),
+        take = 1.0 - keep,
+        least_db = AIR_DB.0,
+        more_db = AIR_DB.1 - AIR_DB.0,
+        x0 = x(0),
+        x1 = x(1),
+        fall = (-1.0 / (0.1 * fs)).exp(),
+        back = (-1.0 / (0.002 * fs)).exp(),
+        fit0 = fits(0),
+        fit1 = fits(1),
+    ));
+    let out = |v: u8| format!("{}+val(5)*(val({})-val({v}))", x(v), v + 6);
+    g.push(format!(
+        "aeval=exprs='{}|{}|0|0|0|0|0|0':c=same,pan=stereo|FL=FL|FR=FR",
+        out(0),
+        out(1)
+    ));
 }
 
 #[cfg(test)]
