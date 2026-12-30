@@ -199,11 +199,11 @@ impl Style {
             LoopRoll => after(fx_end / fade, 0.06),
             Space => together(0.72, 1.0, 0.64, 0.72),
             TapeEcho => together(0.76, 1.0, 0.6, 0.62),
-            BrakeEcho => together(0.8, 1.0, 0.62, 0.78).map(|s| Shape { level: (-2.8, 0.5), ..s }),
+            BrakeEcho => together(0.8, 1.0, 0.62, 0.78).map(|s| Shape { level: (-1.8, 0.5), ..s }),
             // Nothing of the new song until its turntable starts.
             Decks => shape(0.8, 1.0, 0.0, SPIN_UP.0, 0.64).map(|s| Shape {
                 cut_at: 0.78,
-                level: (-1.8, 0.15),
+                level: (-1.0, 0.15),
                 ..s
             }),
         }
@@ -220,8 +220,8 @@ pub(super) const REVERB_CUT: f64 = 0.6;
 /// And how long it takes to.
 pub(super) const CUT_LENGTH: f64 = 0.2;
 /// From where to where the long brakes last, and the new turntable takes to start, as shares too.
-pub(super) const LONG_BRAKE: (f64, f64) = (0.46, 0.88);
-pub(super) const DECK_BRAKE: (f64, f64) = (0.46, 0.86);
+pub(super) const LONG_BRAKE: (f64, f64) = (0.62, 0.84);
+pub(super) const DECK_BRAKE: (f64, f64) = (0.6, 0.84);
 pub(super) const SPIN_UP: (f64, f64) = (0.2, 0.44);
 /// Where a tape echo takes its beat.
 pub(super) const TAPE_AT: f64 = 0.5;
@@ -522,9 +522,10 @@ const FLAVORS: [Flavor; 3] = [TIGHT, STANDARD, WIDE];
 
 const BRAKE_SECS: f64 = 2.4;
 /// And its least share of a long mix, or the song would be gone long before the end.
-const BRAKE_SHARE: f64 = 0.36;
-/// The share of the fade at which the brake begins.
-pub(super) const BRAKE_AT: f64 = 0.5;
+const BRAKE_SHARE: f64 = 0.2;
+/// The share of the fade at which the brake begins. "Too long", the owner said of the one that
+/// took from the middle of the mix to its end.
+pub(super) const BRAKE_AT: f64 = 0.62;
 /// Two delays or two brakes closer than this sound alike.
 const SOUND_ALIKE: f64 = 1.15;
 
@@ -862,8 +863,8 @@ mod tests {
         for style in CHOSEN {
             let shape = style.shape(16.0, 16.0 * 0.86).unwrap();
             let want = match style {
-                BrakeEcho => -2.8,
-                Decks => -1.8,
+                BrakeEcho => -1.8,
+                Decks => -1.0,
                 _ => 0.0,
             };
             assert!((db(&shape, 0.8) - want).abs() < 1e-9 && shape.level(0.0) == 1.0, "{style:?}");
@@ -934,10 +935,10 @@ mod tests {
         assert_eq!(STANDARD.echo_secs(None), 0.375);
         assert_eq!(STANDARD.echo_secs(Some(120.0)), 0.375);
         assert_eq!(WIDE.echo_secs(Some(70.0)), 0.75);
-        assert!(TIGHT.brake_secs(5.0) > 1.7 && WIDE.brake_secs(2.0) < 1.0);
-        assert!((WIDE.brake_secs(6.0) - 3.0).abs() < 1e-9);
-        assert!((WIDE.brake_secs(16.0) - 7.776).abs() < 1e-9);
-        assert!((WIDE.brake_secs(4.0) - 1.5).abs() < 1e-9);
-        assert!((STANDARD.brake_secs(2.0) - 1.0).abs() < 1e-9);
+        assert!((TIGHT.brake_secs(7.0) - 1.8).abs() < 1e-9 && WIDE.brake_secs(2.0) < 1.0);
+        assert!((WIDE.brake_secs(8.0) - 3.04).abs() < 1e-9);
+        assert!((WIDE.brake_secs(16.0) - 4.32).abs() < 1e-9);
+        assert!((WIDE.brake_secs(4.0) - 1.14).abs() < 1e-9);
+        assert!((STANDARD.brake_secs(2.0) - 0.76).abs() < 1e-9);
     }
 }

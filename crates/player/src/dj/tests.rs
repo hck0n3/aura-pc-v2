@@ -359,13 +359,13 @@ fn one_turntable_stops_and_the_other_starts_where_the_song_would_be() {
     wav(&input, 12.0, |t| (TAU * 440.0 * t).sin() * 0.7);
     let as_is = render(dir.path(), &input, "anull");
     for format in ["s16", "flt"] {
-        // From 2 s, for 8: the brake goes from 5.68 to 9.04 s.
+        // From 2 s, for 8: the brake goes from 6.96 to 8.72 s.
         let l = Leaving { fade: 8.0, ..leaving(Style::BrakeEcho) };
         let old = render(dir.path(), &input, &graph::outgoing(&sound(format), l));
         assert!(old.len().abs_diff(as_is.len()) < RATE / 100, "{} {}", old.len(), as_is.len());
         assert!((pitch(&old, 1.0, 2.0) - 440.0).abs() < 2.0);
-        assert!((pitch(&old, 7.26, 7.46) - 220.0).abs() < 18.0, "{}", pitch(&old, 7.26, 7.46));
-        assert!(old[(9.1 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
+        assert!((pitch(&old, 7.74, 7.94) - 220.0).abs() < 18.0, "{}", pitch(&old, 7.74, 7.94));
+        assert!(old[(8.8 * RATE as f64) as usize..].iter().all(|x| x.abs() < 1e-3));
 
         // The other starts at 3.6 s and is where it should be from 5.52 s on.
         let new = graph::incoming(&sound(format), 2.0, 8.0, Style::Decks, None, false);

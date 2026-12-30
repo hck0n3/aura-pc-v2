@@ -336,8 +336,10 @@ fn leave_behind(
             );
             go(moves, from + beat / 2.0, from + beat / 2.0 + 0.24 * l.fade);
         }
-        Style::BrakeEcho => moves.ramp(at(0.46), at(0.61), &send, SMOOTH, 1.0),
-        _ => moves.ramp(at(0.52), at(0.68), &send, SMOOTH, 1.0),
+        Style::BrakeEcho => {
+            moves.ramp(at(LONG_BRAKE.0), at(LONG_BRAKE.0 + 0.15), &send, SMOOTH, 1.0);
+        }
+        _ => moves.ramp(at(DECK_BRAKE.0), at(DECK_BRAKE.0 + 0.16), &send, SMOOTH, 1.0),
     }
     *middle += &convolved(path, option, &sent, 1.0);
 }
