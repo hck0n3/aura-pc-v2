@@ -370,8 +370,8 @@ fn leave_behind(
         Style::Curtain => {
             let gone = format!("cos(PI/2*{SMOOTH})");
             moves.ramp(at(OPENS.0), at(0.58), &["volume@mid volume"], &gone, 0.0);
-            let wider = format!("1+1.6*{SMOOTH}");
-            moves.ramp(at(OPENS.0), at(OPENS.1), &["volume@side volume"], &wider, 2.6);
+            let wider = format!("1+{SMOOTH}");
+            moves.ramp(at(OPENS.0), at(OPENS.1), &["volume@side volume"], &wider, 2.0);
             moves.ramp(at(OPENS.0), at(OPENS.1), &send, SMOOTH, 1.0);
             // Its middle is what is sent, and comes back from the sides.
             sent = format!("{MIDDLE},volume@send=0");

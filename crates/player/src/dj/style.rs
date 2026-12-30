@@ -222,12 +222,13 @@ impl Style {
             Curtain => shape(0.56, 0.9, 0.75, 0.54, 0.7).map(|s| Shape {
                 under_at: 0.3,
                 cut_at: 0.4,
+                level: (-1.0, 0.32),
                 tail_fall: 0.35,
                 ..s
             }),
             Wave => shape(0.86, 1.0, 0.6, 0.58, 0.72).map(|s| Shape {
                 under_at: 0.3,
-                cut_at: 0.56,
+                cut_at: 0.48,
                 tail_fall: 0.8,
                 ..s
             }),
@@ -894,7 +895,7 @@ mod tests {
             let shape = style.shape(16.0, 16.0 * 0.86).unwrap();
             let want = match style {
                 BrakeEcho => -1.8,
-                Decks => -1.0,
+                Decks | Curtain => -1.0,
                 _ => 0.0,
             };
             assert!((db(&shape, 0.8) - want).abs() < 1e-9 && shape.level(0.0) == 1.0, "{style:?}");
