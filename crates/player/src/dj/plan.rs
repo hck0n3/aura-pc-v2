@@ -20,6 +20,11 @@ const MAX_STRETCH_SECS: f64 = 8.0;
 /// say that it keeps one tempo all along.
 const NEAR_START: f64 = 35.0;
 const NEAR_END: f64 = 65.0;
+/// Where in the mix the full song comes in after a soft start, and the least and the most given
+/// up of it.
+const LOUD_AT: f64 = 0.6;
+const MIN_SOFT_SKIP: f64 = 5.0;
+const MAX_SOFT_SKIP: f64 = 16.5;
 /// The old song is silent this long before its file ends.
 const END_HEADROOM: f64 = 0.25;
 
@@ -95,7 +100,11 @@ pub(crate) fn natural(
         }
     }
     let fade = if longer { (duration - start - END_HEADROOM).clamp(fade, longest) } else { fade };
-    Plan { start, incoming_start, fade, beats }
+    // Whole bars more: the beats still fall together.
+    let ratio = beats.map_or(1.0, |b| b.ratio);
+    let soft =
+        if natural { soft_start(&incoming.facts, incoming_start, fade * ratio) } else { 0.0 };
+    Plan { start, incoming_start: incoming_start + soft, fade, beats }
 }
 
 /// The start moved so that the beats of both songs fall together, on a bar or a phrase when both
@@ -221,10 +230,28 @@ pub(crate) fn cue(
 }
 
 /// Where the new song starts: just before its first sound, when it is worth a jump.
-fn lead_skip(facts: &Facts) -> f64 {
+pub(crate) fn lead_skip(facts: &Facts) -> f64 {
     match facts.lead_ms {
         Some(lead) if (300.0..=10_000.0).contains(&lead) => (lead - 100.0) / 1000.0,
         _ => 0.0,
+    }
+}
+
+/// How much of a long soft start is given up, in whole bars: the full song then comes in where the
+/// old one leaves, and the mix does not sink. `fade` in seconds of the new song.
+fn soft_start(facts: &Facts, start: f64, fade: f64) -> f64 {
+    let Some(loud) = facts.loud_ms else { return 0.0 };
+    let more = loud / 1000.0 - start - LOUD_AT * fade;
+    let bar = facts.intro.map_or(0.0, |g| 240.0 / g.bpm);
+    let more = if bar > 0.0 {
+        (more / bar).round().min((MAX_SOFT_SKIP / bar).floor()) * bar
+    } else {
+        more.min(MAX_SOFT_SKIP)
+    };
+    if more >= MIN_SOFT_SKIP {
+        more
+    } else {
+        0.0
     }
 }
 
@@ -352,6 +379,34 @@ mod tests {
         // Under two seconds there is no tail worth the name.
         out.facts.tail_ms = Some(1_900.0);
         assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, true).start, 194.0);
+    }
+
+    #[test]
+    fn a_long_soft_start_is_given_up_in_whole_bars() {
+        let mut out = Side::default();
+        out.facts.ending = grid(120.0, 1_300.0, true);
+        let mut next = Side::default();
+        next.facts.intro = grid(125.0, 200.0, true);
+        let whole = natural(10.0, 200.0, 16.0, &out, &next, true);
+        // Bars of 1.92 s; the full song at 15.4 s.
+        next.facts.loud_ms = Some(15_500.0);
+        let plan = natural(10.0, 200.0, 16.0, &out, &next, true);
+        assert!((plan.incoming_start - 3.0 * 1.92).abs() < 1e-9, "{plan:?}");
+        assert_eq!((plan.start, plan.fade, plan.beats), (whole.start, whole.fade, whole.beats));
+        let heard = (15.4 - plan.incoming_start) / plan.beats.unwrap().ratio / plan.fade;
+        assert!((0.53..0.67).contains(&heard), "{heard}");
+        // One that is over before the old song leaves is heard whole, and so is any at another speed.
+        next.facts.loud_ms = Some(12_000.0);
+        assert_eq!(natural(10.0, 200.0, 16.0, &out, &next, true).incoming_start, 0.0);
+        next.facts.loud_ms = Some(15_500.0);
+        assert_eq!(natural(10.0, 200.0, 16.0, &out, &next, false).incoming_start, 0.0);
+        next.facts.loud_ms = Some(29_000.0);
+        let plan = natural(10.0, 200.0, 10.0, &out, &next, true);
+        assert!((plan.incoming_start - 8.0 * 1.92).abs() < 1e-9, "{plan:?}");
+        // Without a beat, just as much as it takes, after the silence ahead.
+        next.facts = Facts { lead_ms: Some(1_100.0), loud_ms: Some(20_000.0), ..Facts::default() };
+        let plan = natural(10.0, 200.0, 16.0, &out, &next, true);
+        assert!((plan.incoming_start - (20.0 - 9.6)).abs() < 1e-9, "{plan:?}");
     }
 
     #[test]

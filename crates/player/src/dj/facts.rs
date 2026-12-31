@@ -26,6 +26,8 @@ const MIN_AUDIBLE_HOPS: usize = 500;
 pub struct Facts {
     /// Digital silence before the first sound.
     pub lead_ms: Option<f64>,
+    /// Where a long soft start gives way to the full song.
+    pub loud_ms: Option<f64>,
     /// From the last of the music to the end of the file.
     pub tail_ms: Option<f64>,
     /// It stops dead, instead of fading or ringing out.
@@ -46,7 +48,7 @@ pub struct Grid {
 }
 
 /// Of what is kept: a song measured in an older way is measured again.
-const VERSION: &str = "2";
+const VERSION: &str = "3";
 
 impl Facts {
     /// One line for the app to keep.
@@ -60,6 +62,7 @@ impl Facts {
         [
             VERSION.to_owned(),
             num(self.lead_ms),
+            num(self.loud_ms),
             num(self.tail_ms),
             u8::from(self.hard_ending).to_string(),
             num(self.fade_out_ms),
@@ -71,7 +74,7 @@ impl Facts {
 
     pub fn decode(row: &str) -> Option<Self> {
         let parts: Vec<&str> = row.split(',').collect();
-        let [version, lead, tail, hard, fade, intro, ending] = parts[..] else { return None };
+        let [version, lead, loud, tail, hard, fade, intro, ending] = parts[..] else { return None };
         let num = |v: &str| v.parse::<f64>().ok().filter(|v| v.is_finite());
         let grid = |v: &str| {
             let mut g = v.split('/');
@@ -80,6 +83,7 @@ impl Facts {
         };
         (version == VERSION).then(|| Self {
             lead_ms: num(lead),
+            loud_ms: num(loud),
             tail_ms: num(tail),
             hard_ending: hard == "1",
             fade_out_ms: num(fade),
@@ -117,6 +121,7 @@ fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
     let body = body_db(&end.level);
     Facts {
         lead_ms: lead.map(|n| n as f64 * 1000.0 / rate),
+        loud_ms: loud_start(&start.level).map(|hop| hop as f64 * start.hop_ms),
         tail_ms: body.map(|b| (tail_hops(&end.level, b) as f64 * end.hop_ms + rest_ms).max(0.0)),
         hard_ending: body.is_some_and(|b| hard_ending(&end.level, b)),
         fade_out_ms: fade_out(&end.level).map(|hop| hops_ms - hop as f64 * end.hop_ms + rest_ms),
@@ -178,6 +183,34 @@ impl Hops {
     fn beat(&self) -> Option<Beat> {
         beats::analyse(&self.bass, [&self.level, &self.high], self.hop_ms)
     }
+}
+
+/// The hop at which a start that was soft all along becomes the full song, and stays so for four
+/// seconds: 5 dB over all that came before it, and 3 over its loudest two seconds.
+fn loud_start(levels: &[f32]) -> Option<usize> {
+    const BLOCK: usize = 50;
+    const SOFT: usize = 16;
+    const FULL: usize = 8;
+    const TWO_SECS: usize = 4;
+    let db = |hops: &[f32]| {
+        let power: f64 = hops.iter().map(|db| 10f64.powf(f64::from(*db) / 10.0)).sum();
+        10.0 * (power / hops.len() as f64).log10()
+    };
+    let part = |from: usize, to: usize| &levels[from * BLOCK..to * BLOCK];
+    let blocks = levels.len() / BLOCK;
+    let first = (0..blocks).find(|b| db(part(*b, b + 1)) > f64::from(SILENCE_DB))?;
+    let rise = |b: usize| {
+        let full = db(part(b, b + FULL));
+        let loudest = (first..=b - TWO_SECS)
+            .map(|from| db(part(from, from + TWO_SECS)))
+            .fold(f64::MIN, f64::max);
+        let rise = full - db(part(first, b));
+        (rise >= 5.0 && loudest <= full - 3.0).then_some((b, rise))
+    };
+    (first + SOFT..(blocks + 1).saturating_sub(FULL))
+        .filter_map(rise)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(b, _)| b * BLOCK)
 }
 
 /// The level the song holds most of the time.
@@ -343,6 +376,22 @@ mod tests {
     }
 
     #[test]
+    fn a_long_soft_start_ends_where_the_song_gets_loud() {
+        let start = |gain: &dyn Fn(f64) -> f64| {
+            of_samples(&song(30.0, 120.0, gain), &[], RATE).loud_ms.map(|ms| ms / 1000.0)
+        };
+        let found = start(&|t| if t < 16.0 { 0.4 } else { 1.0 }).unwrap();
+        assert!((found - 16.0).abs() <= 0.5, "{found}");
+        // As loud all along, a little softer, one that had been loud before, and one that only
+        // gets loud for a moment.
+        assert_eq!(start(&|_| 1.0), None);
+        assert_eq!(start(&|t| if t < 16.0 { 0.7 } else { 1.0 }), None);
+        assert_eq!(start(&|t| if (4.0..16.0).contains(&t) { 0.3 } else { 1.0 }), None);
+        assert_eq!(start(&|t| if (16.0..17.0).contains(&t) { 1.0 } else { 0.4 }), None);
+        assert_eq!(start(&|_| 0.0), None);
+    }
+
+    #[test]
     fn silence_after_the_music_is_the_tail() {
         let facts = of_samples(&[], &song(60.0, 100.0, |t| f64::from(t < 52.0)), RATE);
         assert!((facts.tail_ms.unwrap() - 8000.0).abs() < 400.0, "{facts:?}");
@@ -370,6 +419,7 @@ mod tests {
         let grid = Grid { bpm: 96.125, beat_ms: 411.5, bar: true };
         let facts = Facts {
             lead_ms: Some(320.0),
+            loud_ms: Some(15_500.0),
             tail_ms: None,
             hard_ending: true,
             fade_out_ms: Some(9000.0),

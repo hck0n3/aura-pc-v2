@@ -293,6 +293,8 @@ impl Job {
                 && !decks.fading.load(Ordering::Acquire)
                 && !decks.loop_file.load(Ordering::Relaxed)
         };
+        let put_off =
+            || stands() && position().is_some_and(|pos| (start - pos) / self.speed > LEAD + 1.0);
         let mut wait = None;
         while stands() {
             let Some(pos) = position() else { break };
@@ -302,10 +304,12 @@ impl Job {
             }
             if left <= 0.0 {
                 let left = (self.duration - pos).max(0.0) / self.speed;
+                // Without its mix the next song keeps its soft start.
+                let whole = || plan::lead_skip(&self.next.facts.unwrap_or_default());
                 let transition = Transition {
                     fade: (self.plan.fade / self.speed).min(left),
                     advance: true,
-                    rewind: self.plan.incoming_start,
+                    rewind: if mix.is_some() { self.plan.incoming_start } else { whole() },
                     dj: mix,
                     seam: false,
                 };
@@ -320,6 +324,10 @@ impl Job {
         }
         if let Some(mix) = mix {
             (0..2).for_each(|deck| clear(decks, deck, Some(mix.epochs[deck])));
+            // Whatever comes instead starts it at its beginning.
+            if let Some(next) = decks.mpv(1 - self.deck).filter(|_| put_off()) {
+                let _ = next.command("seek", &["0", "absolute+exact"]);
+            }
         }
     }
 
