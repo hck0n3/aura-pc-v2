@@ -110,6 +110,21 @@ async fn a_card_without_its_singer_learns_it_from_the_radio() {
 }
 
 #[tokio::test]
+async fn songs_heard_before_their_turn_are_put_in_the_order_that_goes_well() {
+    let (q, _told) = queue();
+    let songs = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"]
+        .map(|id| item(id, "Song", &format!("Singer {id}")));
+    let edge = |key| tempo::Edge { tempo: None, key: Some(key) };
+    assert!(q.wants_key("bbbbbbbbbbb"));
+    for (song, key) in songs.iter().zip([8, 8, 2, 9]) {
+        q.heard_ahead(&song.video_id, (edge(key), edge(key)));
+    }
+    assert!(q.wants_tempo("bbbbbbbbbbb"), "nobody listened to it yet");
+    assert!(!q.wants_key("bbbbbbbbbbb"));
+    assert_eq!(q.match_order(&songs, 2, 2), [1, 0]);
+}
+
+#[tokio::test]
 async fn a_disliked_song_leaves_the_queue_and_the_rest_keeps_its_order() {
     let (q, _told) = queue();
     let seed = item("aaaaaaaaaaa", "Seed", "One");

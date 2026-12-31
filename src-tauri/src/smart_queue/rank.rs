@@ -5,10 +5,11 @@ use std::collections::{HashMap, HashSet};
 
 use aura_reco::affinity_engine::TasteProfile;
 use aura_reco::dislikes::Disliked;
+use aura_reco::match_order::{self, Ends};
 use aura_reco::queue_model::{features, Feature, Features, Model, MIN_EXAMPLES};
 use aura_reco::ranking::{self, is_known, Candidate, Context, Focus, Signals};
 use aura_reco::route_taste::{Bias, Route};
-use aura_reco::session_moment::{is_night, pace_of};
+use aura_reco::session_moment::{is_night, pace_of, Moment, Pace};
 use aura_reco::skip_memory::{is_derivative, DEMOTION};
 use aura_reco::tail_rerank::{self, pull_delta, Plan, Slot, SOFT_DEMOTION};
 use aura_reco::types::{name_key, Song};
@@ -288,6 +289,23 @@ impl SmartQueue {
             disliked: taste::dislikes(&self.db),
             focus: self.focus(),
         })
+    }
+
+    /// The order in which `count` songs go best, behind the `before` first ones of `around`, as
+    /// their old places.
+    pub fn match_order(&self, around: &[SongItem], before: usize, count: usize) -> Vec<usize> {
+        let singer = |i: &SongItem| name_key(taste::song_of(i).primary());
+        let songs: Vec<Ends> = around
+            .iter()
+            .take(before + count)
+            .map(|i| self.ends_of(&i.video_id, singer(i)))
+            .collect();
+        let after: Vec<Option<String>> = around.iter().skip(before + count).map(singer).collect();
+        let slower_first = match lock(&self.listening).moment.moment().map(Moment::pace) {
+            Some(pace) => pace == Pace::Calm,
+            None => is_night(taste::clock(&self.db).hour()),
+        };
+        match_order::arrange(&songs[before..], &songs[..before], &after, slower_first)
     }
 
     /// The new order of the queue after a change of taste or some skips, as old indices. The next
