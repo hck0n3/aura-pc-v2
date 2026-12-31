@@ -1120,6 +1120,14 @@ impl Player {
         Ok(())
     }
 
+    /// Open the next song while this one still plays. Off saves the bytes of a song that may never
+    /// be heard, at the cost of a gap.
+    pub fn set_prefetch(&self, on: bool) {
+        for mpv in (0..2).filter_map(|deck| self.decks.mpv(deck)) {
+            let _ = mpv.set_property("prefetch-playlist", if on { "yes" } else { "no" });
+        }
+    }
+
     /// Play with the sound Aura for Android has from the factory, or as the file is. Heard at once,
     /// on the song that is playing.
     pub fn set_android_sound(&self, on: bool) -> Result<(), Error> {

@@ -4,7 +4,7 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { MusicNote01Icon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
-	import { playback, ui } from '$lib/player.svelte';
+	import { playback, prefs, ui } from '$lib/player.svelte';
 	import { showVideo } from '$lib/video.svelte';
 	import { lyricsFor, nowLyrics, setNowLyrics } from '$lib/nowlyrics.svelte';
 	import { t } from '$lib/i18n.svelte';
@@ -25,7 +25,8 @@
 	// it is open, and `lyricsFor` makes the two one request.
 	$effect(() => {
 		const now = playback.now;
-		if (!now || nowLyrics.id === now.videoId) return;
+		// Saving data, only the lyrics someone opens are fetched.
+		if (!now || prefs.dataSaver || nowLyrics.id === now.videoId) return;
 		lyricsFor(now).then((l) => setNowLyrics(now.videoId, l), () => {});
 	});
 

@@ -70,7 +70,7 @@
 		TranslateIcon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
-	import { playback, toast } from '$lib/player.svelte';
+	import { playback, prefs as player, toast } from '$lib/player.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import { appearance } from '$lib/theme.svelte';
 	import * as Popover from '$lib/components/ui/popover';
@@ -138,7 +138,7 @@
 		if (!l || l.instrumental || preview) return;
 		// The Chinese sources' own translation is already the right one. In English it waits for the
 		// button, the way it does on Android: most songs either are in English or are left alone.
-		const auto = locale !== 'en' && !(ownTranslation && locale.startsWith('zh'));
+		const auto = !player.dataSaver && locale !== 'en' && !(ownTranslation && locale.startsWith('zh'));
 		if (!prefs.translated || !(auto || byHand)) {
 			settled = true;
 			return;

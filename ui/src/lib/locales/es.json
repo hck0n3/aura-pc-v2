@@ -216,7 +216,9 @@
 		"shuffle_hint": "Estas canciones en orden aleatorio",
 		"float": "Ventanita flotante",
 		"float_back": "Volver a Aura",
-		"float_close": "Cerrar la ventanita (la música sigue)"
+		"float_close": "Cerrar la ventanita (la música sigue)",
+		"lock_queue": "Bloquear cola",
+		"lock_queue_hint": "Las canciones de la cola no se mueven ni se quitan sin querer."
 	},
 	"home": {
 		"smart": {
@@ -510,9 +512,12 @@
 			"license": "Licencia",
 			"devices": "Tus dispositivos",
 			"pair_code": "Unir con un código",
-			"downloads": "Descargas"
+			"downloads": "Descargas",
+			"connection": "Conexión"
 		},
 		"general": {
+			"song_link": "Compartir con song.link",
+			"song_link_hint": "La canción compartida se abre en Spotify, Apple Music, Deezer o donde la escuche quien la recibe.",
 			"language": "Idioma de la interfaz",
 			"language_hint": "Selecciona el idioma de visualización de la interfaz.",
 			"shortcuts_hint": "Abre los atajos de teclado con {key}",
@@ -544,7 +549,17 @@
 			"license_demo": "Prueba gratis: quedan {days} días.",
 			"license_demo_one": "Prueba gratis: queda 1 día.",
 			"license_manage": "Activar o cambiar",
-			"license_subscribe": "Suscribirme"
+			"license_subscribe": "Suscribirme",
+			"pause_searches": "Pausar historial de búsquedas",
+			"pause_searches_hint": "Lo que busques no se guarda.",
+			"clear_searches": "Borrar historial de búsquedas",
+			"clear_searches_hint": "Vacía la lista de búsquedas recientes.",
+			"clear_searches_button": "Borrar",
+			"clear_searches_done": "Historial de búsquedas borrado",
+			"forget_searches": "Olvidar lo aprendido de mis búsquedas",
+			"forget_searches_hint": "La búsqueda pone primero lo que más buscas y abres, aunque borres el historial. Esto lo borra. Se guarda solo en esta computadora y en tus copias de seguridad.",
+			"forget_searches_button": "Olvidar",
+			"forget_searches_done": "Olvidado"
 		},
 		"themes": {
 			"interface_font": "Fuente de la interfaz",
@@ -706,7 +721,10 @@
 			"auto_pause_other_audio": "Pausar cuando otras aplicaciones reproducen medios",
 			"auto_pause_other_audio_hint": "Pausa mientras otra aplicación, como una pestaña de navegador o un reproductor de video, reproducen medios, y se reproduce cuando paran. Sonidos de notificación o juegos no cuentan.",
 			"lyrics_whole_line": "Resaltar líneas completas",
-			"lyrics_whole_line_hint": "La línea completa se ilumina mientras se canta, en vez de ir palabra por palabra."
+			"lyrics_whole_line_hint": "La línea completa se ilumina mientras se canta, en vez de ir palabra por palabra.",
+			"data_saver": "Modo ahorro de datos",
+			"data_saver_hint": "Audio en la calidad más baja, sin letras automáticas, videos, portadas animadas, precarga, mezclas entre canciones ni scrobbling.",
+			"quality_saver": "La fija el modo ahorro de datos mientras está activo."
 		},
 		"data": {
 			"clear_cache_button": "Limpiar caché",
@@ -761,7 +779,24 @@
 			"saving_copy": "Guardando una copia...",
 			"copy_failed_title": "No se pudo guardar tu copia",
 			"copy_failed_desc": "Aura guarda una copia de tu biblioteca antes de cada actualización, y esta vez no pudo. Revisa el espacio libre y reintenta, o actualiza sin la copia.",
-			"update_anyway": "Actualizar igualmente"
+			"update_anyway": "Actualizar igualmente",
+			"write_us": "Escríbenos",
+			"write_us_hint": "Abre en tu navegador un correo para {email}, con la versión y el sistema ya escritos. Cuenta qué estabas haciendo justo antes.",
+			"write_bug": "Reportar un error",
+			"write_idea": "Sugerir",
+			"mail_bug": "Reporte de error",
+			"mail_idea": "Sugerencia",
+			"mail_bug_body": "¿Qué hacías justo antes? ¿En qué pantalla o botón? ¿Qué pasó y qué esperabas?",
+			"mail_idea_body": "¿Qué te gustaría que hiciera Aura?",
+			"service": "Estado del servicio",
+			"service_hint": "Si lo que Aura necesita está respondiendo ahora.",
+			"service_check": "Comprobar",
+			"service_checking": "Comprobando...",
+			"service_catalog": "Catálogo de música",
+			"service_covers": "Portadas animadas",
+			"service_aura": "Servidores de Aura",
+			"service_up": "En línea, {ms} ms",
+			"service_down": "No responde"
 		},
 		"hotkeys": {
 			"title": "Atajos globales",
@@ -2757,5 +2792,65 @@
 		"quit": "Cerrar Aura",
 		"quit_desc": "La música se detiene y Aura se cierra por completo.",
 		"remember": "Recordar mi elección y no volver a preguntar"
+	},
+	"still_listening": {
+		"body": "¿Sigues escuchando? La música lleva 3 horas sonando, así que la pausamos.",
+		"yes": "Sí, sigo escuchando"
+	},
+	"offline": {
+		"mode": "Modo sin conexión",
+		"back": "Volver a conectar",
+		"needs_internet": "El modo sin conexión está activado y esta canción necesita internet.",
+		"skipped": "Sin conexión: pasé a una canción que está en esta computadora.",
+		"setting_hint": "Reproduce solo lo que está en esta computadora, sin usar internet.",
+		"auto": "Modo sin conexión automático",
+		"auto_hint": "Sin red, reproduce solo la música descargada y vuelve solo al recuperarla."
+	},
+	"rescue": {
+		"row": "¿La música dejó de sonar?",
+		"row_hint": "Repara la reproducción sin perder nada.",
+		"title": "Reparar la reproducción",
+		"intro": "Aura aplica todas las reparaciones que tiene y después prueba una canción de verdad, sin que suene. Puede tardar hasta un minuto. No se toca tu música, tus descargas ni tu cuenta.",
+		"run": "Reparar ahora",
+		"running": "Reparando...",
+		"wait": "La reparación acaba de ejecutarse. Espera {seconds} s antes de volver a intentarlo.",
+		"proxy": "Tienes un proxy activado en Configuración. Si no funciona, nada puede sonar: revísalo o apágalo y prueba de nuevo.",
+		"steps": {
+			"connection": "Comprobar la conexión",
+			"live_fix": "Descargar el arreglo más reciente",
+			"decoder": "Reiniciar el descifrador de la reproducción",
+			"session": "Renovar la sesión de reproducción",
+			"links": "Olvidar los enlaces guardados",
+			"test_song": "Probar una canción de verdad"
+		},
+		"fixed": {
+			"title": "Arreglado: la música ya puede sonar",
+			"body": "La canción de prueba respondió bien. Pulsa reproducir. Si una canción concreta sigue sin sonar, prueba con otra: puede que esa no esté disponible."
+		},
+		"no_internet": {
+			"title": "No hay internet",
+			"body": "Aura no pudo llegar a internet, así que no se reparó nada. Revisa tu conexión y prueba otra vez. Tus descargas siguen sonando."
+		},
+		"offline_mode_on": {
+			"title": "El modo sin conexión está activado",
+			"body": "Con el modo sin conexión, Aura solo reproduce lo que está en esta computadora. Apágalo y prueba otra vez."
+		},
+		"session_expired": {
+			"title": "Hay que volver a entrar en tu cuenta",
+			"body": "El catálogo en línea está rechazando tu cuenta de Google. Entra de nuevo y repite la reparación. Tu música se queda donde está."
+		},
+		"update_available": {
+			"title": "Hay una versión más nueva de Aura",
+			"body": "La reparación no consiguió que sonara la canción de prueba, y una versión más nueva puede traer el arreglo. Instálala y prueba de nuevo."
+		},
+		"wait_for_fix": {
+			"title": "El arreglo está en camino",
+			"body": "El catálogo en línea cambió algo y esta reparación no fue suficiente. El arreglo llega solo, normalmente en menos de una hora, sin actualizar la app. Mientras tanto, tus descargas siguen sonando."
+		}
+	},
+	"export": {
+		"action": "Exportar a un archivo (CSV)",
+		"done": "Se guardaron {count} canciones en el archivo",
+		"done_one": "Se guardó 1 canción en el archivo"
 	}
 }

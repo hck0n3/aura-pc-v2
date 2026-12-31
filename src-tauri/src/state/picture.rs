@@ -86,7 +86,7 @@ impl AppState {
         if !is_video
             || !native_video()
             || (crate::local::off_youtube(video_id) && !crate::podcast::is_url_id(video_id))
-            || !self.db.is_on("music_videos")
+            || !crate::saver::music_videos(&self.db)
         {
             return;
         }
@@ -102,6 +102,9 @@ impl AppState {
             if let Some(file) = crate::downloads::offline_video(&st.db, &id) {
                 st.player.set_video_for(&audio, &file);
                 let _ = st.app.emit("video-ready", &id);
+                return;
+            }
+            if crate::offline::is_on(&st.db) {
                 return;
             }
             let url = match st.video_url(&id) {

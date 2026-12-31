@@ -14,6 +14,7 @@
 	import { Switch } from '$lib/components/ui/switch';
 	import * as api from '$lib/api';
 	import {
+		canMove,
 		followPlaying,
 		formatLeft,
 		moveTarget,
@@ -37,7 +38,7 @@
 	// the same range). `dropAt` is the queue index the dragged row goes *in front of*.
 	let dragFrom = $state<number | null>(null);
 	let dropAt = $state<number | null>(null);
-	const canDrag = (i: number) => i > playback.queue.currentIndex;
+	const canDrag = (i: number) => canMove(i, playback.queue.currentIndex, prefs.queueLocked);
 
 	function onDragStart(e: DragEvent, i: number) {
 		if (!e.dataTransfer) return;
@@ -324,7 +325,7 @@
 					hideRating
 					onplay={() => play(i)}
 					onAdd={() => openAddToPlaylist(item)}
-					onRemove={i !== playback.queue.currentIndex
+					onRemove={i !== playback.queue.currentIndex && !prefs.queueLocked
 						? () => remove(item, i)
 						: undefined}
 					removeLabel={item.suggested != null
@@ -374,7 +375,7 @@
 			<Switch size="sm" checked={playback.queue.autoplay ?? prefs.autoplay} onCheckedChange={setAutoplay} />
 		</label>
 	</div>
-	{#if playback.queue.prevTrack || view.queued || suggestions}
+	{#if playback.queue.prevTrack || (!prefs.queueLocked && (view.queued || suggestions))}
 		<div class="flex shrink-0 items-center gap-2 px-2 pb-1">
 			<!-- Clicking a song throws the queue away, so the tracks that were actually just played
 			     are in the queue we kept. One line for the whole of it: they are not rows of this
@@ -393,7 +394,7 @@
 					<span class="min-w-0 [overflow-wrap:anywhere]">{t('player.back_to', { title: playback.queue.prevTrack })}</span>
 				</Button>
 			{/if}
-			{#if suggestions}
+			{#if suggestions && !prefs.queueLocked}
 				<Button
 					variant="ghost"
 					size="xs"
@@ -406,7 +407,7 @@
 					<span class="truncate">{t('discover.mix.remove_all')}</span>
 				</Button>
 			{/if}
-			{#if view.queued}
+			{#if view.queued && !prefs.queueLocked}
 				<!-- Only what was added by hand: Play next and Add to queue, not the playlist. -->
 				<Button
 					variant="ghost"

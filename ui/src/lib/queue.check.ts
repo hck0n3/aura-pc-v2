@@ -6,6 +6,7 @@
 // Prints "ok" and exits 0, or throws on the first broken invariant.
 import type { QueueState, SongItem } from './api.ts';
 import {
+	canMove,
 	clockSecs,
 	followPlaying,
 	formatLeft,
@@ -134,5 +135,11 @@ ok(!removableFromPlaylist(row, null, inPl), 'a radio or single song has no playl
 ok(!removableFromPlaylist(song('keep'), 'VLPL1', inPl), 'no setVideoId ⇒ YouTube cannot be told which copy');
 ok(!removableFromPlaylist(row, 'VLPL9', inPl), 'not in that playlist (or not yours) ⇒ hidden');
 ok(!removableFromPlaylist(song('gone', { set_video_id: 'SVID' }), 'VLPL1', inPl), 'song not indexed at all');
+
+// Only what is still to come can be moved, and nothing while the queue is locked.
+ok(canMove(3, 2, false), 'a song still to come');
+ok(!canMove(2, 2, false), 'the one playing stays');
+ok(!canMove(1, 2, false), 'what was heard stays');
+ok(!canMove(3, 2, true), 'a locked queue stays as it is');
 
 console.log('ok');

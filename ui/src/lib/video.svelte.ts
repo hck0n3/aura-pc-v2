@@ -6,7 +6,7 @@
 // that no amount of tuning the sync loop could recover. So the element is owned by VideoSurface,
 // which is always mounted, and the view borrows it.
 import * as api from './api';
-import { forgetVideoUrls, playback, prefs, videoHeights, videoReady, videoUrlFor } from './player.svelte';
+import { forgetVideoUrls, playback, prefs, showsVideos, videoHeights, videoReady, videoUrlFor } from './player.svelte';
 import { videoQuality } from './videoquality';
 
 /** false while the main window is closed to the tray, minimized or replaced by the mini player. */
@@ -46,7 +46,7 @@ export const video = $state({
 
 export type Hole = { x: number; y: number; w: number; h: number };
 
-export const canVideo = () => prefs.musicVideos && !!playback.now?.isVideo;
+export const canVideo = () => showsVideos() && !!playback.now?.isVideo;
 /** The playing track's other version (#442), read off its queue row: a radio learns it after the
  *  track has started, so the now-playing event can't carry it. */
 export const counterpart = () => {
@@ -54,7 +54,7 @@ export const counterpart = () => {
 	return row && row.video_id === playback.now?.videoId ? row.counterpart : undefined;
 };
 /** Whether the player view offers Song/Video: a video to show or hide, or a version to switch to. */
-export const canSwitch = () => prefs.musicVideos && (!!playback.now?.isVideo || !!counterpart());
+export const canSwitch = () => showsVideos() && (!!playback.now?.isVideo || !!counterpart());
 export const hasVideo = () =>
 	canVideo() && (prefs.nativeVideo ? !!videoReady[playback.now!.videoId] : !!video.url);
 export const showVideo = () => hasVideo() && video.want;

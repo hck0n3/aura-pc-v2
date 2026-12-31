@@ -14,10 +14,16 @@ use crate::smart_queue::home::about;
 use crate::{blocked, taste};
 
 pub const STORE: &str = "search_memory";
+/// The user asked for their searches not to be remembered.
+pub const PAUSED: &str = "pause_search_history";
 /// Set once the searches made before this memory existed are in it.
 const SEEDED: &str = "search_memory_seeded";
 
 type St<'a> = State<'a, std::sync::Arc<crate::state::AppState>>;
+
+fn paused(db: &Db) -> bool {
+    db.get_setting(PAUSED).as_deref() == Some("true")
+}
 
 fn hidden_names(db: &Db) -> HashSet<String> {
     blocked::list(db).iter().map(|b| aura_reco::types::key(&b.name)).collect()
@@ -99,12 +105,18 @@ pub async fn search_predictions(state: St<'_>, query: String) -> Result<SearchSu
 
 #[tauri::command]
 pub fn search_made(state: St<'_>, query: String) {
+    if paused(&state.db) {
+        return;
+    }
     state.db.reco_edit(STORE, |rows| rules::searched(rows, &query, now_ms()));
 }
 
 /// Something was opened or played from a search: its artist is one the listener looks for.
 #[tauri::command]
 pub fn search_opened(state: St<'_>, item: BrowseItem) {
+    if paused(&state.db) {
+        return;
+    }
     let Some(artist) = about(&item).artists.into_iter().next() else { return };
     let face = item.thumbnail.as_deref().filter(|_| item.kind == "artist");
     state.db.reco_edit(STORE, |rows| {
