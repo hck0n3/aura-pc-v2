@@ -156,6 +156,18 @@
             .catch(() => {}); // the album is whole without it
         return () => (gone = true);
     });
+    // What the web says of an artist of the user's own whom YouTube Music doesn't describe.
+    let webBio = $state.raw<api.ArtistBio | null>(null);
+    $effect(() => {
+        const who = album?.artistId;
+        webBio = null;
+        if (!isLocalArtist || !artist || !who || artist.description?.trim()) return;
+        let gone = false;
+        api.artistBio(who)
+            .then((b) => gone || (webBio = b))
+            .catch(() => {}); // the page is whole without it
+        return () => (gone = true);
+    });
     const others = $derived.by(() => {
         if (isLocal) return [];
         const known = new Set([id]);
@@ -759,9 +771,9 @@
     <!-- Who made it, other versions of this release, and what sits near it. -->
     {#if artist || shelves.length}
         <div class="flex flex-col gap-8 px-6 pb-8">
-            {#if artist && isLocalArtist && artist.description?.trim()}
+            {#if artist && isLocalArtist && (artist.description?.trim() || webBio)}
                 <!-- Their page's own section, whole and in the app's language. -->
-                <ArtistBio name={artist.name} own={artist.description} settled={false} songs={[]} />
+                <ArtistBio name={artist.name} own={artist.description} bio={webBio} settled={false} songs={[]} />
             {:else if artist}
                 <AlbumPanel {album} {artist} {others} />
             {/if}

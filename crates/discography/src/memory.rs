@@ -94,6 +94,8 @@ pub struct Memory {
     pub unsure: Memo<bool>,
     /// Texts translated for the user, by language and text.
     pub translations: Memo<Option<crate::about::Translation>>,
+    /// Who each artist is, by id and language, `None` when nobody says.
+    pub bios: Memo<Option<crate::about::Bio>>,
     pub token: Token,
     itunes: tokio::sync::Mutex<Option<Instant>>,
 }
@@ -120,6 +122,7 @@ impl Default for Memory {
             searches: Searches::default(),
             unsure: Memo::new(8_000),
             translations: Memo::new(100),
+            bios: Memo::new(100),
             token: Token::default(),
             itunes: tokio::sync::Mutex::new(None),
         }

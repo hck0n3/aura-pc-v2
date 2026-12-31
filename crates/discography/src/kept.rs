@@ -291,6 +291,32 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         });
     }
 
+    /// Who the artist is, when YouTube Music doesn't say, for a page that shows nothing else of them:
+    /// what completing their page found, else asked of the same sources.
+    pub async fn bio(&self, shelf: &Shelf<'_>, artist: &Artist, page: &ArtistPage) -> Option<Bio> {
+        let key = format!("{}|{}", artist.id, self.language);
+        if let Some(known) = self.memory.bios.get(&key) {
+            return known;
+        }
+        if let Some(bio) = self.known_extras(shelf, &artist.id).and_then(|e| e.side.bio) {
+            return Some(bio);
+        }
+        let own = crate::page::facts(page).titles();
+        let cut = std::sync::atomic::AtomicBool::new(false);
+        let (apple, spotify) = tokio::join!(self.apple(artist, &own, &cut), self.spotify(artist));
+        let answered = spotify.is_some() && !cut.into_inner();
+        // A namesake's words are not the artist's.
+        let spotify = spotify
+            .filter(|s| !Self::proven(s.releases.clone(), &own, &artist.name).is_empty())
+            .and_then(|s| s.biography);
+        let (bio, settled) =
+            crate::about::find(self.web, page, self.language, &apple.bio, spotify.as_deref()).await;
+        if bio.is_some() || (settled && answered) {
+            self.memory.bios.put(&key, bio.clone());
+        }
+        bio
+    }
+
     fn known_extras(&self, shelf: &Shelf<'_>, artist: &str) -> Option<Extras> {
         self.memory.extras.get(artist).or_else(|| shelf.read(artist).extras.map(|e| e.1))
     }

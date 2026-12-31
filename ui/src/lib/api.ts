@@ -1176,6 +1176,9 @@ export interface ArtistBio {
 	source: 'wikipedia' | 'apple' | 'spotify';
 	language: string | null;
 }
+/** Who the artist is, when YouTube Music doesn't say. */
+export const artistBio = (id: string) =>
+	invoke<ArtistBio | null>('artist_bio', { id, region: region(), language: currentLocale.id });
 /** `text` in the app's language; null when it already is in it. `from` is its own, if known. */
 export const translateAbout = (text: string, language: string, from?: string | null) =>
 	invoke<{ text: string; from: string } | null>('translate_about', { text, language, from });

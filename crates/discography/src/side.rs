@@ -438,4 +438,24 @@ pub(crate) mod tests {
         // The user's own songs go after the records and videos, before the playlists.
         assert_eq!((out.library, out.tail), (1, 3));
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_of_the_users_files_is_told_who_the_artist_is() {
+        let me = Artist::new("UCme", "Lauren");
+        let page = ArtistPage { name: Some("Lauren".into()), ..ArtistPage::default() };
+        let memory = Memory::default();
+        let engine =
+            Engine { yt: &Fake, web: &Nothing, memory: &memory, region: "hn", language: "es" };
+        let folder = std::path::Path::new("/nonexistent/aura");
+        let shelf = crate::kept::Shelf(folder);
+        assert_eq!(engine.bio(&shelf, &me, &page).await, None);
+        // What completing their own page found is used as it is.
+        let bio =
+            Bio { text: "Cantante.".into(), source: crate::about::Source::Apple, language: None };
+        let side = Side { bio: Some(bio.clone()), ..Side::default() };
+        let memory = Memory::default();
+        memory.extras.put("UCme", Extras { side, ..Extras::default() });
+        let engine = Engine { memory: &memory, ..engine };
+        assert_eq!(engine.bio(&shelf, &me, &page).await, Some(bio));
+    }
 }

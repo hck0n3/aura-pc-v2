@@ -10,7 +10,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use ::discography::about::{translate, Translation};
+use ::discography::about::{translate, Bio, Translation};
 use ::discography::build::PREFIX;
 use ::discography::engine::Engine;
 use ::discography::item::{Artist, Item};
@@ -243,6 +243,30 @@ pub async fn complete_artist(
         Ok(())
     })
     .await
+}
+
+/// Who the artist `id` is, when YouTube Music doesn't say.
+#[tauri::command]
+pub async fn artist_bio(
+    app: AppHandle,
+    state: St<'_>,
+    id: String,
+    region: String,
+    language: String,
+) -> Result<Option<Bio>, String> {
+    let state = state.inner().clone();
+    let page = page_of(&state, &id).await?;
+    let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+    let (region, language) = (country(&region), tag(&language));
+    let engine = Engine {
+        yt: &yt,
+        web: crate::http::client(),
+        memory: &*MEMORY,
+        region: &region,
+        language: &language,
+    };
+    let artist = Artist::new(&id, page.name.as_deref().unwrap_or_default());
+    Ok(engine.bio(&Shelf(&folder(&app)), &artist, &page).await)
 }
 
 /// `text` in the app's language, `None` when it already is in it. `from` is its language, if known.

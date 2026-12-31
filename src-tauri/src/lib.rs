@@ -2001,6 +2001,7 @@ pub fn run() {
             discography::prepare_lists,
             discography::missing_songs,
             discography::stop_completing,
+            discography::artist_bio,
             discography::translate_about,
             commands::get_artist_appears_on,
             commands::artist_liked_songs,

@@ -265,7 +265,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     }
 
     /// The artist's page on Apple Music, when its titles prove it is theirs.
-    async fn apple(&self, artist: &Artist, own: &[String], cut: &AtomicBool) -> Page {
+    pub(crate) async fn apple(&self, artist: &Artist, own: &[String], cut: &AtomicBool) -> Page {
         let key = format!("{}|{}", artist.id, self.language);
         if let Some(known) = self.memory.apple.get(&key) {
             return known;
