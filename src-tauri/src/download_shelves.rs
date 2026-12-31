@@ -654,8 +654,10 @@ mod tests {
             b.have(&song(&format!("d{i}"), Some("MPREd")));
         }
         b.have(&SongItem { artists: "B".into(), ..song("x", None) });
+        crate::taste::like(&b.db, &song("d1", Some("MPREd")), 1);
         let page = crate::local_web::page(&b.db, "LOCALARTIST:A").unwrap();
         assert_eq!(page.items.len(), 3);
+        assert_eq!(page.items.iter().filter(|s| s.rating.is_some()).count(), 1);
         assert_eq!(page.own.len(), 3);
         assert_eq!(page.subtitle.as_deref(), Some("On this device"));
         assert!(page.second_subtitle.unwrap().starts_with("3 songs"));

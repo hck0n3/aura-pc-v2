@@ -888,6 +888,11 @@ fn add_downloads(db: &Db, name: &str, page: &mut AlbumPage) {
     if more.is_empty() {
         return;
     }
+    let liked: HashSet<String> =
+        crate::taste::likes(db).into_iter().map(|l| l.song.video_id).collect();
+    for song in more.iter_mut().filter(|s| liked.contains(&s.video_id)) {
+        song.rating = Some(innertube::models::metadata::Rating::Like);
+    }
     if page.items.is_empty() {
         page.subtitle = Some("On this device".into());
     }
