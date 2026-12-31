@@ -4,7 +4,7 @@
 
 use std::f64::consts::TAU;
 
-use super::beats::Beat;
+use super::beats::{Beat, Bend};
 
 const BEATS: usize = 4;
 /// A phrase, in bars.
@@ -25,6 +25,8 @@ pub(super) struct Edge<'a> {
     pub rate: f64,
     pub bands: [&'a [f32]; 3],
     pub hop_ms: f64,
+    /// Its levels are those of a stretch made even, and its samples as they were played.
+    pub bend: Option<&'a Bend>,
 }
 
 impl Edge<'_> {
@@ -127,6 +129,7 @@ impl Edge<'_> {
         const SECS: f64 = 0.37;
         /// The C under the middle one, and four octaves from it.
         const LOWEST_HZ: f64 = 130.813;
+        let ms = self.bend.map_or(ms, |b| b.real(ms, self.hop_ms));
         let from = (((ms + 40.0) / 1000.0 * self.rate) as usize).min(self.samples.len());
         let to = (from + (SECS * self.rate) as usize).min(self.samples.len());
         let part = &self.samples[from..to];
@@ -321,7 +324,13 @@ mod tests {
     }
 
     fn edge<'a>(bands: &'a [Vec<f32>; 3], samples: &'a [i16]) -> Edge<'a> {
-        Edge { samples, rate: 8_000.0, bands: bands.each_ref().map(|b| &b[..]), hop_ms: 10.0 }
+        Edge {
+            samples,
+            rate: 8_000.0,
+            bands: bands.each_ref().map(|b| &b[..]),
+            hop_ms: 10.0,
+            bend: None,
+        }
     }
 
     const BEAT: Beat = Beat { bpm: 120.0, first_beat_ms: 200.0, bar: false };
