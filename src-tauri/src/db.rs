@@ -3073,6 +3073,7 @@ mod tests {
         }
         // Songs follow one another as they are. A DJ mix, once switched on, has crossfade's length.
         assert!(!crate::state::saved_dj(&d) && !d.is_on("crossfade"));
+        assert!(!crate::state::saved_dj_pro(&d));
         assert_eq!(crate::state::saved_crossfade(&d), None);
         d.set_setting("dj_transition", "true");
         assert_eq!(crate::state::saved_crossfade(&d), Some(8.0));

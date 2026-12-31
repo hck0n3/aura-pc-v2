@@ -100,6 +100,7 @@ const SETTINGS: &[&str] = &[
     "crossfade",
     "crossfade_secs",
     "disabled_stream_clients",
+    "dj_pro",
     "dj_transition",
     "download_on_like",
     "download_subfolders",

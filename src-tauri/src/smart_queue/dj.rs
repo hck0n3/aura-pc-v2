@@ -11,11 +11,12 @@ const STORE: &str = "dj_facts";
 const SONGS_KEPT: usize = 401;
 
 impl SmartQueue {
-    /// Whether a song takes hard effects or only gentle ones.
-    pub fn dj_genre(&self, item: &SongItem) -> Genre {
+    /// Whether a song takes hard effects or only gentle ones, and whether it is dance music, made
+    /// to be mixed.
+    pub fn dj_genre(&self, item: &SongItem) -> (Genre, bool) {
         let style = self.facts().style_or_learned(&crate::taste::song_of(item));
         let family = style.as_deref().and_then(family_of);
-        Genre::of(style.as_deref(), family)
+        (Genre::of(style.as_deref(), family), family == Some("electronica"))
     }
 
     pub fn dj_facts(&self, id: &str) -> Option<Facts> {

@@ -125,6 +125,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['hidden.focus.title', 'hidden.focus.desc'],
 			['settings.playback.crossfade', 'settings.playback.crossfade_hint'],
 			['settings.playback.dj', 'settings.playback.dj_hint', 'settings.playback.crossfade'],
+			['settings.playback.dj_pro', 'settings.playback.dj_pro_hint', 'settings.playback.crossfade'],
 			['settings.playback.crossfade_duration', 'settings.playback.crossfade_duration_hint', 'settings.playback.crossfade'],
 			['settings.playback.prevent_duplicates', 'settings.playback.prevent_duplicates_hint'],
 			['settings.playback.auto_pause_other_audio', 'settings.playback.auto_pause_other_audio_hint'],

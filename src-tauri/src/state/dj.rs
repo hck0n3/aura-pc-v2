@@ -18,6 +18,10 @@ use crate::karaoke::PrepareRequest;
 use crate::podcast::is_url_id;
 
 pub(crate) const SETTING: &str = "dj_transition";
+/// DJ Pro, a way of mixing for the switch above: it does nothing without it.
+pub(crate) const PRO_SETTING: &str = "dj_pro";
+/// A shorter song has nothing to leave out, and is mixed as without DJ Pro.
+const PRO_FROM_SECS: f64 = 120.0;
 /// The effects used last, so that a restart does not repeat them.
 pub(crate) const MEMORY: &str = "dj_memory";
 /// The playing song, the next one, and what was playing before.
@@ -28,6 +32,10 @@ const MEASURE_AFTER: Duration = Duration::from_secs(8);
 /// On from the factory, unlike on Android (see [`crate::db::FACTORY`]).
 pub(crate) fn saved_dj(db: &Db) -> bool {
     db.is_on(SETTING)
+}
+
+pub(crate) fn saved_dj_pro(db: &Db) -> bool {
+    db.is_on(PRO_SETTING)
 }
 
 /// A song handed to the player.
@@ -86,6 +94,7 @@ impl AppState {
     /// The switch moved. A song already playing is learned about now.
     pub(crate) fn apply_dj(self: &Arc<Self>) {
         let on = saved_dj(&self.db);
+        self.player.set_dj_pro(saved_dj_pro(&self.db));
         self.player.set_dj(on);
         if on {
             let songs: Vec<Handed> = self.dj_songs.0.lock().unwrap().iter().cloned().collect();
@@ -99,7 +108,9 @@ impl AppState {
         tauri::async_runtime::spawn(async move {
             let known = me.smart.dj_facts(&song.item.video_id);
             me.dj_tell(&song, known).await;
-            if known.is_some() || !measurable(&song) {
+            let pro = saved_dj_pro(&me.db)
+                && song.stream.expected_secs.is_none_or(|secs| secs >= PRO_FROM_SECS);
+            if known.is_some_and(|f| f.pro.is_some() || !pro) || !measurable(&song) {
                 return;
             }
             tokio::time::sleep(MEASURE_AFTER).await;
@@ -112,7 +123,7 @@ impl AppState {
             let measured = tokio::task::spawn_blocking(move || {
                 let scratch = format!("aura-dj-{}.pcm", std::process::id());
                 let scratch = std::env::temp_dir().join(scratch);
-                measure(&stream.url, &stream.headers, &scratch, &AtomicBool::new(false))
+                measure(&stream.url, &stream.headers, &scratch, &AtomicBool::new(false), pro)
             });
             match measured.await {
                 Ok(Ok(facts)) => {
@@ -129,14 +140,12 @@ impl AppState {
     async fn dj_tell(self: &Arc<Self>, song: &Handed, facts: Option<Facts>) {
         let (smart, item) = (self.smart.clone(), song.item.clone());
         // Several memories are read for it.
-        let genre = tokio::task::spawn_blocking(move || smart.dj_genre(&item)).await;
+        let kind = tokio::task::spawn_blocking(move || smart.dj_genre(&item)).await;
+        let (genre, club) = kind.unwrap_or_default();
         // With the volumes leveled there is nothing left to match.
         let leveled = self.levels_volume();
-        let track = Track {
-            facts,
-            genre: genre.unwrap_or_default(),
-            loudness_db: song.loudness_db.filter(|_| !leveled),
-        };
+        let track =
+            Track { facts, genre, club, loudness_db: song.loudness_db.filter(|_| !leveled) };
         self.player.set_dj_track(&song.play_url, track);
     }
 }

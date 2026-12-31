@@ -13,6 +13,7 @@ mod beats;
 mod facts;
 mod graph;
 mod plan;
+mod sections;
 mod style;
 
 #[cfg(test)]
@@ -30,9 +31,9 @@ use libmpv2::Mpv;
 use crate::{apply_filters, start_crossfade, Decks, Error, PlayerEvent, Transition};
 use graph::{Leaving, Sound};
 use plan::{BeatMatch, Phase, Side};
-use style::{Ask, Flavor, Pair, Picker, Shape, Style};
+use style::{Ask, Flavor, Handover, Pair, Picker, Shape, Style};
 
-pub use facts::{measure, Facts, Grid};
+pub use facts::{measure, Facts, Grid, Pro};
 pub use style::Genre;
 
 /// What the app knows of a song, for its mixes.
@@ -41,6 +42,8 @@ pub struct Track {
     /// `None` until it is measured.
     pub facts: Option<Facts>,
     pub genre: Genre,
+    /// Dance music, made to be mixed: DJ Pro blends two of them for longer.
+    pub club: bool,
     /// As YouTube gives it, and only when nothing else levels the songs.
     pub loudness_db: Option<f64>,
 }
@@ -56,6 +59,11 @@ const CLASH_MIX: f64 = 12.0;
 const MIN_MANUAL_MIX: f64 = 10.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
+/// DJ Pro starts the new song far from its beginning, which has to be fetched first.
+const PRO_LEAD: f64 = 8.0;
+/// How long it takes to go back to its own tempo, in seconds, and at most how much a second.
+const PRO_EASE: f64 = 30.0;
+const EASE: f64 = 0.02;
 const STEP: Duration = Duration::from_millis(20);
 /// The time a change by hand gives itself to be ready for its beat.
 const CUE_LEAD: f64 = 0.4;
@@ -87,6 +95,8 @@ struct Part {
 
 pub(crate) struct State {
     on: AtomicBool,
+    /// DJ Pro, while it is on.
+    pro: AtomicBool,
     /// A thread is getting a mix ready, or waiting for its moment.
     preparing: AtomicBool,
     tracks: Mutex<VecDeque<(String, Track)>>,
@@ -105,6 +115,7 @@ impl State {
         let mut seed = clock.map_or(1, |d| d.as_nanos() as u64) | 1;
         Self {
             on: AtomicBool::new(false),
+            pro: AtomicBool::new(false),
             preparing: AtomicBool::new(false),
             tracks: Mutex::default(),
             next: Mutex::default(),
@@ -161,6 +172,13 @@ impl crate::Player {
         self.decks.dj.on.store(on, Ordering::Relaxed);
     }
 
+    /// With the mix on, the songs change as a live DJ changes them: the old one leaves when a phrase
+    /// ends and the new one comes in already under way. Songs that were not measured for it, and
+    /// changes by hand, are mixed as without it.
+    pub fn set_dj_pro(&self, on: bool) {
+        self.decks.dj.pro.store(on, Ordering::Relaxed);
+    }
+
     /// Tell what is known of the song playing from `url`, exactly as it is handed to the player.
     /// Mixes look it up when they are made ready, so it can come late, or again.
     pub fn set_dj_track(&self, url: &str, track: Track) {
@@ -190,6 +208,8 @@ pub(crate) struct Mix {
     beats: Option<BeatMatch>,
     /// Where in the new song its filters are done.
     settled: f64,
+    /// The most its tempo moves in a second on the way back to its own.
+    ease: f64,
     /// The most each deck can put out.
     peaks: [f64; 2],
     epochs: [u64; 2],
@@ -213,8 +233,11 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
     let due = |next_secs: Option<f64>| {
         let secs = next_secs.map(|s| s / speed);
         let fade = mix_length(decks.crossfade_secs(), duration / speed, secs, &a, &b) * speed;
-        let plan = plan::natural(pos, duration, fade, &a, &b, own_sound && !seen);
-        (pos >= plan.start - LEAD * speed).then_some(plan)
+        let natural = own_sound && !seen;
+        let pro = dj.pro.load(Ordering::Relaxed);
+        let plan = pro.then(|| plan::pro(pos, duration, next_secs, &a, &b, natural)).flatten();
+        let plan = plan.unwrap_or_else(|| plan::natural(pos, duration, fade, &a, &b, natural));
+        (pos >= plan.start - lead(&plan) * speed).then_some(plan)
     };
     if due(None).is_none() {
         return;
@@ -233,6 +256,15 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
         // The next tick tries again.
         tracing::warn!(error = %e, "couldn't spawn the mix thread");
         dj.preparing.store(false, Ordering::Release);
+    }
+}
+
+/// How long before a mix it is made ready, in seconds.
+fn lead(plan: &plan::Plan) -> f64 {
+    if plan.pro.is_some() {
+        PRO_LEAD
+    } else {
+        LEAD
     }
 }
 
@@ -265,7 +297,8 @@ pub(crate) fn manual_length(fade: f64) -> f64 {
 fn side(track: Track) -> Side {
     let facts = track.facts.unwrap_or_default();
     let bpm = |g: Option<Grid>| g.map(|g| g.bpm);
-    Side { genre: track.genre.or_tempo(bpm(facts.ending), bpm(facts.intro)), facts }
+    let genre = track.genre.or_tempo(bpm(facts.ending), bpm(facts.intro));
+    Side { genre, facts, club: track.club }
 }
 
 /// One mix at the end of a song, from [`tick`] to its first moment.
@@ -293,13 +326,15 @@ impl Job {
                 && !decks.fading.load(Ordering::Acquire)
                 && !decks.loop_file.load(Ordering::Relaxed)
         };
-        let put_off =
-            || stands() && position().is_some_and(|pos| (start - pos) / self.speed > LEAD + 1.0);
+        let put_off = || {
+            stands()
+                && position().is_some_and(|pos| (start - pos) / self.speed > lead(&self.plan) + 1.0)
+        };
         let mut wait = None;
         while stands() {
             let Some(pos) = position() else { break };
             let left = (start - pos) / self.speed;
-            if left > LEAD + 1.0 {
+            if left > lead(&self.plan) + 1.0 {
                 break;
             }
             if left <= 0.0 {
@@ -344,6 +379,7 @@ impl Job {
             duration: self.duration,
             speed: self.speed,
             beats: self.plan.beats,
+            pro: self.plan.pro,
             manual: false,
             gen: self.gen,
         };
@@ -419,6 +455,7 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
         duration,
         speed,
         beats: cue.map(|c| c.beats),
+        pro: None,
         manual: true,
         gen: decks.preload_gen.load(Ordering::SeqCst),
     };
@@ -443,6 +480,7 @@ struct Setup {
     duration: f64,
     speed: f64,
     beats: Option<BeatMatch>,
+    pro: Option<Handover>,
     manual: bool,
     gen: u64,
 }
@@ -510,6 +548,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let gone = style::drums_gone(style, brake_end).min(latest);
     let voice = style::voice_gone(style, brake_end).min(latest);
     let shape = shape.map(|shape| if apart { shape.apart(gone) } else { shape }.one_voice(voice));
+    let shape = shape.map(|shape| s.pro.map_or(shape, |handover| shape.pro(style, handover)));
     let leaving = Leaving {
         style,
         start: s.start,
@@ -562,6 +601,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         shape,
         beats: s.beats,
         settled: s.incoming_start + in_fade + graph::BLEND_HIGH + 0.2,
+        ease: s.pro.map_or(EASE, |_| ((ratio - 1.0).abs() / PRO_EASE).clamp(0.001, EASE)),
         peaks: [peak(0), peak(1)],
         epochs,
     })
@@ -688,6 +728,7 @@ struct Tempo {
     /// The end of a correction.
     nudged: Option<f64>,
     eased: Option<Instant>,
+    ease: f64,
 }
 
 impl Tempo {
@@ -701,6 +742,7 @@ impl Tempo {
             readings: Vec::new(),
             nudged: None,
             eased: None,
+            ease: mix.ease,
         }
     }
 
@@ -772,7 +814,7 @@ impl Tempo {
         }
         self.nudged = None;
         self.eased = Some(Instant::now());
-        let speed = plan::ease(decks.dj.stretch(self.deck));
+        let speed = plan::ease(decks.dj.stretch(self.deck), self.ease);
         self.set(decks, speed);
         if speed == 1.0 {
             self.beats = None;

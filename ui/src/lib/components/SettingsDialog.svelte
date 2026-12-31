@@ -32,7 +32,7 @@
 	import * as api from '$lib/api';
 	import { license } from '$lib/license.svelte';
 	import HiddenList from './HiddenList.svelte';
-	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDjTransition, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
+	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDjPro, setDjTransition, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
 	import BackupSettings from '$lib/components/BackupSettings.svelte';
@@ -1099,6 +1099,12 @@
 									control: djSwitch,
 									tall: true
 								})}
+								{@render row({
+									title: t('settings.playback.dj_pro'),
+									desc: t('settings.playback.dj_pro_hint'),
+									control: djProSwitch,
+									tall: true
+								})}
 								{#if crossfadeOn || djOn}
 									{@render row({
 										title: t('settings.playback.crossfade_duration'),
@@ -1573,6 +1579,8 @@
 {#snippet autoplaySwitch()}<Switch checked={prefs.autoplay} onCheckedChange={setAutoplay} />{/snippet}
 
 {#snippet crossfadeSwitch()}<Switch checked={crossfadeOn} onCheckedChange={setCrossfade} />{/snippet}
+
+{#snippet djProSwitch()}<Switch checked={djOn && prefs.djPro} onCheckedChange={setDjPro} />{/snippet}
 
 {#snippet djSwitch()}<Switch checked={djOn} onCheckedChange={setDjTransition} />{/snippet}
 

@@ -365,7 +365,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 43] = [
+pub(crate) const UI_SETTINGS: [&str; 44] = [
     "volume",
     "proxy",
     "quality",
@@ -404,6 +404,7 @@ pub(crate) const UI_SETTINGS: [&str; 43] = [
     "crossfade",
     "crossfade_secs",
     crate::state::DJ_SETTING,
+    crate::state::DJ_PRO_SETTING,
     "locale",
     "radar_notifications",
     crate::downloads::FOLDER_SETTING,
@@ -728,7 +729,7 @@ pub async fn set_setting(
     if key == "crossfade" || key == "crossfade_secs" {
         state.apply_crossfade().await;
     }
-    if key == crate::state::DJ_SETTING {
+    if key == crate::state::DJ_SETTING || key == crate::state::DJ_PRO_SETTING {
         state.inner().apply_dj();
         state.apply_crossfade().await;
     }

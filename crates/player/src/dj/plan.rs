@@ -3,7 +3,7 @@
 //! seconds; the position in a song is its media time.
 
 use super::facts::{Facts, Grid};
-use super::style::Genre;
+use super::style::{Genre, Handover};
 
 /// The new song is stretched by this share at most, and not at all under the second.
 const MAX_STRETCH: f64 = 0.10;
@@ -33,6 +33,8 @@ const END_HEADROOM: f64 = 0.25;
 pub(crate) struct Side {
     pub facts: Facts,
     pub genre: Genre,
+    /// Dance music, made to be mixed.
+    pub club: bool,
 }
 
 /// Both songs on one beat.
@@ -55,6 +57,8 @@ pub(crate) struct Plan {
     pub incoming_start: f64,
     pub fade: f64,
     pub beats: Option<BeatMatch>,
+    /// How DJ Pro hands one song over to the other. `None` for the mixes of the DJ transition.
+    pub pro: Option<Handover>,
 }
 
 /// `now` is where the old song is, `duration` how long it is and `fade` the length asked for.
@@ -104,7 +108,83 @@ pub(crate) fn natural(
     let ratio = beats.map_or(1.0, |b| b.ratio);
     let soft =
         if natural { soft_start(&incoming.facts, incoming_start, fade * ratio) } else { 0.0 };
-    Plan { start, incoming_start: incoming_start + soft, fade, beats }
+    Plan { start, incoming_start: incoming_start + soft, fade, beats, pro: None }
+}
+
+/// The bars of a DJ Pro mix, before and after the moment the new song takes off: as long as the
+/// music takes it. Two dance tracks are blended for longer than two songs that are sung.
+fn bars(bpm: f64, club: bool) -> (f64, f64) {
+    if club {
+        (10.0, 6.0)
+    } else if bpm > 110.0 {
+        (8.0, 4.0)
+    } else {
+        (5.0, 3.0)
+    }
+}
+
+/// Two songs without a beat in common are together for less long, in seconds.
+const PRO_APART: (f64, f64) = (8.0, 4.0);
+/// A new song goes on for at least this long after DJ Pro has let it in.
+const PRO_PLAY: f64 = 45.0;
+
+/// A DJ Pro mix: the old song leaves when a phrase of it ends, and the new one, let in on its way,
+/// takes off right there with a strong part. `None` when too little is known of either, or there is
+/// no longer time for it. `next_secs`: how long the new song is, when it is known.
+pub(crate) fn pro(
+    now: f64,
+    duration: f64,
+    next_secs: Option<f64>,
+    out: &Side,
+    incoming: &Side,
+    natural: bool,
+) -> Option<Plan> {
+    let (a, b) = (out.facts.pro?, incoming.facts.pro?);
+    let end = duration - out.facts.tail_ms.unwrap_or(0.0) / 1000.0;
+    let end = end.min(duration - END_HEADROOM);
+    let solid = duration - a.solid_ms / 1000.0;
+    let takeoff = b.takeoff_ms / 1000.0;
+    let grids = a.exit.zip(b.enter).filter(|_| natural);
+    let matched = grids.and_then(|(x, y)| Some((x, y, stretch_ratio(x.bpm, y.bpm)?)));
+    let (leave, before, after, bar, beats) = match matched {
+        Some((x, y, ratio)) => {
+            let bar = 240.0 / x.bpm;
+            let (before, after) = bars(x.bpm, out.club && incoming.club);
+            let (before, after) = (before * bar, after * bar);
+            // The last phrase that ends with the music still whole and room for the rest of the mix.
+            let phrase = duration - x.beat_ms / 1000.0;
+            let late = phrase - (end - after).min(solid + 0.1);
+            let leave = phrase - (late / (4.0 * bar) - 1e-3).ceil().max(0.0) * 4.0 * bar;
+            let beats = BeatMatch {
+                ratio,
+                out_anchor: leave,
+                out_beat: 60.0 / x.bpm,
+                in_anchor: takeoff,
+                in_beat: 60.0 / y.bpm,
+            };
+            (leave, before, after, bar, Some(beats))
+        }
+        None => {
+            let (before, after) = PRO_APART;
+            ((end - after).min(solid), before, after, 2.0, None)
+        }
+    };
+    let (start, fade) = (leave - before, before + after);
+    let incoming_start = takeoff - before * beats.map_or(1.0, |b| b.ratio);
+    let lasts = next_secs.is_none_or(|secs| secs - takeoff >= PRO_PLAY + fade);
+    // Never what the user has just jumped to, nor half of a song.
+    let fits = start >= duration / 2.0 && now <= start + 0.05 && incoming_start > 0.0;
+    (fits && lasts).then(|| Plan {
+        start,
+        incoming_start,
+        fade,
+        beats,
+        pro: Some(Handover {
+            at: before / fade,
+            bar: bar / fade,
+            blend: out.club && incoming.club,
+        }),
+    })
 }
 
 /// The start moved so that the beats of both songs fall together, on a bar or a phrase when both
@@ -303,9 +383,9 @@ impl BeatMatch {
     }
 }
 
-/// The next speed on the way back to the song's own.
-pub(crate) fn ease(speed: f64) -> f64 {
-    speed + (1.0 - speed).clamp(-0.02, 0.02)
+/// The next speed on the way back to the song's own, `step` of it nearer.
+pub(crate) fn ease(speed: f64, step: f64) -> f64 {
+    speed + (1.0 - speed).clamp(-step, step)
 }
 
 /// How long the old song takes to go: it must be gone before its file ends.
@@ -354,6 +434,7 @@ fn wrap(x: f64, period: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::facts::Pro;
     use super::*;
 
     fn grid(bpm: f64, beat_ms: f64, bar: bool) -> Option<Grid> {
@@ -363,7 +444,8 @@ mod tests {
     #[test]
     fn nothing_known_starts_a_fade_before_the_end() {
         let plan = natural(10.0, 200.0, 6.0, &Side::default(), &Side::default(), true);
-        let expected = Plan { start: 194.0, incoming_start: 0.0, fade: 6.0, beats: None };
+        let expected =
+            Plan { start: 194.0, incoming_start: 0.0, fade: 6.0, beats: None, pro: None };
         assert_eq!(plan, expected);
         assert_eq!(natural(0.0, 8.0, 6.0, &Side::default(), &Side::default(), true).fade, 4.0);
     }
@@ -512,7 +594,7 @@ mod tests {
         assert_eq!(beats.correct(0.09, false), Phase::Apart);
         let mut speed = 1.07;
         for _ in 0..4 {
-            speed = ease(speed);
+            speed = ease(speed, 0.02);
         }
         assert_eq!(speed, 1.0);
     }
@@ -524,6 +606,37 @@ mod tests {
         assert!((196.5..197.1).contains(&at) && ((199.9 - at) / 0.5).fract().min(1.0) < 1e-6);
         assert_eq!(roll(197.0, 2.75, 200.0, grid(70.0, 100.0, false)), None);
         assert_eq!(roll(194.0, 5.75, 200.0, None), None);
+    }
+
+    fn pro_side(bpm: f64, exit_ms: f64, takeoff_ms: f64) -> Side {
+        let beat = |beat_ms| Some(Grid { bpm, beat_ms, bar: true });
+        let pro =
+            Pro { exit: beat(exit_ms), solid_ms: 4_000.0, enter: beat(takeoff_ms), takeoff_ms };
+        let facts = Facts { tail_ms: Some(2_000.0), pro: Some(pro), ..Facts::default() };
+        Side { facts, ..Side::default() }
+    }
+
+    #[test]
+    fn dj_pro_leaves_at_the_end_of_a_phrase_and_takes_off_there() {
+        // Bars of 2 s; a phrase ends 5 s before the end, with too little after it for the mix.
+        let (out, next) = (pro_side(120.0, 5_000.0, 40_000.0), pro_side(125.0, 0.0, 50_000.0));
+        let plan = pro(10.0, 200.0, Some(180.0), &out, &next, true).unwrap();
+        assert_eq!((plan.start, plan.fade), (171.0, 24.0));
+        let beats = plan.beats.unwrap();
+        // Sixteen seconds later the old one ends its phrase and the new one is at its strong part.
+        assert!((plan.incoming_start + 16.0 * beats.ratio - 50.0).abs() < 1e-9);
+        assert!(beats.error(plan.start, plan.incoming_start).abs() < 1e-9);
+        // Two dance tracks take longer.
+        let club = |side: Side| Side { club: true, ..side };
+        let long = pro(10.0, 200.0, None, &club(out), &club(next), true).unwrap();
+        assert_eq!((long.start, long.fade), (159.0, 32.0));
+        // Too late, a short song, or one nobody measured: the usual mix.
+        assert_eq!(pro(172.0, 200.0, None, &out, &next, true), None);
+        assert_eq!(pro(10.0, 200.0, Some(100.0), &out, &next, true), None);
+        assert_eq!(pro(10.0, 200.0, None, &out, &Side::default(), true), None);
+        // Beats that cannot meet: less time together, and nothing stretched.
+        let slow = pro(10.0, 200.0, None, &out, &pro_side(90.0, 0.0, 50_000.0), true).unwrap();
+        assert_eq!((slow.fade, slow.beats, slow.incoming_start), (12.0, None, 42.0));
     }
 
     #[test]

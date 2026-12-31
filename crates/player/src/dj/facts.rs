@@ -7,10 +7,13 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use super::beats::{self, Beat};
+use super::sections;
 
 const HOP_SECS: f64 = 0.01;
 const INTRO_SECS: f64 = 30.0;
 const END_SECS: f64 = 60.0;
+/// Of each end, for DJ Pro.
+const PRO_SECS: f64 = 90.0;
 /// About -72 dBFS: below it a sample is digital silence or dither, never music.
 const DIGITAL_SILENCE: f64 = 8.0 / 32_768.0;
 const BEAT_BAND_HZ: f64 = 150.0;
@@ -36,6 +39,21 @@ pub struct Facts {
     pub fade_out_ms: Option<f64>,
     pub intro: Option<Grid>,
     pub ending: Option<Grid>,
+    /// Only measured for DJ Pro, which reads more of the song.
+    pub pro: Option<Pro>,
+}
+
+/// Where DJ Pro leaves a song and where it comes into one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pro {
+    /// The beat near the end. Its `beat_ms`, before the end of the file, is where a phrase ends.
+    pub exit: Option<Grid>,
+    /// How long before the end of the file the music is still whole.
+    pub solid_ms: f64,
+    /// The beat around `takeoff_ms`, which is on the first of a bar of it.
+    pub enter: Option<Grid>,
+    /// Where a strong part of the song begins, from its start.
+    pub takeoff_ms: f64,
 }
 
 /// A steady beat: one falls at `beat_ms`, after the start of the song for its intro and before the
@@ -49,6 +67,8 @@ pub struct Grid {
 
 /// Of what is kept: a song measured in an older way is measured again.
 const VERSION: &str = "3";
+/// Of what DJ Pro adds to it, which comes last.
+const PRO: &str = "pro1";
 
 impl Facts {
     /// One line for the app to keep.
@@ -69,10 +89,20 @@ impl Facts {
             grid(self.intro),
             grid(self.ending),
         ]
+        .into_iter()
+        .chain(self.pro.map(|p| {
+            let (solid, takeoff) = (num(Some(p.solid_ms)), num(Some(p.takeoff_ms)));
+            format!("{PRO};{};{solid};{};{takeoff}", grid(p.exit), grid(p.enter))
+        }))
+        .collect::<Vec<_>>()
         .join(",")
     }
 
     pub fn decode(row: &str) -> Option<Self> {
+        let (row, pro) = match row.split_once(&format!(",{PRO};")) {
+            Some((row, pro)) => (row, Some(pro)),
+            None => (row, None),
+        };
         let parts: Vec<&str> = row.split(',').collect();
         let [version, lead, loud, tail, hard, fade, intro, ending] = parts[..] else { return None };
         let num = |v: &str| v.parse::<f64>().ok().filter(|v| v.is_finite());
@@ -81,6 +111,12 @@ impl Facts {
             let (bpm, beat_ms) = (num(g.next()?)?, num(g.next()?)?);
             (bpm > 0.0).then_some(Grid { bpm, beat_ms, bar: g.next() == Some("1") })
         };
+        let pro = pro.and_then(|pro| {
+            let mut parts = pro.split(';');
+            let (exit, solid) = (parts.next()?, num(parts.next()?)?);
+            let (enter, takeoff) = (parts.next()?, num(parts.next()?)?);
+            Some(Pro { exit: grid(exit), solid_ms: solid, enter: grid(enter), takeoff_ms: takeoff })
+        });
         (version == VERSION).then(|| Self {
             lead_ms: num(lead),
             loud_ms: num(loud),
@@ -89,22 +125,65 @@ impl Facts {
             fade_out_ms: num(fade),
             intro: grid(intro),
             ending: grid(ending),
+            pro,
         })
     }
 }
 
 /// Read both ends of a song and measure them. Blocks for as long as the download of a minute and a
-/// half of audio takes; what is playing is not touched. `scratch` is written and removed again.
+/// half of audio takes (three with `pro`); what is playing is not touched. `scratch` is written and
+/// removed again.
 pub fn measure(
     url: &str,
     headers: &HashMap<String, String>,
     scratch: &Path,
     cancel: &AtomicBool,
+    pro: bool,
 ) -> anyhow::Result<Facts> {
     let edge = |secs, from_end| crate::decode_edge(url, scratch, headers, cancel, secs, from_end);
-    let intro = edge(INTRO_SECS, false)?;
-    let ending = edge(END_SECS, true)?;
-    Ok(of_samples(&intro, &ending, f64::from(crate::EDGE_RATE)))
+    let rate = f64::from(crate::EDGE_RATE);
+    if !pro {
+        return Ok(of_samples(&edge(INTRO_SECS, false)?, &edge(END_SECS, true)?, rate));
+    }
+    let (intro, ending) = (edge(PRO_SECS, false)?, edge(PRO_SECS, true)?);
+    let part = |secs: f64| (secs * rate) as usize;
+    let first = &intro[..intro.len().min(part(INTRO_SECS))];
+    let last = &ending[ending.len().saturating_sub(part(END_SECS))..];
+    Ok(Facts { pro: of_pro(&intro, &ending, rate), ..of_samples(first, last, rate) })
+}
+
+/// Both ends as DJ Pro looks at them. `None` for a song too short to leave either out.
+fn of_pro(intro: &[i16], ending: &[i16], rate: f64) -> Option<Pro> {
+    let secs = |samples: &[i16]| samples.len() as f64 / rate;
+    if secs(intro) < PRO_SECS - 1.0 || secs(ending) < PRO_SECS - 1.0 {
+        return None;
+    }
+    // As in `of_samples`: what comes out can stop short of the end.
+    let end_ms =
+        if (secs(ending) - PRO_SECS).abs() < 0.1 { PRO_SECS } else { secs(ending) } * 1000.0;
+    let (start, end) = (Hops::of(intro, rate), Hops::of(ending, rate));
+    // A song that is played with, or that stops for a moment, only keeps its beat for a while.
+    let beat = |h: &Hops, spans: [(f64, f64); 4]| {
+        spans.iter().find_map(|(from, to)| {
+            let hop = |secs: f64| ((secs * 1000.0 / h.hop_ms) as usize).min(h.level.len());
+            let (from, to) = (hop(*from), hop(*to));
+            let part = [&h.bass, &h.level, &h.high].map(|band| &band[from..to]);
+            let beat = beats::analyse(part[0], [part[1], part[2]], h.hop_ms)?;
+            Some(Beat { first_beat_ms: beat.first_beat_ms + from as f64 * h.hop_ms, ..beat })
+        })
+    };
+    let enter = beat(&start, [(15.0, 90.0), (30.0, 75.0), (45.0, 85.0), (20.0, 60.0)]);
+    let exit = beat(&end, [(0.0, 90.0), (30.0, 90.0), (45.0, 85.0), (30.0, 70.0)]);
+    let bands = |h: &Hops| [h.level.clone(), h.bass.clone(), h.high.clone()];
+    let (takeoff_ms, enter) = sections::takeoff(&bands(&start), start.hop_ms, enter.as_ref())?;
+    let (solid_ms, exit) = sections::exit(&bands(&end), end.hop_ms, exit.as_ref())?;
+    let grid = |bpm: f64, beat_ms: f64| Grid { bpm, beat_ms, bar: true };
+    Some(Pro {
+        exit: exit.map(|(bpm, ms)| grid(bpm, end_ms - ms)),
+        solid_ms: (end_ms - solid_ms).max(0.0),
+        enter: enter.map(|bpm| grid(bpm, takeoff_ms)),
+        takeoff_ms,
+    })
 }
 
 fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
@@ -131,6 +210,7 @@ fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
             beat_ms: last_beat_before_end(&b, hops_ms, rest_ms),
             bar: b.bar,
         }),
+        pro: None,
     }
 }
 
@@ -425,7 +505,11 @@ mod tests {
             fade_out_ms: Some(9000.0),
             intro: Some(grid),
             ending: None,
+            pro: None,
         };
+        let pro = Pro { exit: Some(grid), solid_ms: 9_000.0, enter: None, takeoff_ms: 48_000.0 };
+        let both = Facts { pro: Some(pro), ..facts };
+        assert_eq!(Facts::decode(&both.encode()), Some(both));
         assert_eq!(Facts::decode(&facts.encode()), Some(facts));
         assert_eq!(Facts::decode("nonsense"), None);
     }

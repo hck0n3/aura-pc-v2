@@ -670,6 +670,8 @@
 			"crossfade_hint": "Desvanece el final de cada pista al inicio de la siguiente. Ejecuta un segundo decodificador de audio cuando las pistas se superponen, así que usa un poco más de memoria.",
 			"dj": "Transición DJ",
 			"dj_hint": "La canción que termina sale con un efecto de DJ (filtro de graves, espacio, telón u ola de mar) que cambia de una canción a otra, mientras la siguiente entra sin graves, y al mismo ritmo cuando las dos lo permiten. Al final de una canción, las dos canciones suenan juntas un buen rato, en una mezcla de unos 16 segundos que se ajusta al ritmo de la que entra. También actúa al cambiar de canción a mano.",
+			"dj_pro": "DJ Pro",
+			"dj_pro_hint": "Mezcla como un DJ en vivo. La canción que termina sale al acabar una frase y la siguiente entra ya empezada, primero con sus agudos y al final con sus bajos, para que su parte fuerte llegue justo cuando la otra se va. Se salta el comienzo de cada canción, unos 30 segundos. Si una canción no se puede medir, o la cambias a mano, suena la Transición DJ de siempre. Al encenderlo se enciende también la Transición DJ.",
 			"crossfade_duration": "Duración del crossfade",
 			"crossfade_duration_hint": "Las pistas cortas tienen un desvanecimiento más breve, para que nunca comience uno antes de que termine el anterior.",
 			"crossfade_seconds": "{secs}s",

@@ -98,8 +98,8 @@ fn shelf(g: f64) -> String {
 
 /// The bass changes hands around the middle of the fade, or where the new song comes in.
 fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, leaves: bool) {
-    let middle = shape.map_or(0.5, |s| s.drop());
-    let (from, to) = (start + (middle - 0.08) * fade, start + (middle + 0.08) * fade);
+    let (from, to) = shape.map_or((0.42, 0.58), |s| s.bass(leaves));
+    let (from, to) = (start + from * fade, start + to * fade);
     if leaves {
         moves.ramp(from, to, &["lowshelf@bass g"], &format!("-24*{SMOOTH}"), -24.0);
     } else {
@@ -107,6 +107,8 @@ fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, lea
     }
 }
 
+/// What the old song's highs lose for those of the new one, in dB.
+const ROOM_DB: f64 = -5.0;
 /// How muffled a song is whose beat cannot meet the other's: it is heard, but not its drums.
 const NO_DRUMS_HZ: f64 = 700.0;
 /// Where voices and tunes are, and how wide that is.
@@ -128,8 +130,15 @@ pub(crate) fn incoming(
     let mut bass = shelf(-24.0);
     if let Some((held, (from, to))) = shape.and_then(|s| Some((s.voice_cut, s.voice()?))) {
         let (from, to) = (start + from * fade, start + to * fade);
+        let mut first = held;
+        // DJ Pro: nothing but its highs to begin with.
+        if let Some((a, b, only_highs)) = shape.and_then(|s| s.pro).map(|p| p.middle()) {
+            let rise = format!("{only_highs}+{}*{SMOOTH}", held - only_highs);
+            moves.ramp(start + a * fade, start + b * fade, &["equalizer@voice g"], &rise, held);
+            first = only_highs;
+        }
         moves.ramp(from, to, &["equalizer@voice g"], &format!("{held}*(1-{SMOOTH})"), 0.0);
-        bass += &format!(",equalizer@voice=f={VOICE_HZ}:t=q:w={VOICE_Q}:g={held}");
+        bass += &format!(",equalizer@voice=f={VOICE_HZ}:t=q:w={VOICE_Q}:g={first}");
     }
     if let Some(shape) = shape.filter(|_| apart) {
         let top = sound.cutoff(20_000.0);
@@ -148,7 +157,8 @@ pub(crate) fn incoming(
     if style == Style::Wave {
         // It comes out from under the water.
         let top = sound.cutoff(20_000.0);
-        let (from, to) = (start + 0.5 * fade, start + 0.7 * fade);
+        let late = shape.and_then(|s| s.pro).map_or(0.0, |p| p.late());
+        let (from, to) = (start + (0.5 + late) * fade, start + (0.7 + late) * fade);
         moves.ramp(from, to, &["lowpass@w f"], &format!("500+{}*{SMOOTH}", top - 500.0), top);
         moves.ramp(to, to + BLEND_LOW, &["lowpass@w mix"], "1-TI", 0.0);
         bass += ",lowpass@w=f=500:t=q:w=0.7071";
@@ -194,6 +204,10 @@ pub(crate) struct Leaving<'a> {
 pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
     let mut moves = Moves::new();
     let mut middle = String::new();
+    let mix = l;
+    let pro = l.shape.and_then(|s| s.pro);
+    // The effect prepares the moment the songs change hands, wherever that is.
+    let l = Leaving { start: l.start + pro.map_or(0.0, |p| p.late()) * l.fade, ..l };
     let brake = match l.style {
         Style::BrakeEcho => Some(LONG_BRAKE),
         Style::Decks => Some(DECK_BRAKE),
@@ -250,8 +264,13 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         }
         _ => {}
     }
-    swap_bass(&mut moves, l.start, l.fade, l.shape, true);
+    swap_bass(&mut moves, mix.start, mix.fade, mix.shape, true);
     middle += &shelf(0.0);
+    if let Some((from, to)) = pro.map(|p| p.room()) {
+        let (from, to) = (mix.start + from * mix.fade, mix.start + to * mix.fade);
+        moves.ramp(from, to, &["highshelf@room g"], &format!("{ROOM_DB}*{SMOOTH}"), ROOM_DB);
+        middle += ",highshelf@room=f=4000:t=s:w=0.7:g=0";
+    }
     let leaves = matches!(
         l.style,
         Style::Space
@@ -310,7 +329,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         _ => {}
     }
     if let Some(shape) = l.shape {
-        middle += &lift(&mut moves, l.start, l.fade, shape.out_lift());
+        middle += &lift(&mut moves, mix.start, mix.fade, shape.out_lift());
     }
     // Only for what is added: a song that fits passes untouched.
     middle += LIMITER;

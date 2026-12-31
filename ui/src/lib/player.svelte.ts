@@ -327,6 +327,8 @@ export const prefs = $state({
 	autoplay: true,
 	/** `dj_transition`: songs change with a DJ mix. Switched from the player bar and from Settings. */
 	djTransition: true,
+	/** `dj_pro`: that mix is made as a live DJ makes it. Nothing without `djTransition`. */
+	djPro: false,
 	/** The Scrobbling tab's on switch (`lastfm_config.enabled`). The track menu offers "Edit
 	 *  scrobble" only while it is on, so a user who paused scrobbling isn't shown it. */
 	scrobbling: true
@@ -349,6 +351,20 @@ export async function setDjTransition(on: boolean): Promise<void> {
 		prefs.djTransition = !on;
 		toast.error(String(e));
 	}
+}
+
+/** DJ Pro is a way of mixing: switched on, it brings the DJ transition with it. */
+export async function setDjPro(on: boolean): Promise<void> {
+	const before = prefs.djPro;
+	prefs.djPro = on;
+	try {
+		await api.setSetting('dj_pro', on ? 'true' : 'false');
+	} catch (e) {
+		prefs.djPro = before;
+		toast.error(String(e));
+		return;
+	}
+	if (on && !prefs.djTransition) await setDjTransition(true);
 }
 
 /** Linux: the tracks mpv has the music video for (`video-ready`), so the view knows a picture is
@@ -2291,6 +2307,7 @@ export function initApp(mini = false): () => void {
 			prefs.animatedCovers = s.animated_covers !== 'false';
 			prefs.autoplay = s.autoplay !== 'false';
 			prefs.djTransition = s.dj_transition === 'true';
+			prefs.djPro = s.dj_pro === 'true';
 			prefs.scrobbling = parseScrobbleConfig(s.lastfm_config).enabled;
 			// Half of what the app shows is YouTube's own text, and Rust asks for it in the language
 			// this setting holds (#274). It reads the setting at startup, before the SPA exists to

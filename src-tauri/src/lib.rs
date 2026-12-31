@@ -1401,6 +1401,7 @@ pub fn run() {
                 }
             }
             player.set_crossfade(state::saved_crossfade(&db));
+            player.set_dj_pro(state::saved_dj_pro(&db));
             player.set_dj(state::saved_dj(&db));
             if let Some(memory) = db.get_setting(state::DJ_MEMORY) {
                 player.restore_dj_memory(&memory);

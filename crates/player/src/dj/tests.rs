@@ -494,8 +494,11 @@ fn a_wave_follows_the_level_of_the_song() {
 #[test]
 fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
     let grid = |bpm| Some(Grid { bpm, beat_ms: 500.0, bar: true });
-    let song =
-        |intro, ending, genre| Side { facts: Facts { intro, ending, ..Facts::default() }, genre };
+    let song = |intro, ending, genre| Side {
+        facts: Facts { intro, ending, ..Facts::default() },
+        genre,
+        ..Side::default()
+    };
     let any = Side::default();
     let near = |fade: f64, duration: f64, out: &Side, next: &Side, secs: f64| {
         let got = mix_length(fade, duration, None, out, next);
@@ -552,7 +555,7 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     let grid = |bpm, beat_ms| Some(Grid { bpm, beat_ms, bar: false });
     let out = Facts { tail_ms: Some(0.0), ending: grid(120.0, 0.0), ..Facts::default() };
     let next = Facts { lead_ms: Some(600.0), intro: grid(123.0, 0.0), ..Facts::default() };
-    let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, loudness_db: None };
+    let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, ..Track::default() };
     p.set_dj_track(&path(0), track(out));
     p.set_dj_track(&path(1), track(next));
     p.load(&path(0), &Default::default(), None, Some(5.0), false).unwrap();
@@ -584,6 +587,80 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::DjMemory(_))).count(), 1);
 }
 
+/// Its highs first, then the rest, and the bass of one song only when that of the other is gone.
+#[test]
+fn dj_pro_brings_a_song_in_by_parts_and_hands_the_bass_over_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 20.0, tones);
+    // Twelve bars of one second and a third, from 2 s on: it takes off at 12.7 s.
+    let handover = Handover { at: 2.0 / 3.0, bar: 1.0 / 12.0, blend: false };
+    let as_is = render(dir.path(), &input, "anull");
+    for style in [Style::LowPass, Style::Space, Style::Curtain, Style::Wave] {
+        let shape = style.shape(16.0, 0.0).map(|s| s.one_voice(0.61).pro(style, handover));
+        let shape = shape.unwrap();
+        let new = graph::incoming(&sound("s16"), 2.0, 16.0, style, Some(shape), false);
+        let new = render(dir.path(), &input, &new);
+        let change = |hz, at| level(&new, hz, at, at + 0.3) - level(&as_is, hz, 1.0, 1.3);
+        assert!(change(60.0, 11.5) < -20.0 && change(1_000.0, 3.0) < -15.0, "{style:?}");
+        // A wave has it under the water until then.
+        let held = change(1_000.0, 10.9);
+        assert!((held + 11.0).abs() < 2.5 || style == Style::Wave, "{style:?} {held}");
+        assert!(change(60.0, 13.3) > -3.0 && change(60.0, 19.5).abs() < 0.2, "{style:?}");
+        assert!(change(1_000.0, 19.5).abs() < 0.2, "{style:?}");
+        if !style.rings() {
+            let old = Leaving { start: 2.0, fade: 16.0, shape: Some(shape), ..leaving(style) };
+            let old = render(dir.path(), &input, &graph::outgoing(&sound("s16"), old));
+            let gone = |at| level(&old, 60.0, at, at + 0.2) - level(&as_is, 60.0, 1.0, 1.2);
+            assert!(gone(10.0) > -1.0 && gone(12.7) < -18.0, "{} {}", gone(10.0), gone(12.7));
+        }
+        // Both together stay near one song's level all along.
+        for step in 0..=100 {
+            let p = f64::from(step) / 100.0;
+            let power = shape.old_gain(p).powi(2) + shape.new_gain(p).powi(2);
+            assert!((0.6..2.0).contains(&power), "{style:?} {p}: {power}");
+        }
+    }
+}
+
+#[test]
+fn dj_pro_lets_the_next_song_in_already_under_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    wav(path(0).as_ref(), 60.0, drum(120.0));
+    wav(path(1).as_ref(), 125.0, drum(123.0));
+    let p = decks(dir.path());
+    p.set_dj_pro(true);
+    let beat = |bpm, beat_ms| Some(Grid { bpm, beat_ms, bar: true });
+    let takeoff_ms = 80.0 * 60_000.0 / 123.0;
+    let pro = Pro {
+        exit: beat(120.0, 10_000.0),
+        solid_ms: 0.0,
+        enter: beat(123.0, takeoff_ms),
+        takeoff_ms,
+    };
+    let track = |tail_ms| Track {
+        facts: Some(Facts { tail_ms, pro: Some(pro), ..Facts::default() }),
+        ..Track::default()
+    };
+    p.set_dj_track(&path(0), track(Some(0.0)));
+    p.set_dj_track(&path(1), track(None));
+    // The phrase ends at 50 s, and the mix starts eight bars before.
+    p.load(&path(0), &Default::default(), None, Some(27.0), false).unwrap();
+    p.play().unwrap();
+    p.enqueue(&path(1)).unwrap();
+    wait_for("the mix", 14.0, || p.is_crossfading());
+    let incoming = p.mpv().clone();
+    let outgoing = p.decks.mpv(p.decks.idle_deck()).unwrap().clone();
+    let ratio = 120.0 / 123.0;
+    std::thread::sleep(Duration::from_millis(500));
+    wait_for("the beats together", 3.0, || {
+        let (a, b) = (position(&outgoing).unwrap(), position(&incoming).unwrap());
+        let ahead = (takeoff_ms / 1000.0 - b) / ratio - (50.0 - a);
+        (34.0..38.0).contains(&a) && ahead.abs() < 0.015
+    });
+}
+
 /// A skip can come while the end of the song is being made ready: neither takes the other's file.
 #[test]
 fn an_effect_keeps_its_file_until_it_is_long_past() {
@@ -612,7 +689,7 @@ fn a_video_is_mixed_without_touching_its_picture() {
     wav(path(0).as_ref(), 14.0, drum(120.0));
     wav(path(1).as_ref(), 20.0, drum(127.0));
     let grid = |bpm| Some(Grid { bpm, beat_ms: 0.0, bar: false });
-    let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, loudness_db: None };
+    let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, ..Track::default() };
     let ending = Facts { tail_ms: Some(0.0), ending: grid(120.0), ..Facts::default() };
     let intro = Facts { intro: grid(127.0), ..Facts::default() };
     let mix = |seen_before: bool| {

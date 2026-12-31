@@ -158,6 +158,7 @@ impl Style {
                 voice_cut: VOICE_DB,
                 level: (0.0, 0.0),
                 tail_fall: TAIL_FALL,
+                pro: None,
             })
         };
         // For one that ends in silence: it goes away as it stops, and the new song lands on it.
@@ -175,6 +176,7 @@ impl Style {
                 voice_cut: VOICE_DB,
                 level: (0.0, 0.0),
                 tail_fall: TAIL_FALL,
+                pro: None,
             })
         };
         let after = |end: f64, going: f64| {
@@ -294,6 +296,59 @@ const LIFT_BACK: f64 = 0.74;
 /// The echo or the hall that is left of a song, against it.
 const TAIL_FALL: f64 = 0.65;
 
+/// How DJ Pro hands one song over to the other, in shares of the mix.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Handover {
+    /// Where the old song ends its phrase and the new one takes off.
+    pub at: f64,
+    /// How long a bar is.
+    pub bar: f64,
+    /// Two tracks without singing: the new one is heard more before it takes over.
+    pub blend: bool,
+}
+
+/// Where in the volumes of an effect the songs change hands: DJ Pro plays it that much later.
+const EFFECT_AT: f64 = 0.6;
+/// How much the new song's middle is held back while only its highs are heard, in dB.
+const ONLY_HIGHS_DB: f64 = -18.0;
+
+impl Handover {
+    /// The volumes: the new song comes in from its highs, and is whole as the other one leaves.
+    fn shape(self, style: Style, shape: Shape) -> Shape {
+        let Self { at, bar, blend } = self;
+        Shape {
+            out_hold: at,
+            out_gone: 1.0,
+            under: 0.59,
+            under_at: 0.55 * at,
+            in_from: at - bar,
+            in_full: at + bar / 2.0,
+            cut_at: shape.cut_at + self.late(),
+            voice_cut: if blend { -3.0 } else { -11.0 },
+            pro: Some(self),
+            tail_fall: shape.tail_fall,
+            level: if style == Curtain { (-1.0, 0.32 + self.late()) } else { shape.level },
+            ..shape
+        }
+    }
+
+    /// How much later than in a usual mix the effect plays.
+    pub fn late(self) -> f64 {
+        self.at - EFFECT_AT
+    }
+
+    /// From where to where the new song's middle comes in under the other, held back, and from how
+    /// far, in dB.
+    pub fn middle(self) -> (f64, f64, f64) {
+        (0.35 * self.at, 0.8 * self.at, ONLY_HIGHS_DB)
+    }
+
+    /// From where to where the old song makes room for it.
+    pub fn room(self) -> (f64, f64) {
+        (0.1 * self.at, 0.55 * self.at)
+    }
+}
+
 /// How loud each song is while an effect plays, in shares of the mix. With the volumes of a plain
 /// crossfade the effect came in when the old song was already well under the new one, and they all
 /// sounded alike. A DJ lets it be heard and brings the new song in on it: the old one holds until
@@ -318,9 +373,25 @@ pub(crate) struct Shape {
     level: (f64, f64),
     /// How much of the old song is gone behind its effect, for [`Self::heard`].
     tail_fall: f64,
+    pub pro: Option<Handover>,
 }
 
 impl Shape {
+    /// The same effect, as DJ Pro plays it.
+    pub fn pro(self, style: Style, handover: Handover) -> Self {
+        handover.shape(style, self)
+    }
+
+    /// From where to where the bass leaves the old song, or comes into the new one.
+    pub fn bass(&self, leaves: bool) -> (f64, f64) {
+        match self.pro {
+            // On the first beat of the new phrase, never two at once.
+            Some(Handover { at, bar, .. }) if leaves => (at - 1.5 * bar, at - 0.1 * bar),
+            Some(Handover { at, bar, .. }) => (at - 0.35 * bar, at + 0.3 * bar),
+            None => (self.drop() - 0.08, self.drop() + 0.08),
+        }
+    }
+
     pub fn old_gain(&self, p: f64) -> f64 {
         let gone = super::smooth((p - self.out_hold) / (self.out_gone - self.out_hold));
         (FRAC_PI_2 * gone).cos().max(0.0)
@@ -353,10 +424,14 @@ impl Shape {
     pub fn sum(&self, old: f64, gone: f64, new: f64, come: f64) -> f64 {
         const BASS: f64 = 0.3;
         const VOICE: f64 = 0.5;
-        let moved = |p: f64| super::smooth((p - self.drop() + 0.08) / 0.16);
-        let old = old * self.heard(gone) * (1.0 - BASS * moved(gone));
+        let moved = |p: f64, leaves: bool| {
+            let (from, to) = self.bass(leaves);
+            super::smooth((p - from) / (to - from))
+        };
+        let old = old * self.heard(gone) * (1.0 - BASS * moved(gone, true));
         let held = self.voice().map_or(0.0, |(a, b)| 1.0 - super::smooth((come - a) / (b - a)));
-        let share = 1.0 - BASS * (1.0 - moved(come)) - VOICE * held * self.voice_cut / VOICE_DB;
+        let share =
+            1.0 - BASS * (1.0 - moved(come, false)) - VOICE * held * self.voice_cut / VOICE_DB;
         // Its limiter keeps what is lifted within full scale.
         old + new * (share * self.lifted(come)).min(1.0)
     }
@@ -375,7 +450,10 @@ impl Shape {
 
     /// From where to where the voice of the new song comes in.
     pub fn voice(&self) -> Option<(f64, f64)> {
-        self.voice_at.map(|at| (at - 0.1, at + 0.1))
+        match self.pro {
+            Some(Handover { at, bar, .. }) => Some((at - bar, at + 0.6 * bar)),
+            None => self.voice_at.map(|at| (at - 0.1, at + 0.1)),
+        }
     }
 
     /// From where to where the new song is made up for the room it leaves the old one, once it has
@@ -399,7 +477,7 @@ impl Shape {
     /// effect the mix sank by 2 to 3 dB there. Not counted in [`Self::sum`], which took back half of
     /// it: on real songs at full scale both together went past it in 9 samples of 20 mixes.
     pub fn out_lift(&self) -> [(f64, f64); 2] {
-        let back = self.voice_at.unwrap_or(1.0).min(0.6);
+        let back = self.pro.map_or(self.voice_at.unwrap_or(1.0).min(0.6), |p| p.at - 0.1);
         [(0.1, 0.45), (back, back + 0.15)]
     }
 

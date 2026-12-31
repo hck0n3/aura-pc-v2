@@ -27,7 +27,10 @@ use player::Player;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
 
-pub(crate) use dj::{saved_dj, MEMORY as DJ_MEMORY, SETTING as DJ_SETTING};
+pub(crate) use dj::{
+    saved_dj, saved_dj_pro, MEMORY as DJ_MEMORY, PRO_SETTING as DJ_PRO_SETTING,
+    SETTING as DJ_SETTING,
+};
 pub use picture::Qualities;
 pub(crate) use picture::QUALITY_SETTING;
 pub use smart_mix::SmartMix;
