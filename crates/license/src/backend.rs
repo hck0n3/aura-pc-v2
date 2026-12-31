@@ -51,7 +51,7 @@ pub struct Verified {
     pub status: Status,
     /// The server confirmed the email against the purchase.
     pub email_ok: bool,
-    /// A master key: three devices per person, and it never pairs devices by email.
+    /// A master key: four devices per person (a paid license, three), and it never pairs devices by email.
     pub master: bool,
     /// The server knows the limit per person and has this device under it. An older one never says so.
     pub counted: bool,

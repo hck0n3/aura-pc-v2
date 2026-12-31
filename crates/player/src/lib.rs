@@ -686,6 +686,7 @@ impl Player {
         // still fading under the new one.
         self.drop_preload(true);
         self.decks.dj.forget_let_in();
+        dj::forget_entry(&self.decks, self.decks.active.load(Ordering::SeqCst));
         // A paused outgoing file blips if the caller's play() unpauses it before mpv has unloaded
         // it (issue #306). `loadfile replace` and `stop` only set a flag: mpv's core thread tears
         // the file down later, and calls made back to back all run before it gets the chance, so
@@ -857,7 +858,7 @@ impl Player {
                 *pending = Some(url.to_owned());
                 return Ok(());
             }
-            return append(self.mpv(), url);
+            return append(&self.decks, url);
         }
         // Crossfading needs the next track on the *other* deck: an appended playlist entry can
         // only ever start once this one has stopped, which is the opposite of an overlap.
@@ -1054,6 +1055,9 @@ impl Player {
         // out and lost.
         let _swap = self.decks.pending.lock().unwrap();
         self.decks.loop_file.store(on, Ordering::Relaxed);
+        if on {
+            dj::strip(&self.decks, self.decks.active.load(Ordering::SeqCst));
+        }
         set_deck_loop_file(self.mpv(), on)
     }
 
@@ -1084,6 +1088,7 @@ impl Player {
         // incoming deck. The outgoing one has nothing to do with the new position.
         self.cancel_fade();
         self.decks.dj.forget_let_in();
+        dj::forget_entry(&self.decks, self.decks.active.load(Ordering::SeqCst));
         // `demuxer-cache-time` is the *end* of the cached range, so this only catches a forward
         // seek past it. A backward seek can need the network too (mpv prunes behind the reader);
         // the mpv log is what says which, when `AURA_MPV_LOG` is on.
@@ -2249,8 +2254,10 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
     }
 }
 
-/// Queue `url` right behind the track of this deck.
-fn append(mpv: &Mpv, url: &str) -> Result<(), Error> {
+/// Queue `url` right behind the track that is playing, on its deck.
+fn append(decks: &Decks, url: &str) -> Result<(), Error> {
+    dj::strip(decks, decks.active.load(Ordering::SeqCst));
+    let mpv = decks.active_mpv();
     let args = loadfile_with(url, "append", vec![], loadfile_has_index(mpv));
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     mpv.command("loadfile", &refs)?;
@@ -2261,7 +2268,7 @@ fn append(mpv: &Mpv, url: &str) -> Result<(), Error> {
 /// crossfading was switched off while it ran: the next transition is mpv's own gapless one then.
 fn preload_pending(decks: &Arc<Decks>, url: String) {
     if decks.crossfade_ms.load(Ordering::Relaxed) == 0 {
-        if let Err(e) = append(decks.active_mpv(), &url) {
+        if let Err(e) = append(decks, &url) {
             tracing::warn!(error = %e, "deferred append failed");
         }
         return;
@@ -2294,9 +2301,9 @@ fn finish_fade(
     if cancelled {
         let _ = incoming.set_property("volume", decks.level(1.0));
     }
-    // The filters of a DJ mix. After one that ran whole, the new song's come off later, by
-    // themselves (`dj::settle`).
+    // The filters of a DJ mix. After one that ran whole, the new song's stay on (`dj::settle`).
     dj::clear(decks, decks.idle_deck(), None);
+    dj::strip(decks, decks.idle_deck());
     if cancelled {
         dj::clear(decks, 1 - decks.idle_deck(), None);
     }

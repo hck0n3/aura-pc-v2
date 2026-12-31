@@ -174,6 +174,7 @@ fn stored(db: &Db) -> Stored {
         last_verified_at: r.last_verified_at,
         demo_started_at: r.demo_started_at,
         last_seen_at: r.last_seen_at,
+        permanent: r.master,
     }
 }
 
@@ -781,10 +782,18 @@ mod tests {
         let db = db();
         assert_eq!(stored(&db), Stored::default());
         db.set_setting(KEY, &vault::seal("KEY"));
-        let s = Stored { has_key: true, last_verified_at: 5, demo_started_at: 3, last_seen_at: 9 };
+        let s = Stored {
+            has_key: true,
+            last_verified_at: 5,
+            demo_started_at: 3,
+            last_seen_at: 9,
+            permanent: false,
+        };
         save(&db, &s, Entitlement::Expired, false, None);
         assert_eq!(stored(&db), s);
         assert_eq!(record(&db).last_state, Some(Entitlement::Expired));
+        save(&db, &s, Entitlement::Active, true, None);
+        assert!(stored(&db).permanent);
     }
 
     #[test]
