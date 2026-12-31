@@ -94,8 +94,14 @@ const ROLL_BEATS: f64 = 3.5;
 #[derive(Default, Clone)]
 struct Part {
     graph: String,
+    /// The graph of the mix that brought this song in, which does nothing any more. It stays on: mpv
+    /// throws away what a filter holds when it takes it off, and every song jumped by 12 to 30 ms a
+    /// moment after its mix. Off before the song goes back to where the graph acts: see [`strip`].
+    done: String,
     /// The speed that puts the song on the other's beat; 0 is none.
     stretch: f64,
+    /// Its graph brings the song in, instead of taking it out.
+    comes: bool,
     braked: bool,
     /// Changes whenever the part does, so a thread knows its own.
     epoch: u64,
@@ -187,9 +193,14 @@ impl State {
 
     /// The filter of a deck, as `af` takes it. Empty outside a mix.
     pub fn filter(&self, deck: usize) -> String {
-        match self.parts.lock().unwrap()[deck].graph.as_str() {
-            "" => String::new(),
-            graph => format!("@dj:lavfi=graph=%{}%{graph}", graph.len()),
+        let part = &self.parts.lock().unwrap()[deck];
+        // `done` keeps the name it had: by it mpv knows a filter it already runs, and leaves it be.
+        let named =
+            |name: &str, graph: &str| format!("@{name}:lavfi=graph=%{}%{graph}", graph.len());
+        match (part.done.as_str(), part.graph.as_str()) {
+            ("", "") => String::new(),
+            ("", graph) | (graph, "") => named("dj", graph),
+            (done, graph) => format!("{},{}", named("dj", done), named("dj2", graph)),
         }
     }
 
@@ -717,12 +728,20 @@ fn put(decks: &Decks, deck: usize, graph: String, stretch: f64) -> Result<u64, E
     let epoch = {
         let part = &mut decks.dj.parts.lock().unwrap()[deck];
         let epoch = part.epoch + 1;
-        *part = Part { graph, stretch, braked: false, epoch };
+        *part = Part {
+            graph,
+            stretch,
+            comes: stretch > 0.0,
+            braked: false,
+            epoch,
+            done: std::mem::take(&mut part.done),
+        };
         epoch
     };
     let applied = apply_filters(decks, deck, &af);
     if applied.is_err() {
-        decks.dj.parts.lock().unwrap()[deck] = Part { epoch: epoch + 1, ..Part::default() };
+        let part = &mut decks.dj.parts.lock().unwrap()[deck];
+        *part = Part { epoch: epoch + 1, done: std::mem::take(&mut part.done), ..Part::default() };
         let _ = apply_filters(decks, deck, &af);
     }
     applied.map(|()| epoch)
@@ -738,7 +757,8 @@ pub(crate) fn clear(decks: &Decks, deck: usize, epoch: Option<u64>) {
             return;
         }
         let braked = part.braked;
-        *part = Part { epoch: part.epoch + 1, ..Part::default() };
+        let done = std::mem::take(&mut part.done);
+        *part = Part { epoch: part.epoch + 1, done, ..Part::default() };
         braked
     };
     if let Some(mpv) = decks.mpv(deck).filter(|_| braked) {
@@ -747,6 +767,46 @@ pub(crate) fn clear(decks: &Decks, deck: usize, epoch: Option<u64>) {
     if let Err(e) = apply_filters(decks, deck, &af) {
         tracing::warn!(deck, error = %e, "the filters of a mix would not come off");
     }
+}
+
+/// The mix `epoch` is over on this deck, and nothing in its graph moves again: it is left on. Not
+/// with repeat-one, which brings the song back to where it does, nor without crossfade, when the
+/// next song starts on this same deck.
+fn keep(decks: &Decks, deck: usize, epoch: u64) {
+    let af = decks.af.lock().unwrap();
+    let again =
+        decks.loop_file.load(Ordering::Relaxed) || decks.crossfade_ms.load(Ordering::Relaxed) == 0;
+    if again {
+        drop(af);
+        return clear(decks, deck, Some(epoch));
+    }
+    let part = &mut decks.dj.parts.lock().unwrap()[deck];
+    if part.epoch == epoch && part.done.is_empty() {
+        let done = std::mem::take(&mut part.graph);
+        *part = Part { epoch: epoch + 1, done, ..Part::default() };
+    }
+}
+
+/// Take off the graph [`keep`] left on a deck, before its song starts over, jumps or gives way to
+/// another: it would act again on their first seconds.
+pub(crate) fn strip(decks: &Decks, deck: usize) {
+    let af = decks.af.lock().unwrap();
+    if std::mem::take(&mut decks.dj.parts.lock().unwrap()[deck].done).is_empty() {
+        return;
+    }
+    if let Err(e) = apply_filters(decks, deck, &af) {
+        tracing::warn!(deck, error = %e, "the filters of a past mix would not come off");
+    }
+}
+
+/// The song of this deck jumps, or goes away: nothing of the mix that brought it in may act again.
+/// What is ready to take it out stays.
+pub(crate) fn forget_entry(decks: &Decks, deck: usize) {
+    let comes = decks.dj.parts.lock().unwrap()[deck].comes;
+    if comes {
+        clear(decks, deck, None);
+    }
+    strip(decks, deck);
 }
 
 /// Play the new song at `stretch` times its tempo, unless the user has set one since.
@@ -915,8 +975,8 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
     }
 }
 
-/// After a mix that ran whole: the new song goes back to its own tempo, and then to no filters at
-/// all once it is past where they do anything.
+/// After a mix that ran whole: the new song goes back to its own tempo, and its filters are left
+/// alone once it is past where they do anything.
 pub(crate) fn settle(decks: &Decks, from: usize, mix: &Mix) {
     let deck = 1 - from;
     let epoch = mix.epochs[deck];
@@ -925,8 +985,12 @@ pub(crate) fn settle(decks: &Decks, from: usize, mix: &Mix) {
     tempo.beats = tempo.beats.filter(|_| decks.dj.stretch(deck) != 1.0);
     while decks.dj.owns(deck, epoch) {
         let eased = tempo.ease(decks);
-        if eased && position(mpv).map_or(true, |pos| pos > mix.settled) {
-            return clear(decks, deck, Some(epoch));
+        if eased {
+            match position(mpv) {
+                Some(pos) if pos > mix.settled => return keep(decks, deck, epoch),
+                Some(_) => {}
+                None => return clear(decks, deck, Some(epoch)),
+            }
         }
         std::thread::sleep(Duration::from_millis(100));
     }

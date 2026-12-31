@@ -438,6 +438,45 @@ fn the_new_effects_die_away_and_are_never_cut() {
     }
 }
 
+/// "Some effects are very abrupt and cut all of a sudden": the curtain was gone from one second to
+/// the next and the wave took the song from under it at once.
+#[test]
+fn the_effects_that_play_fade_little_by_little_to_the_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    let player = Player::new(dir.path().to_str().unwrap()).unwrap();
+    let option = crate::afir_normalization(&player.decks).unwrap();
+    let (_, flavor) = Picker::new(|| 0.5).next(Ask::default());
+    // Tones all over the middle, where the ear is.
+    wav(&input, 11.0, |t| {
+        (0..8).map(|n| (TAU * 260.0 * 1.4f64.powi(n) * t).sin()).sum::<f64>() / 9.0
+    });
+    for style in [Style::Curtain, Style::Wave] {
+        let bytes = graph::response(RATE as u32, &flavor, style, 0.375);
+        let path = keep_response(&player.decks, &bytes).unwrap();
+        let shape = style.shape(8.0, 0.0);
+        let l = Leaving { fade: 8.0, shape, response: Some((&path, option)), ..leaving(style) };
+        let out = render(dir.path(), &input, &graph::outgoing(&sound("s16"), l));
+        // Every twentieth of the mix, with the volume of the deck.
+        let loud = |n: usize| {
+            let from = 2 * RATE + n * 8 * RATE / 20;
+            let part = out[from..from + 8 * RATE / 20].iter().enumerate();
+            let sum: f64 = part
+                .map(|(i, x)| {
+                    x * shape.unwrap().old_gain((n * 8 * RATE / 20 + i) as f64 / (8 * RATE) as f64)
+                })
+                .map(|x| x * x)
+                .sum();
+            10.0 * (sum / (8 * RATE / 20) as f64).max(1e-9).log10()
+        };
+        let levels: Vec<f64> = (0..19).map(|n| loud(n) - loud(0)).collect();
+        let steepest =
+            levels.windows(2).map(|w| w[0].max(-25.0) - w[1].max(-25.0)).fold(0.0, f64::max);
+        assert!(steepest < 9.0, "{style:?} falls {steepest} dB in a twentieth: {levels:.0?}");
+        assert!(levels[17] > -20.0 && levels[18] < -18.0, "{style:?}: {levels:.0?}");
+    }
+}
+
 /// The middle of the old song goes to both sides, turned over in one ear, and leaves its place to the
 /// new one; before the mix it is as it was.
 #[test]
@@ -578,10 +617,38 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     });
 
     wait_for("the end of the mix", 5.0, || !p.is_crossfading());
-    // A tempo of its own again, and no filter left.
-    wait_for("its own sound", 5.0, || !af(&incoming).contains("@dj"));
+    // A tempo of its own again. Its filters have nothing left to do, and taking them off would
+    // skip a moment of the song.
+    let deck = p.decks.active.load(Ordering::SeqCst);
+    wait_for("its own sound", 5.0, || !p.decks.dj.parts.lock().unwrap()[deck].done.is_empty());
     assert_eq!(incoming.get_property::<f64>("speed").unwrap(), 1.0);
+    assert!(af(&incoming).starts_with("@dj:"));
     assert_eq!(af(&outgoing), "");
+    // The next one goes behind them, and a mix that does not come leaves them.
+    put(&p.decks, deck, "anull".into(), 0.0).unwrap();
+    assert!(af(&incoming).contains(",@dj2:"));
+    clear(&p.decks, deck, None);
+    assert!(af(&incoming).starts_with("@dj:") && !af(&incoming).contains("@dj2"));
+    // What takes the song out later is not touched by a jump, and what brought it in is.
+    put(&p.decks, deck, "anull".into(), 0.0).unwrap();
+    forget_entry(&p.decks, deck);
+    assert!(af(&incoming).starts_with("@dj:") && af(&incoming).contains("anull"));
+    clear(&p.decks, deck, None);
+    let epoch = put(&p.decks, deck, "anull".into(), 1.0).unwrap();
+    keep(&p.decks, deck, epoch);
+    assert!(af(&incoming).contains("anull"), "it is left on");
+    // Without crossfade the next song starts on this deck: nothing may be left.
+    strip(&p.decks, deck);
+    p.set_crossfade(None);
+    let epoch = put(&p.decks, deck, "anull".into(), 1.0).unwrap();
+    keep(&p.decks, deck, epoch);
+    assert_eq!(af(&incoming), "");
+    p.set_crossfade(Some(3.0));
+    let epoch = put(&p.decks, deck, "anull".into(), 1.0).unwrap();
+    keep(&p.decks, deck, epoch);
+    // Back at its start they would act again.
+    p.seek(0.0).unwrap();
+    assert_eq!(af(&incoming), "");
     let seen: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
     assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::TrackEnded)).count(), 1);
     assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::DjMemory(_))).count(), 1);
@@ -766,7 +833,8 @@ fn a_video_is_mixed_without_touching_its_picture() {
         });
         wait_for("its own sound", 5.0, || {
             assert_eq!(speed(), 1.0);
-            !incoming.get_property::<String>("af").unwrap().contains("@dj")
+            let parts = p.decks.dj.parts.lock().unwrap();
+            parts.iter().any(|part| !part.done.is_empty())
         });
         assert!(shown());
         p.stop().unwrap();
