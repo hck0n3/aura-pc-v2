@@ -18,6 +18,8 @@ pub struct Stored {
     pub last_verified_at: i64,
     pub demo_started_at: i64,
     pub last_seen_at: i64,
+    /// A master key: once activated it asks for no connection again.
+    pub permanent: bool,
 }
 
 /// What an online verification concluded.
@@ -96,7 +98,7 @@ impl Stored {
                 Outcome::Active => AppState::Active,
                 Outcome::Ended => AppState::Expired,
                 Outcome::DeviceMismatch => AppState::DeviceBlocked,
-                Outcome::Unverified if self.within_grace(now) => AppState::Active,
+                Outcome::Unverified if self.permanent || self.within_grace(now) => AppState::Active,
                 Outcome::Unverified => AppState::NeedsConnection,
             };
         }
@@ -187,6 +189,17 @@ mod tests {
         );
         assert_eq!(s.resolve(Outcome::Ended, NOW), AppState::Expired);
         assert_eq!(s.resolve(Outcome::DeviceMismatch, NOW), AppState::DeviceBlocked);
+    }
+
+    #[test]
+    fn a_master_key_never_asks_for_a_connection_again() {
+        let s = Stored { permanent: true, ..keyed(NOW) };
+        assert_eq!(s.resolve_offline(Some(AppState::Active), NOW + 400 * DAY_MS), AppState::Active);
+        // Nor with the clock set back.
+        assert_eq!(s.resolve_offline(Some(AppState::Active), NOW - 400 * DAY_MS), AppState::Active);
+        assert_eq!(s.resolve(Outcome::Ended, NOW), AppState::Expired);
+        let refused = s.resolve_offline(Some(AppState::DeviceBlocked), NOW + 400 * DAY_MS);
+        assert_eq!(refused, AppState::DeviceBlocked);
     }
 
     #[test]
