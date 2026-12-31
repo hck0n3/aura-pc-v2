@@ -672,7 +672,7 @@ fn dj_pro_brings_a_song_in_by_parts_and_hands_the_bass_over_once() {
         assert!(change(60.0, 11.5) < -20.0 && change(1_000.0, 2.2) < -6.0, "{style:?}");
         // "The one that comes in starts very low, it is only noticed after the transition": from a
         // third of the mix on it is there. A wave has it under the water for longer.
-        for (at, least) in [(7.3, -6.0), (10.0, -3.5)] {
+        for (at, least) in [(7.3, -7.5), (10.0, -4.5)] {
             let p = (at - 2.0) / 16.0;
             let heard =
                 change(1_000.0, at) + 20.0 * (shape.new_gain(p) / shape.old_gain(p)).log10();

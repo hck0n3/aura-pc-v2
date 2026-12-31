@@ -133,7 +133,7 @@ pub(crate) fn incoming(
     if let Some((held, (from, to))) = shape.and_then(|s| Some((s.voice_cut, s.voice()?))) {
         let (from, to) = (start + from * fade, start + to * fade);
         let mut first = held;
-        // DJ Pro: nothing but its highs to begin with.
+        // DJ Pro: its highs before its middle.
         if let Some((a, b, only_highs)) = shape.and_then(|s| s.pro).and_then(|p| p.middle()) {
             let rise = format!("{only_highs}+{}*{SMOOTH}", held - only_highs);
             moves.ramp(start + a * fade, start + b * fade, &["equalizer@voice g"], &rise, held);

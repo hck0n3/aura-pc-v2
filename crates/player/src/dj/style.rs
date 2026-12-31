@@ -323,14 +323,15 @@ impl Handover {
             out_hold: 0.5 * at,
             out_gone: 1.0,
             under: 0.72,
-            under_at: 0.45 * at,
+            under_at: (0.45 * at).min(at - bar),
             in_from: at - bar,
             in_full: at + bar / 2.0,
             cut_at: shape.cut_at + self.late(),
             voice_cut: match (apart, blend) {
                 (true, _) => -2.0,
                 (_, true) => -0.5,
-                _ => -1.5,
+                // Two songs that may both be sung: heard, but under the voice of the other.
+                _ => -3.5,
             },
             pro: Some(self),
             tail_fall: shape.tail_fall,
