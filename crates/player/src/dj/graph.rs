@@ -77,7 +77,7 @@ impl Moves {
 }
 
 /// How loud the sea is against the song at the top of the wave, at 44.1 kHz.
-const SEA_LEVEL: f64 = 1.8;
+const SEA_LEVEL: f64 = 0.6;
 
 const SMOOTH: &str = "(TI*TI*(3-2*TI))";
 
@@ -141,19 +141,14 @@ pub(crate) fn incoming(
         let closed = format!("f={NO_DRUMS_HZ}:t=q:w=0.7071");
         bass += &format!(",lowpass@o1={closed},lowpass@o2={closed}");
     }
-    if let Some([(from, to), (back, end)]) = shape.and_then(|s| s.lift()) {
-        let at = |share: f64| start + share * fade;
-        let whole = 10f64.powf(LIFT_DB / 20.0);
-        let more = whole - 1.0;
-        let volume = ["volume@lift volume"];
-        moves.ramp(at(from), at(to), &volume, &format!("1+{more:.6}*{SMOOTH}"), whole);
-        moves.ramp(at(back), at(end), &volume, &format!("1+{more:.6}*(1-{SMOOTH})"), 1.0);
-        bass += ",volume@lift=1,alimiter=limit=1:level=disabled:latency=1";
+    if let Some(spans) = shape.and_then(|s| s.lift()) {
+        bass += &lift(&mut moves, start, fade, spans);
+        bass += LIMITER;
     }
     if style == Style::Wave {
         // It comes out from under the water.
         let top = sound.cutoff(20_000.0);
-        let (from, to) = (start + 0.6 * fade, start + 0.8 * fade);
+        let (from, to) = (start + 0.5 * fade, start + 0.7 * fade);
         moves.ramp(from, to, &["lowpass@w f"], &format!("500+{}*{SMOOTH}", top - 500.0), top);
         moves.ramp(to, to + BLEND_LOW, &["lowpass@w mix"], "1-TI", 0.0);
         bass += ",lowpass@w=f=500:t=q:w=0.7071";
@@ -314,9 +309,25 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         Style::Wave => sea(sound, &mut moves, &mut middle, l.start, l.fade),
         _ => {}
     }
-    // Only for what the effects add: a song that fits passes untouched.
-    middle += ",alimiter=limit=1:level=disabled:latency=1";
+    if let Some(shape) = l.shape {
+        middle += &lift(&mut moves, l.start, l.fade, shape.out_lift());
+    }
+    // Only for what is added: a song that fits passes untouched.
+    middle += LIMITER;
     wrap(sound, &brake, &moves, &middle)
+}
+
+const LIMITER: &str = ",alimiter=limit=1:level=disabled:latency=1";
+
+/// A song made up for the room it leaves the other: from where to where it goes up, and back.
+fn lift(moves: &mut Moves, start: f64, fade: f64, [up, back]: [(f64, f64); 2]) -> String {
+    let at = |share: f64| start + share * fade;
+    let whole = 10f64.powf(LIFT_DB / 20.0);
+    let more = whole - 1.0;
+    let volume = ["volume@lift volume"];
+    moves.ramp(at(up.0), at(up.1), &volume, &format!("1+{more:.6}*{SMOOTH}"), whole);
+    moves.ramp(at(back.0), at(back.1), &volume, &format!("1+{more:.6}*(1-{SMOOTH})"), 1.0);
+    ",volume@lift=1".to_owned()
 }
 
 /// The song, and next to it what `path` makes of the part of it that is sent there. `maxir`: a tape

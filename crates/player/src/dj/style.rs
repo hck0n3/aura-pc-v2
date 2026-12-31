@@ -277,7 +277,8 @@ pub(super) fn drums_gone(style: Style, brake_end: f64) -> f64 {
 /// And its voice: the low-pass and the room take it before the drums.
 pub(super) fn voice_gone(style: Style, brake_end: f64) -> f64 {
     match style {
-        LowPass | LowPassEcho | Space | TapeEcho => 0.61,
+        LowPass | LowPassEcho | Space | TapeEcho | Wave => 0.61,
+        Curtain => 0.64,
         _ => drums_gone(style, brake_end),
     }
 }
@@ -392,6 +393,14 @@ impl Shape {
             let share = |a: f64, b: f64| super::smooth((p - a) / (b - a));
             1.0 + (10f64.powf(LIFT_DB / 20.0) - 1.0) * share(from, to) * (1.0 - share(back, end))
         })
+    }
+
+    /// The same for the old song, until the new one has its voice: with the room for both and the
+    /// effect the mix sank by 2 to 3 dB there. Not counted in [`Self::sum`], which took back half of
+    /// it: on real songs at full scale both together went past it in 9 samples of 20 mixes.
+    pub fn out_lift(&self) -> [(f64, f64); 2] {
+        let back = self.voice_at.unwrap_or(1.0).min(0.6);
+        [(0.1, 0.45), (back, back + 0.15)]
     }
 
     /// Where the new song comes in, and the bass with it.
@@ -866,6 +875,18 @@ mod tests {
                 assert!(shape.new_gain(0.0) == 0.0 && shape.old_gain(0.0) == 1.0);
                 assert!(shape.old_gain(1.0) < 1e-9 && (shape.new_gain(1.0) - 1.0).abs() < 1e-9);
             }
+        }
+    }
+
+    /// The old song is made up until the new one has its voice.
+    #[test]
+    fn the_old_song_is_lifted_until_the_new_one_has_its_voice() {
+        for style in CHOSEN {
+            let own = style.shape(16.0, 0.0).unwrap();
+            let shape = own.one_voice(voice_gone(style, 0.0));
+            assert_eq!(shape.out_lift(), [(0.1, 0.45), (0.6, 0.75)]);
+            // One that ends in a fade-out of its own makes room sooner.
+            assert_eq!(own.one_voice(FADED).out_lift()[1], (FADED, FADED + 0.15));
         }
     }
 

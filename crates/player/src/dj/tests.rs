@@ -293,7 +293,8 @@ fn each_effect_does_its_own_thing() {
     let change =
         |out: &[f64], hz, from| level(out, hz, from, from + 0.3) - level(out, hz, 1.0, 1.3);
     assert!(change(&radio, 60.0, 4.0) < -50.0 && change(&radio, 9_000.0, 4.0) < -30.0);
-    assert!((0.0..4.0).contains(&change(&radio, 1_000.0, 4.0)));
+    // Its own gain, and what the old song is made up by.
+    assert!((3.0..7.0).contains(&change(&radio, 1_000.0, 4.0)));
     assert_eq!(radio.len(), (9.5 * RATE as f64) as usize);
 
     // Left and right in turns: 0.8 a second.
@@ -329,9 +330,9 @@ fn each_effect_does_its_own_thing() {
     wav(&input, 9.5, |t| (TAU * note(t) * t).sin() * 0.7);
     let out = play(mix(Style::Backspin));
     // From 5.6 s, for one second.
-    assert!(
-        (level(&out, note(5.55), 5.51, 5.59) - level(&out, note(3.05), 3.01, 3.09)).abs() < 0.5
-    );
+    // The song goes on until then, only made up by its lift.
+    let up = level(&out, note(5.55), 5.51, 5.59) - level(&out, note(3.05), 3.01, 3.09);
+    assert!((2.0..3.1).contains(&up), "{up}");
     let first = &out[(5.6 * RATE as f64) as usize..(5.7 * RATE as f64) as usize];
     let crossings = first.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
     assert!(crossings > 200, "faster than any note of the song: {crossings}");
@@ -429,10 +430,10 @@ fn the_new_effects_die_away_and_are_never_cut() {
         let step = heard.map(|w| w[0] - w[3]).fold(0.0, f64::max);
         assert!(step < 26.0, "{style:?} falls {step} dB at once: {levels:.0?}");
         let plain = roughest(&out, 1.0, 1.9);
-        // The volumes move 5 ms at a time.
+        // The volumes move 5 ms at a time, on a song that is up to 3 dB louder.
         let rough = roughest(&out, 2.0, 9.9);
         // The sea is noise all along.
-        let smooth = style == Style::Wave || rough < 2.5 * plain + 4e-3;
+        let smooth = style == Style::Wave || rough < 1.42 * (2.5 * plain + 4e-3);
         assert!(smooth, "{style:?} clicks: {plain} {rough}");
     }
 }
