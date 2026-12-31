@@ -45,7 +45,16 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 
 	['general', 'settings.sections.license', [['settings.general.license']]],
 	['general', 'settings.sections.language', [['settings.general.language', 'settings.general.language_hint']]],
-	['general', 'settings.sections.activity', [['player.history', 'settings.playback.play_history_hint']]],
+	[
+		'general',
+		'settings.sections.activity',
+		[
+			['player.history', 'settings.playback.play_history_hint'],
+			['settings.general.pause_searches', 'settings.general.pause_searches_hint'],
+			['settings.general.clear_searches', 'settings.general.clear_searches_hint'],
+			['settings.general.forget_searches', 'settings.general.forget_searches_hint']
+		]
+	],
 	[
 		'general',
 		'settings.sections.system',
@@ -150,6 +159,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		'playback',
 		'settings.sections.connection',
 		[
+			['settings.playback.data_saver', 'settings.playback.data_saver_hint'],
 			['offline.mode', 'offline.setting_hint'],
 			['offline.auto', 'offline.auto_hint'],
 			['rescue.row', 'rescue.row_hint']
@@ -323,7 +333,9 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		[
 			['settings.about.diagnostics', 'settings.about.diagnostics_hint'],
 			['settings.about.diagnostics_save', 'settings.about.diagnostics_save_hint'],
-			['settings.about.report_issue', 'settings.about.report_issue_hint']
+			['settings.about.report_issue', 'settings.about.report_issue_hint'],
+			['settings.about.write_us', 'settings.about.write_us_hint'],
+			['settings.about.service', 'settings.about.service_hint']
 		]
 	],
 	['about', 'settings.sections.whats_new', [['settings.about.changelog']]]

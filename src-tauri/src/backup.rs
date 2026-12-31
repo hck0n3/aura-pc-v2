@@ -130,6 +130,7 @@ const SETTINGS: &[&str] = &[
     "normalize_volume",
     "onboarding_genres",
     "own_auto_lists",
+    "pause_search_history",
     "pinnedPodcasts",
     "play_on_start",
     "podcastProgress",

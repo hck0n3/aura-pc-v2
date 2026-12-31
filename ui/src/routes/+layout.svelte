@@ -84,6 +84,7 @@
 	import GuestAfterUpdate from '$lib/components/GuestAfterUpdate.svelte';
 	import NewsDialog from '$lib/components/NewsDialog.svelte';
 	import CloseDialog from '$lib/components/CloseDialog.svelte';
+	import LyricShareDialog from '$lib/components/LyricShareDialog.svelte';
 	import RescueDialog from '$lib/components/RescueDialog.svelte';
 	import StillListeningDialog from '$lib/components/StillListeningDialog.svelte';
 	import { startOffline } from '$lib/offline.svelte';
@@ -567,6 +568,7 @@
 	<UpdateCopyDialog />
 	<CloseDialog />
 	<RescueDialog />
+	<LyricShareDialog />
 	<StillListeningDialog />
 
 	{#if ui.toast}

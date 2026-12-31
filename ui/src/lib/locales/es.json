@@ -216,7 +216,9 @@
 		"shuffle_hint": "Estas canciones en orden aleatorio",
 		"float": "Ventanita flotante",
 		"float_back": "Volver a Aura",
-		"float_close": "Cerrar la ventanita (la música sigue)"
+		"float_close": "Cerrar la ventanita (la música sigue)",
+		"lock_queue": "Bloquear cola",
+		"unlock_queue": "Desbloquear cola"
 	},
 	"home": {
 		"smart": {
@@ -547,7 +549,17 @@
 			"license_demo": "Prueba gratis: quedan {days} días.",
 			"license_demo_one": "Prueba gratis: queda 1 día.",
 			"license_manage": "Activar o cambiar",
-			"license_subscribe": "Suscribirme"
+			"license_subscribe": "Suscribirme",
+			"pause_searches": "Pausar historial de búsquedas",
+			"pause_searches_hint": "Lo que busques no se guarda.",
+			"clear_searches": "Borrar historial de búsquedas",
+			"clear_searches_hint": "Vacía la lista de búsquedas recientes.",
+			"clear_searches_button": "Borrar",
+			"clear_searches_done": "Historial de búsquedas borrado",
+			"forget_searches": "Olvidar lo aprendido de mis búsquedas",
+			"forget_searches_hint": "La búsqueda pone primero lo que más buscas y abres, aunque borres el historial. Esto lo borra. Se guarda solo en esta computadora y en tus copias de seguridad.",
+			"forget_searches_button": "Olvidar",
+			"forget_searches_done": "Olvidado"
 		},
 		"themes": {
 			"interface_font": "Fuente de la interfaz",
@@ -709,7 +721,10 @@
 			"auto_pause_other_audio": "Pausar cuando otras aplicaciones reproducen medios",
 			"auto_pause_other_audio_hint": "Pausa mientras otra aplicación, como una pestaña de navegador o un reproductor de video, reproducen medios, y se reproduce cuando paran. Sonidos de notificación o juegos no cuentan.",
 			"lyrics_whole_line": "Resaltar líneas completas",
-			"lyrics_whole_line_hint": "La línea completa se ilumina mientras se canta, en vez de ir palabra por palabra."
+			"lyrics_whole_line_hint": "La línea completa se ilumina mientras se canta, en vez de ir palabra por palabra.",
+			"data_saver": "Modo ahorro de datos",
+			"data_saver_hint": "Audio en la calidad más baja, sin letras automáticas, videos, portadas animadas, precarga, mezclas entre canciones ni scrobbling.",
+			"quality_saver": "La fija el modo ahorro de datos mientras está activo."
 		},
 		"data": {
 			"clear_cache_button": "Limpiar caché",
@@ -764,7 +779,24 @@
 			"saving_copy": "Guardando una copia...",
 			"copy_failed_title": "No se pudo guardar tu copia",
 			"copy_failed_desc": "Aura guarda una copia de tu biblioteca antes de cada actualización, y esta vez no pudo. Revisa el espacio libre y reintenta, o actualiza sin la copia.",
-			"update_anyway": "Actualizar igualmente"
+			"update_anyway": "Actualizar igualmente",
+			"write_us": "Escríbenos",
+			"write_us_hint": "Abre en tu navegador un correo para {email}, con la versión y el sistema ya escritos. Cuenta qué estabas haciendo justo antes.",
+			"write_bug": "Reportar un error",
+			"write_idea": "Sugerir",
+			"mail_bug": "Reporte de error",
+			"mail_idea": "Sugerencia",
+			"mail_bug_body": "¿Qué hacías justo antes? ¿En qué pantalla o botón? ¿Qué pasó y qué esperabas?",
+			"mail_idea_body": "¿Qué te gustaría que hiciera Aura?",
+			"service": "Estado del servicio",
+			"service_hint": "Si lo que Aura necesita está respondiendo ahora.",
+			"service_check": "Comprobar",
+			"service_checking": "Comprobando...",
+			"service_catalog": "Catálogo de música",
+			"service_covers": "Portadas animadas",
+			"service_aura": "Servidores de Aura",
+			"service_up": "En línea, {ms} ms",
+			"service_down": "No responde"
 		},
 		"hotkeys": {
 			"title": "Atajos globales",
@@ -1280,7 +1312,17 @@
 		"unison_rate": "Valora estas letras en Unison",
 		"rate": "¿Estas letras están bien?",
 		"rate_hint": "Privado, el inicio de sesión no se necesita.",
-		"lrcred_view": "Letras de Lrc.Red"
+		"lrcred_view": "Letras de Lrc.Red",
+		"share": "Compartir letra",
+		"share_hint": "Elige hasta {count} líneas.",
+		"share_full": "Caben {count} líneas como máximo.",
+		"share_text": "Copiar texto",
+		"share_text_done": "Letra copiada",
+		"share_ground": "Fondo",
+		"share_solid": "Oscuro",
+		"share_blur": "Portada",
+		"share_gradient": "Color",
+		"share_preview": "Vista previa de la imagen"
 	},
 	"queue": {
 		"title": "Cola"
@@ -2770,7 +2812,7 @@
 		"hint_manual": "Solo lo que está en esta computadora. La reproducción no usará internet.",
 		"hint_auto": "Te muestro tu música descargada. Lo demás vuelve solo en cuanto haya red.",
 		"on_this_computer": "En esta computadora",
-		"back": "Volver online",
+		"back": "Volver a conectar",
 		"needs_internet": "El modo sin conexión está activado y esta canción necesita internet.",
 		"skipped": "Sin conexión: pasé a una canción que está en esta computadora.",
 		"setting_hint": "Reproduce solo lo que está en esta computadora, sin usar internet.",
@@ -2804,7 +2846,7 @@
 		},
 		"offline_mode_on": {
 			"title": "El modo sin conexión está activado",
-			"body": "Con el modo sin conexión, Aura solo reproduce lo que está en esta computadora. Vuelve online y prueba otra vez."
+			"body": "Con el modo sin conexión, Aura solo reproduce lo que está en esta computadora. Apágalo y prueba otra vez."
 		},
 		"session_expired": {
 			"title": "Hay que volver a entrar en tu cuenta",

@@ -803,11 +803,7 @@ impl AppState {
     }
 
     pub(crate) fn quality(&self) -> AudioQuality {
-        match self.db.get_setting("quality").as_deref() {
-            Some("LOW") => AudioQuality::Low,
-            Some("AUTO") => AudioQuality::Auto,
-            _ => AudioQuality::High,
-        }
+        crate::saver::quality(&self.db)
     }
 
     /// User-disabled stream clients — comma-separated setting. Also the force-fail lever for the
@@ -3114,6 +3110,11 @@ impl AppState {
                     // refusing every anonymous client right now. Skipping would walk the whole
                     // queue in a couple of seconds, toast once per track and persist the new
                     // position, so stay exactly where we are and say what happened.
+                    if matches!(e, ResolveError::OfflineMode) {
+                        // The song before would go on under this one's title. Play asks again.
+                        let _ = self.player.stop();
+                        let _ = self.app.emit("playback-state", "paused");
+                    }
                     self.emit_error(&item.video_id, &e.to_string());
                     return false;
                 }
@@ -4507,8 +4508,9 @@ impl AppState {
             }
             // Rows still to come take the version "Play the video first" picks, as album rows do.
             // Only with music videos on: off, a video the user put in a playlist stays what it was.
-            let moved =
-                learned && me.db.is_on("music_videos") && me.apply_version_preference().await;
+            let moved = learned
+                && crate::saver::music_videos(&me.db)
+                && me.apply_version_preference().await;
             if !moved {
                 me.emit_queue().await;
             }
@@ -6759,7 +6761,7 @@ pub(crate) fn twin_position(pos: f64, segments: &[innertube::Segment]) -> f64 {
 
 /// Whether a row YouTube pairs with its other version should play the music video (#464).
 pub(crate) fn wants_video(db: &Db) -> bool {
-    db.is_on("music_videos") && db.get_setting("videos_first").as_deref() != Some("false")
+    crate::saver::music_videos(db) && db.get_setting("videos_first").as_deref() != Some("false")
 }
 
 /// Put a row on the version [`wants_video`] picked. False when it is already there or has no other.
@@ -6827,7 +6829,7 @@ pub fn saved_volume(db: &Db) -> i64 {
 /// Crossfade length in seconds, or `None` when it's off. The DJ mix is one too, with the same
 /// length. Clamped to the range the settings slider offers in case the stored value predates it.
 pub fn saved_crossfade(db: &Db) -> Option<f64> {
-    if !db.is_on("crossfade") && !dj::saved_dj(db) {
+    if crate::saver::is_on(db) || (!db.is_on("crossfade") && !dj::saved_dj(db)) {
         return None;
     }
     let secs = db.preference("crossfade_secs").and_then(|s| s.parse::<f64>().ok());

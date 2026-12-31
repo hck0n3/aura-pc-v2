@@ -2072,6 +2072,12 @@ export const onRescueStep = (
 /** Repair playback. Rejects with the seconds left to wait when the last run was too close. */
 export const rescuePlayback = () =>
 	invoke<{ outcome: RescueOutcome; proxy: boolean }>('rescue_playback');
+export interface ServiceStatus {
+	id: 'catalog' | 'covers' | 'aura';
+	/** How long it took to answer; null when it did not. */
+	ms: number | null;
+}
+export const serviceStatus = () => invoke<ServiceStatus[]>('service_status');
 /** Whether YouTube Music answers at all. */
 export const networkReachable = () => invoke<boolean>('network_reachable');
 /** Ask where to save a playlist and write it as CSV. Null when the window was closed. */

@@ -66,11 +66,12 @@
 		MusicNote01Icon,
 		PlusSignIcon,
 		Search01Icon,
+		Share08Icon,
 		TextFontIcon,
 		TranslateIcon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
-	import { playback, toast } from '$lib/player.svelte';
+	import { playback, prefs as player, toast, ui } from '$lib/player.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import { appearance } from '$lib/theme.svelte';
 	import * as Popover from '$lib/components/ui/popover';
@@ -138,7 +139,7 @@
 		if (!l || l.instrumental || preview) return;
 		// The Chinese sources' own translation is already the right one. In English it waits for the
 		// button, the way it does on Android: most songs either are in English or are left alone.
-		const auto = locale !== 'en' && !(ownTranslation && locale.startsWith('zh'));
+		const auto = !player.dataSaver && locale !== 'en' && !(ownTranslation && locale.startsWith('zh'));
 		if (!prefs.translated || !(auto || byHand)) {
 			settled = true;
 			return;
@@ -171,6 +172,15 @@
 			clearTimeout(slow);
 		};
 	});
+
+	function shareLyrics() {
+		const song = playback.now;
+		if (!song || !lyrics) return;
+		// The lines with words, starting from the one being sung.
+		const kept = lyrics.lines.map((l, i) => [l.text.trim(), i] as const).filter(([text]) => text);
+		const at = kept.findIndex(([, i]) => i >= activeIndex);
+		ui.lyricShare = { song, lines: kept.map(([text]) => text), at: lyrics.synced ? Math.max(0, at) : 0 };
+	}
 
 	function onTranslate() {
 		if (showTranslation) return toggle('translated');
@@ -765,6 +775,16 @@
 				t('lyrics.romanize'),
 				t('lyrics.romanize_hint')
 			)}
+		{/if}
+		{#if lyrics && !lyrics.instrumental}
+			<button
+				class="flex shrink-0 cursor-pointer items-center rounded-full px-2 py-0.5 transition-colors hover:bg-foreground/10 hover:text-foreground"
+				aria-label={t('lyrics.share')}
+				title={t('lyrics.share')}
+				onclick={shareLyrics}
+			>
+				<HugeiconsIcon icon={Share08Icon} class="h-3.5 w-3.5" />
+			</button>
 		{/if}
 		<!-- Karaoke's switch lives here, not in the player bar (KaraokeButton.svelte). -->
 		<KaraokeButton />

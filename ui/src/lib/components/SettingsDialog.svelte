@@ -30,10 +30,11 @@
 	import { copyText } from '$lib/clipboard';
 	import { appearance, setAppearance } from '$lib/theme.svelte';
 	import * as api from '$lib/api';
+	import { SUPPORT_EMAIL, supportMail } from '$lib/supportmail';
 	import { offline, setAutoOffline, setOfflineMode } from '$lib/offline.svelte';
 	import { license } from '$lib/license.svelte';
 	import HiddenList from './HiddenList.svelte';
-	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDj, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
+	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, clearSearches, personal, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDj, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
 	import BackupSettings from '$lib/components/BackupSettings.svelte';
@@ -392,7 +393,7 @@
 		loaded = true;
 	}
 
-	const quality = $derived(settings.quality ?? 'HIGH');
+	const quality = $derived(prefs.dataSaver ? 'LOW' : (settings.quality ?? 'HIGH'));
 	const historyOn = $derived(settings.enable_history !== 'false');
 	// Off unless turned on: every song plays exactly as it was mastered (#298, #300).
 	const normalizeOn = $derived(settings.normalize_volume === 'true');
@@ -660,6 +661,38 @@
 	async function setAutoPause(on: boolean) {
 		settings.auto_pause_other_audio = on ? 'true' : 'false';
 		await api.setSetting('auto_pause_other_audio', settings.auto_pause_other_audio);
+	}
+
+	let searches = $state<'cleared' | null>(null);
+	let forgot = $state(false);
+	async function setSearchPaused(on: boolean) {
+		prefs.searchPaused = on;
+		await api.setSetting('pause_search_history', on ? 'true' : 'false');
+	}
+
+	async function setDataSaver(on: boolean) {
+		prefs.dataSaver = on;
+		await api.setSetting('data_saver', on ? 'true' : 'false');
+		// As a change of quality: the addresses kept are the other quality's.
+		await api.clearCaches();
+	}
+
+	async function writeUs(about: 'bug' | 'idea') {
+		diagError = '';
+		try {
+			const body = `${t(`settings.about.mail_${about}_body`)}\n\n\n\n${await api.diagnosticsSummary()}`;
+			await api.openExternal(supportMail(t(`settings.about.mail_${about}`), body, version));
+		} catch (e) {
+			diagError = String(e);
+		}
+	}
+
+	let services = $state<api.ServiceStatus[] | null>(null);
+	let checking = $state(false);
+	async function checkServices() {
+		checking = true;
+		services = await api.serviceStatus().catch(() => null);
+		checking = false;
 	}
 
 	async function setSongLink(on: boolean) {
@@ -1013,6 +1046,21 @@
 									desc: t('settings.playback.play_history_hint'),
 									control: historySwitch
 								})}
+								{@render row({
+									title: t('settings.general.pause_searches'),
+									desc: t('settings.general.pause_searches_hint'),
+									control: pauseSearchesSwitch
+								})}
+								{@render row({
+									title: t('settings.general.clear_searches'),
+									desc: t('settings.general.clear_searches_hint'),
+									control: clearSearchesButton
+								})}
+								{@render row({
+									title: t('settings.general.forget_searches'),
+									desc: t('settings.general.forget_searches_hint'),
+									control: forgetSearchesButton
+								})}
 							</div>
 						</section>
 						<section class={GROUP}>
@@ -1072,7 +1120,11 @@
 							<div data-settings-card class={CARD}>
 								{@render row({
 									title: t('settings.playback.audio_quality'),
-									desc: t('settings.playback.audio_quality_hint'),
+									desc: t(
+										prefs.dataSaver
+											? 'settings.playback.quality_saver'
+											: 'settings.playback.audio_quality_hint'
+									),
 									control: qualityPicker
 								})}
 								{@render row({
@@ -1156,6 +1208,11 @@
 						<section class={GROUP}>
 							<h3 class={LABEL}>{t('settings.sections.connection')}</h3>
 							<div data-settings-card class={CARD}>
+								{@render row({
+									title: t('settings.playback.data_saver'),
+									desc: t('settings.playback.data_saver_hint'),
+									control: dataSaverSwitch
+								})}
 								{@render row({
 									title: t('offline.mode'),
 									desc: t('offline.setting_hint'),
@@ -1471,6 +1528,17 @@
 									desc: t('settings.about.report_issue_hint'),
 									control: reportButton
 								})}
+								{@render row({
+									title: t('settings.about.write_us'),
+									desc: t('settings.about.write_us_hint', { email: SUPPORT_EMAIL }),
+									control: writeButtons
+								})}
+								{@render row({
+									title: t('settings.about.service'),
+									desc: t('settings.about.service_hint'),
+									control: serviceButton,
+									below: services ? serviceList : undefined
+								})}
 							</div>
 						</section>
 
@@ -1549,6 +1617,38 @@
 		checked={settings.download_on_like !== 'false'}
 		onCheckedChange={(on) => setDownloadOption('download_on_like', on)}
 	/>{/snippet}
+{#snippet pauseSearchesSwitch()}<Switch
+		checked={prefs.searchPaused}
+		onCheckedChange={setSearchPaused}
+	/>{/snippet}
+{#snippet clearSearchesButton()}
+	<Button
+		variant="outline"
+		size="sm"
+		disabled={searches === 'cleared' || !personal.searches.length}
+		onclick={() => {
+			clearSearches();
+			searches = 'cleared';
+		}}
+	>
+		{t(
+			searches === 'cleared'
+				? 'settings.general.clear_searches_done'
+				: 'settings.general.clear_searches_button'
+		)}
+	</Button>
+{/snippet}
+{#snippet forgetSearchesButton()}
+	<Button
+		variant="outline"
+		size="sm"
+		disabled={forgot}
+		onclick={() => api.searchForgotten().then(() => (forgot = true), (e) => toast.error(String(e)))}
+	>
+		{t(forgot ? 'settings.general.forget_searches_done' : 'settings.general.forget_searches_button')}
+	</Button>
+{/snippet}
+{#snippet dataSaverSwitch()}<Switch checked={prefs.dataSaver} onCheckedChange={setDataSaver} />{/snippet}
 {#snippet historySwitch()}<Switch checked={historyOn} onCheckedChange={setHistory} />{/snippet}
 {#snippet closeActionSelect()}
 	<Select.Root
@@ -1723,6 +1823,7 @@
 			<button
 				type="button"
 				onclick={() => setQuality(q.id)}
+				disabled={prefs.dataSaver}
 				aria-pressed={quality === q.id}
 				class="cursor-pointer rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors {quality ===
 				q.id
@@ -1803,6 +1904,37 @@
 
 {#snippet reportButton()}
 	<Button size="sm" onclick={openBugForm}>{t('settings.about.report_issue_button')}</Button>
+{/snippet}
+
+{#snippet writeButtons()}
+	<div class="flex flex-wrap justify-end gap-2">
+		<Button variant="secondary" size="sm" onclick={() => writeUs('idea')}>
+			{t('settings.about.write_idea')}
+		</Button>
+		<Button size="sm" onclick={() => writeUs('bug')}>{t('settings.about.write_bug')}</Button>
+	</div>
+{/snippet}
+
+{#snippet serviceButton()}
+	<Button variant="secondary" size="sm" onclick={checkServices} disabled={checking}>
+		{t(checking ? 'settings.about.service_checking' : 'settings.about.service_check')}
+	</Button>
+{/snippet}
+
+{#snippet serviceList()}
+	<ul class="mt-3 flex flex-col gap-2 text-sm">
+		{#each services ?? [] as s (s.id)}
+			<li class="flex items-center gap-3">
+				<span class="size-2 shrink-0 rounded-full {s.ms === null ? 'bg-destructive' : 'bg-primary'}"></span>
+				<span class="min-w-0 flex-1">{t(`settings.about.service_${s.id}`)}</span>
+				<span class="text-muted-foreground tabular-nums">
+					{s.ms === null
+						? t('settings.about.service_down')
+						: t('settings.about.service_up', { ms: s.ms })}
+				</span>
+			</li>
+		{/each}
+	</ul>
 {/snippet}
 
 {#snippet diagAlert()}

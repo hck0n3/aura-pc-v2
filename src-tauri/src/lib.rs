@@ -73,7 +73,9 @@ mod profiles;
 mod request;
 mod rescue;
 mod romanize;
+mod saver;
 mod search_memory;
+mod service_status;
 mod session;
 mod sleep;
 mod small_covers;
@@ -1404,6 +1406,7 @@ pub fn run() {
                     tracing::warn!("no Android sound: {e}");
                 }
             }
+            player.set_prefetch(!saver::is_on(&db));
             player.set_crossfade(state::saved_crossfade(&db));
             player.set_dj_pro(state::saved_dj_pro(&db));
             player.set_dj(state::saved_dj(&db));
@@ -2110,6 +2113,7 @@ pub fn run() {
             still_listening::still_listening_asking,
             still_listening::answer_still_listening,
             rescue::rescue_playback,
+            service_status::service_status,
             playlist_export::export_playlist_csv,
         ]))
         .on_window_event(|window, event| {

@@ -334,8 +334,22 @@ export const prefs = $state({
 	 *  scrobble" only while it is on, so a user who paused scrobbling isn't shown it. */
 	scrobbling: true,
 	/** `share_song_link`: links go out through song.link, which opens them in any service. */
-	songLink: true
+	songLink: true,
+	/** `queue_locked`: nothing in the queue is moved or taken out by a slip of the mouse. */
+	queueLocked: false,
+	/** `pause_search_history`: searches are not remembered. */
+	searchPaused: false,
+	/** `data_saver`: only the song itself is fetched (saver.rs). */
+	dataSaver: false
 });
+
+/** Whether songs come with their music video, which data saver leaves out. */
+export const showsVideos = () => prefs.musicVideos && !prefs.dataSaver;
+
+export async function setQueueLocked(on: boolean): Promise<void> {
+	prefs.queueLocked = on;
+	await api.setSetting('queue_locked', on ? 'true' : 'false');
+}
 
 /** Rust drops the upcoming autoplay tracks when this goes off, and tops a short queue up when it
  *  comes on, so the queue shows what will actually play. */
@@ -845,7 +859,7 @@ export function touchPick(id: string) {
 
 /** The search page's history: a query it ran, one the user took out, or all of them. */
 export function noteSearch(query: string) {
-	if (!pl.noteSearch(personal, query)) return;
+	if (prefs.searchPaused || !pl.noteSearch(personal, query)) return;
 	savePersonal();
 	api.searchMade(query).catch(() => {});
 }
@@ -854,10 +868,10 @@ export function forgetSearch(query: string) {
 	savePersonal();
 	api.searchForgotten(query).catch(() => {});
 }
+/** The list alone, as on Android: what the search learnt has a button of its own in Settings. */
 export function clearSearches() {
 	pl.clearSearches(personal);
 	savePersonal();
-	api.searchForgotten().catch(() => {});
 }
 
 /**
@@ -1593,6 +1607,13 @@ export async function startRadio(
 export type ShuffleAnswer = 'continue' | 'restart' | null;
 
 // Transient UI state for write actions.
+/** The song whose lyric is being shared, and the line it starts from. */
+export interface LyricShare {
+	song: NowPlaying;
+	lines: string[];
+	at: number;
+}
+
 export const ui = $state({
 	/** The "you've already heard part of this list" question. No `total`: the length isn't known. */
 	shuffleMemory: null as {
@@ -1608,6 +1629,7 @@ export const ui = $state({
 	shareAura: false, // the "Share Aura" screen: the app itself, not a song
 	toast: null as Toast | null,
 	settingsOpen: false, // the settings modal
+	lyricShare: null as LyricShare | null, // "Share lyrics" (LyricShareDialog)
 	rescueOpen: false, // "Repair playback" (RescueDialog)
 	tempoPitchOpen: false, // playback effects stay open when the current track menu is replaced
 	settingsFocus: null as 'lyrics' | 'scrobbling' | 'karaoke' | null, // a section to open settings on, once
@@ -1976,7 +1998,7 @@ export function initApp(mini = false): () => void {
 			// Nothing playing: nothing more to show.
 			if (!n) return;
 			// Without music videos on there is no picture, only its sound.
-			if (!mini && prefs.musicVideos && opensForVideo(pressedAt, n, Date.now())) np.open = true;
+			if (!mini && showsVideos() && opensForVideo(pressedAt, n, Date.now())) np.open = true;
 			pressedAt = null;
 			playback.rating = n.rating ?? 'indifferent'; // the track's real rating when known
 			syncKaraokeStatus();
@@ -1989,7 +2011,7 @@ export function initApp(mini = false): () => void {
 			// Warm the music video now rather than when the view opens: the resolve is a round trip
 			// to YouTube, and paid here it overlaps the track starting instead of the user's click.
 			// Not in the mini player, which has no player view to show it in.
-			if (!mini && prefs.musicVideos && !prefs.nativeVideo && n.isVideo) videoUrlFor(n.videoId);
+			if (!mini && showsVideos() && !prefs.nativeVideo && n.isVideo) videoUrlFor(n.videoId);
 		}),
 		api.onCoverFound((videoId, thumbnail) => {
 			if (playback.now?.videoId === videoId) playback.now.thumbnail = thumbnail;
@@ -2301,6 +2323,9 @@ export function initApp(mini = false): () => void {
 			prefs.dj =
 				s.dj_pro === 'true' ? 'pro' : s.dj_transition === 'true' ? 'transition' : 'off';
 			prefs.songLink = s.share_song_link !== 'false';
+			prefs.queueLocked = s.queue_locked === 'true';
+			prefs.searchPaused = s.pause_search_history === 'true';
+			prefs.dataSaver = s.data_saver === 'true';
 			prefs.scrobbling = parseScrobbleConfig(s.lastfm_config).enabled;
 			// Half of what the app shows is YouTube's own text, and Rust asks for it in the language
 			// this setting holds (#274). It reads the setting at startup, before the SPA exists to

@@ -365,7 +365,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 47] = [
+pub(crate) const UI_SETTINGS: [&str; 50] = [
     "volume",
     "proxy",
     "quality",
@@ -383,6 +383,9 @@ pub(crate) const UI_SETTINGS: [&str; 47] = [
     crate::offline::MANUAL,
     crate::offline::AUTO,
     "share_song_link",
+    crate::saver::SETTING,
+    crate::search_memory::PAUSED,
+    "queue_locked",
     "queue_focus",
     "hide_videos",
     "prevent_duplicates",
@@ -689,14 +692,14 @@ pub async fn set_setting(
     }
     state.db.set_setting(&key, &value);
     // A music video track already playing gets its picture now rather than from the next track.
-    if key == "music_videos" && value == "true" {
+    if key == "music_videos" && value == "true" && !crate::saver::is_on(&state.db) {
         state.inner().attach_current_video().await;
     }
     if key == crate::state::QUALITY_SETTING {
         state.inner().picture_quality_picked().await;
     }
     // And the rest of the queue moves to the version the settings now pick.
-    if key == "music_videos" || key == "videos_first" {
+    if matches!(key.as_str(), "music_videos" | "videos_first" | crate::saver::SETTING) {
         state.inner().apply_version_preference().await;
     }
     #[cfg(target_os = "linux")]
@@ -713,7 +716,10 @@ pub async fn set_setting(
     }
     // The Scrobbling tab's settings, read whole each time: the two switches from #231 keep rows of
     // their own, and the scrobbler wants all of it in one message.
-    if matches!(key.as_str(), "lastfm_config" | "lastfm_primary_artist" | "lastfm_primary_strict") {
+    if matches!(
+        key.as_str(),
+        "lastfm_config" | "lastfm_primary_artist" | "lastfm_primary_strict" | crate::saver::SETTING
+    ) {
         state.lastfm.set_config(crate::lastfm::ScrobbleConfig::load(&state.db));
     }
     // Retune the track that's playing. Unlike crossfade below, this one has to apply to what the
@@ -729,8 +735,11 @@ pub async fn set_setting(
     }
     // Both halves are one player setting. Applies from the next track change: the transition the
     // user is already hearing keeps the length it started with.
-    if key == "crossfade" || key == "crossfade_secs" {
+    if matches!(key.as_str(), "crossfade" | "crossfade_secs" | crate::saver::SETTING) {
         state.apply_crossfade().await;
+    }
+    if key == crate::saver::SETTING {
+        state.player.set_prefetch(value != "true");
     }
     if key == crate::state::DJ_SETTING || key == crate::state::DJ_PRO_SETTING {
         state.inner().apply_dj();

@@ -395,7 +395,9 @@
 		"scroll_to_end": "Scroll to bottom",
 		"float": "Floating window",
 		"float_back": "Back to Aura",
-		"float_close": "Close the window (the music keeps playing)"
+		"float_close": "Close the window (the music keeps playing)",
+		"lock_queue": "Lock queue",
+		"unlock_queue": "Unlock queue"
 	},
 	"home": {
 		"smart": {
@@ -825,7 +827,17 @@
 			"license_demo": "Free trial: {days} days left.",
 			"license_demo_one": "Free trial: 1 day left.",
 			"license_manage": "Activate or change",
-			"license_subscribe": "Subscribe"
+			"license_subscribe": "Subscribe",
+			"pause_searches": "Pause search history",
+			"pause_searches_hint": "What you search for is not saved.",
+			"clear_searches": "Clear search history",
+			"clear_searches_hint": "Empties the list of recent searches.",
+			"clear_searches_button": "Clear",
+			"clear_searches_done": "Search history cleared",
+			"forget_searches": "Forget what my searches taught",
+			"forget_searches_hint": "The search puts first what you search and open most, even after you clear the history. This erases it. It is kept only on this computer and in your backups.",
+			"forget_searches_button": "Forget",
+			"forget_searches_done": "Forgotten"
 		},
 		"themes": {
 			"interface_font": "Interface font",
@@ -987,7 +999,10 @@
 			"lyrics_prefer_words": "Prefer word-by-word lyrics",
 			"lyrics_prefer_words_hint": "Word-by-word lyrics from any source beat line-by-line ones from a source above it. The first time a song plays, its lyrics can take a few seconds longer to appear.",
 			"lyrics_whole_line": "Highlight whole lines",
-			"lyrics_whole_line_hint": "The whole line lights up as it is sung, instead of each word in turn."
+			"lyrics_whole_line_hint": "The whole line lights up as it is sung, instead of each word in turn.",
+			"data_saver": "Data saver",
+			"data_saver_hint": "Sound in the lowest quality, with no automatic lyrics, music videos, moving covers, loading ahead, mixes between songs or scrobbling.",
+			"quality_saver": "Set by data saver while it is on."
 		},
 		"hotkeys": {
 			"title": "Global Hotkeys",
@@ -1092,7 +1107,24 @@
 			"saving_copy": "Saving a copy...",
 			"copy_failed_title": "Your copy couldn’t be saved",
 			"copy_failed_desc": "Aura saves a copy of your library before every update, and this time it couldn’t. Check the free space and try again, or update without the copy.",
-			"update_anyway": "Update anyway"
+			"update_anyway": "Update anyway",
+			"write_us": "Write to us",
+			"write_us_hint": "Opens a mail to {email} in your browser, with the version and system filled in. Say what you were doing right before.",
+			"write_bug": "Report an error",
+			"write_idea": "Suggest",
+			"mail_bug": "Error report",
+			"mail_idea": "Suggestion",
+			"mail_bug_body": "What were you doing right before? Which screen or button? What happened, and what did you expect?",
+			"mail_idea_body": "What would you like Aura to do?",
+			"service": "Service status",
+			"service_hint": "Whether what Aura needs is answering right now.",
+			"service_check": "Check",
+			"service_checking": "Checking...",
+			"service_catalog": "Music catalogue",
+			"service_covers": "Moving covers",
+			"service_aura": "Aura servers",
+			"service_up": "Online, {ms} ms",
+			"service_down": "No answer"
 		},
 		"scrobbling": {
 			"account_disconnected": "Connect your Last.fm account to scrobble what you play.",
@@ -1551,7 +1583,17 @@
 			"kugou": "Chinese catalogue, for the rarer tracks.",
 			"betterlyrics": "Apple Music lyrics, word by word, for the songs Better Lyrics has saved.",
 			"paxsenix": "Apple Music lyrics through PaxSenix. A last resort: it refuses some connections."
-		}
+		},
+		"share": "Share lyrics",
+		"share_hint": "Pick up to {count} lines.",
+		"share_full": "{count} lines is the most that fit.",
+		"share_text": "Copy text",
+		"share_text_done": "Lyrics copied",
+		"share_ground": "Background",
+		"share_solid": "Dark",
+		"share_blur": "Cover",
+		"share_gradient": "Colour",
+		"share_preview": "Preview of the picture"
 	},
 	"queue": {
 		"title": "Queue"
