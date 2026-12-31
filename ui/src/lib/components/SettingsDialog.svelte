@@ -30,6 +30,7 @@
 	import { copyText } from '$lib/clipboard';
 	import { appearance, setAppearance } from '$lib/theme.svelte';
 	import * as api from '$lib/api';
+	import { offline, setAutoOffline, setOfflineMode } from '$lib/offline.svelte';
 	import { license } from '$lib/license.svelte';
 	import HiddenList from './HiddenList.svelte';
 	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDj, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
@@ -661,6 +662,11 @@
 		await api.setSetting('auto_pause_other_audio', settings.auto_pause_other_audio);
 	}
 
+	async function setSongLink(on: boolean) {
+		prefs.songLink = on;
+		await api.setSetting('share_song_link', on ? 'true' : 'false');
+	}
+
 	async function setStickyShuffle(on: boolean) {
 		settings.sticky_shuffle = on ? 'true' : 'false';
 		await api.setSetting('sticky_shuffle', settings.sticky_shuffle);
@@ -1053,6 +1059,11 @@
 										control: systemTitlebarSwitch
 									})}
 								{/if}
+								{@render row({
+									title: t('settings.general.song_link'),
+									desc: t('settings.general.song_link_hint'),
+									control: songLinkSwitch
+								})}
 							</div>
 						</section>
 					{:else if tab === 'playback'}
@@ -1139,6 +1150,26 @@
 									desc: t('settings.playback.shuffle_whole_queue_hint'),
 									control: shuffleWholeSwitch,
 									tall: true
+								})}
+							</div>
+						</section>
+						<section class={GROUP}>
+							<h3 class={LABEL}>{t('settings.sections.connection')}</h3>
+							<div data-settings-card class={CARD}>
+								{@render row({
+									title: t('offline.mode'),
+									desc: t('offline.setting_hint'),
+									control: offlineSwitch
+								})}
+								{@render row({
+									title: t('offline.auto'),
+									desc: t('offline.auto_hint'),
+									control: autoOfflineSwitch
+								})}
+								{@render row({
+									title: t('rescue.row'),
+									desc: t('rescue.row_hint'),
+									control: rescueButton
 								})}
 							</div>
 						</section>
@@ -1555,6 +1586,18 @@
 		checked={systemTitlebarOn}
 		onCheckedChange={setSystemTitlebar}
 	/>{/snippet}
+{#snippet songLinkSwitch()}<Switch checked={prefs.songLink} onCheckedChange={setSongLink} />{/snippet}
+{#snippet offlineSwitch()}<Switch
+		checked={offline.manual}
+		onCheckedChange={(on) => setOfflineMode(on).catch((e) => toast.error(String(e)))}
+	/>{/snippet}
+{#snippet autoOfflineSwitch()}<Switch
+		checked={offline.auto}
+		onCheckedChange={(on) => setAutoOffline(on).catch((e) => toast.error(String(e)))}
+	/>{/snippet}
+{#snippet rescueButton()}
+	<Button variant="outline" size="sm" onclick={() => (ui.rescueOpen = true)}>{t('rescue.run')}</Button>
+{/snippet}
 {#snippet queueFocusSelect()}
 	<Select.Root
 		type="single"

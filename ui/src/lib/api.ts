@@ -1772,6 +1772,10 @@ function cloudText(msg: string): string {
 			return t('guest.needs_account');
 		case "The drive this song is on isn't connected.":
 			return t('own.drive_unplugged');
+		case 'Offline mode is on and this song needs the internet.':
+			return t('offline.needs_internet');
+		case 'Offline. Skipped to a song on this computer.':
+			return t('offline.skipped');
 		case "Your audio device is unavailable. Press play once it's back.":
 			return t('player.audio_device_lost');
 		case "Windows can't open this audio device in its current format.":
@@ -2048,6 +2052,31 @@ export const onUiVisible = (cb: (v: boolean) => void): Promise<UnlistenFn> =>
 	listen<boolean>('ui-visible', (e) => cb(e.payload));
 /** ✕ on the window, with nothing chosen for good: the page puts the question (closing.rs). */
 export const onCloseAsked = (cb: () => void): Promise<UnlistenFn> => listen('close-asked', cb);
+export const onStillListening = (cb: (asking: boolean) => void): Promise<UnlistenFn> =>
+	listen<boolean>('still-listening', (e) => cb(e.payload));
+export const stillListeningAsking = () => invoke<boolean>('still_listening_asking');
+export const answerStillListening = (yes: boolean) =>
+	invoke<void>('answer_still_listening', { yes });
+export type RescueStep = 'connection' | 'live_fix' | 'decoder' | 'session' | 'links' | 'test_song';
+export type RescueStepState = 'running' | 'done' | 'failed';
+export type RescueOutcome =
+	| 'fixed'
+	| 'no_internet'
+	| 'offline_mode_on'
+	| 'session_expired'
+	| 'wait_for_fix';
+export const onRescueStep = (
+	cb: (s: { step: RescueStep; state: RescueStepState }) => void
+): Promise<UnlistenFn> =>
+	listen<{ step: RescueStep; state: RescueStepState }>('rescue-step', (e) => cb(e.payload));
+/** Repair playback. Rejects with the seconds left to wait when the last run was too close. */
+export const rescuePlayback = () =>
+	invoke<{ outcome: RescueOutcome; proxy: boolean }>('rescue_playback');
+/** Whether YouTube Music answers at all. */
+export const networkReachable = () => invoke<boolean>('network_reachable');
+/** Ask where to save a playlist and write it as CSV. Null when the window was closed. */
+export const exportPlaylistCsv = (id: string, title: string) =>
+	invoke<number | null>('export_playlist_csv', { id, title });
 export const closeQuestionShown = () => invoke<void>('close_question_shown');
 export const answerClose = (quit: boolean, remember: boolean) =>
 	invoke<void>('answer_close', { quit, remember });

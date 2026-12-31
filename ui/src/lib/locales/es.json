@@ -510,9 +510,12 @@
 			"license": "Licencia",
 			"devices": "Tus dispositivos",
 			"pair_code": "Unir con un código",
-			"downloads": "Descargas"
+			"downloads": "Descargas",
+			"connection": "Conexión"
 		},
 		"general": {
+			"song_link": "Compartir con song.link",
+			"song_link_hint": "La canción compartida se abre en Spotify, Apple Music, Deezer o donde la escuche quien la recibe.",
 			"language": "Idioma de la interfaz",
 			"language_hint": "Selecciona el idioma de visualización de la interfaz.",
 			"shortcuts_hint": "Abre los atajos de teclado con {key}",
@@ -2754,5 +2757,71 @@
 		"quit": "Cerrar Aura",
 		"quit_desc": "La música se detiene y Aura se cierra por completo.",
 		"remember": "Recordar mi elección y no volver a preguntar"
+	},
+	"still_listening": {
+		"title": "¿Sigues escuchando?",
+		"body": "La música lleva 3 horas sonando, así que la pausamos. Si no respondes en un minuto, se queda detenida.",
+		"yes": "Sí, sigo escuchando",
+		"no": "No"
+	},
+	"offline": {
+		"mode": "Modo sin conexión",
+		"title": "Sin conexión",
+		"hint_manual": "Solo lo que está en esta computadora. La reproducción no usará internet.",
+		"hint_auto": "Te muestro tu música descargada. Lo demás vuelve solo en cuanto haya red.",
+		"on_this_computer": "En esta computadora",
+		"back": "Volver online",
+		"needs_internet": "El modo sin conexión está activado y esta canción necesita internet.",
+		"skipped": "Sin conexión: pasé a una canción que está en esta computadora.",
+		"setting_hint": "Reproduce solo lo que está en esta computadora, sin usar internet.",
+		"auto": "Modo sin conexión automático",
+		"auto_hint": "Sin red, muestra solo la música descargada y vuelve solo al recuperarla."
+	},
+	"rescue": {
+		"row": "¿La música dejó de sonar?",
+		"row_hint": "Repara la reproducción sin perder nada.",
+		"title": "Reparar la reproducción",
+		"intro": "Aura aplica todas las reparaciones que tiene y después prueba una canción de verdad, sin que suene. Puede tardar hasta un minuto. No se toca tu música, tus descargas ni tu cuenta.",
+		"run": "Reparar ahora",
+		"running": "Reparando...",
+		"wait": "La reparación acaba de ejecutarse. Espera {seconds} s antes de volver a intentarlo.",
+		"proxy": "Tienes un proxy activado en Configuración. Si no funciona, nada puede sonar: revísalo o apágalo y prueba de nuevo.",
+		"steps": {
+			"connection": "Comprobar la conexión",
+			"live_fix": "Descargar el arreglo más reciente",
+			"decoder": "Reiniciar el descifrador de la reproducción",
+			"session": "Renovar la sesión de reproducción",
+			"links": "Olvidar los enlaces guardados",
+			"test_song": "Probar una canción de verdad"
+		},
+		"fixed": {
+			"title": "Arreglado: la música ya puede sonar",
+			"body": "La canción de prueba respondió bien. Pulsa reproducir. Si una canción concreta sigue sin sonar, prueba con otra: puede que esa no esté disponible."
+		},
+		"no_internet": {
+			"title": "No hay internet",
+			"body": "Aura no pudo llegar a internet, así que no se reparó nada. Revisa tu conexión y prueba otra vez. Tus descargas siguen sonando."
+		},
+		"offline_mode_on": {
+			"title": "El modo sin conexión está activado",
+			"body": "Con el modo sin conexión, Aura solo reproduce lo que está en esta computadora. Vuelve online y prueba otra vez."
+		},
+		"session_expired": {
+			"title": "Hay que volver a entrar en tu cuenta",
+			"body": "El catálogo en línea está rechazando tu cuenta de Google. Entra de nuevo y repite la reparación. Tu música se queda donde está."
+		},
+		"update_available": {
+			"title": "Hay una versión más nueva de Aura",
+			"body": "La reparación no consiguió que sonara la canción de prueba, y una versión más nueva puede traer el arreglo. Instálala y prueba de nuevo."
+		},
+		"wait_for_fix": {
+			"title": "El arreglo está en camino",
+			"body": "El catálogo en línea cambió algo y esta reparación no fue suficiente. El arreglo llega solo, normalmente en menos de una hora, sin actualizar la app. Mientras tanto, tus descargas siguen sonando."
+		}
+	},
+	"export": {
+		"action": "Exportar a un archivo (CSV)",
+		"done": "Se guardaron {count} canciones en el archivo",
+		"done_one": "Se guardó 1 canción en el archivo"
 	}
 }

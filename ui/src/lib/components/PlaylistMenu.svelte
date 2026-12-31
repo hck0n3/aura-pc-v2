@@ -22,11 +22,12 @@
 		CloudDownloadIcon,
 		Delete02Icon,
 		Download04Icon,
+		FileExportIcon,
 		UserBlock01Icon
 	} from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
 	import type { BrowseItem, OwnAsk } from '$lib/api';
-	import { addItemToPlaylist, downloadItem, enqueueItem, playItem } from '$lib/browse';
+	import { addItemToPlaylist, downloadItem, enqueueItem, exportPlaylist, playItem } from '$lib/browse';
 	import { anchorMenu, ctxHost, fitMenu, NO_ANCHOR, toBody } from '$lib/menu';
 	import { askHideArtist, hideItem, isHidden, unhide } from '$lib/hidden.svelte';
 	import { t } from '$lib/i18n.svelte';
@@ -364,6 +365,14 @@
 				onclick={(e) => run(e, () => downloadItem(item))}
 			>
 				<HugeiconsIcon icon={Download04Icon} class="h-4 w-4" /> {t('downloads.action')}
+			</button>
+		{/if}
+		{#if (onYouTube || api.isLocalPlaylist(item.id)) && item.kind === 'playlist'}
+			<button
+				class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={(e) => run(e, () => exportPlaylist(item.id, item.title))}
+			>
+				<HugeiconsIcon icon={FileExportIcon} class="h-4 w-4" /> {t('export.action')}
 			</button>
 		{/if}
 		<!-- A genre, a year and a folder have no page to open from Home. -->

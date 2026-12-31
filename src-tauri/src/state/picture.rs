@@ -104,6 +104,9 @@ impl AppState {
                 let _ = st.app.emit("video-ready", &id);
                 return;
             }
+            if crate::offline::is_on(&st.db) {
+                return;
+            }
             let url = match st.video_url(&id) {
                 Some(u) => u,
                 // Not one YouTube can be asked about: it has the picture its feed named, or none.

@@ -57,6 +57,7 @@ mod nativevideo;
 #[path = "nativevideo_windows.rs"]
 mod nativevideo;
 mod notify;
+mod offline;
 mod open_files;
 mod orchestrator;
 mod own;
@@ -64,11 +65,13 @@ mod own_edit;
 mod own_lyrics;
 mod own_marks;
 mod own_moved;
+mod playlist_export;
 mod podcast;
 mod potoken;
 mod preview;
 mod profiles;
 mod request;
+mod rescue;
 mod romanize;
 mod search_memory;
 mod session;
@@ -83,6 +86,7 @@ mod sponsorblock;
 mod spotify;
 mod state;
 mod stats;
+mod still_listening;
 mod suggestion_memory;
 #[cfg(target_os = "windows")]
 mod taskbar;
@@ -2103,6 +2107,10 @@ pub fn run() {
             discover::correct_taste,
             closing::close_question_shown,
             closing::answer_close,
+            still_listening::still_listening_asking,
+            still_listening::answer_still_listening,
+            rescue::rescue_playback,
+            playlist_export::export_playlist_csv,
         ]))
         .on_window_event(|window, event| {
             // Windows/Linux do not tell the page about minimize/restore.

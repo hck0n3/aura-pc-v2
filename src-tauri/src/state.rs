@@ -229,6 +229,8 @@ pub struct AppState {
     loading: AtomicU64,
     /// The sleep timer. See [`crate::sleep`].
     pub sleep: crate::sleep::SleepTimer,
+    /// «Still listening?» after hours of music. See [`crate::still_listening`].
+    pub still_listening: crate::still_listening::StillListening,
     /// What to skip in the video playing. See [`crate::sponsorblock`].
     pub sponsorblock: crate::sponsorblock::SponsorBlock,
     /// The account that just signed in and has a library of its own, until the app opens it.
@@ -745,6 +747,7 @@ impl AppState {
             resolving: Default::default(),
             loading: AtomicU64::new(0),
             sleep: crate::sleep::SleepTimer::default(),
+            still_listening: Default::default(),
             own: Default::default(),
             history_pinged: AtomicBool::new(false),
             listen: std::sync::Mutex::default(),
@@ -799,7 +802,7 @@ impl AppState {
         }
     }
 
-    fn quality(&self) -> AudioQuality {
+    pub(crate) fn quality(&self) -> AudioQuality {
         match self.db.get_setting("quality").as_deref() {
             Some("LOW") => AudioQuality::Low,
             Some("AUTO") => AudioQuality::Auto,
@@ -1535,6 +1538,11 @@ impl AppState {
         duration_secs: i64,
         own: bool,
     ) -> Result<PlaybackData, ResolveError> {
+        // Offline mode: what is on this computer, and nothing else. A file on the disk goes on
+        // below, where one that is gone or unplugged has its own answer.
+        if crate::offline::is_on(&self.db) && !crate::offline::on_disk(video_id) {
+            return crate::offline::copy(&self.db, video_id).ok_or(ResolveError::OfflineMode);
+        }
         // A local file is its own "stream": no network, no cache, no extraction (local.rs).
         if let Some(path) = crate::local::song_path(video_id) {
             // Or in one of the user's clouds, where it can also be out of reach for now.
@@ -2500,6 +2508,7 @@ impl AppState {
         if !self.may_play() {
             return;
         }
+        self.still_listening.touched(std::time::Instant::now());
         self.leave_as(Leaving::Chosen);
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let video_id = {
@@ -3091,6 +3100,12 @@ impl AppState {
                     let place = if cloud { "in your cloud" } else { "on your disk" };
                     self.emit_notice(&format!("{} is no longer {place}", item.title));
                     if exhausted {
+                        return false;
+                    }
+                }
+                // The songs of the queue that are on this computer go on playing, as on Android.
+                Err(e) if self.skip_to_offline(&e, gen).await => {
+                    if self.generation.load(Ordering::SeqCst) != gen {
                         return false;
                     }
                 }
@@ -4697,6 +4712,7 @@ impl AppState {
             self.auto_paused.store(false, Ordering::Relaxed);
         }
         self.is_playing.store(playing, Ordering::Relaxed);
+        self.still_listening_playing(playing);
         crate::devicesync::poke();
         if let Some(m) = &self.media {
             let pos = self.current_position();
@@ -5015,6 +5031,7 @@ impl AppState {
         );
         self.send_watchtime(due);
         if playing {
+            self.still_listening_tick();
             if let Some(end) = self.sponsorblock.skip_from(pos) {
                 tracing::info!(from = pos, to = end, "sponsorblock: skipping");
                 let _ = self.player.seek(end);
@@ -5584,6 +5601,34 @@ impl AppState {
         let _ = self.player.clear_playlist();
     }
 
+    /// Whether `e` means there is no network to play from and a later song of the queue plays
+    /// without one: then the queue is moved to it. Nothing leaves the queue.
+    async fn skip_to_offline(&self, e: &ResolveError, gen: u64) -> bool {
+        match e {
+            ResolveError::OfflineMode => {}
+            // One failed answer is not an outage.
+            ResolveError::Unreachable(_)
+                if crate::offline::by_itself(&self.db)
+                    && !crate::http::network_reachable().await => {}
+            _ => return false,
+        }
+        {
+            let mut q = self.queue.lock().await;
+            if self.generation.load(Ordering::SeqCst) != gen {
+                return true; // the caller finds out and leaves
+            }
+            let plays = |i: &SongItem| crate::offline::copy(&self.db, &i.video_id).is_some();
+            let Some(next) = crate::offline::next_of(&q.items, q.current, plays) else {
+                return false;
+            };
+            q.seek_to(next);
+            q.lookahead_loaded = None;
+        }
+        self.emit_notice("Offline. Skipped to a song on this computer.");
+        self.emit_queue().await;
+        true
+    }
+
     /// Undo [`Self::hold_lookahead`]: the timer was turned off with the song still playing.
     pub(crate) async fn release_lookahead(self: &std::sync::Arc<Self>) {
         if !self.player.is_idle() {
@@ -5602,6 +5647,15 @@ impl AppState {
         }
     }
 
+    /// The songs of the queue, and the one playing unless it is an upload of the user's: that one
+    /// only plays signed in, and says little of the rest (rescue.rs).
+    pub(crate) async fn queued_ids(&self) -> (Vec<String>, Option<String>) {
+        let q = self.queue.lock().await;
+        let ids = q.items.iter().map(|i| i.video_id.clone()).collect();
+        let current = q.items.get(q.current).filter(|i| !i.is_upload);
+        (ids, current.map(|i| i.video_id.clone()))
+    }
+
     pub(crate) async fn current_video_id(&self) -> Option<String> {
         self.current_item().await.map(|i| i.video_id)
     }
@@ -5616,6 +5670,7 @@ impl AppState {
     }
 
     pub(crate) async fn user_seek_here(&self, position: f64) -> Result<(), String> {
+        self.still_listening.touched(std::time::Instant::now());
         if self.player.is_idle() {
             // Nothing loaded to seek, as with a track restored at launch: move where it will
             // start instead, which an exit before play also saves (#502).

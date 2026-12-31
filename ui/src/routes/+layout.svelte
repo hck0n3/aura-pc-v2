@@ -84,6 +84,9 @@
 	import GuestAfterUpdate from '$lib/components/GuestAfterUpdate.svelte';
 	import NewsDialog from '$lib/components/NewsDialog.svelte';
 	import CloseDialog from '$lib/components/CloseDialog.svelte';
+	import RescueDialog from '$lib/components/RescueDialog.svelte';
+	import StillListeningDialog from '$lib/components/StillListeningDialog.svelte';
+	import { startOffline } from '$lib/offline.svelte';
 	import UpdateCopyDialog from '$lib/components/UpdateCopyDialog.svelte';
 	import NewsList from '$lib/components/NewsList.svelte';
 	import { liquid } from '$lib/liquid';
@@ -283,6 +286,7 @@
 		}
 		// First: it reveals the window (see initWin).
 		const teardownWin = initWin();
+		const teardownOffline = startOffline();
 		const teardownUpdates = startUpdateChecks();
 		void loadNews();
 		const teardownLicense = initLicense();
@@ -294,6 +298,7 @@
 		const teardownCloud = initCloud();
 		const teardownBackup = initBackup();
 		return () => {
+			teardownOffline();
 			teardownUpdates();
 			teardownCloud();
 			teardownBackup();
@@ -561,6 +566,8 @@
 	{/if}
 	<UpdateCopyDialog />
 	<CloseDialog />
+	<RescueDialog />
+	<StillListeningDialog />
 
 	{#if ui.toast}
 		{@const t = ui.toast}

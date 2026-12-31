@@ -788,9 +788,12 @@
 			"license": "License",
 			"devices": "Your devices",
 			"pair_code": "Pair with a code",
-			"downloads": "Downloads"
+			"downloads": "Downloads",
+			"connection": "Connection"
 		},
 		"general": {
+			"song_link": "Share with song.link",
+			"song_link_hint": "A shared song opens in Spotify, Apple Music, Deezer or wherever the person listens.",
 			"language": "Interface language",
 			"language_hint": "Select the interface display language.",
 			"language_search": "Search languages",
@@ -2753,5 +2756,71 @@
 		"quit": "Close Aura",
 		"quit_desc": "The music stops and Aura closes completely.",
 		"remember": "Remember my choice and don't ask again"
+	},
+	"still_listening": {
+		"title": "Still listening?",
+		"body": "The music has been playing for 3 hours, so it was paused. If there is no answer within a minute, it stays stopped.",
+		"yes": "Yes, keep playing",
+		"no": "No"
+	},
+	"offline": {
+		"mode": "Offline mode",
+		"title": "No connection",
+		"hint_manual": "Only what is on this computer. Playback won't use the internet.",
+		"hint_auto": "Here is your downloaded music. The rest comes back by itself as soon as there is a network.",
+		"on_this_computer": "On this computer",
+		"back": "Go back online",
+		"needs_internet": "Offline mode is on and this song needs the internet.",
+		"skipped": "No connection: skipped to a song on this computer.",
+		"setting_hint": "Play only what is on this computer, without using the internet.",
+		"auto": "Automatic offline mode",
+		"auto_hint": "With no network, show only the downloaded music, and go back by itself when it returns."
+	},
+	"rescue": {
+		"row": "Music stopped playing?",
+		"row_hint": "Repair playback without losing anything.",
+		"title": "Repair playback",
+		"intro": "Aura applies every repair it has and then tests a real song, without playing it. It can take up to a minute. Your music, your downloads and your account are not touched.",
+		"run": "Repair now",
+		"running": "Repairing...",
+		"wait": "The repair has just run. Wait {seconds} s before trying again.",
+		"proxy": "You have a proxy turned on in Settings. If it is not working, nothing can play: check it or turn it off and try again.",
+		"steps": {
+			"connection": "Check the connection",
+			"live_fix": "Download the latest fix",
+			"decoder": "Restart the playback decoder",
+			"session": "Renew the playback session",
+			"links": "Forget the saved links",
+			"test_song": "Test a real song"
+		},
+		"fixed": {
+			"title": "Fixed: music can play again",
+			"body": "The test song answered correctly. Press play. If one song still does not play, try another: that one may simply not be available."
+		},
+		"no_internet": {
+			"title": "There is no internet",
+			"body": "Aura could not reach the internet, so nothing was repaired. Check your connection and try again. Your downloads still play."
+		},
+		"offline_mode_on": {
+			"title": "Offline mode is on",
+			"body": "With offline mode on, Aura only plays what is on this computer. Go back online and try again."
+		},
+		"session_expired": {
+			"title": "Your account needs signing in again",
+			"body": "The online catalogue is refusing your Google account. Sign in again and repeat the repair. Your music stays where it is."
+		},
+		"update_available": {
+			"title": "There is a newer version of Aura",
+			"body": "The repair did not make the test song play, and a newer version may bring the fix. Install it and try again."
+		},
+		"wait_for_fix": {
+			"title": "The fix is on its way",
+			"body": "The online catalogue changed something and this repair was not enough. The fix arrives by itself, usually within the hour, without updating the app. Meanwhile, your downloads still play."
+		}
+	},
+	"export": {
+		"action": "Export to a file (CSV)",
+		"done": "Saved {count} songs to the file",
+		"done_one": "Saved 1 song to the file"
 	}
 }

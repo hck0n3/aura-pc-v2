@@ -220,6 +220,11 @@ impl CipherDeobfuscator {
         }
     }
 
+    /// Read the registries now. False when none answered.
+    pub async fn refresh_table(&self) -> bool {
+        self.config.refresh_now().await
+    }
+
     /// Self-heal after a 403 on a deciphered URL: refresh the config table + invalidate player.js.
     /// Returns true if something changed (caller may clear WEB_REMIX failure memory). context/05, 06.
     pub async fn on_stream_rejected(&self) -> bool {

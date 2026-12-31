@@ -365,7 +365,7 @@ pub async fn get_queue(state: St<'_>) -> Result<serde_json::Value, String> {
 /// `visitor_data`) and internal blobs (`queue_json`, `queue_index`, `queue_position`) never cross
 /// into the webview: they'd otherwise ship the login credential to the renderer on every open, and
 /// the webview can't overwrite them either.
-pub(crate) const UI_SETTINGS: [&str; 44] = [
+pub(crate) const UI_SETTINGS: [&str; 47] = [
     "volume",
     "proxy",
     "quality",
@@ -380,6 +380,9 @@ pub(crate) const UI_SETTINGS: [&str; 44] = [
     "autostart",
     "start_minimized",
     "autoplay",
+    crate::offline::MANUAL,
+    crate::offline::AUTO,
+    "share_song_link",
     "queue_focus",
     "hide_videos",
     "prevent_duplicates",
@@ -1663,6 +1666,9 @@ pub(crate) async fn playlist_songs(
 ) -> Result<Vec<SongItem>, String> {
     if is_local_playlist(id) {
         return Ok(local_playlist_page(state, id)?.items);
+    }
+    if id == ON_REPEAT_ID {
+        return Ok(on_repeat_songs(state));
     }
     let client = metadata_client(state)?;
     // Edits name a playlist by its bare id, pages by `VL` + id.

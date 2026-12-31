@@ -332,7 +332,9 @@ export const prefs = $state({
 	dj: 'off' as DjMode,
 	/** The Scrobbling tab's on switch (`lastfm_config.enabled`). The track menu offers "Edit
 	 *  scrobble" only while it is on, so a user who paused scrobbling isn't shown it. */
-	scrobbling: true
+	scrobbling: true,
+	/** `share_song_link`: links go out through song.link, which opens them in any service. */
+	songLink: true
 });
 
 /** Rust drops the upcoming autoplay tracks when this goes off, and tops a short queue up when it
@@ -1606,6 +1608,7 @@ export const ui = $state({
 	shareAura: false, // the "Share Aura" screen: the app itself, not a song
 	toast: null as Toast | null,
 	settingsOpen: false, // the settings modal
+	rescueOpen: false, // "Repair playback" (RescueDialog)
 	tempoPitchOpen: false, // playback effects stay open when the current track menu is replaced
 	settingsFocus: null as 'lyrics' | 'scrobbling' | 'karaoke' | null, // a section to open settings on, once
 	scrobbleTrack: null as SongItem | null, // "Edit scrobble" from a track menu: the track to edit
@@ -2297,6 +2300,7 @@ export function initApp(mini = false): () => void {
 			prefs.autoplay = s.autoplay !== 'false';
 			prefs.dj =
 				s.dj_pro === 'true' ? 'pro' : s.dj_transition === 'true' ? 'transition' : 'off';
+			prefs.songLink = s.share_song_link !== 'false';
 			prefs.scrobbling = parseScrobbleConfig(s.lastfm_config).enabled;
 			// Half of what the app shows is YouTube's own text, and Rust asks for it in the language
 			// this setting holds (#274). It reads the setting at startup, before the SPA exists to

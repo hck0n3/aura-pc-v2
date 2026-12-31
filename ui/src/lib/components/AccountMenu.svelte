@@ -12,7 +12,8 @@
 		Add01Icon,
 		Cancel01Icon,
 		UserMinus01Icon,
-		UserSwitchIcon
+		UserSwitchIcon,
+		WifiOff01Icon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
@@ -22,6 +23,8 @@
 	import { auth, openChannelPicker, toast } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
+	import { offline, setOfflineMode } from '$lib/offline.svelte';
+	import { Switch } from '$lib/components/ui/switch';
 	import { t } from '$lib/i18n.svelte';
 
 	let menuOpen = $state(false);
@@ -296,6 +299,17 @@
 			{/if}
 		{/if}
 
+		<label
+			class="mt-3 flex w-full cursor-pointer items-center gap-2.5 border-t border-border/60 px-3 pt-3 text-left"
+		>
+			<HugeiconsIcon icon={WifiOff01Icon} class="size-5 shrink-0" />
+			<span class="min-w-0 flex-1 text-sm font-medium">{t('offline.mode')}</span>
+			<Switch
+				size="sm"
+				checked={offline.manual}
+				onCheckedChange={(on) => setOfflineMode(on).catch((e) => toast.error(String(e)))}
+			/>
+		</label>
 		<button
 			type="button"
 			onclick={askGuest}

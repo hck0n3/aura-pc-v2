@@ -60,7 +60,8 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.general.play_on_start', 'settings.general.play_on_start_hint'],
 			['settings.general.autostart', 'settings.general.autostart_hint'],
 			['settings.general.start_minimized', 'settings.general.start_minimized_hint', 'settings.general.autostart'],
-			['settings.general.system_titlebar', 'settings.general.system_titlebar_hint']
+			['settings.general.system_titlebar', 'settings.general.system_titlebar_hint'],
+			['settings.general.song_link', 'settings.general.song_link_hint']
 		]
 	],
 
@@ -143,6 +144,15 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.sponsorblock', 'settings.playback.sponsorblock_hint'],
 			['settings.playback.animated_covers', 'settings.playback.animated_covers_hint'],
 			['settings.playback.hide_videos', 'settings.playback.hide_videos_hint']
+		]
+	],
+	[
+		'playback',
+		'settings.sections.connection',
+		[
+			['offline.mode', 'offline.setting_hint'],
+			['offline.auto', 'offline.auto_hint'],
+			['rescue.row', 'rescue.row_hint']
 		]
 	],
 	['playback', 'hidden.title', [['hidden.title', 'hidden.desc']]],
