@@ -54,11 +54,8 @@ pub struct Track {
 
 /// The playing song, the next one and a few skipped ones.
 const TRACKS_KEPT: usize = 8;
-/// About how long a mix at the end of a song lasts, in seconds, and one into a soft song.
+/// About how long every mix at the end of a song lasts, in seconds.
 const MIX: f64 = 16.0;
-const SOFT_MIX: f64 = 18.0;
-/// And between two beats that cannot meet: they are not left against each other for as long.
-const CLASH_MIX: f64 = 12.0;
 /// The least a change by hand lasts.
 const MIN_MANUAL_MIX: f64 = 10.0;
 /// Where in one the songs change hands with DJ Pro, and how long the bass takes to: whoever asks for
@@ -299,24 +296,18 @@ fn lead(plan: &plan::Plan) -> f64 {
 }
 
 /// How long the mix out of a song of `duration` lasts, all in listening seconds: whole bars of the
-/// song that comes (or of the leaving one, when that is not known), longer when it is a soft one;
+/// song that comes (or of the leaving one, when that is not known), and the same for any two songs;
 /// never much of a short song, nor of the next one (`next_secs`, when it is known), nor less than
 /// the crossfade's `fade`.
 fn mix_length(fade: f64, duration: f64, next_secs: Option<f64>, out: &Side, next: &Side) -> f64 {
-    let target = match out.facts.ending.zip(next.facts.intro) {
-        Some((a, b)) if plan::stretch_ratio(a.bpm, b.bpm).is_none() => CLASH_MIX,
-        _ if next.genre == Genre::Soft => SOFT_MIX,
-        _ => MIX,
-    };
-    // A quarter of the next song: a mix can still grow to twice its length.
-    let most = (duration / 10.0).min(next_secs.map_or(target, |secs| secs / 4.0));
-    if most < target {
+    let most = (duration / 8.0).min(next_secs.map_or(MIX, |secs| secs / 4.0));
+    if most < MIX {
         return fade.max(most);
     }
     let bpm = next.facts.intro.or(out.facts.ending).map(|g| g.bpm);
-    let Some(bpm) = bpm.filter(|b| (60.0..=200.0).contains(b)) else { return fade.max(target) };
+    let Some(bpm) = bpm.filter(|b| (60.0..=200.0).contains(b)) else { return fade.max(MIX) };
     let bar = 240.0 / bpm;
-    fade.max((target / bar).round() * bar)
+    fade.max((MIX / bar).round() * bar)
 }
 
 /// The length of a change by hand, for a crossfade of `fade`: whoever asks waits for the new song.

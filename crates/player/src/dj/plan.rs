@@ -12,10 +12,6 @@ const MIN_STRETCH: f64 = 0.002;
 const MIN_ALIGN: f64 = 2.0;
 /// Every song keeps at least this much before its own mix, or a wrong tail would eat it.
 const MIN_PLAY: f64 = 3.0;
-const PHRASE_BARS: f64 = 8.0;
-const PHRASE_MAX_EARLY_BARS: f64 = 4.0;
-/// The most a mix grows to reach a phrase or to cover a mastered fade-out: at most twice itself.
-const MAX_STRETCH_SECS: f64 = 8.0;
 /// How far from the ends of a song the beats measured there are trusted, when the two ends do not
 /// say that it keeps one tempo all along.
 const NEAR_START: f64 = 35.0;
@@ -72,7 +68,6 @@ pub(crate) fn natural(
     natural: bool,
 ) -> Plan {
     let fade = fade.min(duration / 2.0);
-    let longest = fade + fade.min(MAX_STRETCH_SECS);
     let incoming_start = lead_skip(&incoming.facts);
     let mut tail = out.facts.tail_ms.unwrap_or(0.0) / 1000.0;
     if tail < 2.0 || tail > duration / 2.0 {
@@ -83,27 +78,13 @@ pub(crate) fn natural(
         tail = 0.0;
     }
     let mut start = duration - tail - fade;
-    // A mastered fade-out: mixed over the chorus going away, earlier and longer. Never a ballad's
-    // farewell.
-    let mut longer = false;
-    if let Some(from_end) = out.facts.fade_out_ms.filter(|_| out.genre != Genre::Soft) {
-        let earlier = duration - (from_end / 1000.0).min(longest);
-        if earlier < start && earlier >= MIN_PLAY {
-            (start, longer) = (earlier, true);
-        }
-    }
-    let room = if longer { 0.0 } else { longest - fade - tail };
     let mut beats = None;
     if natural && start - now >= MIN_ALIGN {
-        if let Some((at, phrase, found)) =
-            align(now, start, duration, room, out, incoming, incoming_start)
-        {
+        if let Some((at, found)) = align(now, start, duration, out, incoming, incoming_start) {
             start = at;
-            longer |= phrase;
             beats = Some(found);
         }
     }
-    let fade = if longer { (duration - start - END_HEADROOM).clamp(fade, longest) } else { fade };
     // Whole bars more: the beats still fall together.
     let ratio = beats.map_or(1.0, |b| b.ratio);
     let soft =
@@ -246,17 +227,15 @@ fn enter(facts: &Facts, secs: Option<f64>, beat: f64, before: f64) -> Option<(f6
     Some((y.beat, ratio, takeoff))
 }
 
-/// The start moved so that the beats of both songs fall together, on a bar or a phrase when both
-/// are known. Also whether it moved to a phrase, which makes the mix longer.
+/// The start moved so that the beats of both songs fall together, on a bar when both are known.
 fn align(
     now: f64,
     start: f64,
     duration: f64,
-    phrase_room: f64,
     out: &Side,
     incoming: &Side,
     in_start: f64,
-) -> Option<(f64, bool, BeatMatch)> {
+) -> Option<(f64, BeatMatch)> {
     let (a, b): (Grid, Grid) = (out.facts.ending?, incoming.facts.intro?);
     let ratio = stretch_ratio(a.bpm, b.bpm)?;
     let (out_beat, in_beat) = (60.0 / a.bpm, 60.0 / b.bpm);
@@ -276,29 +255,8 @@ fn align(
     if start + shift > duration - MIN_ALIGN {
         return None;
     }
-    // Counted from the last bar of the music, not of the silence after it.
-    let bar = 4.0 * out_beat;
-    let music_end = out.facts.tail_ms.filter(|_| bars && out.genre != Genre::Soft);
-    let early = music_end.map_or(0.0, |tail| {
-        let end = duration - tail / 1000.0;
-        let last_bar = out_anchor - ((out_anchor - end) / bar).ceil() * bar;
-        let bars_left = ((last_bar - (start + shift + until_beat)) / bar).round();
-        if bars_left <= 0.0 {
-            return 0.0;
-        }
-        let extra = (-bars_left).rem_euclid(PHRASE_BARS);
-        let early = extra * bar;
-        let fits = extra <= PHRASE_MAX_EARLY_BARS
-            && early - shift.min(0.0) <= phrase_room
-            && start + shift - early - now >= MIN_ALIGN;
-        if fits {
-            early
-        } else {
-            0.0
-        }
-    });
     let found = BeatMatch { ratio, out_anchor, out_beat, in_anchor, in_beat };
-    Some((start + shift - early, early > 0.0, found))
+    Some((start + shift, found))
 }
 
 /// The beats around some place of a song.
@@ -559,16 +517,6 @@ mod tests {
     }
 
     #[test]
-    fn a_fading_chorus_is_mixed_longer_but_not_a_ballads_goodbye() {
-        let mut out = Side::default();
-        out.facts.fade_out_ms = Some(10_000.0);
-        let plan = natural(10.0, 200.0, 6.0, &out, &Side::default(), true);
-        assert_eq!((plan.start, plan.fade), (190.0, 9.75));
-        out.genre = Genre::Soft;
-        assert_eq!(natural(10.0, 200.0, 6.0, &out, &Side::default(), true).start, 194.0);
-    }
-
-    #[test]
     fn matched_songs_share_their_bars() {
         let mut out = Side::default();
         out.facts.ending = grid(120.0, 1_300.0, true);
@@ -623,25 +571,23 @@ mod tests {
     }
 
     #[test]
-    fn a_phrase_is_reached_when_it_is_near() {
-        // Bars of 2 s to the very end, counted in eights from there.
+    fn every_mix_is_as_long_wherever_the_music_ends() {
         let mut out = Side::default();
-        out.facts.ending = grid(120.0, 2_000.0, true);
+        out.facts.ending = grid(120.0, 300.0, true);
         out.facts.tail_ms = Some(0.0);
         let mut next = Side::default();
         next.facts.intro = grid(120.0, 0.0, true);
-        // Five bars before the end: three more make a phrase, and the mix lasts until the end.
-        let plan = natural(10.0, 200.0, 10.0, &out, &next, true);
-        assert_eq!((plan.start, plan.fade), (184.0, 15.75));
-        // One or two bars before it, the phrase is too far.
-        assert!(natural(10.0, 200.0, 3.0, &out, &next, true).start >= 196.0);
-        // A ballad keeps its goodbye, and so does a song that would not last until the end.
-        out.genre = Genre::Soft;
-        assert_eq!(natural(10.0, 200.0, 10.0, &out, &next, true).start, 190.0);
-        out.genre = Genre::Unknown;
-        out.facts.tail_ms = Some(5_000.0);
-        let plan = natural(10.0, 200.0, 6.0, &out, &next, true);
-        assert!(plan.start >= 187.0 && plan.fade == 6.0, "{plan:?}");
+        for (tail, fading, genre) in [
+            (0.0, None, Genre::Unknown),
+            (5_000.0, None, Genre::Energetic),
+            (0.0, Some(20_000.0), Genre::Unknown),
+            (0.0, Some(10_000.0), Genre::Soft),
+        ] {
+            (out.facts.tail_ms, out.facts.fade_out_ms, out.genre) = (Some(tail), fading, genre);
+            let plan = natural(10.0, 200.0, 16.0, &out, &next, true);
+            assert_eq!(plan.fade, 16.0);
+            assert!((plan.start - (184.0 - tail / 1000.0)).abs() <= 1.0, "{plan:?}");
+        }
     }
 
     #[test]
