@@ -548,7 +548,8 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let gone = style::drums_gone(style, brake_end).min(latest);
     let voice = style::voice_gone(style, brake_end).min(latest);
     let shape = shape.map(|shape| if apart { shape.apart(gone) } else { shape }.one_voice(voice));
-    let shape = shape.map(|shape| s.pro.map_or(shape, |handover| shape.pro(style, handover)));
+    let shape =
+        shape.map(|shape| s.pro.map_or(shape, |pro| shape.pro(style, Handover { apart, ..pro })));
     let leaving = Leaving {
         style,
         start: s.start,

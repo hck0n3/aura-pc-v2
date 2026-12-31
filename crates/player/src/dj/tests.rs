@@ -594,7 +594,7 @@ fn dj_pro_brings_a_song_in_by_parts_and_hands_the_bass_over_once() {
     let input = dir.path().join("in.wav");
     wav(&input, 20.0, tones);
     // Twelve bars of one second and a third, from 2 s on: it takes off at 12.7 s.
-    let handover = Handover { at: 2.0 / 3.0, bar: 1.0 / 12.0, blend: false };
+    let handover = Handover { at: 2.0 / 3.0, bar: 1.0 / 12.0, blend: false, apart: false };
     let as_is = render(dir.path(), &input, "anull");
     for style in [Style::LowPass, Style::Space, Style::Curtain, Style::Wave] {
         let shape = style.shape(16.0, 0.0).map(|s| s.one_voice(0.61).pro(style, handover));
@@ -620,6 +620,24 @@ fn dj_pro_brings_a_song_in_by_parts_and_hands_the_bass_over_once() {
             let power = shape.old_gain(p).powi(2) + shape.new_gain(p).powi(2);
             assert!((0.6..2.0).contains(&power), "{style:?} {p}: {power}");
         }
+    }
+}
+
+/// One whose beat cannot meet the other's waits without its drums, but is heard.
+#[test]
+fn dj_pro_leaves_no_hole_between_two_beats_that_cannot_meet() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 20.0, tones);
+    let handover = Handover { at: 2.0 / 3.0, bar: 1.0 / 6.0, blend: false, apart: true };
+    let as_is = render(dir.path(), &input, "anull");
+    for style in [Style::LowPass, Style::Space, Style::Curtain] {
+        let shape = style.shape(12.0, 0.0).unwrap().apart(0.68).one_voice(0.61);
+        let shape = shape.pro(style, handover);
+        let new = graph::incoming(&sound("s16"), 2.0, 12.0, style, Some(shape), true);
+        let new = render(dir.path(), &input, &new);
+        let held = level(&new, 1_000.0, 5.0, 5.3) - level(&as_is, 1_000.0, 1.0, 1.3);
+        assert!((-25.0..-14.0).contains(&held), "{style:?} {held}");
     }
 }
 

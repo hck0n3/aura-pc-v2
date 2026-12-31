@@ -305,6 +305,9 @@ pub(crate) struct Handover {
     pub bar: f64,
     /// Two tracks without singing: the new one is heard more before it takes over.
     pub blend: bool,
+    /// Their beats cannot meet: the new one waits without its drums, see [`Shape::apart`], instead
+    /// of coming in by its highs.
+    pub apart: bool,
 }
 
 /// Where in the volumes of an effect the songs change hands: DJ Pro plays it that much later.
@@ -315,7 +318,7 @@ const ONLY_HIGHS_DB: f64 = -18.0;
 impl Handover {
     /// The volumes: the new song comes in from its highs, and is whole as the other one leaves.
     fn shape(self, style: Style, shape: Shape) -> Shape {
-        let Self { at, bar, blend } = self;
+        let Self { at, bar, blend, apart } = self;
         Shape {
             out_hold: at,
             out_gone: 1.0,
@@ -324,7 +327,11 @@ impl Handover {
             in_from: at - bar,
             in_full: at + bar / 2.0,
             cut_at: shape.cut_at + self.late(),
-            voice_cut: if blend { -3.0 } else { -11.0 },
+            voice_cut: match (apart, blend) {
+                (true, _) => VOICE_APART_DB,
+                (_, true) => -3.0,
+                _ => -11.0,
+            },
             pro: Some(self),
             tail_fall: shape.tail_fall,
             level: if style == Curtain { (-1.0, 0.32 + self.late()) } else { shape.level },
@@ -338,14 +345,14 @@ impl Handover {
     }
 
     /// From where to where the new song's middle comes in under the other, held back, and from how
-    /// far, in dB.
-    pub fn middle(self) -> (f64, f64, f64) {
-        (0.35 * self.at, 0.8 * self.at, ONLY_HIGHS_DB)
+    /// far, in dB. None when it has no highs either.
+    pub fn middle(self) -> Option<(f64, f64, f64)> {
+        (!self.apart).then_some((0.35 * self.at, 0.8 * self.at, ONLY_HIGHS_DB))
     }
 
     /// From where to where the old song makes room for it.
-    pub fn room(self) -> (f64, f64) {
-        (0.1 * self.at, 0.55 * self.at)
+    pub fn room(self) -> Option<(f64, f64)> {
+        (!self.apart).then_some((0.1 * self.at, 0.55 * self.at))
     }
 }
 

@@ -183,6 +183,7 @@ pub(crate) fn pro(
             at: before / fade,
             bar: bar / fade,
             blend: out.club && incoming.club,
+            apart: false,
         }),
     })
 }

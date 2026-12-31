@@ -132,7 +132,7 @@ pub(crate) fn incoming(
         let (from, to) = (start + from * fade, start + to * fade);
         let mut first = held;
         // DJ Pro: nothing but its highs to begin with.
-        if let Some((a, b, only_highs)) = shape.and_then(|s| s.pro).map(|p| p.middle()) {
+        if let Some((a, b, only_highs)) = shape.and_then(|s| s.pro).and_then(|p| p.middle()) {
             let rise = format!("{only_highs}+{}*{SMOOTH}", held - only_highs);
             moves.ramp(start + a * fade, start + b * fade, &["equalizer@voice g"], &rise, held);
             first = only_highs;
@@ -266,7 +266,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
     }
     swap_bass(&mut moves, mix.start, mix.fade, mix.shape, true);
     middle += &shelf(0.0);
-    if let Some((from, to)) = pro.map(|p| p.room()) {
+    if let Some((from, to)) = pro.and_then(|p| p.room()) {
         let (from, to) = (mix.start + from * mix.fade, mix.start + to * mix.fade);
         moves.ramp(from, to, &["highshelf@room g"], &format!("{ROOM_DB}*{SMOOTH}"), ROOM_DB);
         middle += ",highshelf@room=f=4000:t=s:w=0.7:g=0";
