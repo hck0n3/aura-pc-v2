@@ -313,24 +313,24 @@ pub(crate) struct Handover {
 /// Where in the volumes of an effect the songs change hands: DJ Pro plays it that much later.
 const EFFECT_AT: f64 = 0.6;
 /// How much the new song's middle is held back while only its highs are heard, in dB.
-const ONLY_HIGHS_DB: f64 = -18.0;
+const ONLY_HIGHS_DB: f64 = -8.0;
 
 impl Handover {
     /// The volumes: the new song comes in from its highs, and is whole as the other one leaves.
     fn shape(self, style: Style, shape: Shape) -> Shape {
         let Self { at, bar, blend, apart } = self;
         Shape {
-            out_hold: at,
+            out_hold: 0.5 * at,
             out_gone: 1.0,
-            under: 0.59,
-            under_at: 0.55 * at,
+            under: 0.72,
+            under_at: 0.45 * at,
             in_from: at - bar,
             in_full: at + bar / 2.0,
             cut_at: shape.cut_at + self.late(),
             voice_cut: match (apart, blend) {
-                (true, _) => VOICE_APART_DB,
-                (_, true) => -3.0,
-                _ => -11.0,
+                (true, _) => -2.0,
+                (_, true) => -0.5,
+                _ => -1.5,
             },
             pro: Some(self),
             tail_fall: shape.tail_fall,
@@ -347,7 +347,12 @@ impl Handover {
     /// From where to where the new song's middle comes in under the other, held back, and from how
     /// far, in dB. None when it has no highs either.
     pub fn middle(self) -> Option<(f64, f64, f64)> {
-        (!self.apart).then_some((0.35 * self.at, 0.8 * self.at, ONLY_HIGHS_DB))
+        (!self.apart).then_some((0.1 * self.at, 0.5 * self.at, ONLY_HIGHS_DB))
+    }
+
+    /// From where to where it comes out from under the wave.
+    pub fn surface(self) -> (f64, f64) {
+        (0.2 * self.at, 0.8 * self.at)
     }
 
     /// From where to where the old song makes room for it.
@@ -485,7 +490,9 @@ impl Shape {
     /// it: on real songs at full scale both together went past it in 9 samples of 20 mixes.
     pub fn out_lift(&self) -> [(f64, f64); 2] {
         let back = self.pro.map_or(self.voice_at.unwrap_or(1.0).min(0.6), |p| p.at - 0.1);
-        [(0.1, 0.45), (back, back + 0.15)]
+        // The new song of DJ Pro is heard, and takes room, from sooner on.
+        let up = if self.pro.is_some() { (0.03, 0.25) } else { (0.1, 0.45) };
+        [up, (back, back + 0.15)]
     }
 
     /// Where the new song comes in, and the bass with it.

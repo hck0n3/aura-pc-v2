@@ -669,10 +669,16 @@ fn dj_pro_brings_a_song_in_by_parts_and_hands_the_bass_over_once() {
         let new = graph::incoming(&sound("s16"), 2.0, 16.0, style, Some(shape), false);
         let new = render(dir.path(), &input, &new);
         let change = |hz, at| level(&new, hz, at, at + 0.3) - level(&as_is, hz, 1.0, 1.3);
-        assert!(change(60.0, 11.5) < -20.0 && change(1_000.0, 3.0) < -15.0, "{style:?}");
-        // A wave has it under the water until then.
-        let held = change(1_000.0, 10.9);
-        assert!((held + 11.0).abs() < 2.5 || style == Style::Wave, "{style:?} {held}");
+        assert!(change(60.0, 11.5) < -20.0 && change(1_000.0, 2.2) < -6.0, "{style:?}");
+        // "The one that comes in starts very low, it is only noticed after the transition": from a
+        // third of the mix on it is there. A wave has it under the water for longer.
+        for (at, least) in [(7.3, -6.0), (10.0, -3.5)] {
+            let p = (at - 2.0) / 16.0;
+            let heard =
+                change(1_000.0, at) + 20.0 * (shape.new_gain(p) / shape.old_gain(p)).log10();
+            let least = if style == Style::Wave { least - 6.0 } else { least };
+            assert!((least..1.0).contains(&heard), "{style:?} at {at}: {heard}");
+        }
         assert!(change(60.0, 13.3) > -3.0 && change(60.0, 19.5).abs() < 0.2, "{style:?}");
         assert!(change(1_000.0, 19.5).abs() < 0.2, "{style:?}");
         if !style.rings() {
@@ -704,7 +710,7 @@ fn dj_pro_leaves_no_hole_between_two_beats_that_cannot_meet() {
         let new = graph::incoming(&sound("s16"), 2.0, 12.0, style, Some(shape), true);
         let new = render(dir.path(), &input, &new);
         let held = level(&new, 1_000.0, 5.0, 5.3) - level(&as_is, 1_000.0, 1.0, 1.3);
-        assert!((-25.0..-14.0).contains(&held), "{style:?} {held}");
+        assert!((-6.0..-2.0).contains(&held), "{style:?} {held}");
     }
 }
 
