@@ -84,6 +84,7 @@ mod spotify;
 mod state;
 mod stats;
 mod suggestion_memory;
+mod system_volume;
 #[cfg(target_os = "windows")]
 mod taskbar;
 mod taste;
@@ -1483,6 +1484,7 @@ pub fn run() {
                 app_state.db.is_on("auto_pause_other_audio"),
             );
             autopause::spawn(app_state.clone());
+            system_volume::spawn(app_state.clone());
             import::spawn_auto_updates(app_state.clone());
 
             // The player view's <video> pulls its bytes from Rust over loopback, so the webview

@@ -241,6 +241,9 @@ struct Decks {
     /// The volume slider's percent, so a fade can scale the user's own level instead of
     /// overwriting it.
     volume: AtomicI64,
+    /// How far the computer's own volume is turned down (dB, f64 bits; 0 = full). It never touches
+    /// what Aura plays, only how much bass and treble [`android_boost`] adds for a quiet room.
+    system_volume: AtomicU64,
     /// The sleep timer's fade as an amplitude factor, f64 bits. 1 outside of it. Every volume
     /// written to a deck goes through [`Decks::level`], which applies it, so a crossfade or a drag
     /// of the slider inside the fade keeps the ramp instead of jumping back to full.
@@ -538,6 +541,7 @@ impl Player {
             manual_fade_paused: AtomicBool::new(false),
             manual_fade_url: Mutex::new(None),
             volume: AtomicI64::new(100),
+            system_volume: AtomicU64::new(0f64.to_bits()),
             sleep_gain: AtomicU64::new(1.0_f64.to_bits()),
             preloaded: AtomicBool::new(false),
             preload_gen: AtomicU64::new(0),
@@ -1159,6 +1163,21 @@ impl Player {
         Ok(())
     }
 
+    /// How far the computer's own volume is turned down, in dB (0 = full, negative below).
+    pub fn system_volume(&self) -> f64 {
+        f64::from_bits(self.decks.system_volume.load(Ordering::Relaxed))
+    }
+
+    /// The computer's own volume moved: the low-volume bass and treble follow it as they follow
+    /// Aura's slider.
+    pub fn set_system_volume(&self, db: f64) {
+        let before = android_boost(&self.decks);
+        self.decks.system_volume.store(db.to_bits(), Ordering::Relaxed);
+        if android_boost(&self.decks) != before {
+            retune_android_sound(&self.decks);
+        }
+    }
+
     /// Current volume level (0-100).
     pub fn volume(&self) -> i64 {
         self.decks.volume.load(Ordering::Relaxed)
@@ -1405,10 +1424,12 @@ fn source_opened(decks: &Decks, deck: usize) {
     }
 }
 
-/// The bass and treble that Android adds at the volume of the slider.
+/// The bass and treble that Android adds at the volume that is heard: Aura's slider and the
+/// computer's own volume together, as the phone's only volume.
 fn android_boost(decks: &Decks) -> (f64, f64) {
     let volume = perceptual_to_mpv(decks.volume.load(Ordering::Relaxed)) / 100.0;
-    android_sound::low_volume_boost(60.0 * volume.max(1e-3).log10())
+    let system = f64::from_bits(decks.system_volume.load(Ordering::Relaxed));
+    android_sound::low_volume_boost(60.0 * volume.max(1e-3).log10() + system)
 }
 
 /// The slider moved: turn the two shelves that follow it without rebuilding the graph, which would
