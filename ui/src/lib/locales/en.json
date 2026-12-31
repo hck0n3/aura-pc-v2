@@ -2167,7 +2167,7 @@
 		"device_blocked_title": "License in use on another device",
 		"device_blocked_body": "Without the purchase email, a license works on one device at a time. Enter the email you bought it with to use it on up to 3.",
 		"other_account": "Sign in with another Google account",
-		"device_full_title": "This license is already on 3 devices",
+		"device_full_title": "This license is already on 4 devices",
 		"device_full_body": "That is the most for one person. To use Aura on this PC, stop using it for 2 days on another of your devices.",
 		"other_account_title": "This license belongs to another account",
 		"other_account_body": "It came here with the QR of another Google account. Sign in with that account, or type a license key.",
