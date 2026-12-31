@@ -69,7 +69,9 @@ impl AppState {
         &self,
         playing: &str,
     ) -> Option<(Arc<QueueMemory>, Ahead, Vec<SongItem>)> {
-        if !self.autoplay_enabled() || !saved_dj(&self.db) {
+        // Saving data, songs are neither mixed nor heard ahead.
+        let mixes = saved_dj(&self.db) && !crate::saver::is_on(&self.db);
+        if !self.autoplay_enabled() || !mixes {
             return None;
         }
         let q = self.queue.lock().await;
