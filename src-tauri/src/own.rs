@@ -658,7 +658,7 @@ impl Index {
             };
             let lead = song.artist_runs.iter().find(|r| r.id.is_some());
             let id = lead.and_then(|r| r.id.clone()).or_else(|| song.artist_id.clone());
-            let name = lead.map_or(primary_artist(&song.artists), |r| r.text.as_str()).to_owned();
+            let name = crate::download_shelves::lead_of(&song).to_owned();
             let artist = artists.of(&fold(&name), || Group {
                 id: id.unwrap_or_else(|| format!("{ARTIST_PREFIX}{name}")),
                 name: name.clone(),

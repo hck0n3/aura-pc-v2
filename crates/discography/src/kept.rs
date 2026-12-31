@@ -319,9 +319,8 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         };
         let mut current = kept.clone().unwrap_or_default();
         if kept.is_some() {
-            // What YouTube Music lists today is there too, bar what belongs on the other list.
-            let base: Vec<Item> = ask.base.iter().filter(|i| ask.lists(i)).cloned().collect();
-            current.list.items = with_new(&current.list.items, &base);
+            // What YouTube Music lists today is there too.
+            current.list.items = with_new(&current.list.items, &ask.base);
             show(current.list.items.clone());
         }
         let retry = current.list.degraded;

@@ -39,13 +39,6 @@ pub struct Ask {
     pub singles: bool,
 }
 
-impl Ask {
-    /// `i` belongs on this list. YouTube Music files an "X - EP" under albums now and then.
-    pub(crate) fn lists(&self, i: &Item) -> bool {
-        self.singles || !i.is_album() || !is_ep_or_single(&i.title)
-    }
-}
-
 /// How much one run may read. The wide one is for the single repair of a run that was cut short.
 #[derive(Clone, Copy)]
 pub struct Caps {
@@ -97,8 +90,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             return Finished { items: ask.base.clone(), ..Finished::default() };
         }
         let cut = AtomicBool::new(false);
-        let base_albums: Vec<&Item> =
-            ask.base.iter().filter(|i| i.is_album() && ask.lists(i)).collect();
+        let base_albums: Vec<&Item> = ask.base.iter().filter(|i| i.is_album()).collect();
 
         // --- what exists -----------------------------------------------------------------
         let own: Vec<String> =
@@ -290,7 +282,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 out.push((Some(key), item.clone()));
                 continue;
             }
-            if !ask.lists(item) || !first {
+            if !first {
                 continue;
             }
             let winner = winners.iter().find(|(k, _)| *k == key).map_or(item, |(_, w)| w).clone();
@@ -429,8 +421,9 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         (is_it(&album) && is_complete(quality, floor)).then_some(album)
     }
 
-    /// `items` as the list shows them: without the live albums the page has a shelf for and
-    /// without a namesake's albums, with what the page added, each release once, in Apple's order.
+    /// `items` as the list shows them: without a namesake's albums, with what the page added, each
+    /// release once, in Apple's order. "See all" is all of it: what the page already shows, a live
+    /// album on its own shelf included, is here too.
     pub fn present(
         &self,
         items: Vec<Item>,
@@ -446,19 +439,9 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 .filter(|i| hidden.contains(&i.id))
                 .flat_map(|i| writing_marks(&i.title)),
         );
-        let live_keys: HashSet<String> =
-            extras.live.iter().filter(|l| is_live(&l.title)).map(|l| recon_key(&l.title)).collect();
-        let live_ids: HashSet<&str> = extras.live.iter().map(|l| l.id.as_str()).collect();
-        let live_releases: HashSet<String> = extras.live.iter().map(Item::release_key).collect();
         let mut out: Vec<Item> = items
             .into_iter()
             .filter(|i| !hidden.contains(&i.id) && !is_marked(&i.title, &marks))
-            .filter(|i| {
-                !(i.is_release()
-                    && (live_keys.contains(&recon_key(&i.title))
-                        || live_ids.contains(i.id.as_str())
-                        || (i.is_album() && live_releases.contains(&i.release_key()))))
-            })
             .collect();
         let ids: HashSet<String> = out.iter().map(|i| i.id.clone()).collect();
         let titles: HashSet<String> =
@@ -529,5 +512,53 @@ fn build_for(title: &str, hits: &[Hit], stores: &[Release], singles: bool) -> Op
     match apple {
         Some(h) => h.release(),
         None => stores.iter().find(|r| r.itunes_title() == title).cloned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dedupe::tests::album;
+    use crate::kept::Shelf;
+    use crate::memory::Memory;
+    use crate::side::tests::{Fake, Nothing};
+
+    /// The user opened "See all" and what the page was showing (its live album, an EP filed under
+    /// albums) was not in it.
+    #[tokio::test(start_paused = true)]
+    async fn see_all_has_what_the_page_shows_too() {
+        let memory = Memory::default();
+        let live = album("live", "Sinfónico (En Vivo)", Some(2021));
+        let extras = Extras {
+            live: vec![live.clone(), album("tour", "La Gira", Some(2015))],
+            ..Extras::default()
+        };
+        memory.extras.put("UCme", extras);
+        memory.facts.put("UCme", Facts { singles_shelf: true, ..Facts::default() });
+        let engine =
+            Engine { yt: &Fake, web: &Nothing, memory: &memory, region: "us", language: "en" };
+        let base = vec![
+            album("a", "Uno", Some(2024)),
+            live,
+            album("ep", "Dos - EP", Some(2020)),
+            album("tour", "La Gira", Some(2015)),
+        ];
+        let ask = Ask { artist: Artist::new("UCme", "Lauren"), base, singles: false };
+        let dir = std::env::temp_dir().join(format!("aura-seeall-{}", std::process::id()));
+        // The first visit, and one that starts from what was kept.
+        for _ in 0..2 {
+            let seen = std::sync::Mutex::new(Vec::new());
+            engine
+                .open_list(&Shelf(&dir), &ask, &|items| {
+                    seen.lock()
+                        .unwrap()
+                        .push(items.iter().map(|i| i.id.clone()).collect::<Vec<_>>())
+                })
+                .await;
+            let seen = seen.into_inner().unwrap();
+            assert!(!seen.is_empty());
+            assert!(seen.iter().all(|ids| *ids == ["a", "live", "ep", "tour"]), "{seen:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

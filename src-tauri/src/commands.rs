@@ -1390,6 +1390,9 @@ pub async fn get_playlist(
     if is_local_playlist(&id) {
         return local_playlist_page(&state, &id);
     }
+    if let Some(rest) = id.strip_prefix(LIKED_BY_PREFIX) {
+        return liked_by_page(&state, rest).await;
+    }
     // Apple Music's or Spotify's list of an artist (discography.rs).
     if id.starts_with(::discography::lists::PREFIX) {
         return crate::discography::playlist_page(&app, &state, &id).await;
@@ -1860,15 +1863,44 @@ pub async fn artist_liked_songs(
     name: String,
 ) -> Result<Vec<SongItem>, String> {
     let state = state.inner().clone();
+    tokio::task::spawn_blocking(move || liked_songs_of(&state, id.as_deref(), &name))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn liked_songs_of(state: &AppState, id: Option<&str>, name: &str) -> Vec<SongItem> {
+    let plays: std::collections::HashMap<String, i64> =
+        state.db.play_counts(0).into_iter().collect();
+    let liked = crate::taste::likes_shown_for(&state.db, id, name);
+    let mut songs: Vec<SongItem> = liked.into_iter().map(|l| l.song).collect();
+    songs.sort_by_key(|s| -plays.get(&s.video_id).unwrap_or(&0));
+    songs
+}
+
+/// The page of every liked song of an artist is the playlist `AURA-LIKED:<channel>:<name>`
+/// (`likedById` in api.ts).
+const LIKED_BY_PREFIX: &str = "AURA-LIKED:";
+
+async fn liked_by_page(state: &Arc<AppState>, rest: &str) -> Result<PlaylistPage, String> {
+    let (id, name) = rest.split_once(':').ok_or("not a list of likes")?;
+    let (state, id, name) = (state.clone(), id.to_owned(), name.to_owned());
     tokio::task::spawn_blocking(move || {
-        let plays: std::collections::HashMap<String, i64> =
-            state.db.play_counts(0).into_iter().collect();
-        let mut songs: Vec<SongItem> = crate::taste::likes_by(&state.db, id.as_deref(), &name)
-            .into_iter()
-            .map(|l| l.song)
-            .collect();
-        songs.sort_by_key(|s| -plays.get(&s.video_id).unwrap_or(&0));
-        songs
+        let items = liked_songs_of(&state, Some(&id), &name);
+        PlaylistPage {
+            title: Some(name),
+            subtitle: Some(format!("{} songs", items.len())),
+            thumbnail: items.first().and_then(|s| s.thumbnail.clone()),
+            description: None,
+            privacy: None,
+            cover: None,
+            items,
+            continuation: None,
+            owned: false,
+            collaborative: false,
+            contributor: false,
+            sort_menu: None,
+            suggestions: None,
+        }
     })
     .await
     .map_err(|e| e.to_string())

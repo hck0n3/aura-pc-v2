@@ -9,6 +9,7 @@
 	import { getCached, putCached } from '$lib/pagecache';
 	import { keptUntil } from '$lib/pagekeep';
 	import { reveal } from '$lib/reveal.svelte';
+	import { some, withShelf } from '$lib/seeall';
 	import { asSong } from '$lib/browse';
 	import { playVideos } from '$lib/playvideos';
 	import { isHidden, seen } from '$lib/hidden.svelte';
@@ -31,7 +32,7 @@
 
 	async function load(browseId: string, p?: string) {
 		const key = `list:${browseId}:${p ?? ''}`;
-		const hit = getCached<BrowseItem[]>(key);
+		const hit = some(getCached<BrowseItem[]>(key));
 		if (hit) {
 			read = hit;
 			rv.reset();
@@ -46,22 +47,29 @@
 		try {
 			const asked = api.getBrowseGrid(browseId, p);
 			const kept = hit ? null : await keptUntil(key, asked);
-			if (kept && browseId === id && p === params) {
+			if (kept && some(kept.data) && browseId === id && p === params) {
 				read = kept.data;
 				loading = false;
 				shown = true;
 			}
-			const fresh = await asked;
+			const fresh = withShelf(await asked, browseId, p);
 			if (browseId !== id || p !== params) return; // superseded by navigation
 			// A completed list stays up until the next completion has its say, not cut back meanwhile.
-			if (!shown || !artist) {
+			if ((!shown || !artist) && (fresh.length || !shown)) {
 				read = fresh;
 				rv.reset();
-				putCached(key, fresh);
+				if (fresh.length) putCached(key, fresh);
+			} else if (!fresh.every((i) => i.kind === 'album')) {
+				// Only albums are completed: any other list is brought up to date here.
+				const have = new Set(read.map((i) => i.id));
+				read = [...fresh.filter((i) => !have.has(i.id)), ...read];
 			}
 			if (artist && !left) {
 				run?.stop();
-				run = api.completeList(artist, title, fresh, (all) => {
+				// What a store added to the shelf is added there again.
+				const own = fresh.filter((i) => !i.id.startsWith('AURA-'));
+				run = api.completeList(artist, title, own, (all) => {
+					if (!all.length) return;
 					read = all;
 					putCached(key, all);
 				});
