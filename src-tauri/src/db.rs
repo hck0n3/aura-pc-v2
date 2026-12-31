@@ -2220,7 +2220,7 @@ impl Db {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
         let playlists = merge_playlists(&tx, data)?;
-        discover::merge_shuffle(&tx, data)?;
+        discover::merge_shuffle(&tx, data, &playlists)?;
         for (table, filter) in tables {
             let Some(from) = data.tables.get(*table) else { continue };
             // The column that numbers the rows means nothing on another computer, so those tables

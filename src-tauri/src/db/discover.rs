@@ -159,39 +159,57 @@ impl Db {
     pub fn shuffle_merge(&self, theirs: &ShuffleLap) -> rusqlite::Result<bool> {
         let mut conn = self.0.lock().unwrap();
         let tx = conn.transaction()?;
-        let ours: Option<i64> = tx
-            .query_row("SELECT epoch FROM shuffle_laps WHERE ctx = ?1", [&theirs.ctx], |r| r.get(0))
-            .optional()?;
-        if ours.is_some_and(|epoch| theirs.epoch < epoch) {
-            return Ok(false);
-        }
-        let mut changed = ours.unwrap_or(0) < theirs.epoch;
-        if changed {
-            tx.execute("DELETE FROM shuffle_heard WHERE ctx = ?1", [&theirs.ctx])?;
-        }
-        tx.execute(
-            "INSERT INTO shuffle_laps(ctx, epoch, last) VALUES(?1, ?2, ?3)
-                ON CONFLICT(ctx) DO UPDATE SET
-                    epoch = excluded.epoch, last = COALESCE(excluded.last, last)",
-            params![theirs.ctx, theirs.epoch, theirs.last],
-        )?;
-        for id in theirs.ids.iter().filter(|id| !id.is_empty()) {
-            changed |= tx.execute(
-                "INSERT OR IGNORE INTO shuffle_heard(ctx, video_id) VALUES(?1, ?2)",
-                [&theirs.ctx, id],
-            )? > 0;
-        }
+        let changed = join_lap(&tx, theirs)?;
         tx.commit()?;
         Ok(changed)
     }
 }
 
-/// What a copy's shuffles had already played, added to what has been played here. Its lists go by the
-/// name every device knows them by; one that is not here is left out.
+/// [`Db::shuffle_merge`], as a step of something bigger.
+fn join_lap(tx: &rusqlite::Connection, theirs: &ShuffleLap) -> rusqlite::Result<bool> {
+    let ours: Option<i64> = tx
+        .query_row("SELECT epoch FROM shuffle_laps WHERE ctx = ?1", [&theirs.ctx], |r| r.get(0))
+        .optional()?;
+    if ours.is_some_and(|epoch| theirs.epoch < epoch) {
+        return Ok(false);
+    }
+    let mut changed = ours.unwrap_or(0) < theirs.epoch;
+    if changed {
+        tx.execute("DELETE FROM shuffle_heard WHERE ctx = ?1", [&theirs.ctx])?;
+    }
+    tx.execute(
+        "INSERT INTO shuffle_laps(ctx, epoch, last) VALUES(?1, ?2, ?3)
+            ON CONFLICT(ctx) DO UPDATE SET
+                epoch = excluded.epoch, last = COALESCE(excluded.last, last)",
+        params![theirs.ctx, theirs.epoch, theirs.last],
+    )?;
+    for id in theirs.ids.iter().filter(|id| !id.is_empty()) {
+        changed |= tx.execute(
+            "INSERT OR IGNORE INTO shuffle_heard(ctx, video_id) VALUES(?1, ?2)",
+            [&theirs.ctx, id],
+        )? > 0;
+    }
+    Ok(changed)
+}
+
+/// What a copy's shuffles had already played, joined to what has been played here as from another
+/// device of the user. Its lists go by the name every device knows them by; one that is not here
+/// is left out.
 pub(super) fn merge_shuffle(
     tx: &rusqlite::Connection,
     data: &crate::backup::Data,
+    playlists: &HashMap<i64, (i64, bool)>,
 ) -> rusqlite::Result<()> {
+    // A list that is here under another name was still told to be the same one.
+    let called: HashMap<&str, i64> = match data.tables.get("local_playlists") {
+        Some(lists) => (lists.rows.iter())
+            .filter_map(|r| {
+                let here = playlists.get(&lists.get(r, "id").as_i64()?)?;
+                Some((lists.get(r, "sync_id").as_str()?, here.0))
+            })
+            .collect(),
+        None => HashMap::new(),
+    };
     let mut known: HashMap<String, Option<String>> = HashMap::new();
     let mut here = |ctx: &str| -> rusqlite::Result<Option<String>> {
         if let Some(found) = known.get(ctx) {
@@ -212,7 +230,10 @@ pub(super) fn merge_shuffle(
                         [key],
                         |r| r.get(0),
                     )
-                    .optional()?;
+                    .optional()?
+                    .or_else(|| {
+                        called.get(key).filter(|_| crate::backup::is_own_playlist(key)).copied()
+                    });
                 match local {
                     Some(id) => Some(format!("PL:{}{id}", crate::state::LOCAL_PLAYLIST_PREFIX)),
                     None if crate::backup::is_own_playlist(key)
@@ -227,36 +248,29 @@ pub(super) fn merge_shuffle(
         known.insert(ctx.to_owned(), found.clone());
         Ok(found)
     };
+    let mut laps: HashMap<String, ShuffleLap> = HashMap::new();
+    if let Some(theirs) = data.tables.get("shuffle_laps") {
+        for r in &theirs.rows {
+            let get = |c: &str| theirs.get(r, c);
+            let Some(ctx) = get("ctx").as_str() else { continue };
+            let epoch = get("epoch").as_i64().unwrap_or(0);
+            let last = get("last").as_str().map(str::to_owned);
+            laps.insert(ctx.into(), ShuffleLap { ctx: ctx.into(), epoch, ids: Vec::new(), last });
+        }
+    }
     if let Some(heard) = data.tables.get("shuffle_heard") {
         let mut rows: Vec<_> = heard.rows.iter().collect();
         rows.sort_by_key(|r| heard.get(r, "seq").as_i64());
-        let mut add =
-            tx.prepare("INSERT OR IGNORE INTO shuffle_heard(ctx, video_id) VALUES(?1, ?2)")?;
         for r in rows {
-            let (Some(ctx), Some(song)) =
-                (heard.get(r, "ctx").as_str(), heard.get(r, "video_id").as_str())
-            else {
-                continue;
-            };
-            if let Some(ctx) = here(ctx)? {
-                add.execute([&ctx, song])?;
-            }
+            let (ctx, song) = (heard.get(r, "ctx").as_str(), heard.get(r, "video_id").as_str());
+            let Some((ctx, song)) = ctx.zip(song) else { continue };
+            let first = || ShuffleLap { ctx: ctx.into(), epoch: 0, ids: Vec::new(), last: None };
+            laps.entry(ctx.into()).or_insert_with(first).ids.push(song.to_owned());
         }
     }
-    if let Some(laps) = data.tables.get("shuffle_laps") {
-        for r in &laps.rows {
-            let Some(ctx) = laps.get(r, "ctx").as_str() else { continue };
-            let Some(ctx) = here(ctx)? else { continue };
-            tx.execute(
-                "INSERT INTO shuffle_laps(ctx, epoch, last) VALUES(?1, ?2, ?3)
-                    ON CONFLICT(ctx) DO UPDATE SET
-                        epoch = MAX(epoch, excluded.epoch), last = COALESCE(last, excluded.last)",
-                params![
-                    ctx,
-                    laps.get(r, "epoch").as_i64().unwrap_or(0),
-                    laps.get(r, "last").as_str()
-                ],
-            )?;
+    for lap in laps.into_values() {
+        if let Some(ctx) = here(&lap.ctx)? {
+            join_lap(tx, &ShuffleLap { ctx, ..lap })?;
         }
     }
     Ok(())

@@ -1626,6 +1626,7 @@ mod tests {
         let page =
             restore(&db, &Web::new(), &phone(&d), &d.join("safe.backup"), 9).unwrap().entries;
         db.shuffle_mark("OL:PLother", "aaaaaaaaaaa").unwrap();
+        db.shuffle_mark("OL:PLnew", "aaaaaaaaaaa").unwrap();
         db.shuffle_mark("AL:LOCALALBUM:x", "LOCAL:/a.mp3").unwrap();
         db.shuffle_mark("PL:LOCALPLAYLIST:99", "aaaaaaaaaaa").unwrap();
         let ids: Vec<i64> = db.local_playlists().iter().map(|p| p.id).collect();
@@ -1651,9 +1652,9 @@ mod tests {
 
         for (i, copy) in [&file, &phones].into_iter().enumerate() {
             let other = Db::open(&d.join(format!("other{i}.db"))).unwrap();
-            other.shuffle_mark("OL:PLother", "ccccccccccc").unwrap();
-            other.shuffle_restart("OL:PLother").unwrap();
             other.shuffle_mark("OL:PLother", "bbbbbbbbbbb").unwrap();
+            other.shuffle_mark("OL:PLnew", "bbbbbbbbbbb").unwrap();
+            other.shuffle_restart("OL:PLnew").unwrap();
             for _ in 0..2 {
                 let back = restore(&other, &Web::new(), copy, &d.join("safe.backup"), 9).unwrap();
                 assert!(back.entries[super::super::PERSONAL].contains("MPREb_1"));
@@ -1663,12 +1664,22 @@ mod tests {
                 assert_eq!(lap.epoch, 3);
                 let theirs = other.shuffle_lap("OL:PLother");
                 assert_eq!(theirs.ids, ["bbbbbbbbbbb", "aaaaaaaaaaa"], "added to what played here");
-                assert_eq!(theirs.epoch, 1);
-                assert_eq!(other.shuffle_laps().len(), 3, "nothing of a list that is not here");
+                assert!(other.shuffle_lap("OL:PLnew").ids.is_empty(), "a lap that ended stays so");
+                assert_eq!(other.shuffle_laps().len(), 4, "nothing of a list that is not here");
                 assert!(taste::follows(&other, "UCone"));
                 assert!(taste::likes(&other).is_empty(), "not picked");
             }
         }
+
+        // The same list, that goes here by another name.
+        let other = Db::open(&d.join("named.db")).unwrap();
+        let conn = rusqlite::Connection::open(d.join("pc.db")).unwrap();
+        let sql = "SELECT created_at FROM local_playlists WHERE title = 'Mine'";
+        let created = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        drop(conn);
+        let id = other.create_local_playlist("Mine", created).unwrap();
+        restore(&other, &Web::new(), &file, &d.join("safe.backup"), 9).unwrap();
+        assert_eq!(other.shuffle_lap(&format!("PL:LOCALPLAYLIST:{id}")).ids.len(), 2);
 
         let newer = br#"{"type":"aura-parts","version":2}"#;
         zipped(&phones, &[(ABOUT, newer)]);
