@@ -633,6 +633,7 @@ pub(super) struct Picker {
     last_at: HashMap<Style, i64>,
     last_show: i64,
     count: i64,
+    turn: i64,
     last_manual: Option<u64>,
     last_flavor: HashMap<Style, usize>,
     /// What the last flavour of a style really was, in seconds of delay or brake.
@@ -648,10 +649,16 @@ impl Picker {
             last_at: HashMap::new(),
             last_show: -LONG_AGO,
             count: 0,
+            turn: -1,
             last_manual: None,
             last_flavor: HashMap::new(),
             last_sound: HashMap::new(),
         }
+    }
+
+    /// Whose turn it is among the effects of DJ Pro. It goes on after a restart.
+    pub fn turn(&self) -> i64 {
+        self.turn
     }
 
     pub fn next(&mut self, ask: Ask) -> (Style, Flavor) {
@@ -666,6 +673,7 @@ impl Picker {
         }
         let now = self.count;
         self.count += 1;
+        self.turn = (self.turn + 1) % super::live::Fx::TURNS;
         let ago = |s: Style| now - self.last_at.get(&s).copied().unwrap_or(-LONG_AGO);
         let candidates: Vec<Style> = CHOSEN
             .into_iter()
@@ -766,6 +774,7 @@ impl Picker {
             ago(self.last_show).to_string(),
             list(self.last_flavor.iter().map(|(s, f)| format!("{}:{f}", s.name())).collect()),
             list(self.last_sound.iter().map(|(s, v)| format!("{}:{v:.3}", s.name())).collect()),
+            self.turn.to_string(),
         ]
         .join(";")
     }
@@ -779,10 +788,13 @@ impl Picker {
             })
         }
         let parts: Vec<&str> = text.split(';').collect();
-        let [history, ago, show, flavors, sounds] = parts[..] else { return };
+        // Before DJ Pro had effects of its own there was no turn to keep.
+        let [history, ago, show, flavors, sounds, ref turn @ ..] = parts[..] else { return };
         if self.count != 0 {
             return;
         }
+        let turn = turn.first().and_then(|t| t.parse().ok());
+        self.turn = turn.filter(|t| (0..super::live::Fx::TURNS).contains(t)).unwrap_or(-1);
         let known = 1..LONG_AGO;
         self.history = history.split(',').filter_map(Style::named).take(HISTORY).collect();
         self.last_at =

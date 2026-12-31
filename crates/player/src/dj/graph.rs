@@ -5,7 +5,9 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use super::live::{Dark, Live, BASS_HZ, HALL, THIN_HZ, VOICE_HZ as LIVE_VOICE_HZ, VOICE_OCTAVES};
+use super::live::{
+    Dark, Fx, Live, BASS_HZ, HALL, THIN_HZ, VOICE_HZ as LIVE_VOICE_HZ, VOICE_OCTAVES,
+};
 use super::style::{
     Flavor, Shape, Style, BACKSPIN_AT, CUT_LENGTH, DECK_BRAKE, ECHO_CUT, LIFT_DB, LONG_BRAKE,
     OPENS, REVERB_CUT, SEA, SPIN_UP, TAPE_AT,
@@ -110,7 +112,7 @@ impl Clock {
         let mut bars: Vec<f64> = (0..=(live.bars() * 5.0).round() as usize)
             .map(|i| i as f64 / 5.0 - live.before)
             .chain((-3..=8).map(|i| f64::from(i) * 0.05))
-            .chain([-0.03, 0.03])
+            .chain([-0.03, 0.03, live.after])
             .collect();
         bars.sort_by(f64::total_cmp);
         bars.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
@@ -137,7 +139,8 @@ pub(crate) fn live(
     let mut moves = Moves::new();
     let mut chain = Vec::new();
     let q = |v: f64| live.effect(v, leaves);
-    let dark = |v: f64| Live::dark(style, q(v), v);
+    let own = live.fx.by_style();
+    let dark = |v: f64| Live::dark(style, q(v), v).filter(|_| own);
     if dark(0.0).is_some() {
         let of = |v: f64| dark(v).unwrap_or(Dark { hz: 20_000.0, db: 0.0, peak_db: 0.0 });
         let hz = |v: f64| sound.cutoff(of(v).hz);
@@ -150,6 +153,31 @@ pub(crate) fn live(
         moves.follow(&clock, "equalizer@peak f", true, below);
         moves.follow(&clock, "equalizer@peak g", false, |v| of(v).peak_db);
         chain.push(format!("equalizer@peak=f={:.3}:t=o:w=0.8:g=0", below(-live.before)));
+    }
+    let turns: Option<&dyn Fn(f64) -> Vec<(f64, f64)>> = match live.fx {
+        Fx::Own | Fx::Slow => None,
+        Fx::Air => Some(&|v| live.air(q(v)).to_vec()),
+        Fx::Swirl => Some(&|v| live.swirl(q(v), v).to_vec()),
+    };
+    if let Some(turns) = turns {
+        let filters: &[(&str, usize, &str)] = match live.fx {
+            Fx::Air => &[
+                ("lowshelf@a1", 0, "t=s:w=1"),
+                ("lowshelf@a2", 0, "t=s:w=1"),
+                ("equalizer@a3", 1, "t=o:w=0.437"),
+            ],
+            _ => &[
+                ("equalizer@w1", 0, "t=o:w=0.5"),
+                ("equalizer@w2", 1, "t=o:w=0.903"),
+                ("highshelf@w3", 2, "t=s:w=1"),
+            ],
+        };
+        for (filter, i, width) in filters {
+            let hz = |v: f64| sound.cutoff(turns(v)[*i].0);
+            moves.follow(&clock, &format!("{filter} f"), true, hz);
+            moves.follow(&clock, &format!("{filter} g"), false, |v| turns(v)[*i].1);
+            chain.push(format!("{filter}=f={:.3}:{width}:g=0", hz(-live.before)));
+        }
     }
     // The bass: the old song's leaves little by little, and the new one's comes on the beat.
     if leaves {
@@ -178,7 +206,7 @@ pub(crate) fn live(
         }
         moves.ramp(end, end + BLEND_LOW, &["lowpass@o1 mix", "lowpass@o2 mix"], "1-TI", 0.0);
     }
-    if style == Style::Curtain && sound.channels == 2 {
+    if own && style == Style::Curtain && sound.channels == 2 {
         moves.follow(&clock, "volume@mid volume", false, |v| Live::sides(q(v)).0);
         moves.follow(&clock, "volume@side volume", false, |v| Live::sides(q(v)).1);
         chain.push(format!(
@@ -188,7 +216,7 @@ pub(crate) fn live(
         ));
     }
     let mut middle = chain.join(",");
-    if let Some((path, option)) = hall {
+    if let Some((path, option)) = hall.filter(|_| own) {
         moves.follow(&clock, "volume@song volume", false, |v| Live::dry(q(v), leaves));
         moves.follow(&clock, "volume@send volume", false, q);
         let back = if leaves { HALL.0 } else { HALL.1 };

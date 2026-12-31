@@ -9,13 +9,45 @@
 use super::smooth;
 use super::style::Style;
 
+/// What a DJ Pro mix puts both songs into. The person chose these by ear too, and no others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Fx {
+    /// The effect of the mix, held softly.
+    #[default]
+    Own,
+    /// The same one, let go of a little more slowly by the new song.
+    Slow,
+    /// Both lose their body and turn light, and it comes back with the new one.
+    Air,
+    /// A slow turn that goes round both.
+    Swirl,
+}
+
+impl Fx {
+    pub const TURNS: i64 = 4;
+
+    /// One after the other, so that no two mixes in a row are alike.
+    pub fn of_turn(turn: i64) -> Self {
+        [Self::Own, Self::Air, Self::Slow, Self::Swirl][turn.rem_euclid(Self::TURNS) as usize]
+    }
+
+    /// It is played by the [`Style`] of the mix.
+    pub fn by_style(self) -> bool {
+        matches!(self, Self::Own | Self::Slow)
+    }
+}
+
 /// The bars both songs are together, before and after they change hands.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Live {
     pub before: f64,
     pub after: f64,
     /// Their beats cannot meet: the new one waits without its drums.
     pub apart: bool,
+    pub fx: Fx,
+    /// One of them is soft music, or nobody knows: less is taken by [`Fx::Air`] and [`Fx::Swirl`]. A
+    /// song with nearly all of it down there, a bossa or a jazz trio, would be gone for three bars.
+    pub gentle: bool,
 }
 
 /// About how long a mix lasts, in seconds.
@@ -92,7 +124,7 @@ impl Live {
             3.0
         };
         let after = ((LONG / bar - before) * 2.0).round() / 2.0;
-        Self { before, after, apart: false }
+        Self { before, after, ..Self::default() }
     }
 
     pub fn bars(&self) -> f64 {
@@ -107,7 +139,12 @@ impl Live {
             return into;
         }
         let free = (0.8 * self.after).clamp(0.4, 2.0);
-        into * (1.0 - 0.72 * between(-0.06, 0.35, v) - 0.28 * between(0.3, free, v))
+        if self.fx == Fx::Own {
+            return into * (1.0 - 0.72 * between(-0.06, 0.35, v) - 0.28 * between(0.3, free, v));
+        }
+        let free = (free + 0.6).min(self.after);
+        let last = between((free / 2.0).min(0.6), free, v);
+        into * (1.0 - 0.72 * between(-0.06, self.after.min(0.9), v) - 0.28 * last)
     }
 
     /// The effects that darken a song: the filter, and the wave that also sways.
@@ -124,6 +161,39 @@ impl Live {
         let db = |gain: f64| 20.0 * gain.log10();
         // A shelf is half way down where the filter is all but closed.
         Some(Dark { hz: hz * 1.34, db: db(1.0 - wet), peak_db: db(1.0 - wet + wet * peak) })
+    }
+
+    /// [`Fx::Air`] at `q`: the shelf that thins a song out from the bass up, set twice, and what
+    /// it lifts just over it. In Hz and dB.
+    pub fn air(&self, q: f64) -> [(f64, f64); 2] {
+        let (top, share) = if self.gentle { (600.0, 0.55) } else { (900.0, 0.8) };
+        let hz = 180.0 * (top / 180.0f64).powf(q);
+        let wet = share * (4.0 * q).min(1.0);
+        [(0.593 * hz, 9.3 * (1.0 - wet).log10()), (1.351 * hz, 3.378 * wet)]
+    }
+
+    /// [`Fx::Swirl`] at `q`: the hole that goes round, what rises over it and the shelf above both.
+    pub fn swirl(&self, q: f64, v: f64) -> [(f64, f64); 3] {
+        let hz = 900.0 * 2f64.powf(1.7 * (std::f64::consts::PI * v).sin());
+        let wet = if self.gentle { 0.7 } else { 0.95 } * q;
+        let cut = |share: f64| 20.0 * (1.0 - share * wet).log10();
+        [(0.575 * hz, cut(0.956)), (1.579 * hz, 3.029 * wet), (8.617 * hz, cut(0.851))]
+    }
+
+    /// What [`Fx::Air`] and [`Fx::Swirl`] take from a song, in dB, as measured on 17 of them: air
+    /// takes most of it from the bass, for as long as the song has it.
+    fn taken_db(&self, v: f64, leaves: bool) -> f64 {
+        let q = self.effect(v, leaves);
+        match self.fx {
+            Fx::Own | Fx::Slow => 0.0,
+            Fx::Air => {
+                let bass =
+                    if leaves { 1.0 - between(-1.9, -0.7, v) } else { between(-0.5, 0.7, v) };
+                let (whole, thin) = if self.gentle { (4.3, 2.0) } else { (4.5, 2.2) };
+                whole * q.sqrt() * bass + thin * q * q * (1.0 - bass)
+            }
+            Fx::Swirl => (if self.gentle { 2.0 } else { 1.4 }) * q * q,
+        }
     }
 
     /// The curtain: how much of the middle of a song is left, and how much wider it is.
@@ -149,22 +219,27 @@ impl Live {
     pub fn level_db(&self, style: Style, v: f64, leaves: bool) -> f64 {
         let way = (v + self.before) / self.before;
         if !leaves {
-            return if v < 0.0 { along(&RISE, way) + lift(&LIFT_NEW, v) } else { 0.0 };
+            let level = if v < 0.0 { along(&RISE, way) + lift(&LIFT_NEW, v) } else { 0.0 };
+            return level + self.taken_db(v, false);
         }
         // What the effect takes from it is given back.
+        let more = self.taken_db(v, true);
         let taken = match style {
+            _ if !self.fx.by_style() => 0.0,
             Style::LowPass => 2.2,
             Style::Wave => 1.8,
             _ => 4.6,
         };
         if v < 0.0 {
             return taken * self.effect(v, true) - 2.0 * between(0.3, 1.0, way)
-                + lift(&LIFT_OLD, v);
+                + lift(&LIFT_OLD, v)
+                + more;
         }
         let share = v / self.after;
         along(&LOST, share)
             + (taken - 2.0 - LOST[0]) * (1.0 - between(0.0, 0.2, share))
             + lift(&LIFT_OLD, v)
+            + more
     }
 
     /// The last of the old song, and the very first moment of the new one, as a gain.
