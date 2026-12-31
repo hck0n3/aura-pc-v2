@@ -533,11 +533,8 @@ fn a_wave_follows_the_level_of_the_song() {
 #[test]
 fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
     let grid = |bpm| Some(Grid { bpm, beat_ms: 500.0, bar: true });
-    let song = |intro, ending, genre| Side {
-        facts: Facts { intro, ending, ..Facts::default() },
-        genre,
-        ..Side::default()
-    };
+    let song =
+        |intro, ending, genre| Side { facts: Facts { intro, ending, ..Facts::default() }, genre };
     let any = Side::default();
     let near = |fade: f64, duration: f64, out: &Side, next: &Side, secs: f64| {
         let got = mix_length(fade, duration, None, out, next);
@@ -625,26 +622,26 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     assert!(af(&incoming).starts_with("@dj:"));
     assert_eq!(af(&outgoing), "");
     // The next one goes behind them, and a mix that does not come leaves them.
-    put(&p.decks, deck, "anull".into(), 0.0).unwrap();
+    put(&p.decks, deck, "anull".into(), 1.0, false).unwrap();
     assert!(af(&incoming).contains(",@dj2:"));
     clear(&p.decks, deck, None);
     assert!(af(&incoming).starts_with("@dj:") && !af(&incoming).contains("@dj2"));
     // What takes the song out later is not touched by a jump, and what brought it in is.
-    put(&p.decks, deck, "anull".into(), 0.0).unwrap();
+    put(&p.decks, deck, "anull".into(), 1.0, false).unwrap();
     forget_entry(&p.decks, deck);
     assert!(af(&incoming).starts_with("@dj:") && af(&incoming).contains("anull"));
     clear(&p.decks, deck, None);
-    let epoch = put(&p.decks, deck, "anull".into(), 1.0).unwrap();
+    let epoch = put(&p.decks, deck, "anull".into(), 1.0, true).unwrap();
     keep(&p.decks, deck, epoch);
     assert!(af(&incoming).contains("anull"), "it is left on");
     // Without crossfade the next song starts on this deck: nothing may be left.
     strip(&p.decks, deck);
     p.set_crossfade(None);
-    let epoch = put(&p.decks, deck, "anull".into(), 1.0).unwrap();
+    let epoch = put(&p.decks, deck, "anull".into(), 1.0, true).unwrap();
     keep(&p.decks, deck, epoch);
     assert_eq!(af(&incoming), "");
     p.set_crossfade(Some(3.0));
-    let epoch = put(&p.decks, deck, "anull".into(), 1.0).unwrap();
+    let epoch = put(&p.decks, deck, "anull".into(), 1.0, true).unwrap();
     keep(&p.decks, deck, epoch);
     // Back at its start they would act again.
     p.seek(0.0).unwrap();
@@ -654,45 +651,87 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     assert_eq!(seen.iter().filter(|e| matches!(e, PlayerEvent::DjMemory(_))).count(), 1);
 }
 
-/// Its highs first, then the rest, and the bass of one song only when that of the other is gone.
+/// Both songs of a DJ Pro mix of eight bars of two seconds, that starts at 2 s, as they come out.
+fn live(
+    dir: &std::path::Path,
+    input: &std::path::Path,
+    style: Style,
+    apart: bool,
+) -> [Vec<f64>; 2] {
+    let live = Live { before: 5.0, after: 3.0, apart };
+    let hall = dir.join("hall.wav");
+    std::fs::write(&hall, graph::live_hall(RATE as u32)).unwrap();
+    let hall = (style == Style::Space).then_some((hall.as_path(), "gtype=none"));
+    [true, false].map(|leaves| {
+        let graph = graph::live(&sound("s16"), &live, style, leaves, (2.0, 16.0), hall);
+        render(dir, input, &graph)
+    })
+}
+
+const PRO: [Style; 4] = [Style::LowPass, Style::Space, Style::Curtain, Style::Wave];
+
+/// "They have to be mixed little by little, then one of them is lost and the new one is left."
 #[test]
-fn dj_pro_brings_a_song_in_by_parts_and_hands_the_bass_over_once() {
+fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("in.wav");
-    wav(&input, 20.0, tones);
-    // Twelve bars of one second and a third, from 2 s on: it takes off at 12.7 s.
-    let handover = Handover { at: 2.0 / 3.0, bar: 1.0 / 12.0, blend: false, apart: false };
+    wav(&input, 22.0, tones);
     let as_is = render(dir.path(), &input, "anull");
-    for style in [Style::LowPass, Style::Space, Style::Curtain, Style::Wave] {
-        let shape = style.shape(16.0, 0.0).map(|s| s.one_voice(0.61).pro(style, handover));
-        let shape = shape.unwrap();
-        let new = graph::incoming(&sound("s16"), 2.0, 16.0, style, Some(shape), false);
-        let new = render(dir.path(), &input, &new);
-        let change = |hz, at| level(&new, hz, at, at + 0.3) - level(&as_is, hz, 1.0, 1.3);
-        assert!(change(60.0, 11.5) < -20.0 && change(1_000.0, 2.2) < -6.0, "{style:?}");
-        // "The one that comes in starts very low, it is only noticed after the transition": from a
-        // third of the mix on it is there. A wave has it under the water for longer.
-        for (at, least) in [(7.3, -7.5), (10.0, -4.5)] {
-            let p = (at - 2.0) / 16.0;
-            let heard =
-                change(1_000.0, at) + 20.0 * (shape.new_gain(p) / shape.old_gain(p)).log10();
-            let least = if style == Style::Wave { least - 6.0 } else { least };
-            assert!((least..1.0).contains(&heard), "{style:?} at {at}: {heard}");
+    for style in PRO {
+        let [old, new] = live(dir.path(), &input, style, false);
+        let of =
+            |song: &[f64], hz, at: f64| level(song, hz, at, at + 0.4) - level(&as_is, hz, 1.0, 1.4);
+        // The new one is heard more and more, and is there well before the change, at 12 s.
+        let way = [2.5, 4.5, 7.0, 11.0].map(|at| of(&new, 1_000.0, at));
+        // A wave comes and goes on its way.
+        let sway = if style == Style::Wave { 4.0 } else { 0.0 };
+        assert!(way.windows(2).all(|w| w[1] > w[0] - sway), "{style:?} {way:?}");
+        assert!(way[0] < -12.0 && way[3] > -7.0, "{style:?} {way:?}");
+        // One bass at a time. A single tone comes out of a hall up to 3 dB off.
+        let bass =
+            [of(&new, 60.0, 11.3), of(&new, 60.0, 12.3), of(&old, 60.0, 8.0), of(&old, 60.0, 12.3)];
+        assert!(bass[0] < -18.0 && bass[1].abs() < 3.0, "{style:?} {bass:?}");
+        assert!(bass[2] > -3.0 && bass[3] < -15.0, "{style:?} {bass:?}");
+        // The old one is lost little by little, and gone at the end.
+        let lost = [11.0, 13.5, 15.0, 16.0].map(|at| of(&old, 1_000.0, at));
+        assert!(lost.windows(2).all(|w| w[1] < w[0] + sway), "{style:?} {lost:?}");
+        assert!(lost[1] > -14.0 && of(&old, 1_000.0, 17.9) < -30.0, "{style:?} {lost:?}");
+        // And nothing is left on the new one.
+        assert!(of(&new, 1_000.0, 19.0).abs() < 0.3 && of(&new, 60.0, 19.0).abs() < 0.3);
+    }
+}
+
+/// "Nothing may come in all of a sudden."
+#[test]
+fn dj_pro_never_jumps() {
+    for (style, live) in
+        PRO.into_iter().flat_map(|style| [2.0, 2.6, 3.2].map(|bar| (style, Live::of(bar))))
+    {
+        for leaves in [true, false] {
+            let at = |n: u32| f64::from(n) / 50.0 - live.before;
+            let end = (live.bars() * 50.0) as u32;
+            // The edges fade from and to nothing by themselves.
+            for n in 20..end {
+                let step =
+                    live.level_db(style, at(n + 1), leaves) - live.level_db(style, at(n), leaves);
+                assert!(step.abs() < 1.2, "{style:?} {live:?} {leaves} {}: {step}", at(n));
+                let effect = live.effect(at(n + 1), leaves) - live.effect(at(n), leaves);
+                assert!(effect.abs() < 0.08, "{live:?} {leaves} {}: {effect}", at(n));
+            }
         }
-        assert!(change(60.0, 13.3) > -3.0 && change(60.0, 19.5).abs() < 0.2, "{style:?}");
-        assert!(change(1_000.0, 19.5).abs() < 0.2, "{style:?}");
-        if !style.rings() {
-            let old = Leaving { start: 2.0, fade: 16.0, shape: Some(shape), ..leaving(style) };
-            let old = render(dir.path(), &input, &graph::outgoing(&sound("s16"), old));
-            let gone = |at| level(&old, 60.0, at, at + 0.2) - level(&as_is, 60.0, 1.0, 1.2);
-            assert!(gone(10.0) > -1.0 && gone(12.7) < -18.0, "{} {}", gone(10.0), gone(12.7));
-        }
-        // Both together stay near one song's level all along.
-        for step in 0..=100 {
-            let p = f64::from(step) / 100.0;
-            let power = shape.old_gain(p).powi(2) + shape.new_gain(p).powi(2);
-            assert!((0.6..2.0).contains(&power), "{style:?} {p}: {power}");
-        }
+        // Both start in the effect together, and the old one stays there.
+        assert_eq!(live.effect(-1.0, true), live.effect(-1.0, false));
+        assert!(live.effect(live.after, true) > 0.99 && live.effect(live.after, false) < 0.01);
+        assert!((0.9..1.3).contains(&live.sum(style, 0.6, (1.0, 1.0))));
+    }
+}
+
+#[test]
+fn every_dj_pro_mix_lasts_about_the_same() {
+    for bpm in 70..=140 {
+        let bar = 240.0 / f64::from(bpm);
+        let secs = Live::of(bar).bars() * bar;
+        assert!((16.0..18.2).contains(&secs), "{bpm}: {secs}");
     }
 }
 
@@ -701,16 +740,12 @@ fn dj_pro_brings_a_song_in_by_parts_and_hands_the_bass_over_once() {
 fn dj_pro_leaves_no_hole_between_two_beats_that_cannot_meet() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("in.wav");
-    wav(&input, 20.0, tones);
-    let handover = Handover { at: 2.0 / 3.0, bar: 1.0 / 6.0, blend: false, apart: true };
+    wav(&input, 22.0, tones);
     let as_is = render(dir.path(), &input, "anull");
-    for style in [Style::LowPass, Style::Space, Style::Curtain] {
-        let shape = style.shape(12.0, 0.0).unwrap().apart(0.68).one_voice(0.61);
-        let shape = shape.pro(style, handover);
-        let new = graph::incoming(&sound("s16"), 2.0, 12.0, style, Some(shape), true);
-        let new = render(dir.path(), &input, &new);
-        let held = level(&new, 1_000.0, 5.0, 5.3) - level(&as_is, 1_000.0, 1.0, 1.3);
-        assert!((-6.0..-2.0).contains(&held), "{style:?} {held}");
+    for style in PRO {
+        let [_, new] = live(dir.path(), &input, style, true);
+        let held = level(&new, 1_000.0, 9.0, 9.4) - level(&as_is, 1_000.0, 1.0, 1.4);
+        assert!((-9.0..2.0).contains(&held), "{style:?} {held}");
     }
 }
 
@@ -736,8 +771,8 @@ fn dj_pro_lets_the_next_song_in_already_under_way() {
     };
     p.set_dj_track(&path(0), track(Some(0.0)));
     p.set_dj_track(&path(1), track(None));
-    // The phrase ends at 50 s, and the mix starts eight bars before.
-    p.load(&path(0), &Default::default(), None, Some(27.0), false).unwrap();
+    // The phrase ends at 50 s, and the mix starts five bars before.
+    p.load(&path(0), &Default::default(), None, Some(31.0), false).unwrap();
     p.play().unwrap();
     p.enqueue(&path(1)).unwrap();
     wait_for("the mix", 14.0, || p.is_crossfading());
@@ -748,7 +783,7 @@ fn dj_pro_lets_the_next_song_in_already_under_way() {
     wait_for("the beats together", 3.0, || {
         let (a, b) = (position(&outgoing).unwrap(), position(&incoming).unwrap());
         let ahead = (takeoff_ms / 1000.0 - b) / ratio - (50.0 - a);
-        (34.0..38.0).contains(&a) && ahead.abs() < 0.015
+        (39.9..44.0).contains(&a) && ahead.abs() < 0.015
     });
 }
 

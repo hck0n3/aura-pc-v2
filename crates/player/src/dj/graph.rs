@@ -5,6 +5,7 @@
 use std::fmt::Write;
 use std::path::Path;
 
+use super::live::{Dark, Live, BASS_HZ, HALL, THIN_HZ, VOICE_HZ as LIVE_VOICE_HZ, VOICE_OCTAVES};
 use super::style::{
     Flavor, Shape, Style, BACKSPIN_AT, CUT_LENGTH, DECK_BRAKE, ECHO_CUT, LIFT_DB, LONG_BRAKE,
     OPENS, REVERB_CUT, SEA, SPIN_UP, TAPE_AT,
@@ -69,11 +70,135 @@ impl Moves {
         let _ = write!(self.0, "{at:.6} {};", list.join(","));
     }
 
+    /// `value` of every bar from the first of `bars` on, in short straight lines, or in even steps up
+    /// and down the scale for what is `heard` so: a frequency. Then the last value stays.
+    fn follow(&mut self, clock: &Clock, target: &str, heard: bool, value: impl Fn(f64) -> f64) {
+        let mut last = value(clock.bars[0]);
+        for pair in clock.bars.windows(2) {
+            let next = value(pair[1]);
+            if (next - last).abs() > 1e-4 * last.abs().max(1e-3) {
+                let expr = if heard {
+                    format!("{last:.4}*{:.6}^TI", next / last)
+                } else {
+                    format!("{last:.5}+({:.5})*TI", next - last)
+                };
+                self.add(clock.at(pair[0]), clock.at(pair[1]), &[target], &expr);
+                last = next;
+            }
+        }
+        self.set(clock.at(clock.bars[clock.bars.len() - 1]), &[target], last);
+    }
+
     /// Then the last value stays.
     fn ramp(&mut self, from: f64, to: f64, targets: &[&str], expr: &str, last: f64) {
         self.add(from, to, targets, expr);
         self.set(to, targets, last);
     }
+}
+
+/// When in a song each bar of a DJ Pro mix is.
+struct Clock {
+    start: f64,
+    bar: f64,
+    before: f64,
+    /// The bars its curves are drawn through, closer together around the change.
+    bars: Vec<f64>,
+}
+
+impl Clock {
+    fn new(live: &Live, start: f64, fade: f64) -> Self {
+        let mut bars: Vec<f64> = (0..=(live.bars() * 5.0).round() as usize)
+            .map(|i| i as f64 / 5.0 - live.before)
+            .chain((-3..=8).map(|i| f64::from(i) * 0.05))
+            .chain([-0.03, 0.03])
+            .collect();
+        bars.sort_by(f64::total_cmp);
+        bars.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        Self { start, bar: fade / live.bars(), before: live.before, bars }
+    }
+
+    fn at(&self, v: f64) -> f64 {
+        self.start + (v + self.before) * self.bar
+    }
+}
+
+/// A song's side of a DJ Pro mix, that leaves or that comes: see [`Live`]. `start` and `fade` in
+/// seconds of the song. `hall`: its file, for [`Style::Space`].
+pub(crate) fn live(
+    sound: &Sound,
+    live: &Live,
+    style: Style,
+    leaves: bool,
+    (start, fade): (f64, f64),
+    hall: Option<(&Path, &str)>,
+) -> String {
+    let clock = Clock::new(live, start, fade);
+    let end = start + fade;
+    let mut moves = Moves::new();
+    let mut chain = Vec::new();
+    let q = |v: f64| live.effect(v, leaves);
+    let dark = |v: f64| Live::dark(style, q(v), v);
+    if dark(0.0).is_some() {
+        let of = |v: f64| dark(v).unwrap_or(Dark { hz: 20_000.0, db: 0.0, peak_db: 0.0 });
+        let hz = |v: f64| sound.cutoff(of(v).hz);
+        for shelf in ["highshelf@s1", "highshelf@s2"] {
+            moves.follow(&clock, &format!("{shelf} f"), true, hz);
+            moves.follow(&clock, &format!("{shelf} g"), false, |v| of(v).db / 2.0);
+            chain.push(format!("{shelf}=f={:.3}:t=s:w=1:g=0", hz(-live.before)));
+        }
+        let below = |v: f64| sound.cutoff(of(v).hz / 1.34 * 0.8);
+        moves.follow(&clock, "equalizer@peak f", true, below);
+        moves.follow(&clock, "equalizer@peak g", false, |v| of(v).peak_db);
+        chain.push(format!("equalizer@peak=f={:.3}:t=o:w=0.8:g=0", below(-live.before)));
+    }
+    // The bass: the old song's leaves little by little, and the new one's comes on the beat.
+    if leaves {
+        let (from, to) = THIN_HZ;
+        let hz = |v: f64| from * (to / from).powf(super::smooth((v + 1.7) / 1.2));
+        moves.follow(&clock, "lowshelf@bass f", true, hz);
+        moves.follow(&clock, "lowshelf@bass g", false, |v| -24.0 * super::smooth((v + 1.9) / 0.4));
+        chain.push(format!("lowshelf@bass=f={from}:t=s:w=1:g=0"));
+    } else {
+        moves.follow(&clock, "lowshelf@bass g", false, |v| {
+            -24.0 * (1.0 - super::smooth((v + 0.03) / 0.06))
+        });
+        chain.push(format!("lowshelf@bass=f={BASS_HZ}:t=s:w=1:g=-24"));
+    }
+    moves.follow(&clock, "equalizer@voice g", false, |v| live.voice_db(v, leaves));
+    let voice = live.voice_db(-live.before, leaves);
+    chain.push(format!("equalizer@voice=f={LIVE_VOICE_HZ}:t=o:w={VOICE_OCTAVES}:g={voice}"));
+    if live.apart && !leaves {
+        // Its drums would only stumble over those of the other song.
+        let top = sound.cutoff(20_000.0);
+        let hz =
+            |v: f64| PRO_NO_DRUMS_HZ * (top / PRO_NO_DRUMS_HZ).powf(super::smooth((v + 0.5) / 1.0));
+        for pass in ["lowpass@o1", "lowpass@o2"] {
+            moves.follow(&clock, &format!("{pass} f"), true, hz);
+            chain.push(format!("{pass}=f={PRO_NO_DRUMS_HZ}:t=q:w=0.7071"));
+        }
+        moves.ramp(end, end + BLEND_LOW, &["lowpass@o1 mix", "lowpass@o2 mix"], "1-TI", 0.0);
+    }
+    if style == Style::Curtain && sound.channels == 2 {
+        moves.follow(&clock, "volume@mid volume", false, |v| Live::sides(q(v)).0);
+        moves.follow(&clock, "volume@side volume", false, |v| Live::sides(q(v)).1);
+        chain.push(format!(
+            "asplit[m][s];[m]{MIDDLE},volume@mid=1[mid];\
+             [s]pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c1-0.5*c0,volume@side=1[side];\
+             [mid][side]amix=inputs=2:normalize=0:duration=first"
+        ));
+    }
+    let mut middle = chain.join(",");
+    if let Some((path, option)) = hall {
+        moves.follow(&clock, "volume@song volume", false, |v| Live::dry(q(v), leaves));
+        moves.follow(&clock, "volume@send volume", false, q);
+        let back = if leaves { HALL.0 } else { HALL.1 };
+        middle += &convolved(path, option, "", "volume@send=0", back);
+    }
+    let level = |v: f64| 10f64.powf(live.level_db(style, v, leaves) / 20.0) * live.edge(v, leaves);
+    moves.follow(&clock, "volume@level volume", false, level);
+    let _ = write!(middle, ",volume@level={:.5}", level(-live.before));
+    middle += LIMITER;
+    wrap(sound, "", &moves, &middle)
 }
 
 /// How loud the sea is against the song at the top of the wave, at 44.1 kHz.
@@ -98,7 +223,7 @@ fn shelf(g: f64) -> String {
 
 /// The bass changes hands around the middle of the fade, or where the new song comes in.
 fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, leaves: bool) {
-    let (from, to) = shape.map_or((0.42, 0.58), |s| s.bass(leaves));
+    let (from, to) = shape.map_or((0.42, 0.58), |s| s.bass());
     let (from, to) = (start + from * fade, start + to * fade);
     if leaves {
         moves.ramp(from, to, &["lowshelf@bass g"], &format!("-24*{SMOOTH}"), -24.0);
@@ -107,8 +232,6 @@ fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, lea
     }
 }
 
-/// What the old song's highs lose for those of the new one, in dB.
-const ROOM_DB: f64 = -5.0;
 /// How muffled a song is whose beat cannot meet the other's: it is heard, but not its drums.
 const NO_DRUMS_HZ: f64 = 700.0;
 /// In DJ Pro it has to be noticed as it comes in: only the brightest of its drums are left out.
@@ -132,25 +255,17 @@ pub(crate) fn incoming(
     let mut bass = shelf(-24.0);
     if let Some((held, (from, to))) = shape.and_then(|s| Some((s.voice_cut, s.voice()?))) {
         let (from, to) = (start + from * fade, start + to * fade);
-        let mut first = held;
-        // DJ Pro: its highs before its middle.
-        if let Some((a, b, only_highs)) = shape.and_then(|s| s.pro).and_then(|p| p.middle()) {
-            let rise = format!("{only_highs}+{}*{SMOOTH}", held - only_highs);
-            moves.ramp(start + a * fade, start + b * fade, &["equalizer@voice g"], &rise, held);
-            first = only_highs;
-        }
         moves.ramp(from, to, &["equalizer@voice g"], &format!("{held}*(1-{SMOOTH})"), 0.0);
-        bass += &format!(",equalizer@voice=f={VOICE_HZ}:t=q:w={VOICE_Q}:g={first}");
+        bass += &format!(",equalizer@voice=f={VOICE_HZ}:t=q:w={VOICE_Q}:g={held}");
     }
     if let Some(shape) = shape.filter(|_| apart) {
         let top = sound.cutoff(20_000.0);
         let (from, to) =
             (start + (shape.drop() - 0.08) * fade, start + (shape.drop() + 0.08) * fade);
-        let closed = if shape.pro.is_some() { PRO_NO_DRUMS_HZ } else { NO_DRUMS_HZ };
-        let opening = format!("{closed}*{:.6}^{SMOOTH}", top / closed);
+        let opening = format!("{NO_DRUMS_HZ}*{:.6}^{SMOOTH}", top / NO_DRUMS_HZ);
         moves.ramp(from, to, &["lowpass@o1 f", "lowpass@o2 f"], &opening, top);
         moves.ramp(to, to + BLEND_LOW, &["lowpass@o1 mix", "lowpass@o2 mix"], "1-TI", 0.0);
-        let closed = format!("f={closed}:t=q:w=0.7071");
+        let closed = format!("f={NO_DRUMS_HZ}:t=q:w=0.7071");
         bass += &format!(",lowpass@o1={closed},lowpass@o2={closed}");
     }
     if let Some(spans) = shape.and_then(|s| s.lift()) {
@@ -160,8 +275,7 @@ pub(crate) fn incoming(
     if style == Style::Wave {
         // It comes out from under the water.
         let top = sound.cutoff(20_000.0);
-        let (from, to) = shape.and_then(|s| s.pro).map_or((0.5, 0.7), |p| p.surface());
-        let (from, to) = (start + from * fade, start + to * fade);
+        let (from, to) = (start + 0.5 * fade, start + 0.7 * fade);
         moves.ramp(from, to, &["lowpass@w f"], &format!("500+{}*{SMOOTH}", top - 500.0), top);
         moves.ramp(to, to + BLEND_LOW, &["lowpass@w mix"], "1-TI", 0.0);
         bass += ",lowpass@w=f=500:t=q:w=0.7071";
@@ -207,10 +321,6 @@ pub(crate) struct Leaving<'a> {
 pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
     let mut moves = Moves::new();
     let mut middle = String::new();
-    let mix = l;
-    let pro = l.shape.and_then(|s| s.pro);
-    // The effect prepares the moment the songs change hands, wherever that is.
-    let l = Leaving { start: l.start + pro.map_or(0.0, |p| p.late()) * l.fade, ..l };
     let brake = match l.style {
         Style::BrakeEcho => Some(LONG_BRAKE),
         Style::Decks => Some(DECK_BRAKE),
@@ -267,13 +377,8 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         }
         _ => {}
     }
-    swap_bass(&mut moves, mix.start, mix.fade, mix.shape, true);
+    swap_bass(&mut moves, l.start, l.fade, l.shape, true);
     middle += &shelf(0.0);
-    if let Some((from, to)) = pro.and_then(|p| p.room()) {
-        let (from, to) = (mix.start + from * mix.fade, mix.start + to * mix.fade);
-        moves.ramp(from, to, &["highshelf@room g"], &format!("{ROOM_DB}*{SMOOTH}"), ROOM_DB);
-        middle += ",highshelf@room=f=4000:t=s:w=0.7:g=0";
-    }
     let leaves = matches!(
         l.style,
         Style::Space
@@ -332,7 +437,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         _ => {}
     }
     if let Some(shape) = l.shape {
-        middle += &lift(&mut moves, mix.start, mix.fade, shape.out_lift());
+        middle += &lift(&mut moves, l.start, l.fade, shape.out_lift());
     }
     // Only for what is added: a song that fits passes untouched.
     middle += LIMITER;
@@ -700,6 +805,11 @@ fn roll(sound: &Sound, at: f64, beat: f64) -> String {
     )
 }
 
+/// The hall of DJ Pro, as loud as what goes into it, as [`response`].
+pub(crate) fn live_hall(rate: u32) -> Vec<u8> {
+    wav(rate, &hall(rate, 1.0, &click()))
+}
+
 /// What an echo or a room does to a single click, as a stereo float WAV: played through it, any
 /// song gets that echo or that room.
 pub(crate) fn response(rate: u32, flavor: &Flavor, style: Style, echo_secs: f64) -> Vec<u8> {
@@ -722,6 +832,10 @@ pub(crate) fn response(rate: u32, flavor: &Flavor, style: Style, echo_secs: f64)
             [one.clone(), one]
         }
     };
+    wav(rate, &sides)
+}
+
+fn wav(rate: u32, sides: &Sides) -> Vec<u8> {
     let frames = sides[0].len();
     let bytes = (frames * 8) as u32;
     let mut wav = Vec::with_capacity(bytes as usize + 68);

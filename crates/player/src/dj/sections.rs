@@ -1,11 +1,16 @@
 //! Where a song changes: the strong part DJ Pro brings a new one in on, and the end of the phrase
-//! the old one leaves at. From the level, the bass and the highs of every hop, as measured.
+//! the old one leaves at. First its beats are counted as a listener does, from the one of every bar.
+//! From the level, the bass and the highs of every hop, as measured, and the notes of every beat.
+
+use std::f64::consts::TAU;
 
 use super::beats::Beat;
 
 const BEATS: usize = 4;
-/// In beats: a change is told from what is this long on each side of it.
-const AROUND: usize = 2 * BEATS;
+/// A phrase, in bars.
+const PHRASE: usize = 4;
+/// Faster than this, a song is counted at half its beat.
+pub(super) const FASTEST: f64 = 140.0;
 /// Where a new song may take off, in seconds of it, and where it is best.
 const TAKEOFF: (f64, f64) = (36.0, 72.0);
 const TAKEOFF_BEST: f64 = 46.0;
@@ -14,29 +19,181 @@ const WHOLE_DB: f64 = 6.0;
 /// A song without a beat is looked at in steps this long.
 const STEP_MS: f64 = 500.0;
 
-/// The levels of the three bands in every beat of a song.
+/// One end of a song: its samples, and the levels of the whole, of the bass and of the highs.
+pub(super) struct Edge<'a> {
+    pub samples: &'a [i16],
+    pub rate: f64,
+    pub bands: [&'a [f32]; 3],
+    pub hop_ms: f64,
+}
+
+impl Edge<'_> {
+    fn hop(&self, ms: f64) -> usize {
+        ((ms / self.hop_ms).round().max(0.0) as usize).min(self.bands[0].len())
+    }
+
+    fn mean(&self, band: usize, from_ms: f64, to_ms: f64) -> f64 {
+        mean_db(&self.bands[band][self.hop(from_ms)..self.hop(to_ms).max(self.hop(from_ms))])
+    }
+
+    /// The loudest a band gets as a beat falls.
+    fn hit(&self, band: usize, ms: f64) -> f64 {
+        let (from, to) = (self.hop(ms - 30.0), self.hop(ms + 80.0));
+        self.bands[band][from..to].iter().fold(-100.0, |top, db| f64::from(*db).max(top))
+    }
+
+    /// The beats counted from the first of a bar, at a speed between 70 and 140 of them a minute.
+    pub fn count(&self, beat: &Beat) -> Beat {
+        let mut step = 60_000.0 / beat.bpm;
+        let first = beat.first_beat_ms.rem_euclid(step);
+        let mut firsts = vec![first];
+        if beat.bpm > FASTEST {
+            // Counted at half its beat, from either of the first two.
+            firsts.push(first + step);
+            step *= 2.0;
+        }
+        let found = firsts.into_iter().map(|first| {
+            let (one, score) = self.one(step, first);
+            (first + one as f64 * step, score)
+        });
+        let top = found.fold((0.0, f64::MIN), |top, f| if f.1 > top.1 { f } else { top });
+        Beat { bpm: 60_000.0 / step, first_beat_ms: top.0, bar: true }
+    }
+
+    /// Which of the first four beats is the first of a bar. The bass falls on it, the snare or the
+    /// clap on the second and the fourth (or on the third, in a song that is felt at half its beat)
+    /// and the chords change on it. With how clearly it stands out.
+    fn one(&self, step: f64, first: f64) -> (usize, f64) {
+        let end = self.bands[0].len() as f64 * self.hop_ms;
+        let count = ((end - first) / step - 1.0).max(0.0) as usize;
+        if count < 8 * BEATS {
+            return (0, 0.0);
+        }
+        let at = |k: usize| first + k as f64 * step;
+        let levels: Vec<f64> = (0..count).map(|k| self.mean(0, at(k), at(k + 1))).collect();
+        let body = common(&levels);
+        // Where the drums play: a quiet part has no beat to be told by.
+        let mut full: Vec<bool> = (0..count)
+            .map(|k| {
+                let near = &levels[k.saturating_sub(BEATS)..(k + BEATS + 1).min(count)];
+                near.iter().filter(|l| **l > body - WHOLE_DB).count() * 5 > near.len() * 3
+            })
+            .collect();
+        if full.iter().filter(|f| **f).count() < 8 * BEATS {
+            full.fill(true);
+        }
+        let each = |full: &[bool], value: &dyn Fn(usize) -> Option<f64>| -> [f64; BEATS] {
+            [0, 1, 2, 3].map(|beat| {
+                let of = (beat..count).step_by(BEATS).filter(|k| full[*k]).filter_map(value);
+                let (sum, n) = of.fold((0.0, 0), |(sum, n), v| (sum + v, n + 1));
+                sum / f64::from(n.max(1))
+            })
+        };
+        let power = |db: f64| 10f64.powf(db / 10.0);
+        let bass = each(&vec![true; count], &|k| Some(self.hit(1, at(k))));
+        // The bass that comes in on the beat, and not the one that was already there.
+        let added = each(&full, &|k| {
+            let (from, to) = (self.hop(at(k) - 100.0), self.hop(at(k) - 30.0));
+            let before = &self.bands[1][from..to.max(from)];
+            let before =
+                before.iter().map(|db| f64::from(*db)).sum::<f64>() / before.len().max(1) as f64;
+            Some((power(self.hit(1, at(k))) - power(before)).max(0.0))
+        })
+        .map(|added| 10.0 * (added + 1e-9).log10());
+        let snare = each(&full, &|k| Some(self.hit(2, at(k))));
+        let notes: Vec<[f64; 12]> = (0..count).map(|k| self.notes(at(k))).collect();
+        let chord = each(&full, &|k| {
+            (2..count - 1).contains(&k).then(|| {
+                1.0 - likeness(&sum(&notes[k - 2], &notes[k - 1]), &sum(&notes[k], &notes[k + 1]))
+            })
+        });
+        let mean = |of: &[f64; BEATS]| of.iter().sum::<f64>() / BEATS as f64;
+        let most = added.iter().copied().fold(f64::MIN, f64::max);
+        let score = |beat: usize| {
+            let after = |n: usize| snare[(beat + n) % BEATS];
+            let back = (after(1) + after(3) - after(0) - after(2)) / 2.0;
+            let half = after(2) - after(0).max(after(1)).max(after(3));
+            0.5 * (bass[beat] - mean(&bass))
+                + 0.5 * (added[beat] - most).max(-8.0)
+                + back.max(half).clamp(0.0, 4.0)
+                + (6.0 * (chord[beat] / mean(&chord).max(1e-6) - 1.0)).clamp(-3.0, 3.0)
+        };
+        let scores = (0..BEATS).map(|beat| (beat, score(beat)));
+        scores.fold((0, f64::MIN), |top, s| if s.1 > top.1 { s } else { top })
+    }
+
+    /// How strong each of the twelve notes is within the beat at `ms`.
+    fn notes(&self, ms: f64) -> [f64; 12] {
+        const SECS: f64 = 0.37;
+        /// The C under the middle one, and four octaves from it.
+        const LOWEST_HZ: f64 = 130.813;
+        let from = (((ms + 40.0) / 1000.0 * self.rate) as usize).min(self.samples.len());
+        let to = (from + (SECS * self.rate) as usize).min(self.samples.len());
+        let part = &self.samples[from..to];
+        let part: Vec<f64> = (0..part.len())
+            .map(|i| {
+                let edge = 0.5 - 0.5 * (TAU * i as f64 / part.len() as f64).cos();
+                f64::from(part[i]) / 32_768.0 * edge
+            })
+            .collect();
+        let mut notes = [0.0; 12];
+        for note in 0..48 {
+            let turn = TAU * LOWEST_HZ * 2f64.powf(note as f64 / 12.0) / self.rate;
+            let k = 2.0 * turn.cos();
+            let (mut a, mut b) = (0.0, 0.0);
+            for s in &part {
+                (a, b) = (s + k * a - b, a);
+            }
+            notes[note % 12] += (a * a + b * b - k * a * b).max(0.0).sqrt().sqrt();
+        }
+        let mean = notes.iter().sum::<f64>() / 12.0;
+        let notes = notes.map(|n| n - mean);
+        let size = notes.iter().map(|n| n * n).sum::<f64>().sqrt() + 1e-9;
+        notes.map(|n| n / size)
+    }
+}
+
+fn sum(a: &[f64; 12], b: &[f64; 12]) -> [f64; 12] {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
+fn likeness(a: &[f64; 12], b: &[f64; 12]) -> f64 {
+    let dot = |a: &[f64; 12], b: &[f64; 12]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    dot(a, b) / ((dot(a, a) * dot(b, b)).sqrt() + 1e-9)
+}
+
+/// What a song holds most of the time.
+fn common(levels: &[f64]) -> f64 {
+    let mut levels = levels.to_vec();
+    levels.sort_by(f64::total_cmp);
+    levels.get(levels.len() * 7 / 10).copied().unwrap_or(-100.0)
+}
+
+/// The levels of the three bands in every bar of a song, or in every step of one without a beat.
 struct Steps {
     db: Vec<[f64; 3]>,
     first_ms: f64,
     step_ms: f64,
-    /// The first step is the first of a bar.
-    bar: bool,
+    /// They are bars.
+    bars: bool,
+    /// What is seen on each side of a change.
+    around: usize,
 }
 
 impl Steps {
-    fn of(bands: &[Vec<f32>; 3], hop_ms: f64, beat: Option<&Beat>) -> Self {
-        let step_ms = beat.map_or(STEP_MS, |b| 60_000.0 / b.bpm);
-        let (mut first_ms, bar) = beat.map_or((0.0, false), |b| (b.first_beat_ms, b.bar));
-        let whole = if bar { step_ms * BEATS as f64 } else { step_ms };
-        first_ms -= (first_ms / whole).floor() * whole;
-        let hops = bands[0].len();
-        let at = |step: usize| ((first_ms + step as f64 * step_ms) / hop_ms).round() as usize;
+    /// `beat` as [`Edge::count`] gives it.
+    fn of(edge: &Edge, beat: Option<&Beat>) -> Self {
+        let step_ms = beat.map_or(STEP_MS, |b| 60_000.0 / b.bpm * BEATS as f64);
+        let first_ms = beat.map_or(0.0, |b| b.first_beat_ms.rem_euclid(step_ms));
+        let hops = edge.bands[0].len();
+        let at = |step: usize| ((first_ms + step as f64 * step_ms) / edge.hop_ms).round() as usize;
         let mut db = Vec::new();
         while at(db.len() + 1) <= hops {
             let (from, to) = (at(db.len()), at(db.len() + 1));
-            db.push([0, 1, 2].map(|band| mean_db(&bands[band][from..to])));
+            db.push([0, 1, 2].map(|band| mean_db(&edge.bands[band][from..to])));
         }
-        Self { db, first_ms, step_ms, bar }
+        let bars = beat.is_some();
+        Self { db, first_ms, step_ms, bars, around: if bars { PHRASE } else { 2 * PHRASE } }
     }
 
     fn ms(&self, step: usize) -> f64 {
@@ -48,79 +205,93 @@ impl Steps {
         [0, 1, 2].map(|band| part.iter().map(|s| s[band]).sum::<f64>() / part.len().max(1) as f64)
     }
 
-    /// How much every band changes at a step, against the way it was just before.
+    /// How much every band changes at a step, against the way it was before.
     fn change(&self, step: usize) -> [f64; 3] {
-        let (a, b) = (self.mean(step - AROUND, step), self.mean(step, step + AROUND));
-        [0, 1, 2].map(|band| (b[band] - a[band]).clamp(-15.0, 15.0))
+        let before = self.mean(step.saturating_sub(self.around), step);
+        let after = self.mean(step, step + self.around);
+        [0, 1, 2].map(|band| (after[band] - before[band]).clamp(-15.0, 15.0))
     }
 
-    fn inside(&self) -> std::ops::Range<usize> {
-        AROUND..(self.db.len() + 1).saturating_sub(AROUND).max(AROUND)
-    }
-
-    /// Which of the sixteen beats of a phrase of four bars its parts begin on.
-    fn phrase(&self) -> usize {
-        let mut sums = [0.0; 4 * BEATS];
-        for step in self.inside() {
-            sums[step % (4 * BEATS)] += self.change(step).iter().map(|c| c * c).sum::<f64>();
+    /// How much the bass comes back, in dB, after the bar without it that often ends a phrase.
+    fn back(&self, step: usize) -> f64 {
+        if step < 5 || step >= self.db.len() {
+            return 0.0;
         }
-        // First which of the four beats is the one of a bar, from everything that changes on it.
-        let bars = |beat: usize| (0..4).map(|bar| sums[beat + bar * BEATS]).sum::<f64>();
-        let one = if self.bar { 1 } else { BEATS };
-        let beat = (0..one).fold(0, |top, b| if bars(b) > bars(top) { b } else { top });
-        (0..4)
-            .map(|bar| beat + bar * BEATS)
-            .fold(beat, |t, p| if sums[p] > sums[t] { p } else { t })
+        let mut before: Vec<f64> = self.db[step - 5..step - 1].iter().map(|s| s[1]).collect();
+        before.sort_by(f64::total_cmp);
+        let whole = ((before[1] + before[2]) / 2.0).min(self.mean(step, step + 2)[1]);
+        let back = whole - self.db[step - 1][1];
+        if back > 2.5 {
+            back.min(8.0)
+        } else {
+            0.0
+        }
     }
 
-    /// What the song holds most of the time.
+    /// Until where the music is whole.
+    fn solid(&self) -> Option<usize> {
+        let last = if self.bars { 1 } else { BEATS };
+        let body = self.body();
+        let mut ends = (last..=self.db.len()).rev();
+        ends.find(|end| self.mean(end - last, *end)[0] >= body - WHOLE_DB)
+    }
+
+    /// On which of every four bars its parts begin. `start`: these are the first bars of the song,
+    /// and most songs are counted from there.
+    fn phrase(&self, start: bool) -> usize {
+        /// What that is worth, against the parts that are heard to begin somewhere else.
+        const FROM_START: f64 = 8.0;
+        let size = |step: usize| {
+            let known = step >= PHRASE && step + PHRASE <= self.solid().unwrap_or(0);
+            let change = if known { self.change(step) } else { [0.0; 3] };
+            change.iter().map(|c| c * c).sum::<f64>().sqrt()
+        };
+        let sizes: Vec<f64> = (0..=self.db.len()).map(size).collect();
+        let mut sums = [0.0; PHRASE];
+        for step in 1..self.db.len() {
+            let near = &sizes[step - 1..=step + 1];
+            let top = near.iter().all(|s| *s <= sizes[step]);
+            sums[step % PHRASE] += if top { sizes[step] } else { 0.0 } + self.back(step);
+        }
+        if start {
+            let body = self.body();
+            let first = self.db.iter().position(|s| s[0] > body - 30.0).unwrap_or(0);
+            sums[first % PHRASE] += FROM_START;
+        }
+        (1..PHRASE).fold(0, |top, bar| if sums[bar] > sums[top] { bar } else { top })
+    }
+
     fn body(&self) -> f64 {
-        let mut levels: Vec<f64> = self.db.iter().map(|s| s[0]).collect();
-        levels.sort_by(f64::total_cmp);
-        levels.get(levels.len() * 7 / 10).copied().unwrap_or(-100.0)
+        common(&self.db.iter().map(|s| s[0]).collect::<Vec<_>>())
     }
 }
 
-/// Where a strong part begins, after the start, and the tempo of its beat.
-pub(super) fn takeoff(
-    bands: &[Vec<f32>; 3],
-    hop_ms: f64,
-    beat: Option<&Beat>,
-) -> Option<(f64, Option<f64>)> {
-    let steps = Steps::of(bands, hop_ms, beat);
-    let (phrase, body) = (steps.phrase(), steps.body());
-    let every = if beat.is_some() { BEATS } else { 1 };
+/// Where a strong part begins, after the start. `beat` as [`Edge::count`] gives it.
+pub(super) fn takeoff(edge: &Edge, beat: Option<&Beat>) -> Option<f64> {
+    let steps = Steps::of(edge, beat);
+    let (phrase, body) = (steps.phrase(true), steps.body());
     let score = |step: usize| {
         let secs = steps.ms(step) / 1000.0;
         let rise = steps.change(step).iter().sum::<f64>() / 3.0;
-        let weak = (body - steps.mean(step, step + 2 * AROUND)[0]).max(0.0);
-        let on_phrase = beat.is_some() && step % (4 * BEATS) == phrase;
-        rise + if on_phrase { 2.0 } else { 0.0 } - 1.5 * weak - 0.2 * (secs - TAKEOFF_BEST).abs()
+        let weak = (body - steps.mean(step, step + steps.around)[0]).max(0.0);
+        let back = if steps.bars { steps.back(step) / 2.0 } else { 0.0 };
+        rise + back - 1.5 * weak - 0.2 * (secs - TAKEOFF_BEST).abs()
     };
-    steps
-        .inside()
-        .filter(|s| beat.is_none() || s % every == phrase % every)
+    (steps.around..(steps.db.len() + 1).saturating_sub(steps.around))
+        .filter(|s| !steps.bars || s % PHRASE == phrase)
         .filter(|s| (TAKEOFF.0 * 1000.0..=TAKEOFF.1 * 1000.0).contains(&steps.ms(*s)))
         .map(|s| (s, score(s)))
         .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(s, _)| (steps.ms(s), beat.map(|b| b.bpm)))
+        .map(|(s, _)| steps.ms(s))
 }
 
-/// Until where the music is whole and, with a beat, its tempo and where its last phrase ends.
-pub(super) fn exit(
-    bands: &[Vec<f32>; 3],
-    hop_ms: f64,
-    beat: Option<&Beat>,
-) -> Option<(f64, Option<(f64, f64)>)> {
-    let steps = Steps::of(bands, hop_ms, beat);
-    let body = steps.body();
-    let solid = (BEATS..=steps.db.len())
-        .rev()
-        .find(|end| steps.mean(end - BEATS, *end)[0] >= body - WHOLE_DB)?;
-    let phrase = beat.map(|b| {
-        let first = steps.phrase();
-        let last = first + (solid.max(first) - first) / (4 * BEATS) * (4 * BEATS);
-        (b.bpm, steps.ms(last))
+/// Until where the music is whole and, with a beat, where its last phrase ends.
+pub(super) fn exit(edge: &Edge, beat: Option<&Beat>) -> Option<(f64, Option<f64>)> {
+    let steps = Steps::of(edge, beat);
+    let solid = steps.solid()?;
+    let phrase = beat.map(|_| {
+        let first = steps.phrase(false);
+        steps.ms(first + (solid.max(first) - first) / PHRASE * PHRASE)
     });
     Some((steps.ms(solid), phrase))
 }
@@ -134,45 +305,68 @@ fn mean_db(levels: &[f32]) -> f64 {
 mod tests {
     use super::*;
 
-    /// Beats of 0.5 s from 0.2 s on, louder by `db` of the time.
-    fn bands(secs: f64, db: impl Fn(f64) -> f32) -> [Vec<f32>; 3] {
-        let one: Vec<f32> = (0..(secs * 100.0) as usize)
-            .map(|hop| {
-                let t = hop as f64 / 100.0;
-                let since = ((t - 0.2).rem_euclid(0.5) * 40.0) as f32;
-                db(t) - since
-            })
-            .collect();
-        [one.clone(), one.clone(), one]
+    /// Beats of 0.5 s from 0.2 s on, louder by `db` of the time, with the bass on every fourth.
+    fn bands(secs: f64, first: f64, db: impl Fn(f64) -> f32) -> [Vec<f32>; 3] {
+        let one = |bass: bool| {
+            (0..(secs * 100.0) as usize)
+                .map(|hop| {
+                    let t = hop as f64 / 100.0;
+                    let since = ((t - 0.2).rem_euclid(0.5) * 40.0) as f32;
+                    let on = ((t - 0.19 - first * 0.5) / 0.5).floor().rem_euclid(4.0) == 0.0;
+                    db(t) - since - if bass && !on { 9.0 } else { 0.0 }
+                })
+                .collect()
+        };
+        [one(false), one(true), one(false)]
     }
 
-    fn beat(bar: bool) -> Beat {
-        Beat { bpm: 120.0, first_beat_ms: 200.0, bar }
+    fn edge<'a>(bands: &'a [Vec<f32>; 3], samples: &'a [i16]) -> Edge<'a> {
+        Edge { samples, rate: 8_000.0, bands: bands.each_ref().map(|b| &b[..]), hop_ms: 10.0 }
+    }
+
+    const BEAT: Beat = Beat { bpm: 120.0, first_beat_ms: 200.0, bar: false };
+
+    #[test]
+    fn the_bars_are_counted_from_the_beat_with_the_bass() {
+        let samples = vec![0; 40 * 8_000];
+        for first in [0.0, 1.0, 2.0, 3.0] {
+            let song = bands(40.0, first, |_| -12.0);
+            let found = edge(&song, &samples).count(&BEAT);
+            assert!(found.bar && found.bpm == 120.0);
+            let away = (found.first_beat_ms - 200.0 - first * 500.0).rem_euclid(2_000.0);
+            assert!(away < 1.0, "{first}: {away}");
+            // A fast song is counted at half its beat.
+            let fast = Beat { bpm: 240.0, ..BEAT };
+            assert_eq!(edge(&song, &samples).count(&fast).bpm, 120.0);
+        }
     }
 
     #[test]
     fn a_song_takes_off_where_its_strong_part_begins() {
+        let samples = vec![0; 90 * 8_000];
         // The third beat is the first of its bars.
-        let song =
-            bands(90.0, |t| if (17.2..41.2).contains(&t) || t < 9.2 { -24.0 } else { -12.0 });
-        let (ms, bpm) = takeoff(&song, 10.0, Some(&beat(false))).unwrap();
-        assert!((ms - 41_200.0).abs() < 1.0 && bpm == Some(120.0), "{ms}");
+        let song = bands(90.0, 2.0, |t| if !(9.2..41.2).contains(&t) { -12.0 } else { -24.0 });
+        let edge = edge(&song, &samples);
+        let ms = takeoff(&edge, Some(&edge.count(&BEAT))).unwrap();
+        assert!((ms - 41_200.0).abs() < 1.0, "{ms}");
         // Without a beat, half a second is near enough.
-        let (ms, bpm) = takeoff(&song, 10.0, None).unwrap();
-        assert!((ms - 41_200.0).abs() < 600.0 && bpm.is_none(), "{ms}");
+        let ms = takeoff(&edge, None).unwrap();
+        assert!((ms - 41_200.0).abs() < 600.0, "{ms}");
     }
 
     #[test]
     fn a_song_leaves_when_a_phrase_ends() {
+        let samples = vec![0; 90 * 8_000];
         // Parts every eight bars from 0.2 s on; whole until 80.2 s and then a last chord.
-        let song = bands(90.0, |t| match t {
+        let song = bands(90.0, 0.0, |t| match t {
             t if t >= 80.2 => -40.0,
             t if ((t - 0.2) / 16.0) as usize % 2 == 1 => -10.0,
             _ => -15.0,
         });
-        let (solid, phrase) = exit(&song, 10.0, Some(&beat(true))).unwrap();
+        let edge = edge(&song, &samples);
+        let (solid, phrase) = exit(&edge, Some(&edge.count(&BEAT))).unwrap();
         assert!((solid - 80_200.0).abs() < 1.0, "{solid}");
-        let (bpm, ms) = phrase.unwrap();
-        assert!(bpm == 120.0 && (ms - 80_200.0).rem_euclid(8_000.0) < 1.0, "{ms}");
+        let ms = phrase.unwrap();
+        assert!((ms - 80_200.0).rem_euclid(8_000.0) < 1.0, "{ms}");
     }
 }

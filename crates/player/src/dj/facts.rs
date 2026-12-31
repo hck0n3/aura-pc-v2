@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use super::beats::{self, Beat};
-use super::sections;
+use super::sections::{self, Edge};
 
 const HOP_SECS: f64 = 0.01;
 const INTRO_SECS: f64 = 30.0;
@@ -47,6 +47,7 @@ pub struct Facts {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pro {
     /// The beat near the end. Its `beat_ms`, before the end of the file, is where a phrase ends.
+    /// Without `bar`, here and in `enter`, only its tempo is known, that of the other end.
     pub exit: Option<Grid>,
     /// How long before the end of the file the music is still whole.
     pub solid_ms: f64,
@@ -68,7 +69,7 @@ pub struct Grid {
 /// Of what is kept: a song measured in an older way is measured again.
 const VERSION: &str = "3";
 /// Of what DJ Pro adds to it, which comes last.
-const PRO: &str = "pro1";
+const PRO: &str = "pro2";
 
 impl Facts {
     /// One line for the app to keep.
@@ -174,14 +175,35 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64) -> Option<Pro> {
     };
     let enter = beat(&start, [(15.0, 90.0), (30.0, 75.0), (45.0, 85.0), (20.0, 60.0)]);
     let exit = beat(&end, [(0.0, 90.0), (30.0, 90.0), (45.0, 85.0), (30.0, 70.0)]);
-    let bands = |h: &Hops| [h.level.clone(), h.bass.clone(), h.high.clone()];
-    let (takeoff_ms, enter) = sections::takeoff(&bands(&start), start.hop_ms, enter.as_ref())?;
-    let (solid_ms, exit) = sections::exit(&bands(&end), end.hop_ms, exit.as_ref())?;
+    let (first, last) = (start.edge(intro, rate), end.edge(ending, rate));
+    let (mut enter, mut exit) = (enter.map(|b| first.count(&b)), exit.map(|b| last.count(&b)));
+    if let (Some(a), Some(b)) = (&enter, &exit) {
+        if beats::clash(a.bpm, b.bpm) {
+            // The clearer one is right, when the other end keeps it.
+            let strength = |edge: &Edge, bpm| beats::strength(edge.bands, edge.hop_ms, bpm);
+            if strength(&first, a.bpm) >= strength(&last, b.bpm) {
+                exit = exit.filter(|_| !beats::keeps(last.bands, last.hop_ms, a.bpm));
+            } else {
+                enter = enter.filter(|_| !beats::keeps(first.bands, first.hop_ms, b.bpm));
+            }
+        }
+    }
+    let takeoff_ms = sections::takeoff(&first, enter.as_ref())?;
+    let (solid_ms, phrase_ms) = sections::exit(&last, exit.as_ref())?;
+    // An end without a clear beat may still keep the tempo of the other one, which then says where
+    // it falls.
+    let kept = |edge: &Edge, other: &Option<Beat>| {
+        let bpm = other.as_ref()?.bpm;
+        let kept = beats::keeps(edge.bands, edge.hop_ms, bpm);
+        kept.then_some(Grid { bpm, beat_ms: 0.0, bar: false })
+    };
     let grid = |bpm: f64, beat_ms: f64| Grid { bpm, beat_ms, bar: true };
+    let left = exit.as_ref().zip(phrase_ms).map(|(b, ms)| grid(b.bpm, end_ms - ms));
+    let came = enter.as_ref().map(|b| grid(b.bpm, takeoff_ms));
     Some(Pro {
-        exit: exit.map(|(bpm, ms)| grid(bpm, end_ms - ms)),
+        exit: left.or_else(|| kept(&last, &enter)),
         solid_ms: (end_ms - solid_ms).max(0.0),
-        enter: enter.map(|bpm| grid(bpm, takeoff_ms)),
+        enter: came.or_else(|| kept(&first, &exit)),
         takeoff_ms,
     })
 }
@@ -258,6 +280,11 @@ impl Hops {
             high.push(db(bright));
         }
         Self { level, bass, high, hop_ms: size as f64 * 1000.0 / rate }
+    }
+
+    fn edge<'a>(&'a self, samples: &'a [i16], rate: f64) -> Edge<'a> {
+        let bands = [&self.level[..], &self.bass, &self.high];
+        Edge { samples, rate, bands, hop_ms: self.hop_ms }
     }
 
     fn beat(&self) -> Option<Beat> {
