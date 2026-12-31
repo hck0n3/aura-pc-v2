@@ -176,7 +176,18 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64) -> Option<Pro> {
     let enter = beat(&start, [(15.0, 90.0), (30.0, 75.0), (45.0, 85.0), (20.0, 60.0)]);
     let exit = beat(&end, [(0.0, 90.0), (30.0, 90.0), (45.0, 85.0), (30.0, 70.0)]);
     let (first, last) = (start.edge(intro, rate), end.edge(ending, rate));
-    let (enter, exit) = (enter.map(|b| first.count(&b)), exit.map(|b| last.count(&b)));
+    let (mut enter, mut exit) = (enter.map(|b| first.count(&b)), exit.map(|b| last.count(&b)));
+    if let (Some(a), Some(b)) = (&enter, &exit) {
+        if beats::clash(a.bpm, b.bpm) {
+            // The clearer one is right, when the other end keeps it.
+            let strength = |edge: &Edge, bpm| beats::strength(edge.bands, edge.hop_ms, bpm);
+            if strength(&first, a.bpm) >= strength(&last, b.bpm) {
+                exit = exit.filter(|_| !beats::keeps(last.bands, last.hop_ms, a.bpm));
+            } else {
+                enter = enter.filter(|_| !beats::keeps(first.bands, first.hop_ms, b.bpm));
+            }
+        }
+    }
     let takeoff_ms = sections::takeoff(&first, enter.as_ref())?;
     let (solid_ms, phrase_ms) = sections::exit(&last, exit.as_ref())?;
     // An end without a clear beat may still keep the tempo of the other one, which then says where

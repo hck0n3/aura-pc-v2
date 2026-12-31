@@ -33,16 +33,25 @@ pub(super) fn analyse(bass_db: &[f32], others: [&[f32]; 2], hop_ms: f64) -> Opti
     })
 }
 
-/// Whether a stretch without a clear beat of its own still keeps that of another part of the song:
-/// its strokes fall every `bpm`, wherever that is.
-pub(super) fn keeps(bands: [&[f32]; 3], hop_ms: f64, bpm: f64) -> bool {
-    const LEAST: f64 = 1.4;
+/// How far the strokes of a stretch that fall every `bpm`, wherever that is, stand out from the rest.
+pub(super) fn strength(bands: [&[f32]; 3], hop_ms: f64, bpm: f64) -> f64 {
     const NEAR: f64 = 0.004;
     let [a, b, c] = bands.map(onsets);
     let sum: Vec<f64> = a.iter().zip(b.iter().zip(&c)).map(|(a, (b, c))| a + b + c).collect();
     let period = 60_000.0 / bpm / hop_ms;
     let found = refine(&sum, period * (1.0 - NEAR), period * (1.0 + NEAR));
-    sum.len() >= MIN_HOPS && found.is_some_and(|f| f.peak_ratio >= LEAST)
+    found.filter(|_| sum.len() >= MIN_HOPS).map_or(0.0, |f| f.peak_ratio)
+}
+
+/// Whether a stretch without a clear beat of its own still keeps that of another part of the song.
+pub(super) fn keeps(bands: [&[f32]; 3], hop_ms: f64, bpm: f64) -> bool {
+    strength(bands, hop_ms, bpm) >= 1.4
+}
+
+/// Two beats of one song that cannot both be right: one was read at two thirds or three quarters.
+pub(super) fn clash(a: f64, b: f64) -> bool {
+    let ratio = a.max(b) / a.min(b);
+    [1.5, 4.0 / 3.0].iter().any(|r| (ratio / r - 1.0).abs() < 0.01)
 }
 
 /// How much a level rises from one hop to the next: kicks, bass notes and strokes.
