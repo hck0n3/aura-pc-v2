@@ -532,7 +532,7 @@ fn a_wave_follows_the_level_of_the_song() {
 
 #[test]
 fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
-    let grid = |bpm| Some(Grid { bpm, beat_ms: 500.0, bar: true });
+    let grid = |bpm| Some(Grid { bpm, beat_ms: 500.0, bar: true, bent: false });
     let song =
         |intro, ending, genre| Side { facts: Facts { intro, ending, ..Facts::default() }, genre };
     let any = Side::default();
@@ -588,7 +588,7 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
     wav(path(1).as_ref(), 20.0, drum(123.0));
     let mut p = decks(dir.path());
     let mut events = p.take_events().unwrap();
-    let grid = |bpm, beat_ms| Some(Grid { bpm, beat_ms, bar: false });
+    let grid = |bpm, beat_ms| Some(Grid { bpm, beat_ms, bar: false, bent: false });
     let out = Facts { tail_ms: Some(0.0), ending: grid(120.0, 0.0), ..Facts::default() };
     let next = Facts { lead_ms: Some(600.0), intro: grid(123.0, 0.0), ..Facts::default() };
     let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, ..Track::default() };
@@ -757,7 +757,7 @@ fn dj_pro_lets_the_next_song_in_already_under_way() {
     wav(path(1).as_ref(), 125.0, drum(123.0));
     let p = decks(dir.path());
     p.set_dj_pro(true);
-    let beat = |bpm, beat_ms| Some(Grid { bpm, beat_ms, bar: true });
+    let beat = |bpm, beat_ms| Some(Grid { bpm, beat_ms, bar: true, bent: false });
     let takeoff_ms = 80.0 * 60_000.0 / 123.0;
     let pro = Pro {
         exit: beat(120.0, 10_000.0),
@@ -836,7 +836,7 @@ fn a_video_is_mixed_without_touching_its_picture() {
     let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
     wav(path(0).as_ref(), 14.0, drum(120.0));
     wav(path(1).as_ref(), 20.0, drum(127.0));
-    let grid = |bpm| Some(Grid { bpm, beat_ms: 0.0, bar: false });
+    let grid = |bpm| Some(Grid { bpm, beat_ms: 0.0, bar: false, bent: false });
     let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, ..Track::default() };
     let ending = Facts { tail_ms: Some(0.0), ending: grid(120.0), ..Facts::default() };
     let intro = Facts { intro: grid(127.0), ..Facts::default() };
@@ -1003,7 +1003,7 @@ fn every_effect(android: bool) {
         let from = p.decks.active.load(Ordering::SeqCst);
         let get = |name: &str| p.decks.mpv(from).unwrap().get_property::<String>(name).unwrap();
         assert_eq!(get("af").contains("@android"), android);
-        let ending = Some(Grid { bpm: 180.0, beat_ms: 0.0, bar: false });
+        let ending = Some(Grid { bpm: 180.0, beat_ms: 0.0, bar: false, bent: false });
         let facts = Facts { ending, tail_ms: Some(0.0), ..Facts::default() };
         p.set_dj_track(&path(n), Track { facts: Some(facts), ..Track::default() });
         let (_, flavor) = Picker::new(|| 0.5).next(Ask::default());

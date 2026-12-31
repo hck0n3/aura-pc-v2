@@ -61,12 +61,14 @@ pub struct Pro {
 }
 
 /// A steady beat: one falls at `beat_ms`, after the start of the song for its intro and before the
-/// end of the file for its ending. With `bar`, that beat is the first of a bar.
+/// end of the file for its ending. With `bar`, that beat is the first of a bar. With `bent`, the song
+/// speeds up and slows down, and this is its beat only around there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grid {
     pub bpm: f64,
     pub beat_ms: f64,
     pub bar: bool,
+    pub bent: bool,
 }
 
 /// Of what is kept: a song measured in an older way is measured again.
@@ -80,7 +82,8 @@ impl Facts {
         let num = |v: Option<f64>| v.map_or("-".to_owned(), |v| format!("{v:.1}"));
         let grid = |g: Option<Grid>| {
             g.map_or("-".to_owned(), |g| {
-                format!("{:.3}/{:.1}/{}", g.bpm, g.beat_ms, u8::from(g.bar))
+                let (bar, bent) = (u8::from(g.bar), u8::from(g.bent));
+                format!("{:.3}/{:.1}/{bar}/{bent}", g.bpm, g.beat_ms)
             })
         };
         [
@@ -116,7 +119,8 @@ impl Facts {
         let grid = |v: &str| {
             let mut g = v.split('/');
             let (bpm, beat_ms) = (num(g.next()?)?, num(g.next()?)?);
-            (bpm > 0.0).then_some(Grid { bpm, beat_ms, bar: g.next() == Some("1") })
+            let (bar, bent) = (g.next() == Some("1"), g.next() == Some("1"));
+            (bpm > 0.0).then_some(Grid { bpm, beat_ms, bar, bent })
         };
         let pro = pro.and_then(|pro| {
             let mut parts = pro.split(';');
@@ -198,7 +202,7 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64) -> Option<Pro> {
     let kept = |edge: &Edge, other: &Option<Beat>| {
         let bpm = other.as_ref()?.bpm;
         let kept = beats::keeps(edge.bands, edge.hop_ms, bpm);
-        kept.then_some(Grid { bpm, beat_ms: 0.0, bar: false })
+        kept.then_some(Grid { bpm, beat_ms: 0.0, bar: false, bent: false })
     };
     // The tempo where the songs are together.
     let bpm = |edge: &Edge, bpm: f64, at: f64| {
@@ -209,11 +213,13 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64) -> Option<Pro> {
         bpm: bpm(&last, b.bpm, ms),
         beat_ms: end_ms - real(&last, ms),
         bar: true,
+        bent: last.bend.is_some(),
     });
     let came = enter.as_ref().map(|b| Grid {
         bpm: bpm(&first, b.bpm, takeoff_ms),
         beat_ms: real(&first, takeoff_ms),
         bar: true,
+        bent: first.bend.is_some(),
     });
     let (takeoff_ms, solid_ms) = (real(&first, takeoff_ms), real(&last, solid_ms));
     Some(Pro {
@@ -246,13 +252,19 @@ fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
             .and_then(|b| falls(&end.level, b))
             .map(|hop| hops_ms - hop as f64 * end.hop_ms + rest_ms),
         intro: start.beat(&[WHOLE]).map(|p| match &p.bend {
-            None => Grid { bpm: p.beat.bpm, beat_ms: p.beat.first_beat_ms, bar: p.beat.bar },
+            None => Grid {
+                bpm: p.beat.bpm,
+                beat_ms: p.beat.first_beat_ms,
+                bar: p.beat.bar,
+                bent: false,
+            },
             Some(bend) => {
                 let from = p.beat.first_beat_ms;
                 Grid {
                     bpm: bend.bpm(p.beat.bpm, (from, from + 2.0 * HALF_MIX_MS), start.hop_ms),
                     beat_ms: bend.real(from, start.hop_ms),
                     bar: p.beat.bar,
+                    bent: true,
                 }
             }
         }),
@@ -261,16 +273,22 @@ fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
                 bpm: p.beat.bpm,
                 beat_ms: last_beat_before_end(&p.beat, hops_ms, rest_ms),
                 bar: p.beat.bar,
+                bent: false,
             },
             Some(bend) => {
-                // Told from the last of its music: after it there is no beat to follow.
+                // Told where it is mixed: at the last of its music, or before, when it goes down by
+                // itself and is left sooner.
                 let tail = body.map_or(0.0, |b| tail_hops(&end.level, b) as f64 * end.hop_ms);
-                let until = hops_ms - tail;
+                let music = hops_ms - tail;
+                let falls = body.and_then(|b| falls(&end.level, b));
+                let left = falls.map_or(music, |hop| hop as f64 * end.hop_ms + LEFT_AFTER_MS);
+                let until = left.max(music - super::plan::FALLS_MOST * 1000.0).min(music);
                 let last = until - last_beat_before_end(&p.beat, until, 0.0);
                 Grid {
                     bpm: bend.bpm(p.beat.bpm, (until - 2.0 * HALF_MIX_MS, until), end.hop_ms),
                     beat_ms: hops_ms + rest_ms - bend.real(last, end.hop_ms),
                     bar: p.beat.bar,
+                    bent: true,
                 }
             }
         }),
@@ -294,6 +312,8 @@ struct Pulse {
 const WHOLE: (f64, f64) = (0.0, f64::MAX);
 /// Half of a mix, about: the tempo of a song played by hand is that of where it is mixed.
 const HALF_MIX_MS: f64 = 8_000.0;
+/// How long after a song starts to go down by itself its mix is over, about.
+const LEFT_AFTER_MS: f64 = (1.0 - super::plan::FALLS_AT) * 2.0 * HALF_MIX_MS;
 
 /// The level, the bass level and that of the highs of every hundredth of a second, in dBFS.
 struct Hops {
@@ -446,6 +466,7 @@ fn falls(levels: &[f32], body: f32) -> Option<usize> {
     const LEAST: usize = 5;
     const BLOCK: usize = 3;
     const BACK_DB: f32 = 1.5;
+    const HALF_WAY_DB: f32 = 3.0;
     let mean = |levels: &[f32]| {
         let power: f64 = levels.iter().map(|db| 10f64.powf(f64::from(*db) / 10.0)).sum();
         (10.0 * (power / levels.len() as f64).log10()) as f32
@@ -456,15 +477,18 @@ fn falls(levels: &[f32], body: f32) -> Option<usize> {
     if end < whole + LEAST {
         return None;
     }
+    let blocks: Vec<f32> =
+        levels[whole * SECOND..end * SECOND].chunks_exact(BLOCK * SECOND).map(mean).collect();
     let mut lowest = f32::MAX;
-    for block in levels[whole * SECOND..end * SECOND].chunks_exact(BLOCK * SECOND) {
-        let level = mean(block);
-        if level > lowest + BACK_DB {
+    for level in &blocks {
+        if *level > lowest + BACK_DB {
             return None;
         }
-        lowest = lowest.min(level);
+        lowest = lowest.min(*level);
     }
-    (lowest <= body - 12.0).then_some(whole * SECOND)
+    // All along, and not only as the last chord of a quiet farewell dies away.
+    let on_its_way = blocks[blocks.len() / 2] <= blocks[0] - HALF_WAY_DB || blocks.len() == 1;
+    (on_its_way && lowest <= body - 12.0).then_some(whole * SECOND)
 }
 
 /// The hop at which the song is heard to be on its way out: a full arrangement whose level slides
@@ -623,6 +647,33 @@ mod tests {
     }
 
     #[test]
+    fn a_song_played_by_hand_that_goes_down_by_itself_has_the_beat_of_where_it_is_left() {
+        // Ever slower, by 6 % in a minute.
+        let beat = |t: f64| (t - 0.0005 * t * t) * 100.0 / 60.0;
+        let song: Vec<i16> = (0..(60.0 * RATE) as usize)
+            .map(|i| {
+                let t = i as f64 / RATE;
+                let into = beat(t).rem_euclid(1.0) * 0.6;
+                let (low, high) = ((-into * 18.0).exp(), (-into * 60.0).exp());
+                let tone = |hz: f64| (std::f64::consts::TAU * hz * t).sin();
+                let gain = 1.0 - ((t - 22.0) / 36.0).clamp(0.0, 1.0);
+                ((low * tone(70.0) * 0.5 + high * tone(4_000.0) * 0.2) * gain * 20_000.0) as i16
+            })
+            .collect();
+        let facts = of_samples(&[], &song, RATE);
+        let grid = facts.ending.unwrap();
+        assert!(grid.bent, "{facts:?}");
+        let mix_ends = (60.0 - facts.falls_ms.unwrap() / 1000.0 + 5.6).max(33.0);
+        let (at, step) = (60.0 - grid.beat_ms / 1000.0, 60.0 / grid.bpm);
+        for k in -40..40 {
+            let at = at + f64::from(k) * step;
+            if at > mix_ends - 16.0 && at < mix_ends {
+                assert!((beat(at) - beat(at).round()).abs() < 0.1, "{at}: {}", beat(at));
+            }
+        }
+    }
+
+    #[test]
     fn strokes_that_keep_no_time_are_not_given_a_beat_by_following_them() {
         for seed in 1..=6_u64 {
             let mut seed = seed;
@@ -696,12 +747,15 @@ mod tests {
         assert_eq!(of(&|t| f64::from(t < 52.0)), None);
         // A farewell that holds its level, and one the music comes back in.
         assert_eq!(of(&|t| if t < 40.0 { 1.0 } else { 0.35 }), None);
+        // Nor one whose last chord dies away.
+        let farewell = |t: f64| 0.35 * (-(t - 52.0).max(0.0) * 0.7).exp();
+        assert_eq!(of(&|t| if t < 35.0 { 1.0 } else { farewell(t) }), None);
         assert_eq!(of(&|t| if t < 40.0 { 1.0 } else { 0.1 + 0.2 * f64::from(t > 50.0) }), None);
     }
 
     #[test]
     fn facts_survive_being_kept() {
-        let grid = Grid { bpm: 96.125, beat_ms: 411.5, bar: true };
+        let grid = Grid { bpm: 96.125, beat_ms: 411.5, bar: true, bent: true };
         let facts = Facts {
             lead_ms: Some(320.0),
             loud_ms: Some(15_500.0),

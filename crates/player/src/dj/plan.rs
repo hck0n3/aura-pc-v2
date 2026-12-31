@@ -15,12 +15,14 @@ const MIN_ALIGN: f64 = 2.0;
 const MIN_PLAY: f64 = 3.0;
 /// Where in the mix a song that goes down by itself stops being whole, and how much sooner than at
 /// its end it may be left for that, in seconds.
-const FALLS_AT: f64 = 0.65;
-const FALLS_MOST: f64 = 25.0;
+pub(crate) const FALLS_AT: f64 = 0.65;
+pub(crate) const FALLS_MOST: f64 = 25.0;
 /// How far from the ends of a song the beats measured there are trusted, when the two ends do not
 /// say that it keeps one tempo all along.
 const NEAR_START: f64 = 35.0;
 const NEAR_END: f64 = 65.0;
+/// The same for one that speeds up and slows down.
+const NEAR_BENT: f64 = 16.0;
 /// Where in the mix the full song comes in after a soft start, and the least and the most given
 /// up of it.
 const LOUD_AT: f64 = 0.6;
@@ -364,7 +366,8 @@ impl Pulse {
     }
 }
 
-/// `at` is anywhere in the song. A song whose two ends agree has the same beat in between.
+/// `at` is anywhere in the song. A song whose two ends agree has the same beat in between; one that
+/// speeds up and slows down, only near where it was measured.
 fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
     let start =
         facts.intro.map(|g| Pulse { anchor: g.beat_ms / 1000.0, beat: 60.0 / g.bpm, bar: g.bar });
@@ -373,7 +376,9 @@ fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
         beat: 60.0 / g.bpm,
         bar: g.bar,
     });
-    if let Some((a, b)) = start.zip(end) {
+    let bent = |g: Option<Grid>| g.is_some_and(|g| g.bent);
+    let either = bent(facts.intro) || bent(facts.ending);
+    if let Some((a, b)) = start.zip(end).filter(|_| !either) {
         // Each end counts them on its own: a song that wanders in between seldom says so twice.
         let count = |beat: f64| (b.anchor - a.anchor) / beat;
         let whole = count(a.beat).round();
@@ -383,15 +388,18 @@ fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
             return Some(Pulse { beat, bar: a.bar && b.bar && whole % 4.0 == 0.0, ..a });
         }
     }
+    let close = |p: &Pulse, g| !bent(g) || (at - p.anchor).abs() <= NEAR_BENT;
     // Or around the strong part DJ Pro found.
     let strong = facts
         .pro
         .and_then(|p| p.enter.filter(|g| g.bar).map(|g| (p.takeoff_ms / 1000.0, g)))
         .map(|(anchor, g)| Pulse { anchor, beat: 60.0 / g.bpm, bar: true });
     start
-        .filter(|_| at <= NEAR_START)
-        .or(end.filter(|_| at >= duration - NEAR_END))
-        .or(strong.filter(|s| (at - s.anchor).abs() <= NEAR_START))
+        .filter(|p| at <= NEAR_START && close(p, facts.intro))
+        .or(end.filter(|p| at >= duration - NEAR_END && close(p, facts.ending)))
+        .or(strong.filter(|p| {
+            (at - p.anchor).abs() <= NEAR_START && close(p, facts.pro.and_then(|p| p.enter))
+        }))
 }
 
 /// A change by hand put on the beat.
@@ -561,7 +569,7 @@ mod tests {
     use super::*;
 
     fn grid(bpm: f64, beat_ms: f64, bar: bool) -> Option<Grid> {
-        Some(Grid { bpm, beat_ms, bar })
+        Some(Grid { bpm, beat_ms, bar, bent: false })
     }
 
     #[test]
@@ -676,6 +684,12 @@ mod tests {
         // One that changes tempo is only known near its ends.
         let live = Facts { intro: grid(117.0, 300.0, true), ..steady };
         assert_eq!(cue((&live, 200.0, 100.0), (&next, 180.0, 0.0)), None);
+        // One played by hand, only close to where its beat was told.
+        let bent = |g: Option<Grid>| g.map(|g| Grid { bent: true, ..g });
+        let by_hand = Facts { intro: bent(steady.intro), ending: bent(steady.ending), ..steady };
+        let on_beat = |at: f64| cue((&by_hand, 200.0, at), (&next, 180.0, 0.0)).is_some();
+        assert!(on_beat(10.0) && on_beat(190.0));
+        assert!(!on_beat(30.0) && !on_beat(100.0) && !on_beat(150.0));
         assert!(cue((&live, 200.0, 20.0), (&next, 180.0, 0.0)).is_some());
         assert!(cue((&live, 200.0, 150.0), (&next, 180.0, 0.0)).is_some());
         // Nor is one whose ends say almost the same, but not the same number of beats.
@@ -738,7 +752,7 @@ mod tests {
     }
 
     fn pro_side(bpm: f64, exit_ms: f64, takeoff_ms: f64) -> Side {
-        let beat = |beat_ms| Some(Grid { bpm, beat_ms, bar: true });
+        let beat = |beat_ms| Some(Grid { bpm, beat_ms, bar: true, bent: false });
         let pro =
             Pro { exit: beat(exit_ms), solid_ms: 4_000.0, enter: beat(takeoff_ms), takeoff_ms };
         let facts = Facts { tail_ms: Some(2_000.0), pro: Some(pro), ..Facts::default() };
