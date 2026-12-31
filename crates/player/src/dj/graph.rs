@@ -77,7 +77,7 @@ impl Moves {
 }
 
 /// How loud the sea is against the song at the top of the wave, at 44.1 kHz.
-const SEA_LEVEL: f64 = 0.6;
+const SEA_LEVEL: f64 = 0.2;
 
 const SMOOTH: &str = "(TI*TI*(3-2*TI))";
 

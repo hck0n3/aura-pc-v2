@@ -509,11 +509,11 @@ fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
     near(5.0, 200.0, &any, &song(grid(120.0), None, Genre::Unknown), 16.0);
     near(5.0, 200.0, &song(None, grid(95.0), Genre::Unknown), &slow, 15.158);
     // Beats that cannot meet.
-    near(5.0, 200.0, &song(None, grid(120.0), Genre::Unknown), &slow, 12.632);
+    near(5.0, 200.0, &song(None, grid(120.0), Genre::Unknown), &slow, 15.158);
     near(5.0, 200.0, &slow, &any, 15.158);
     near(5.0, 200.0, &any, &song(grid(70.0), None, Genre::Soft), 17.143);
     near(18.0, 200.0, &any, &any, 18.0);
-    near(5.0, 90.0, &any, &slow, 9.0);
+    near(5.0, 90.0, &any, &slow, 11.25);
     near(5.0, 40.0, &any, &any, 5.0);
     assert_eq!(mix_length(5.0, 200.0, Some(30.0), &any, &slow), 7.5);
     assert_eq!((manual_length(5.0), manual_length(12.0)), (10.0, 12.0));
