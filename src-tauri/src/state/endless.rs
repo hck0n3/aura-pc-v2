@@ -93,7 +93,10 @@ impl AppState {
             let app = self.app.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(MEASURE_AFTER).await;
-                app.state::<Arc<AppState>>().measure_tempo(song).await;
+                let state = app.state::<Arc<AppState>>().inner().clone();
+                let playing = song.video_id.clone();
+                state.measure_tempo(song).await;
+                state.match_ahead(&playing).await;
             });
         }
         self.tell_engine(q.duration, heard_secs, next, q.shuffle_orig.is_some());
@@ -114,14 +117,18 @@ impl AppState {
         if !stream.expected_secs.is_some_and(|s| MEASURED_SECS.contains(&s)) {
             return; // a broadcast, a jingle or a mix
         }
+        let artist = crate::taste::song_of(&song).primary().unwrap_or_default().to_owned();
+        if let Some(ends) = self.smart.edges_of(&song.video_id) {
+            self.smart.measured(&song.video_id, &artist, ends);
+            return;
+        }
         let _one_at_a_time = MEASURING.lock().await;
         let measured =
             tokio::task::spawn_blocking(move || tempo::measure(&stream.url, &stream.headers));
         match measured.await {
-            Ok(Ok((start, end))) => {
-                let artist = crate::taste::song_of(&song).primary().unwrap_or_default().to_owned();
-                self.smart.measured(&song.video_id, &artist, start, end);
-                tracing::debug!(video_id = %song.video_id, ?start, ?end, "tempo measured");
+            Ok(Ok(ends)) => {
+                self.smart.measured(&song.video_id, &artist, ends);
+                tracing::debug!(video_id = %song.video_id, ?ends, "tempo measured");
             }
             Ok(Err(e)) => tracing::debug!(error = %e, "the tempo could not be measured"),
             Err(_) => {}
@@ -726,7 +733,7 @@ const STYLE_RAN_OUT: &str = "smart_queue_style_ran_out";
 const NO_NEW_SONGS: &str = "smart_queue_no_new_songs";
 
 /// A podcast or a station says nothing about the music the listener likes.
-fn is_music(i: &SongItem) -> bool {
+pub(super) fn is_music(i: &SongItem) -> bool {
     !i.is_episode && !is_station(&i.video_id) && !is_url_id(&i.video_id)
 }
 

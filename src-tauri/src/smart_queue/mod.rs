@@ -195,6 +195,8 @@ struct QueueState {
     /// The singer's own songs, right after the one that was chosen: a change of taste does not move
     /// them.
     in_place: HashSet<String>,
+    /// Songs already put in order to go well with each other, which happens once.
+    matched: HashSet<String>,
     /// The radio chosen under the queue. `None`: what is related to the song playing.
     chip: Option<Chip>,
     /// The batches now are not about what the queue started from, but about a mood or a radio.
@@ -283,6 +285,15 @@ impl QueueMemory {
     pub fn goes_first(&self, id: &str) -> bool {
         let st = self.state();
         st.chip.is_none() && st.in_place.contains(id)
+    }
+
+    /// Whether this song can still trade places with its neighbours to go well with them.
+    pub fn can_match(&self, id: &str) -> bool {
+        self.is_smart(id) && !self.goes_first(id) && !self.state().matched.contains(id)
+    }
+
+    pub fn matched(&self, ids: &[String]) {
+        self.state().matched.extend(ids.iter().cloned());
     }
 
     /// The listener put this song where it is: it is theirs from now on.

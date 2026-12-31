@@ -4,6 +4,7 @@ mod artist_mix;
 mod dj;
 mod endless;
 pub mod likes;
+mod match_ahead;
 mod own_files;
 mod picture;
 mod repeats;
