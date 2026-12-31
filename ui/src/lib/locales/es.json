@@ -678,7 +678,7 @@
 			"crossfade_duration_hint": "Las pistas cortas tienen un desvanecimiento más breve, para que nunca comience uno antes de que termine el anterior.",
 			"crossfade_seconds": "{secs}s",
 			"android_sound": "Sonido de Android",
-			"android_sound_hint": "Aura suena como en tu teléfono: el mismo ecualizador de fábrica, la Firma Tidal y más graves cuando bajas el volumen de Aura. Apagado, cada canción suena tal como fue grabada.",
+			"android_sound_hint": "Aura suena como en tu teléfono: el mismo ecualizador de fábrica, la Firma Tidal y más graves cuando bajas el volumen, el de Aura o el de la computadora. Apagado, cada canción suena tal como fue grabada.",
 			"normalize_volume": "Normalización de volumen",
 			"normalize_volume_hint": "Baja las canciones más fuertes para que no tapen a las demás. Apagado, cada canción suena tal como fue grabada.",
 			"lyrics_sources": "Fuentes de letras",
