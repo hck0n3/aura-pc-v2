@@ -13,6 +13,10 @@ const MIN_STRETCH: f64 = 0.002;
 const MIN_ALIGN: f64 = 2.0;
 /// Every song keeps at least this much before its own mix, or a wrong tail would eat it.
 const MIN_PLAY: f64 = 3.0;
+/// Where in the mix a song that goes down by itself stops being whole, and how much sooner than at
+/// its end it may be left for that, in seconds.
+const FALLS_AT: f64 = 0.65;
+const FALLS_MOST: f64 = 25.0;
 /// How far from the ends of a song the beats measured there are trusted, when the two ends do not
 /// say that it keeps one tempo all along.
 const NEAR_START: f64 = 35.0;
@@ -80,6 +84,11 @@ pub(crate) fn natural(
         tail = 0.0;
     }
     let mut start = duration - tail - fade;
+    // One that goes down by itself long before is left while there is still something to mix.
+    if let Some(falls) = out.facts.falls_ms {
+        let early = duration - falls / 1000.0 - FALLS_AT * fade;
+        start = start.min(early.max(start - FALLS_MOST)).max(MIN_PLAY.min(start));
+    }
     let mut beats = None;
     if natural && start - now >= MIN_ALIGN {
         if let Some((at, found)) = align(now, start, duration, out, incoming, incoming_start) {
@@ -128,7 +137,8 @@ pub(crate) fn pro(
 ) -> Option<Plan> {
     let end = duration - out.facts.tail_ms.unwrap_or(0.0) / 1000.0;
     let end = end.min(duration - END_HEADROOM);
-    let solid = out.facts.pro.map_or(end, |p| duration - p.solid_ms / 1000.0);
+    let falls = out.facts.falls_ms.unwrap_or(duration * 1000.0 - end * 1000.0);
+    let solid = duration - out.facts.pro.map_or(falls, |p| p.solid_ms) / 1000.0;
     let lasts = |takeoff: f64, fade: f64| next_secs.is_none_or(|s| s - takeoff >= PRO_PLAY + fade);
     let fits = |start: f64, incoming_start: f64| {
         // Never half of a song.
@@ -574,6 +584,23 @@ mod tests {
         // Under two seconds there is no tail worth the name.
         out.facts.tail_ms = Some(1_900.0);
         assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, true).start, 194.0);
+    }
+
+    #[test]
+    fn a_song_that_goes_down_by_itself_is_left_while_it_is_still_heard() {
+        let mut out = Side::default();
+        out.facts.tail_ms = Some(2_500.0);
+        let start = |out: &Side| natural(10.0, 200.0, 16.0, out, &Side::default(), true).start;
+        assert_eq!(start(&out), 181.5);
+        // Whole until 175 s: the mix is two thirds through by then.
+        out.facts.falls_ms = Some(25_000.0);
+        assert!((start(&out) - 164.6).abs() < 1e-9);
+        // One that is only short of its end is mixed there, as always.
+        out.facts.falls_ms = Some(6_000.0);
+        assert_eq!(start(&out), 181.5);
+        // And never too much of a song is given up.
+        out.facts.falls_ms = Some(55_000.0);
+        assert_eq!(start(&out), 156.5);
     }
 
     #[test]

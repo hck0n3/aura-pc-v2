@@ -37,6 +37,9 @@ pub struct Facts {
     pub hard_ending: bool,
     /// How long before the end of the file a mastered fade-out is under way.
     pub fade_out_ms: Option<f64>,
+    /// How long before the end of the file its music was last whole, when from there on it only
+    /// goes down, little by little: a mix that waited for its end would find next to nothing left.
+    pub falls_ms: Option<f64>,
     pub intro: Option<Grid>,
     pub ending: Option<Grid>,
     /// Only measured for DJ Pro, which reads more of the song.
@@ -67,7 +70,7 @@ pub struct Grid {
 }
 
 /// Of what is kept: a song measured in an older way is measured again.
-const VERSION: &str = "3";
+const VERSION: &str = "4";
 /// Of what DJ Pro adds to it, which comes last.
 const PRO: &str = "pro2";
 
@@ -87,6 +90,7 @@ impl Facts {
             num(self.tail_ms),
             u8::from(self.hard_ending).to_string(),
             num(self.fade_out_ms),
+            num(self.falls_ms),
             grid(self.intro),
             grid(self.ending),
         ]
@@ -105,7 +109,9 @@ impl Facts {
             None => (row, None),
         };
         let parts: Vec<&str> = row.split(',').collect();
-        let [version, lead, loud, tail, hard, fade, intro, ending] = parts[..] else { return None };
+        let [version, lead, loud, tail, hard, fade, falls, intro, ending] = parts[..] else {
+            return None;
+        };
         let num = |v: &str| v.parse::<f64>().ok().filter(|v| v.is_finite());
         let grid = |v: &str| {
             let mut g = v.split('/');
@@ -124,6 +130,7 @@ impl Facts {
             tail_ms: num(tail),
             hard_ending: hard == "1",
             fade_out_ms: num(fade),
+            falls_ms: num(falls),
             intro: grid(intro),
             ending: grid(ending),
             pro,
@@ -226,6 +233,9 @@ fn of_samples(intro: &[i16], ending: &[i16], rate: f64) -> Facts {
         tail_ms: body.map(|b| (tail_hops(&end.level, b) as f64 * end.hop_ms + rest_ms).max(0.0)),
         hard_ending: body.is_some_and(|b| hard_ending(&end.level, b)),
         fade_out_ms: fade_out(&end.level).map(|hop| hops_ms - hop as f64 * end.hop_ms + rest_ms),
+        falls_ms: body
+            .and_then(|b| falls(&end.level, b))
+            .map(|hop| hops_ms - hop as f64 * end.hop_ms + rest_ms),
         intro: start.beat().map(|b| Grid { bpm: b.bpm, beat_ms: b.first_beat_ms, bar: b.bar }),
         ending: end.beat().map(|b| Grid {
             bpm: b.bpm,
@@ -354,6 +364,35 @@ fn hard_ending(levels: &[f32], body: f32) -> bool {
     let audible = last(body - TAIL_BELOW_BODY_DB).unwrap_or(loud);
     let full = levels[loud + 1 - WINDOW..=loud].iter().filter(|db| **db >= body - 12.0).count();
     audible - loud <= 60 && full >= 80
+}
+
+/// The hop at which the music was last whole, when it goes down from there to its end, and for long
+/// enough to be missed. A quiet farewell that holds its level, or comes back, is not one.
+fn falls(levels: &[f32], body: f32) -> Option<usize> {
+    const SECOND: usize = 100;
+    /// In seconds.
+    const LEAST: usize = 5;
+    const BLOCK: usize = 3;
+    const BACK_DB: f32 = 1.5;
+    let mean = |levels: &[f32]| {
+        let power: f64 = levels.iter().map(|db| 10f64.powf(f64::from(*db) / 10.0)).sum();
+        (10.0 * (power / levels.len() as f64).log10()) as f32
+    };
+    let seconds: Vec<f32> = levels.chunks_exact(SECOND).map(mean).collect();
+    let whole = 1 + seconds.iter().rposition(|db| *db >= body - 6.0)?;
+    let end = 1 + seconds.iter().rposition(|db| *db > body - TAIL_BELOW_BODY_DB)?;
+    if end < whole + LEAST {
+        return None;
+    }
+    let mut lowest = f32::MAX;
+    for block in levels[whole * SECOND..end * SECOND].chunks_exact(BLOCK * SECOND) {
+        let level = mean(block);
+        if level > lowest + BACK_DB {
+            return None;
+        }
+        lowest = lowest.min(level);
+    }
+    (lowest <= body - 12.0).then_some(whole * SECOND)
 }
 
 /// The hop at which the song is heard to be on its way out: a full arrangement whose level slides
@@ -522,6 +561,20 @@ mod tests {
     }
 
     #[test]
+    fn a_song_that_only_goes_down_is_told_from_a_quiet_farewell() {
+        let of = |gain: &dyn Fn(f64) -> f64| {
+            of_samples(&[], &song(60.0, 120.0, |t| gain(t)), RATE).falls_ms
+        };
+        let long = of(&|t| 1.0 - ((t - 38.0) / 20.0).clamp(0.0, 1.0)).unwrap();
+        assert!((10_000.0..15_000.0).contains(&long), "{long}");
+        assert_eq!(of(&|_| 1.0), None);
+        assert_eq!(of(&|t| f64::from(t < 52.0)), None);
+        // A farewell that holds its level, and one the music comes back in.
+        assert_eq!(of(&|t| if t < 40.0 { 1.0 } else { 0.35 }), None);
+        assert_eq!(of(&|t| if t < 40.0 { 1.0 } else { 0.1 + 0.2 * f64::from(t > 50.0) }), None);
+    }
+
+    #[test]
     fn facts_survive_being_kept() {
         let grid = Grid { bpm: 96.125, beat_ms: 411.5, bar: true };
         let facts = Facts {
@@ -530,6 +583,7 @@ mod tests {
             tail_ms: None,
             hard_ending: true,
             fade_out_ms: Some(9000.0),
+            falls_ms: Some(12_500.0),
             intro: Some(grid),
             ending: None,
             pro: None,
