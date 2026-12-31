@@ -428,7 +428,7 @@ pub(crate) mod tests {
             .map(|s| (s.title.clone(), s.items.iter().map(|i| i.id.as_str()).collect()))
             .collect();
         let want = [
-            ("Albums", vec!["MPREb_old"]),
+            // Their one album is essential: it isn't shown twice.
             ("Videos", vec!["v1", "v2"]),
             ("Playlists", vec!["VL1"]),
             ("Featured on", vec!["MPSPpodcast"]),
@@ -436,6 +436,6 @@ pub(crate) mod tests {
         ];
         assert_eq!(seen, want.map(|(t, ids)| (t.to_owned(), ids)));
         // The user's own songs go after the records and videos, before the playlists.
-        assert_eq!((out.library, out.tail), (2, 4));
+        assert_eq!((out.library, out.tail), (1, 3));
     }
 }

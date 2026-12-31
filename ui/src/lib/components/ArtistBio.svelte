@@ -9,7 +9,7 @@
 
 	let {
 		name,
-		own,
+		own: said,
 		bio,
 		settled,
 		songs
@@ -23,6 +23,8 @@
 		songs: SongItem[];
 	} = $props();
 
+	/** A blank one is none. */
+	const own = $derived(said?.trim());
 	const text = $derived(own || bio?.text);
 	const generated = $derived.by(() => {
 		if (text || !settled || !name) return '';

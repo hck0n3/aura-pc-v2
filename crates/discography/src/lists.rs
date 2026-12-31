@@ -98,7 +98,8 @@ pub fn place(
     let at = sections
         .iter()
         .position(|s| playlists(s) && !name.is_empty() && fold(&s.title).contains(&name))
-        .or_else(|| sections.iter().position(|s| playlists(s) && titled(s)));
+        .or_else(|| sections.iter().position(|s| playlists(s) && titled(s)))
+        .or_else(|| sections.iter().position(playlists));
     let items = lists.iter().map(Item::to_browse);
     match at {
         Some(at) => {
