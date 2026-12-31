@@ -186,6 +186,82 @@ impl Db {
     }
 }
 
+/// What a copy's shuffles had already played, added to what has been played here. Its lists go by the
+/// name every device knows them by; one that is not here is left out.
+pub(super) fn merge_shuffle(
+    tx: &rusqlite::Connection,
+    data: &crate::backup::Data,
+) -> rusqlite::Result<()> {
+    let mut known: HashMap<String, Option<String>> = HashMap::new();
+    let mut here = |ctx: &str| -> rusqlite::Result<Option<String>> {
+        if let Some(found) = known.get(ctx) {
+            return Ok(found.clone());
+        }
+        let found = match ctx.strip_prefix("PL:") {
+            None => Some(ctx.to_owned()),
+            Some(key) => {
+                let key = key.strip_prefix("VL").unwrap_or(key);
+                // A copy of a list the account already shows is played from the account's.
+                let local: Option<i64> = tx
+                    .query_row(
+                        "SELECT s.local_id FROM devsync_playlists s
+                         JOIN local_playlists p ON p.id = s.local_id
+                         WHERE (s.sync_id = ?1 OR s.browse_id IN (?1, 'VL' || ?1))
+                         AND NOT EXISTS (SELECT 1 FROM playlist_track t
+                             WHERE t.playlist_id IN (s.browse_id, 'VL' || s.browse_id))",
+                        [key],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                match local {
+                    Some(id) => Some(format!("PL:{}{id}", crate::state::LOCAL_PLAYLIST_PREFIX)),
+                    None if crate::backup::is_own_playlist(key)
+                        || key.starts_with(crate::state::LOCAL_PLAYLIST_PREFIX) =>
+                    {
+                        None
+                    }
+                    None => Some(format!("OL:{key}")),
+                }
+            }
+        };
+        known.insert(ctx.to_owned(), found.clone());
+        Ok(found)
+    };
+    if let Some(heard) = data.tables.get("shuffle_heard") {
+        let mut rows: Vec<_> = heard.rows.iter().collect();
+        rows.sort_by_key(|r| heard.get(r, "seq").as_i64());
+        let mut add =
+            tx.prepare("INSERT OR IGNORE INTO shuffle_heard(ctx, video_id) VALUES(?1, ?2)")?;
+        for r in rows {
+            let (Some(ctx), Some(song)) =
+                (heard.get(r, "ctx").as_str(), heard.get(r, "video_id").as_str())
+            else {
+                continue;
+            };
+            if let Some(ctx) = here(ctx)? {
+                add.execute([&ctx, song])?;
+            }
+        }
+    }
+    if let Some(laps) = data.tables.get("shuffle_laps") {
+        for r in &laps.rows {
+            let Some(ctx) = laps.get(r, "ctx").as_str() else { continue };
+            let Some(ctx) = here(ctx)? else { continue };
+            tx.execute(
+                "INSERT INTO shuffle_laps(ctx, epoch, last) VALUES(?1, ?2, ?3)
+                    ON CONFLICT(ctx) DO UPDATE SET
+                        epoch = MAX(epoch, excluded.epoch), last = COALESCE(last, excluded.last)",
+                params![
+                    ctx,
+                    laps.get(r, "epoch").as_i64().unwrap_or(0),
+                    laps.get(r, "last").as_str()
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 // --- release radar -------------------------------------------------------------------------------
 
 impl Db {

@@ -1803,6 +1803,7 @@ export const BACKUP_PARTS = [
 	'playlists',
 	'likes',
 	'history',
+	'shuffle',
 	'following',
 	'taste',
 	'lyrics',
@@ -1819,6 +1820,8 @@ export interface BackupContents {
 	playlists: { id: number; title: string; songs: number }[];
 	likes: number;
 	history: number;
+	/** Songs its shuffles will not repeat yet. */
+	shuffle: number;
 	following: number;
 	lyrics: number;
 }
