@@ -1829,6 +1829,7 @@ pub async fn get_artist(state: St<'_>, id: String) -> Result<ArtistPage, String>
     if let Some(tap) = taps.iter().find(|t| t.channel == page.channel_id && t.at_ms >= just_now) {
         page.subscribed = tap.on;
     }
+    ::discography::page::in_order(&mut page.sections);
     crate::discography::remember(&id, &page);
     Ok(page)
 }

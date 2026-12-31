@@ -321,7 +321,18 @@
 			onMore: foundAll && found?.moreGuests ? moreGuests : undefined
 		});
 	});
-	const mine = $derived(liked.length ? library : -1);
+	// Two or three to a line, never one alone: the last card takes the room left.
+	const essentialsGrid = $derived.by(() => {
+		const n = found?.essentials.length ?? 0;
+		const two = n % 2 ? 'md:max-xl:[&>:last-child]:col-span-2' : '';
+		const wide = n % 3 === 1 ? n % 2 === 1 : n % 3 === 2;
+		return [
+			'md:grid-cols-2',
+			two,
+			n % 3 === 1 ? '' : 'xl:grid-cols-3',
+			wide ? 'xl:[&>:last-child]:col-span-2' : ''
+		].join(' ');
+	});
 </script>
 
 {#if loading}
@@ -439,12 +450,7 @@
 		{#if found?.essentials.length}
 			<section>
 				<SectionHeading title={t('artist.essential_albums')} />
-				<!-- Two to a line where three would leave one alone. -->
-				<div
-					class="grid gap-3 md:grid-cols-2 {found.essentials.length % 3 === 1
-						? ''
-						: 'xl:grid-cols-3'}"
-				>
+				<div class="grid gap-3 {essentialsGrid}">
 					{#each found.essentials as { item, note } (item.id)}
 						<ArtistPinned {item} below={note} />
 					{/each}
@@ -452,8 +458,9 @@
 			</section>
 		{/if}
 
-		{#if mine >= 0}
-			<Shelves sections={shelves.slice(0, mine)} />
+		<!-- What the user has of them goes after the records and the videos, as on the phone. -->
+		<Shelves sections={shelves.slice(0, Math.max(library, 0))} />
+		{#if library >= 0 && liked.length}
 			<Shelf
 				title={t('artist.your_library')}
 				tracks={liked}
@@ -461,13 +468,13 @@
 				onplay={(start) => playFrom(asItem(), liked, start)}
 			/>
 		{/if}
-		{#if artist.name}
+		{#if library >= 0 && artist.name}
 			<!-- As the user's files name them, when the page was opened from there. -->
 			{@const own = page.url.searchParams.get('own') ?? artist.name}
 			<OwnOnArtist name={own} source="cloud" />
 			<OwnOnArtist name={own} source="local" />
 		{/if}
-		<Shelves sections={shelves.slice(Math.max(mine, 0))} />
+		<Shelves sections={shelves.slice(Math.max(library, 0))} />
 
 		<ArtistBio
 			name={artist.name}

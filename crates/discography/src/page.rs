@@ -250,6 +250,20 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         out
     }
 
+    /// The pages of the artists called `name` in Apple's `store`. `None` when Apple did not answer.
+    async fn apple_pages(&self, name: &str, store: &str) -> Option<Vec<String>> {
+        let answer = self.memory.itunes(self.web, artist_search(name, store)).await;
+        // iTunes has no store in some countries: a 400, and the US one still answers.
+        if answer.as_ref().is_some_and(|a| a.status == 400) && store != "us" {
+            return Some(Vec::new());
+        }
+        if let Some(body) = answer.and_then(|a| a.ok()) {
+            return Some(artist_pages(&body, name));
+        }
+        let html = self.web.send(crate::apple::site_search(name, store)).await?.ok()?;
+        crate::apple::searched_artists(&html, name)
+    }
+
     /// The artist's page on Apple Music, when its titles prove it is theirs.
     async fn apple(&self, artist: &Artist, own: &[String], cut: &AtomicBool) -> Page {
         let key = format!("{}|{}", artist.id, self.language);
@@ -261,20 +275,11 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         stores.reverse();
         let mut pages = Vec::new();
         for store in stores {
-            let search = artist_search(&artist.name, &store);
-            let Some(answer) = self.memory.itunes(self.web, search).await else {
+            let Some(found) = self.apple_pages(&artist.name, &store).await else {
                 fail();
                 return Page::default();
             };
-            // iTunes has no store in some countries: a 400, and the US one still answers.
-            if answer.status == 400 && store != "us" {
-                continue;
-            }
-            let Some(body) = answer.ok() else {
-                fail();
-                return Page::default();
-            };
-            pages = artist_pages(&body, &artist.name);
+            pages = found;
             if !pages.is_empty() {
                 break;
             }
@@ -943,6 +948,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             }
             section.items = all.iter().map(Item::to_browse).collect();
         }
+        once_as_album(&mut out);
         let own: Vec<(Shelf, Vec<Item>)> = out
             .iter()
             .filter(|(k, _)| *k != Shelf::Other)
@@ -961,8 +967,6 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             ranks.get(&s.title).copied().unwrap_or_else(|| rank(Shelf::Other, s))
         };
         out.sort_by_key(rank_of);
-        let after = |last| out.iter().position(|s| rank_of(s) > last).unwrap_or(out.len());
-        let (library, tail) = (after(VIDEO_RANK), after(GUEST_RANK));
 
         let candidates: Vec<Candidate> = own
             .iter()
@@ -985,6 +989,12 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         let all: Vec<Item> = own.iter().flat_map(|(_, items)| items).cloned().collect();
         let albums = own.iter().find(|(k, _)| *k == Shelf::Albums).map_or(&[][..], |(_, l)| l);
         let essentials = crate::latest::essentials(&side.essentials, &extras.stands, &all, albums);
+        for s in out.iter_mut().filter(|s| rank_of(s) == ALBUM_RANK) {
+            without_essentials(s, &essentials);
+        }
+        out.retain(|s| !s.items.is_empty());
+        let after = |last| out.iter().position(|s| rank_of(s) > last).unwrap_or(out.len());
+        let (library, tail) = (after(VIDEO_RANK), after(GUEST_RANK));
         Layout { sections: out, library, tail, latest, essentials }
     }
 }
@@ -1001,6 +1011,7 @@ pub struct Layout {
     pub essentials: Vec<(Item, Option<String>)>,
 }
 
+const ALBUM_RANK: usize = 3;
 const VIDEO_RANK: usize = 5;
 const GUEST_RANK: usize = 9;
 
@@ -1009,7 +1020,7 @@ const GUEST_RANK: usize = 9;
 fn rank(kind: Shelf, s: &ArtistCarousel) -> usize {
     let all = |kind| s.items.iter().all(|i| i.kind == kind);
     match kind {
-        Shelf::Albums => 3,
+        Shelf::Albums => ALBUM_RANK,
         Shelf::Singles => 4,
         Shelf::Live => 7,
         Shelf::Compilations => 8,
@@ -1022,13 +1033,85 @@ fn rank(kind: Shelf, s: &ArtistCarousel) -> usize {
     }
 }
 
-/// Put the playlists of the guest shelves ("Featured on") with the artist's, on one shelf
+/// The shelves of a page nobody completed yet in the order of the completed one.
+pub fn in_order(sections: &mut Vec<ArtistCarousel>) {
+    let mut ranked: Vec<(usize, ArtistCarousel)> = shelves_of(sections)
+        .into_iter()
+        .zip(std::mem::take(sections))
+        .map(|(kind, s)| (rank(kind, &s), s))
+        .collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    sections.extend(ranked.into_iter().map(|(_, s)| s));
+}
+
+/// An EP or single named as one of the artist's albums, of its time (a year apart at most, or a year
+/// unknown), shows once: as the album (`withoutSinglesNamedAsAlbums`). A shelf left with nothing goes,
+/// unless its "See all" lists more: then it stays as it was.
+fn once_as_album(shelves: &mut Vec<(Shelf, ArtistCarousel)>) {
+    let mut albums: HashMap<String, Vec<Option<i32>>> = HashMap::new();
+    for (_, s) in shelves.iter().filter(|(k, _)| *k == Shelf::Albums) {
+        for i in s.items.iter().map(Item::card).filter(|i| i.is_album()) {
+            let name = release_name(&i.title);
+            if !is_ep_or_single(&i.title) && !name.is_empty() {
+                albums.entry(name).or_default().push(i.year);
+            }
+        }
+    }
+    let is_one = |i: &Item| {
+        let years = albums.get(&release_name(&i.title));
+        i.is_album()
+            && years.is_some_and(|years| {
+                years.iter().any(|y| y.zip(i.year).is_none_or(|(a, b)| a.abs_diff(b) <= 1))
+            })
+    };
+    shelves.retain_mut(|(kind, s)| {
+        *kind != Shelf::Singles || leave_out(s, |i| is_one(&Item::card(i)))
+    });
+}
+
+/// The essential albums have a place of their own above the shelf of albums, so they leave it
+/// (`withoutEssentials`).
+fn without_essentials(shelf: &mut ArtistCarousel, essentials: &[(Item, Option<String>)]) {
+    leave_out(shelf, |i| {
+        essentials.iter().any(|(e, _)| {
+            let card = Item::card(i);
+            e.id == card.id || (card.is_album() && e.release_key() == card.release_key())
+        })
+    });
+}
+
+/// Take the cards `gone` picks out of `shelf`, unless they are all it has and its "See all" lists
+/// more. Whether anything is left.
+fn leave_out(shelf: &mut ArtistCarousel, gone: impl Fn(&innertube::BrowseItem) -> bool) -> bool {
+    let left = shelf.items.iter().any(|i| !gone(i));
+    if left || shelf.more_browse_id.is_none() {
+        shelf.items.retain(|i| !gone(i));
+    }
+    !shelf.items.is_empty()
+}
+
+/// Every playlist on one shelf, those of the guest shelves ("Featured on") too
 /// (`coalesceArtistPlaylistsAndAppearsOn`).
 fn gather_playlists(sections: &mut Vec<ArtistCarousel>, title: &str) {
     let is_list = |i: &innertube::BrowseItem| i.kind == "playlist" && !i.id.starts_with("MPSP");
+    let named = |s: &ArtistCarousel| {
+        let t = s.title.to_lowercase();
+        t.contains("playlist") || t.contains("lista")
+    };
+    let of_lists = |s: &ArtistCarousel| {
+        !s.items.is_empty() && !is_guest_title(&s.title) && s.items.iter().all(is_list)
+    };
+    // The shelf called after them, else one that has nothing else ("Destacado en").
+    let mine = sections
+        .iter()
+        .position(|s| of_lists(s) && named(s))
+        .or_else(|| sections.iter().position(of_lists));
     let mut lists = Vec::new();
     let mut more = None;
-    for s in sections.iter_mut().filter(|s| is_guest_title(&s.title)) {
+    for (n, s) in sections.iter_mut().enumerate() {
+        if Some(n) == mine || !(is_guest_title(&s.title) || of_lists(s)) {
+            continue;
+        }
         let (moved, kept) = std::mem::take(&mut s.items).into_iter().partition(is_list);
         s.items = kept;
         if s.items.is_empty() && more.is_none() {
@@ -1039,9 +1122,6 @@ fn gather_playlists(sections: &mut Vec<ArtistCarousel>, title: &str) {
     if lists.is_empty() {
         return;
     }
-    sections.retain(|s| !s.items.is_empty());
-    let mine =
-        sections.iter().position(|s| !is_guest_title(&s.title) && s.items.iter().all(is_list));
     let at = mine.unwrap_or_else(|| {
         sections.push(ArtistCarousel {
             title: title.to_owned(),
@@ -1052,12 +1132,14 @@ fn gather_playlists(sections: &mut Vec<ArtistCarousel>, title: &str) {
         sections.len() - 1
     });
     let shelf = &mut sections[at];
-    lists.retain(|l| !shelf.items.iter().any(|i| i.id == l.id));
+    let mut have: HashSet<String> = shelf.items.iter().map(|i| i.id.clone()).collect();
+    lists.retain(|l| have.insert(l.id.clone()));
     shelf.items.extend(lists);
     if let (None, Some((id, params))) = (&shelf.more_browse_id, more) {
         shelf.more_browse_id = Some(id);
         shelf.more_params = params;
     }
+    sections.retain(|s| !s.items.is_empty());
 }
 
 /// The titles of the shelves the completion may add, in the user's language.
@@ -1125,7 +1207,7 @@ pub fn order_by_apple(items: Vec<Item>, order: &HashMap<String, usize>) -> Vec<I
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dedupe::tests::album;
+    use crate::item::Kind;
 
     fn ids(items: &[Item]) -> Vec<&str> {
         items.iter().map(|i| i.id.as_str()).collect()
@@ -1150,5 +1232,110 @@ mod tests {
         assert_eq!(shelf_of("Álbumes en vivo"), Shelf::Live);
         assert_eq!(shelf_of("Listas de reproducción"), Shelf::Other);
         assert!(is_guest_title("Aparece en"));
+    }
+
+    /// A record as the page shows it, its year under the title.
+    fn album(id: &str, title: &str, year: Option<i32>) -> Item {
+        Item {
+            subtitle: year.map(|y| y.to_string()),
+            ..crate::dedupe::tests::album(id, title, year)
+        }
+    }
+
+    fn albums(title: &str, items: &[Item], more: bool) -> ArtistCarousel {
+        ArtistCarousel {
+            title: title.into(),
+            items: items.iter().map(Item::to_browse).collect(),
+            more_browse_id: more.then(|| "MPAD".to_owned()),
+            more_params: None,
+        }
+    }
+
+    fn shown(s: &ArtistCarousel) -> Vec<&str> {
+        s.items.iter().map(|i| i.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_single_named_as_an_album_of_its_time_shows_once() {
+        let on = |more| {
+            let mut out = vec![
+                (Shelf::Albums, albums("Albums", &[album("a", "Bad", Some(1987))], true)),
+                (
+                    Shelf::Singles,
+                    albums("Singles", &[album("s", "Bad - Single", Some(1987))], more),
+                ),
+            ];
+            once_as_album(&mut out);
+            out
+        };
+        // All the shelf has: it goes, unless its "See all" is the way to the rest.
+        assert_eq!(on(false).len(), 1);
+        assert_eq!(shown(&on(true)[1].1), ["s"]);
+
+        let singles = [
+            album("s1", "Bad - Single", Some(1988)),
+            album("s2", "Bad", Some(2012)),
+            album("s3", "Bad (Remix)", Some(1987)),
+        ];
+        let mut out = vec![
+            (Shelf::Albums, albums("Albums", &[album("a", "Bad", Some(1987))], false)),
+            (Shelf::Singles, albums("Singles", &singles, true)),
+        ];
+        once_as_album(&mut out);
+        assert_eq!(shown(&out[1].1), ["s2", "s3"]);
+    }
+
+    #[test]
+    fn an_essential_album_leaves_the_shelf_of_albums() {
+        let bad = album("a", "Bad", Some(1987));
+        // Another edition's id for the same release goes too.
+        let list = [bad.clone(), album("b", "Bad", Some(1987)), album("c", "Xscape", Some(2014))];
+        let essentials = [(bad.clone(), None)];
+        let mut shelf = albums("Albums", &list, true);
+        without_essentials(&mut shelf, &essentials);
+        assert_eq!(shown(&shelf), ["c"]);
+
+        let mut all = albums("Albums", &[bad], true);
+        without_essentials(&mut all, &essentials);
+        assert_eq!(shown(&all), ["a"]);
+    }
+
+    #[test]
+    fn a_page_is_in_order_before_it_is_completed() {
+        let artist = Item { kind: Kind::Artist, ..Item::album("UC1", "Prince") };
+        let list = Item { kind: Kind::Playlist, ..Item::album("VL1", "Pop") };
+        let one = [album("a", "Bad", Some(1987))];
+        let mut page = vec![
+            albums("También te gustará", &[artist], false),
+            albums("Aparece en", &one, false),
+            albums("Listas de reproducción", &[list], false),
+            albums("Sencillos y EP", &one, false),
+            albums("Álbumes", &one, false),
+        ];
+        in_order(&mut page);
+        let titles: Vec<&str> = page.iter().map(|s| s.title.as_str()).collect();
+        let want = [
+            "Álbumes",
+            "Sencillos y EP",
+            "Listas de reproducción",
+            "Aparece en",
+            "También te gustará",
+        ];
+        assert_eq!(titles, want);
+    }
+
+    #[test]
+    fn every_playlist_is_on_the_shelf_called_after_them() {
+        let list = |id: &str| Item { kind: Kind::Playlist, ..Item::album(id, id) };
+        let mut page = vec![
+            albums("Destacado en", &[list("VL1"), list("VL2")], false),
+            albums("Listas de reproducción de Prince", &[list("VL3"), list("VL1")], false),
+            albums("Aparece en", &[list("VL4"), album("a", "Bad", None)], false),
+        ];
+        gather_playlists(&mut page, "Playlists");
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].title, "Listas de reproducción de Prince");
+        assert_eq!(shown(&page[0]), ["VL3", "VL1", "VL2", "VL4"]);
+        assert_eq!(shown(&page[1]), ["a"]);
     }
 }
