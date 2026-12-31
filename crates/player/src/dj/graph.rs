@@ -111,6 +111,8 @@ fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, lea
 const ROOM_DB: f64 = -5.0;
 /// How muffled a song is whose beat cannot meet the other's: it is heard, but not its drums.
 const NO_DRUMS_HZ: f64 = 700.0;
+/// In DJ Pro it has to be noticed as it comes in: only the brightest of its drums are left out.
+const PRO_NO_DRUMS_HZ: f64 = 1600.0;
 /// Where voices and tunes are, and how wide that is.
 const VOICE_HZ: f64 = 1000.0;
 const VOICE_Q: f64 = 0.3;
@@ -131,7 +133,7 @@ pub(crate) fn incoming(
     if let Some((held, (from, to))) = shape.and_then(|s| Some((s.voice_cut, s.voice()?))) {
         let (from, to) = (start + from * fade, start + to * fade);
         let mut first = held;
-        // DJ Pro: nothing but its highs to begin with.
+        // DJ Pro: its highs before its middle.
         if let Some((a, b, only_highs)) = shape.and_then(|s| s.pro).and_then(|p| p.middle()) {
             let rise = format!("{only_highs}+{}*{SMOOTH}", held - only_highs);
             moves.ramp(start + a * fade, start + b * fade, &["equalizer@voice g"], &rise, held);
@@ -144,10 +146,11 @@ pub(crate) fn incoming(
         let top = sound.cutoff(20_000.0);
         let (from, to) =
             (start + (shape.drop() - 0.08) * fade, start + (shape.drop() + 0.08) * fade);
-        let opening = format!("{NO_DRUMS_HZ}*{:.6}^{SMOOTH}", top / NO_DRUMS_HZ);
+        let closed = if shape.pro.is_some() { PRO_NO_DRUMS_HZ } else { NO_DRUMS_HZ };
+        let opening = format!("{closed}*{:.6}^{SMOOTH}", top / closed);
         moves.ramp(from, to, &["lowpass@o1 f", "lowpass@o2 f"], &opening, top);
         moves.ramp(to, to + BLEND_LOW, &["lowpass@o1 mix", "lowpass@o2 mix"], "1-TI", 0.0);
-        let closed = format!("f={NO_DRUMS_HZ}:t=q:w=0.7071");
+        let closed = format!("f={closed}:t=q:w=0.7071");
         bass += &format!(",lowpass@o1={closed},lowpass@o2={closed}");
     }
     if let Some(spans) = shape.and_then(|s| s.lift()) {
@@ -157,8 +160,8 @@ pub(crate) fn incoming(
     if style == Style::Wave {
         // It comes out from under the water.
         let top = sound.cutoff(20_000.0);
-        let late = shape.and_then(|s| s.pro).map_or(0.0, |p| p.late());
-        let (from, to) = (start + (0.5 + late) * fade, start + (0.7 + late) * fade);
+        let (from, to) = shape.and_then(|s| s.pro).map_or((0.5, 0.7), |p| p.surface());
+        let (from, to) = (start + from * fade, start + to * fade);
         moves.ramp(from, to, &["lowpass@w f"], &format!("500+{}*{SMOOTH}", top - 500.0), top);
         moves.ramp(to, to + BLEND_LOW, &["lowpass@w mix"], "1-TI", 0.0);
         bass += ",lowpass@w=f=500:t=q:w=0.7071";
