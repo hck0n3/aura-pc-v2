@@ -22,7 +22,7 @@ mod tests;
 use std::collections::VecDeque;
 use std::f64::consts::FRAC_PI_2;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -62,8 +62,9 @@ const MIN_MANUAL_MIX: f64 = 10.0;
 /// a song wants to hear it soon.
 const MANUAL_AT: f64 = 0.4;
 const MANUAL_BAR: f64 = 0.2;
-/// A song asked for that is shorter than this, in seconds, starts at its beginning.
-const PRO_FROM: f64 = 60.0;
+/// A song asked for that is shorter than this, in seconds, or a session longer than it, starts at
+/// its beginning.
+const PRO_SONG: std::ops::RangeInclusive<f64> = 60.0..=1_200.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
 /// DJ Pro starts the new song far from its beginning, which has to be fetched first.
@@ -113,6 +114,8 @@ pub(crate) struct State {
     /// Where DJ Pro lets in the song of the last change by hand. `None` for one that starts where it
     /// was asked to.
     entered: Mutex<Option<f64>>,
+    /// Where the song being heard was let in, as bits of seconds: 0 unless a mix let it in on its way.
+    came_in: AtomicU64,
     /// The effect picked for a preload whose mix was put off, by a seek back for one.
     reserved: Mutex<Option<(u64, Style, Flavor)>>,
     parts: Mutex<[Part; 2]>,
@@ -131,6 +134,7 @@ impl State {
             next: Mutex::default(),
             picker: Mutex::new(Picker::new(move || xorshift(&mut seed))),
             entered: Mutex::default(),
+            came_in: AtomicU64::new(0),
             reserved: Mutex::default(),
             parts: Mutex::default(),
             started: Instant::now(),
@@ -151,7 +155,7 @@ impl State {
         let track = self.track(url);
         let pro = self.is_on() && self.pro.load(Ordering::Relaxed) && !track.talk;
         let pro = pro && start.is_none();
-        let entered = track.secs.filter(|secs| pro && *secs >= PRO_FROM).map(|secs| {
+        let entered = track.secs.filter(|secs| pro && PRO_SONG.contains(secs)).map(|secs| {
             let takeoff = track.facts.and_then(|f| f.pro).map(|p| p.takeoff_ms / 1000.0);
             let before = MANUAL_AT * fade;
             let room = |at: &f64| *at > before && secs - at >= plan::PRO_PLAY;
@@ -159,6 +163,21 @@ impl State {
         });
         *self.entered.lock().unwrap() = entered;
         entered.or(start)
+    }
+
+    /// A mix lets a song in at `at`. A change by hand that said itself where to start does not count.
+    pub fn let_in(&self, at: f64, by_hand: bool) {
+        let mixed = self.is_on() && (!by_hand || self.entered.lock().unwrap().is_some());
+        self.came_in.store(if mixed { at } else { 0.0 }.to_bits(), Ordering::Relaxed);
+    }
+
+    /// The song was sought, or another one starts at its beginning.
+    pub fn forget_let_in(&self) {
+        self.came_in.store(0, Ordering::Relaxed);
+    }
+
+    pub fn came_in(&self) -> f64 {
+        f64::from_bits(self.came_in.load(Ordering::Relaxed))
     }
 
     fn track(&self, url: &str) -> Track {

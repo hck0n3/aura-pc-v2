@@ -154,19 +154,19 @@ impl AppState {
         let leveled = self.levels_volume();
         let loudness_db = song.loudness_db.filter(|_| !leveled);
         let secs = song.stream.expected_secs;
-        let talk = !is_song(&song.item.video_id);
+        let talk = !is_song(&song.item)
+            || song.stream.expected_secs.is_some_and(|secs| secs > *MEASURED_SECS.end());
         let track = Track { facts, genre, club, talk, secs, loudness_db };
         self.player.set_dj_track(&song.play_url, track);
     }
 }
 
-/// Not a broadcast nor a show: it can be let in already under way.
-pub(super) fn is_song(id: &str) -> bool {
-    !is_station(id) && !is_url_id(id)
+/// Not a broadcast nor a show, one YouTube hosts included: it can be let in already under way.
+pub(super) fn is_song(item: &SongItem) -> bool {
+    !item.is_episode && !is_station(&item.video_id) && !is_url_id(&item.video_id)
 }
 
 fn measurable(song: &Handed) -> bool {
-    let id = &song.item.video_id;
     // Nor a jingle or a long mix.
-    is_song(id) && song.stream.expected_secs.is_none_or(|s| MEASURED_SECS.contains(&s))
+    is_song(&song.item) && song.stream.expected_secs.is_none_or(|s| MEASURED_SECS.contains(&s))
 }

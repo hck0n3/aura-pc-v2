@@ -685,6 +685,7 @@ impl Player {
         // in progress too: a skip during the last seconds of a track should not leave the old one
         // still fading under the new one.
         self.drop_preload(true);
+        self.decks.dj.forget_let_in();
         // A paused outgoing file blips if the caller's play() unpauses it before mpv has unloaded
         // it (issue #306). `loadfile replace` and `stop` only set a flag: mpv's core thread tears
         // the file down later, and calls made back to back all run before it gets the chance, so
@@ -996,6 +997,11 @@ impl Player {
         self.decks.fading.load(Ordering::Acquire)
     }
 
+    /// Where the DJ mix let in the song being heard, in seconds: 0 when it started at its beginning.
+    pub fn came_in_at(&self) -> f64 {
+        self.decks.dj.came_in()
+    }
+
     /// True when mpv is currently paused.
     pub fn is_paused(&self) -> bool {
         self.mpv().get_property::<bool>("pause").unwrap_or(false)
@@ -1077,6 +1083,7 @@ impl Player {
         // Scrubbing is aimed at the track that is playing, which during an overlap is the
         // incoming deck. The outgoing one has nothing to do with the new position.
         self.cancel_fade();
+        self.decks.dj.forget_let_in();
         // `demuxer-cache-time` is the *end* of the cached range, so this only catches a forward
         // seek past it. A backward seek can need the network too (mpv prunes behind the reader);
         // the mpv log is what says which, when `AURA_MPV_LOG` is on.
@@ -1793,7 +1800,12 @@ fn event_loop(mut ev: EventContext, deck: usize, decks: Arc<Decks>) {
                         // A manual change is under way and the app already moved on: advancing
                         // here would skip the track the user picked.
                         EOF if live() && decks.manual_fade_ms.load(Ordering::Acquire) > 0 => None,
-                        EOF => Some(PlayerEvent::TrackEnded),
+                        EOF => {
+                            if live() {
+                                decks.dj.forget_let_in();
+                            }
+                            Some(PlayerEvent::TrackEnded)
+                        }
                         // STOP/QUIT/REDIRECT are deliberate (loadfile replace, shutdown) — ignore.
                         // ERROR never reaches this arm: libmpv2 surfaces end-file-with-error as
                         // Err from wait_event (see below).
@@ -2109,6 +2121,10 @@ fn start_crossfade(decks: &Arc<Decks>, from: usize, t: Transition) {
         {
             // Together for whoever asks where the picture goes, which is always under this lock.
             let _picture = decks.videos.lock().unwrap();
+            // The same song in another version goes on where it was.
+            if !t.seam {
+                decks.dj.let_in(t.rewind, !t.advance);
+            }
             decks.manual_fade_ms.store(0, Ordering::Release);
             decks.active.store(1 - from, Ordering::SeqCst);
         }

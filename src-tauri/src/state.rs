@@ -3213,7 +3213,8 @@ impl AppState {
             // what is not a song.
             let whole = self.went_back.load(Ordering::SeqCst) == gen
                 || playing.as_ref() == Some(&item.video_id)
-                || !dj::is_song(&item.video_id);
+                || !dj::is_song(&item)
+                || data.is_episode == Some(true);
             self.dj_coming(&item.video_id, &play_u, req.expected_secs);
             let start = seek.or(whole.then_some(0.0));
             self.player.load_fading(&play_u, &data.headers, gain, start, data.live)
@@ -4845,7 +4846,9 @@ impl AppState {
     }
 
     pub(crate) async fn prev_in_queue_here(self: &std::sync::Arc<Self>) {
-        if self.current_position() > PREV_REWIND_SECS {
+        // Of a song the DJ mix let in on its way, what counts is how long it has been heard.
+        let (at, came_in) = (self.current_position(), self.player.came_in_at());
+        if (if at >= came_in { at - came_in } else { at }) > PREV_REWIND_SECS {
             let _ = self.user_seek_here(0.0).await;
             return;
         }
