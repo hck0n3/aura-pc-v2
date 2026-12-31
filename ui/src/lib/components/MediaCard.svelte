@@ -6,8 +6,9 @@
 	import AuraLoader from './AuraLoader.svelte';
 	import type { BrowseItem, OwnAsk } from '$lib/api';
 	import { thumb } from '$lib/thumb';
+	import { dropCover, seekCover, songPicture } from '$lib/songcover.svelte';
 	import { setDragItem } from '$lib/dnd';
-	import { openItem, opens, playItem } from '$lib/browse';
+	import { asSong, openItem, opens, playItem } from '$lib/browse';
 	import ItemMenu from './ItemMenu.svelte';
 	import FollowMark from './FollowMark.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
@@ -35,6 +36,7 @@
 	} = $props();
 
 	const round = $derived(item.kind === 'artist');
+	const picture = $derived(item.kind === 'song' ? songPicture(item.id, item.thumbnail) : item.thumbnail);
 	const subtitle = $derived(item.kind === 'playlist' ? playlistLine(item) : item.subtitle);
 
 	// Google's CDN doesn't serve every rewritten size — asking for one it doesn't have 404s, and the
@@ -42,24 +44,27 @@
 	// only then fall back to a neutral icon tile.
 	let attempt = $state(0);
 	$effect(() => {
-		item.thumbnail; // re-arm when the card is reused for a different item
+		picture; // re-arm when the card is reused for a different item
 		attempt = 0;
 	});
-	const sized = $derived(thumb(item.thumbnail, 400));
+	const sized = $derived(thumb(picture, 400));
 	// The cover slot is 144px (`.card-grid` is 10rem columns), so 400px is roughly seven times the
 	// pixels a 1x display can show, and WebKit holds the decoded bitmap at the size it was given.
 	// srcset hands the choice to the engine instead of guessing: 200 where that is all the screen
 	// has, 400 where the pixels are real. Both sizes verified live against yt3 covers, and the
 	// retry chain below still catches a size the CDN turns out not to serve.
-	const small = $derived(thumb(item.thumbnail, 200));
+	const small = $derived(thumb(picture, 200));
 	// Undefined when `thumb` left the URL alone (not a Google CDN URL, or a local file), where two
 	// candidates would be the same image twice, and on the retry, which is deliberately unsized.
 	const srcset = $derived(
 		attempt === 0 && small && sized && small !== sized ? `${small} 1x, ${sized} 2x` : undefined
 	);
-	const src = $derived(attempt === 0 ? sized : item.thumbnail);
+	const src = $derived(attempt === 0 ? sized : picture);
 	// Skip the retry when `thumb` left the URL untouched — it would refetch the same dead URL.
-	const imgFailed = () => (attempt = attempt === 0 && sized !== item.thumbnail ? 1 : 2);
+	const imgFailed = () => {
+		if (attempt === 0 && sized !== picture) attempt = 1;
+		else if (!dropCover(item.id)) attempt = 2;
+	};
 
 	let playing = $state(false); // in-flight guard for the fetch-then-play path
 
@@ -123,8 +128,8 @@
 				{:else}
 					<!-- Aura's picture sits under the cover: it shows while the cover loads, and stays when
 					     there is none. ponytail: a cover with transparency shows it through. -->
-					<CoverFallback late={!!item.thumbnail && attempt < 2} class="absolute inset-0" />
-					{#if item.thumbnail && attempt < 2}
+					<CoverFallback late={!!picture && attempt < 2} class="absolute inset-0" />
+					{#if picture && attempt < 2}
 						<!-- No hover zoom (#341). On Chromium (WebView2) a transform transition is a
 						     composited animation, and each one starting or ending re-layerizes the whole
 						     page, so sweeping the pointer across a shelf did it on every card. Home top,
@@ -137,6 +142,7 @@
 							class="relative h-full w-full object-cover"
 							loading="lazy"
 							draggable="false"
+							onload={() => item.kind === 'song' && seekCover(asSong(item))}
 							onerror={imgFailed}
 						/>
 					{/if}

@@ -12,6 +12,7 @@
 	import { asSong, openItem, opens, playItem } from '$lib/browse';
 	import { openAddToPlaylist, playSong, playback, startRadio } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
+	import { dropCover, seekCover, songPicture } from '$lib/songcover.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import ExplicitIcon from './ExplicitIcon.svelte';
 	import ItemMenu from './ItemMenu.svelte';
@@ -20,6 +21,7 @@
 	let { item, related = [] }: { item: BrowseItem; related?: BrowseItem[] } = $props();
 
 	const round = $derived(item.kind === 'artist');
+	const picture = $derived(item.kind === 'song' ? songPicture(item.id, item.thumbnail) : item.thumbnail);
 	// A song's subtitle is its artists alone (it becomes the player bar's line once played), so on
 	// its own it doesn't say "song". Every other kind arrives as YouTube wrote it: "Album • …".
 	const subtitle = $derived(
@@ -38,12 +40,12 @@
 	let attempt = $state(0);
 	let washOk = $state(true);
 	$effect(() => {
-		item.thumbnail; // re-arm when a new search lands a different top result
+		picture; // re-arm when a new search lands a different top result
 		attempt = 0;
 		washOk = true;
 	});
-	const sized = $derived(thumb(item.thumbnail, 400));
-	const src = $derived(attempt === 0 ? sized : item.thumbnail);
+	const sized = $derived(thumb(picture, 400));
+	const src = $derived(attempt === 0 ? sized : picture);
 
 	let busy = $state(false);
 	async function play() {
@@ -62,11 +64,11 @@
 <div class="relative isolate overflow-hidden rounded-2xl border bg-card" data-ctx>
 	<!-- Lit by its own artwork. 96px because blur-2xl throws away everything finer anyway (the same
 	     reasoning as HomeHero), and a failed size just leaves the plain card. -->
-	{#if item.thumbnail && washOk}
+	{#if picture && washOk}
 		<!-- The wash and its fade share one layer (`art-wash` on the wrapper): see HomeHero. -->
 		<div class="art-wash pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
 			<img
-				src={thumb(item.thumbnail, 96)}
+				src={thumb(picture, 96)}
 				alt=""
 				class="absolute inset-0 h-full w-full scale-125 object-cover opacity-60 blur-2xl"
 				onerror={() => (washOk = false)}
@@ -97,13 +99,17 @@
 			>
 				{#if item.kind === 'playlist'}
 					<PlaylistCover {item} px={112} />
-				{:else if item.thumbnail && attempt < 2}
+				{:else if picture && attempt < 2}
 					<img
 						{src}
 						alt=""
 						class="h-full w-full object-cover"
 						draggable="false"
-						onerror={() => (attempt = attempt === 0 && sized !== item.thumbnail ? 1 : 2)}
+						onload={() => item.kind === 'song' && seekCover(asSong(item))}
+						onerror={() => {
+							if (attempt === 0 && sized !== picture) attempt = 1;
+							else if (!dropCover(item.id)) attempt = 2;
+						}}
 					/>
 				{:else}
 					<CoverFallback />

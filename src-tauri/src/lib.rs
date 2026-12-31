@@ -1819,6 +1819,7 @@ pub fn run() {
             sleep::set_sleep_timer,
             translate::translate_lyrics,
             covers::cover_is_small,
+            covers::song_cover,
             canvas::animated_cover,
             canvas::animated_artist,
             canvas::animated_day,

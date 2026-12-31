@@ -1137,6 +1137,14 @@ pub(crate) async fn find_song(
     Finder::new(state, true).ok()?.song(&track).await.ok()?
 }
 
+/// The channel of the artist called exactly `name`.
+pub(crate) async fn artist_channel(
+    state: &Arc<AppState>,
+    name: &str,
+) -> Result<Option<String>, String> {
+    Finder::new(state, true)?.artist_named(name, &[]).await.map_err(|_| "no answer".to_owned())
+}
+
 /// Get to know the whole collection a little at a time, so that it is complete before it is opened.
 pub fn spawn_links(state: Arc<AppState>) {
     tauri::async_runtime::spawn(async move {
