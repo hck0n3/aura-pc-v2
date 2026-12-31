@@ -975,7 +975,7 @@
 			"sponsorblock": "Skip non-music segments",
 			"sponsorblock_hint": "Auto-skip sponsors, self-promo and non-music parts using the community SponsorBlock database. Never cuts real song audio.",
 			"animated_covers": "Animated covers",
-			"animated_covers_hint": "Albums that have one show a short looping video as their cover in the player view. Each is downloaded once, about 8 MB.",
+			"animated_covers_hint": "Songs that have one show a short looping video as their cover in the player view. A song without a cover uses its artist's moving picture. Each is downloaded once, 8 to 16 MB.",
 			"ambient_light": "Ambient light",
 			"ambient_light_hint": "The player view around a music video glows with the video's colours.",
 			"ambient_light_gpu_title": "Needs a capable graphics card",

@@ -477,8 +477,17 @@ export const setSleepTimer = (args: SleepRequest) => invoke<SleepTimer>('set_sle
 export const onSleepTimer = (cb: (s: SleepTimer) => void): Promise<UnlistenFn> =>
 	listen<SleepTimer>('sleep-timer', (e) => cb(e.payload));
 /** The song's animated album cover as an mp4, empty when it has none. */
-export const animatedCover = (args: { title: string; artists: string; album?: string }) =>
-	invoke<ArrayBuffer>('animated_cover', args);
+export const animatedCover = (args: {
+	title: string;
+	artists: string;
+	album?: string;
+	videoId: string;
+	/** The screen has more pixels than the picture's size says. */
+	sharp: boolean;
+}) => invoke<ArrayBuffer>('animated_cover', args);
+/** The moving picture of the artist whose photo stands in for the playing song's cover, empty for a song with a cover. */
+export const animatedStandIn = (videoId: string, sharp: boolean) =>
+	invoke<ArrayBuffer>('animated_stand_in', { videoId, sharp });
 /** The artist's moving picture as an mp4, empty when they have none (Rust `canvas.rs`). */
 export const animatedArtist = (artist: string) =>
 	invoke<ArrayBuffer>('animated_artist', { artist });

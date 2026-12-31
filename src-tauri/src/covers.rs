@@ -59,6 +59,8 @@ struct Found {
     url: String,
     /// How long it is good for: the record's cover, or what stands in for it.
     ttl: i64,
+    /// The channel of the artist whose photo it is.
+    of: Option<String>,
 }
 
 fn key(video_id: &str) -> String {
@@ -83,6 +85,30 @@ fn is_google_art(url: &str) -> bool {
     host(url).is_some_and(|h| h.ends_with("googleusercontent.com") || h.ends_with("ggpht.com"))
 }
 
+fn stand_in_key(video_id: &str) -> String {
+    format!("cover-of|{video_id}")
+}
+
+/// The channel of the artist whose photo stands in for the cover of `video_id`. `None` for a song with
+/// a cover, and until the search is over.
+pub fn stood_in_by(db: &Db, video_id: &str) -> Option<String> {
+    db.get_canvas(&stand_in_key(video_id), now_secs()).flatten()
+}
+
+/// The record of a song that came as a video's frame, which its row does not name: its artist and
+/// album.
+pub async fn record_of(item: &SongItem) -> Result<Option<(String, String)>, ()> {
+    if !item.thumbnail.as_deref().is_none_or(is_frame) {
+        return Ok(None);
+    }
+    // Without its length no record can be told to be the song's.
+    let Some(secs) = seconds(item.duration.as_deref()) else { return Err(()) };
+    let names = names(item);
+    let rows = store(&names).await.map_err(|_| ())?;
+    let row = best(&rows, &names, item.album.as_deref(), Some(secs));
+    Ok(row.map(|r| (r.artist.clone(), r.album.clone())))
+}
+
 /// Look for a larger picture of `item` if it needs one, and show it if `item` is playing by then.
 /// `small`: the window drew the picture and it was small, which its address does not tell.
 pub fn seek(state: &Arc<AppState>, item: &SongItem, small: bool) {
@@ -91,7 +117,9 @@ pub fn seek(state: &Arc<AppState>, item: &SongItem, small: bool) {
     if item.is_episode || !(small || frame) {
         return;
     }
-    if state.db.get_canvas(&key(&item.video_id), now_secs()).is_some() {
+    // The second is missing from what was found before it was kept.
+    let known = |key: String| state.db.get_canvas(&key, now_secs()).is_some();
+    if known(key(&item.video_id)) && known(stand_in_key(&item.video_id)) {
         return;
     }
     if !SEEKING.lock().unwrap().insert(item.video_id.clone()) {
@@ -123,7 +151,8 @@ pub fn seek(state: &Arc<AppState>, item: &SongItem, small: bool) {
 
 fn keep(db: &Db, video_id: &str, found: Option<Found>) -> Option<String> {
     let ttl = found.as_ref().map_or(STAND_IN_TTL, |f| f.ttl);
-    let url = found.map(|f| f.url);
+    let (url, of) = found.map(|f| (f.url, f.of)).unzip();
+    db.put_canvas(&stand_in_key(video_id), of.flatten().as_deref(), now_secs() + ttl);
     db.put_canvas(&key(video_id), url.as_deref(), now_secs() + ttl);
     url
 }
@@ -189,7 +218,7 @@ async fn find(state: &Arc<AppState>, item: &SongItem) -> Result<Option<Found>, N
     let frame = own.is_none_or(is_frame);
     if let Some(twin) = item.counterpart_thumbnail.as_deref().filter(|u| frame && is_google_art(u))
     {
-        return Ok(Some(Found { url: twin.to_owned(), ttl: FOUND_TTL }));
+        return Ok(Some(Found { url: twin.to_owned(), ttl: FOUND_TTL, of: None }));
     }
     let picture = async {
         match own {
@@ -202,7 +231,7 @@ async fn find(state: &Arc<AppState>, item: &SongItem) -> Result<Option<Found>, N
     let rows = rows?;
     if let Some(picture) = picture {
         if let Some(url) = same_cover(picture, &rows).await {
-            return Ok(Some(Found { url, ttl: FOUND_TTL }));
+            return Ok(Some(Found { url, ttl: FOUND_TTL, of: None }));
         }
     }
     if !frame {
@@ -212,27 +241,29 @@ async fn find(state: &Arc<AppState>, item: &SongItem) -> Result<Option<Found>, N
         if whole.width().min(whole.height()) >= SMALL {
             return Ok(None);
         }
-        return Ok(artist_photo(state, item, &rows, &names)
-            .await?
-            .map(|url| Found { url, ttl: STAND_IN_TTL }));
+        return Ok(artist_photo(state, item, &rows, &names).await?.map(|(url, of)| Found {
+            url,
+            ttl: STAND_IN_TTL,
+            of: Some(of),
+        }));
     }
     let secs = seconds(item.duration.as_deref());
     if let Some(row) = best(&rows, &names, item.album.as_deref(), secs) {
-        return Ok(Some(Found { url: large(&row.art), ttl: FOUND_TTL }));
+        return Ok(Some(Found { url: large(&row.art), ttl: FOUND_TTL, of: None }));
     }
     for (title, artist) in &names {
         let song = local_web::find_song(state, title, artist, secs.unwrap_or(0)).await;
         if let Some(url) = song.and_then(|s| s.thumbnail).filter(|u| is_google_art(u)) {
-            return Ok(Some(Found { url, ttl: FOUND_TTL }));
+            return Ok(Some(Found { url, ttl: FOUND_TTL, of: None }));
         }
     }
     let photo = artist_photo(state, item, &rows, &names).await;
     let ttl = if photo.is_ok() { STAND_IN_TTL } else { FOR_NOW_TTL };
-    if let Ok(Some(url)) = photo {
-        return Ok(Some(Found { url, ttl }));
+    if let Ok(Some((url, of))) = photo {
+        return Ok(Some(Found { url, ttl, of: Some(of) }));
     }
     match wide_frame(&item.video_id).await {
-        Some(url) => Ok(Some(Found { url, ttl })),
+        Some(url) => Ok(Some(Found { url, ttl, of: None })),
         None => photo.map(|_| None),
     }
 }
@@ -479,15 +510,15 @@ fn google_large(url: &str) -> String {
     SIZE.replace(url, large).into_owned()
 }
 
-/// The photo of the song's artist. A channel that is not an artist's has an avatar instead, and
-/// whoever uploaded a song is not who sings it: then the singer is the one its title names, if a song
+/// The photo of the song's artist, and their channel. A channel that is not an artist's has an avatar
+/// instead, and whoever uploaded a song is not who sings it: then the singer is the one its title names, if a song
 /// of that title is theirs ("Hello - Adele" is not by anyone called Hello).
 async fn artist_photo(
     state: &Arc<AppState>,
     item: &SongItem,
     rows: &[Row],
     names: &[(String, String)],
-) -> Result<Option<String>, NoAnswer> {
+) -> Result<Option<(String, String)>, NoAnswer> {
     let client = crate::commands::metadata_client(state).map_err(|_| NoAnswer)?;
     let page = |id: String| async move {
         let page = state.it.artist(client, &id).await.map_err(|_| NoAnswer)?;
@@ -495,19 +526,19 @@ async fn artist_photo(
         Ok::<_, NoAnswer>((photo, page.top_songs))
     };
     if let Some(id) = item.artist_id.clone().filter(|id| id.starts_with("UC")) {
-        if let (Some(url), _) = page(id).await? {
-            return Ok(Some(url));
+        if let (Some(url), _) = page(id.clone()).await? {
+            return Ok(Some((url, id)));
         }
     }
     for (title, artist) in names {
         let channel = local_web::artist_channel(state, artist).await.map_err(|_| NoAnswer)?;
         // The row's own channel was asked above.
         let Some(id) = channel.filter(|id| item.artist_id.as_ref() != Some(id)) else { continue };
-        let (photo, songs) = page(id).await?;
+        let (photo, songs) = page(id.clone()).await?;
         let sold = rows.iter().filter(|r| local_web::credits(artist, &r.artist, &[]));
         let mut theirs = sold.map(|r| &r.title).chain(songs.iter().map(|s| &s.title));
-        if photo.is_some() && theirs.any(|t| same_title(t, title, artist)) {
-            return Ok(photo);
+        if let Some(url) = photo.filter(|_| theirs.any(|t| same_title(t, title, artist))) {
+            return Ok(Some((url, id)));
         }
     }
     Ok(None)
