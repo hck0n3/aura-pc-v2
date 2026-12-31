@@ -42,7 +42,6 @@
     import AuraLoader from "$lib/components/AuraLoader.svelte";
     import ErrorState from "$lib/components/ErrorState.svelte";
     import ShuffleCount from "$lib/components/discover/ShuffleCount.svelte";
-    import ArtistBio from "$lib/components/ArtistBio.svelte";
     import ArtistLine from "$lib/components/ArtistLine.svelte";
     import ExplicitIcon from "$lib/components/ExplicitIcon.svelte";
     import * as api from "$lib/api";
@@ -759,10 +758,7 @@
     <!-- Who made it, other versions of this release, and what sits near it. -->
     {#if artist || shelves.length}
         <div class="flex flex-col gap-8 px-6 pb-8">
-            {#if artist && isLocalArtist && artist.description?.trim()}
-                <!-- Their page's own section, whole and in the app's language. -->
-                <ArtistBio name={artist.name} own={artist.description} settled={false} songs={[]} />
-            {:else if artist}
+            {#if artist}
                 <AlbumPanel {album} {artist} {others} />
             {/if}
             <Shelves sections={shelves} />

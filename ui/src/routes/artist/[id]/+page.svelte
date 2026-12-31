@@ -321,18 +321,6 @@
 			onMore: foundAll && found?.moreGuests ? moreGuests : undefined
 		});
 	});
-	// Two or three to a line, never one alone: the last card takes the room left.
-	const essentialsGrid = $derived.by(() => {
-		const n = found?.essentials.length ?? 0;
-		const two = n % 2 ? 'md:max-xl:[&>:last-child]:col-span-2' : '';
-		const wide = n % 3 === 1 ? n % 2 === 1 : n % 3 === 2;
-		return [
-			'md:grid-cols-2',
-			two,
-			n % 3 === 1 ? '' : 'xl:grid-cols-3',
-			wide ? 'xl:[&>:last-child]:col-span-2' : ''
-		].join(' ');
-	});
 </script>
 
 {#if loading}
@@ -450,7 +438,12 @@
 		{#if found?.essentials.length}
 			<section>
 				<SectionHeading title={t('artist.essential_albums')} />
-				<div class="grid gap-3 {essentialsGrid}">
+				<!-- Two to a line where three would leave one alone. -->
+				<div
+					class="grid gap-3 md:grid-cols-2 {found.essentials.length % 3 === 1
+						? ''
+						: 'xl:grid-cols-3'}"
+				>
 					{#each found.essentials as { item, note } (item.id)}
 						<ArtistPinned {item} below={note} />
 					{/each}
