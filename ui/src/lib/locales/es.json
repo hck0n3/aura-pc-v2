@@ -706,7 +706,7 @@
 			"sponsorblock": "Saltar segmentos sin música",
 			"sponsorblock_hint": "Salta patrocinios, autopromoción y partes sin música usando la base comunitaria SponsorBlock. Nunca corta el audio real de la canción.",
 			"animated_covers": "Portadas animadas",
-			"animated_covers_hint": "Los álbumes que la tienen muestran un video corto en bucle como portada en la vista del reproductor. Cada una se descarga una sola vez, unos 8 MB.",
+			"animated_covers_hint": "Las canciones que la tienen muestran un video corto en bucle como portada en la vista del reproductor. Si una canción no tiene portada, se usa la imagen animada de su artista. Cada una se descarga una sola vez, entre 8 y 16 MB.",
 			"ambient_light": "Modo ambiente",
 			"ambient_light_hint": "La vista del reproductor alrededor de un video musical brilla con los colores del video.",
 			"ambient_light_gpu_title": "Requiere una tarjeta gráfica adecuada",

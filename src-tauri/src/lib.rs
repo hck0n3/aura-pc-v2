@@ -1821,6 +1821,7 @@ pub fn run() {
             covers::cover_is_small,
             covers::song_cover,
             canvas::animated_cover,
+            canvas::animated_stand_in,
             canvas::animated_artist,
             canvas::animated_day,
             commands::set_volume,

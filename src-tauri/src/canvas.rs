@@ -4,6 +4,9 @@
 //! The same lookup as Aura on Android. The answer belongs to the album, not to the song: the first
 //! song of an album asks, the rest reuse it, and so does the next session. The video is kept on
 //! disk, so a loop is downloaded once.
+//!
+//! A song's own loop goes before any still cover. The artist's moving picture comes last: only for a
+//! song whose cover nobody has in high quality, where `covers.rs` shows the artist's photo.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -17,6 +20,7 @@ use regex::Regex;
 use serde_json::Value;
 use tauri::{Manager, State};
 
+use crate::covers;
 use crate::db::now_secs;
 use crate::http;
 use crate::state::AppState;
@@ -555,6 +559,8 @@ pub async fn animated_cover(
     title: String,
     artists: String,
     album: Option<String>,
+    video_id: String,
+    sharp: bool,
 ) -> Result<tauri::ipc::Response, String> {
     let nothing = || Ok(tauri::ipc::Response::new(Vec::new()));
     if state.db.get_setting("animated_covers").as_deref() == Some("false") {
@@ -562,10 +568,62 @@ pub async fn animated_cover(
     }
     let artist = first_artist(&artists);
     let album = album.as_deref().map(str::trim).filter(|a| !a.is_empty());
-    let Some(key) = album_key(artist, album, &title) else { return nothing() };
-    // "2": the answers kept before `same_album` could be another album's cover.
-    let kept = format!("2|{key}");
-    video_of(&state, &kept, find(&key, &title, artist, album), SIDE).await
+    let side = if sharp { WIDE_SIDE } else { SIDE };
+    if let Some(key) = album_key(artist, album, &title) {
+        // "2": the answers kept before `same_album` could be another album's cover.
+        let kept = format!("2|{key}");
+        if let Some(url) = address(&state, &kept, find(&key, &title, artist, album)).await {
+            return video_at(&state, &url, side).await;
+        }
+    }
+    let playing = state.current_item().await.filter(|i| i.video_id == video_id);
+    let Some(item) = playing.filter(|_| album.is_none()) else { return nothing() };
+    let of_record = async {
+        let record = covers::record_of(&item).await.map_err(|()| Unavailable)?;
+        let Some((artist, album)) = record else { return Ok(None) };
+        let artist = first_artist(&artist);
+        let Some(key) = album_key(artist, Some(&album), &title) else { return Ok(None) };
+        find(&key, &title, artist, Some(&album)).await
+    };
+    match address(&state, &format!("record|{video_id}"), of_record).await {
+        Some(url) if plays(&state, &video_id).await => video_at(&state, &url, side).await,
+        _ => nothing(),
+    }
+}
+
+async fn plays(state: &AppState, video_id: &str) -> bool {
+    state.current_item().await.is_some_and(|i| i.video_id == video_id)
+}
+
+/// The moving picture of the artist whose photo stands in for the playing song's cover, as
+/// [`animated_cover`] answers. Nothing for a song with a cover.
+#[tauri::command]
+pub async fn animated_stand_in(
+    state: State<'_, Arc<AppState>>,
+    video_id: String,
+    sharp: bool,
+) -> Result<tauri::ipc::Response, String> {
+    let nothing = || Ok(tauri::ipc::Response::new(Vec::new()));
+    if state.db.get_setting("animated_covers").as_deref() == Some("false") {
+        return nothing();
+    }
+    let Some(channel) = covers::stood_in_by(&state.db, &video_id) else { return nothing() };
+    let of_artist = async {
+        let client = crate::commands::metadata_client(&state).map_err(|_| Unavailable)?;
+        let page = state.it.artist(client, &channel).await.map_err(|_| Unavailable)?;
+        let records = page.sections.iter().flat_map(|s| &s.items);
+        let records = records.filter(|i| i.kind == "song" || i.kind == "album").map(|i| &i.title);
+        let titles: Vec<String> =
+            page.top_songs.iter().map(|s| &s.title).chain(records).cloned().collect();
+        artist_of(page.name.as_deref().unwrap_or_default(), &titles).await
+    };
+    // Kept as `animated_day` keeps it.
+    match address(&state, &format!("day|{channel}"), of_artist).await {
+        Some(url) if plays(&state, &video_id).await => {
+            video_at(&state, &url, if sharp { WIDE_SIDE } else { SIDE }).await
+        }
+        _ => nothing(),
+    }
 }
 
 /// The moving picture of the artist at `artist` in Apple's catalogue (`us/471744`), as
