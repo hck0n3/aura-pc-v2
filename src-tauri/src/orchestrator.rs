@@ -103,6 +103,9 @@ pub enum ResolveError {
     /// about this particular track, so the queue must not skip past it or drop it.
     #[error("could not reach YouTube. Check your connection and try again ({0})")]
     Unreachable(String),
+    /// Offline mode is on and this song has no copy on this computer (offline.rs).
+    #[error("Offline mode is on and this song needs the internet.")]
+    OfflineMode,
 }
 
 impl ResolveError {
@@ -116,6 +119,7 @@ impl ResolveError {
                 | ResolveError::SignInRequired(_)
                 | ResolveError::GuestSignIn
                 | ResolveError::DriveUnplugged
+                | ResolveError::OfflineMode
                 | ResolveError::Cloud(Self::CLOUD_RECONNECT | Self::CLOUD_OFFLINE)
         )
     }
@@ -260,6 +264,29 @@ impl Orchestrator {
     /// layer on a playback 403). The next resolve for this id bypasses WEB_REMIX. context/06 §2.
     pub async fn mark_web_remix_failed(&self, video_id: &str) {
         blacklist_insert(&mut *self.web_remix_failed.lock().await, video_id, Instant::now());
+    }
+
+    /// Forget every refusal and rebuild what turns YouTube's answers into streams, whatever the
+    /// cooldowns say. For the repair the user asks for (rescue.rs), which has its own.
+    pub async fn repair_decoder(&self) {
+        self.cipher.on_stream_rejected().await;
+        self.web_remix_failed.lock().await.clear();
+        if let Ok(mut kept) = self.video_replies.lock() {
+            kept.clear();
+        }
+        if let Ok(mut failed) = self.video_failed.lock() {
+            failed.clear();
+        }
+    }
+
+    /// Read the published player table again. False when no registry answered.
+    pub async fn repair_table(&self) -> bool {
+        self.cipher.refresh_table().await
+    }
+
+    /// Mint the session's tokens again, even after the runtime was given up on.
+    pub async fn repair_tokens(&self) {
+        self.potoken.start_over().await;
     }
 
     /// Resolve a videoId to a playable stream. context/06 full algorithm.

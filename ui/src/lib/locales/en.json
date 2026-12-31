@@ -395,7 +395,9 @@
 		"scroll_to_end": "Scroll to bottom",
 		"float": "Floating window",
 		"float_back": "Back to Aura",
-		"float_close": "Close the window (the music keeps playing)"
+		"float_close": "Close the window (the music keeps playing)",
+		"lock_queue": "Lock queue",
+		"lock_queue_hint": "Songs in the queue can't be moved or taken out by accident."
 	},
 	"home": {
 		"smart": {
@@ -788,9 +790,12 @@
 			"license": "License",
 			"devices": "Your devices",
 			"pair_code": "Pair with a code",
-			"downloads": "Downloads"
+			"downloads": "Downloads",
+			"connection": "Connection"
 		},
 		"general": {
+			"song_link": "Share with song.link",
+			"song_link_hint": "A shared song opens in Spotify, Apple Music, Deezer or wherever the person listens.",
 			"language": "Interface language",
 			"language_hint": "Select the interface display language.",
 			"language_search": "Search languages",
@@ -822,7 +827,17 @@
 			"license_demo": "Free trial: {days} days left.",
 			"license_demo_one": "Free trial: 1 day left.",
 			"license_manage": "Activate or change",
-			"license_subscribe": "Subscribe"
+			"license_subscribe": "Subscribe",
+			"pause_searches": "Pause search history",
+			"pause_searches_hint": "What you search for is not saved.",
+			"clear_searches": "Clear search history",
+			"clear_searches_hint": "Empties the list of recent searches.",
+			"clear_searches_button": "Clear",
+			"clear_searches_done": "Search history cleared",
+			"forget_searches": "Forget what my searches taught",
+			"forget_searches_hint": "The search puts first what you search and open most, even after you clear the history. This erases it. It is kept only on this computer and in your backups.",
+			"forget_searches_button": "Forget",
+			"forget_searches_done": "Forgotten"
 		},
 		"themes": {
 			"interface_font": "Interface font",
@@ -927,7 +942,7 @@
 			"audio_quality": "Audio quality",
 			"audio_quality_hint": "Higher quality uses more bandwidth.",
 			"android_sound": "Android sound",
-			"android_sound_hint": "Aura sounds like it does on your phone: the same factory equalizer, the Tidal signature and more bass when you turn Aura's volume down. Off, every song plays exactly as it was recorded.",
+			"android_sound_hint": "Aura sounds like it does on your phone: the same factory equalizer, the Tidal signature and more bass when you turn the volume down, Aura's or the computer's. Off, every song plays exactly as it was recorded.",
 			"normalize_volume": "Volume normalization",
 			"normalize_volume_hint": "Turns the loudest songs down so they don't bury the others. Off, every song plays exactly as it was recorded.",
 			"quality_low": "Low",
@@ -984,7 +999,10 @@
 			"lyrics_prefer_words": "Prefer word-by-word lyrics",
 			"lyrics_prefer_words_hint": "Word-by-word lyrics from any source beat line-by-line ones from a source above it. The first time a song plays, its lyrics can take a few seconds longer to appear.",
 			"lyrics_whole_line": "Highlight whole lines",
-			"lyrics_whole_line_hint": "The whole line lights up as it is sung, instead of each word in turn."
+			"lyrics_whole_line_hint": "The whole line lights up as it is sung, instead of each word in turn.",
+			"data_saver": "Data saver",
+			"data_saver_hint": "Sound in the lowest quality, with no automatic lyrics, music videos, moving covers, loading ahead, mixes between songs or scrobbling.",
+			"quality_saver": "Set by data saver while it is on."
 		},
 		"hotkeys": {
 			"title": "Global Hotkeys",
@@ -1089,7 +1107,24 @@
 			"saving_copy": "Saving a copy...",
 			"copy_failed_title": "Your copy couldn’t be saved",
 			"copy_failed_desc": "Aura saves a copy of your library before every update, and this time it couldn’t. Check the free space and try again, or update without the copy.",
-			"update_anyway": "Update anyway"
+			"update_anyway": "Update anyway",
+			"write_us": "Write to us",
+			"write_us_hint": "Opens a mail to {email} in your browser, with the version and system filled in. Say what you were doing right before.",
+			"write_bug": "Report an error",
+			"write_idea": "Suggest",
+			"mail_bug": "Error report",
+			"mail_idea": "Suggestion",
+			"mail_bug_body": "What were you doing right before? Which screen or button? What happened, and what did you expect?",
+			"mail_idea_body": "What would you like Aura to do?",
+			"service": "Service status",
+			"service_hint": "Whether what Aura needs is answering right now.",
+			"service_check": "Check",
+			"service_checking": "Checking...",
+			"service_catalog": "Music catalogue",
+			"service_covers": "Moving covers",
+			"service_aura": "Aura servers",
+			"service_up": "Online, {ms} ms",
+			"service_down": "No answer"
 		},
 		"scrobbling": {
 			"account_disconnected": "Connect your Last.fm account to scrobble what you play.",
@@ -1228,17 +1263,20 @@
 				"playlists": "Playlists",
 				"likes": "Likes",
 				"history": "Listening history",
-				"following": "Artists, stations and podcasts you follow",
+				"shuffle": "Shuffle history",
+				"following": "Artists, albums, stations and podcasts you follow",
 				"taste": "Your taste",
 				"lyrics": "Lyrics you picked",
 				"settings": "Settings and appearance"
 			},
+			"shuffle_hint": "The songs that already played, so the other device doesn't repeat them",
 			"taste_hint": "What Aura learned about you, and what you asked not to see again",
+			"settings_hint": "Only comes back in Aura on PC",
 			"some_of": "{count} of {total}",
 			"no_playlists": "You have no playlists saved on this computer.",
 			"show_playlists": "Choose playlists",
-			"whole_note": "Whole copy: Aura for Android can restore it too. Restoring it replaces what is there.",
-			"part_note": "Only for Aura on PC. Restoring it adds to what you have and deletes nothing.",
+			"whole_note": "Whole copy: Aura on PC, Android and TV can restore it. Restoring it replaces what is there.",
+			"part_note": "Aura on PC, Android and TV can restore it. Restoring it adds to what you have and deletes nothing.",
 			"part_file": "Aura {date} (part)",
 			"saved_part": "Copy saved with what you chose",
 			"confirm_part_title": "Add this copy?",
@@ -2753,5 +2791,65 @@
 		"quit": "Close Aura",
 		"quit_desc": "The music stops and Aura closes completely.",
 		"remember": "Remember my choice and don't ask again"
+	},
+	"still_listening": {
+		"body": "Still listening? The music has been playing for 3 hours, so it was paused.",
+		"yes": "Yes, keep playing"
+	},
+	"offline": {
+		"mode": "Offline mode",
+		"back": "Go back online",
+		"needs_internet": "Offline mode is on and this song needs the internet.",
+		"skipped": "No connection: skipped to a song on this computer.",
+		"setting_hint": "Play only what is on this computer, without using the internet.",
+		"auto": "Automatic offline mode",
+		"auto_hint": "With no network, plays only the downloaded music, and goes back by itself when it returns."
+	},
+	"rescue": {
+		"row": "Music stopped playing?",
+		"row_hint": "Repair playback without losing anything.",
+		"title": "Repair playback",
+		"intro": "Aura applies every repair it has and then tests a real song, without playing it. It can take up to a minute. Your music, your downloads and your account are not touched.",
+		"run": "Repair now",
+		"running": "Repairing...",
+		"wait": "The repair has just run. Wait {seconds} s before trying again.",
+		"proxy": "You have a proxy turned on in Settings. If it is not working, nothing can play: check it or turn it off and try again.",
+		"steps": {
+			"connection": "Check the connection",
+			"live_fix": "Download the latest fix",
+			"decoder": "Restart the playback decoder",
+			"session": "Renew the playback session",
+			"links": "Forget the saved links",
+			"test_song": "Test a real song"
+		},
+		"fixed": {
+			"title": "Fixed: music can play again",
+			"body": "The test song answered correctly. Press play. If one song still does not play, try another: that one may simply not be available."
+		},
+		"no_internet": {
+			"title": "There is no internet",
+			"body": "Aura could not reach the internet, so nothing was repaired. Check your connection and try again. Your downloads still play."
+		},
+		"offline_mode_on": {
+			"title": "Offline mode is on",
+			"body": "With offline mode on, Aura only plays what is on this computer. Go back online and try again."
+		},
+		"session_expired": {
+			"title": "Your account needs signing in again",
+			"body": "The online catalogue is refusing your Google account. Sign in again and repeat the repair. Your music stays where it is."
+		},
+		"update_available": {
+			"title": "There is a newer version of Aura",
+			"body": "The repair did not make the test song play, and a newer version may bring the fix. Install it and try again."
+		},
+		"wait_for_fix": {
+			"title": "The fix is on its way",
+			"body": "The online catalogue changed something and this repair was not enough. The fix arrives by itself, usually within the hour, without updating the app. Meanwhile, your downloads still play."
+		}
+	},
+	"export": {
+		"action": "Export to a file (CSV)",
+		"done": "Saved {count} songs to the file",
+		"done_one": "Saved 1 song to the file"
 	}
 }

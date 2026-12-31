@@ -34,7 +34,7 @@
 	let { visible = true, class: klass = 'rounded-2xl' }: { visible?: boolean; class?: string } =
 		$props();
 
-	const wanted = $derived(prefs.animatedCovers && !calm.current);
+	const wanted = $derived(prefs.animatedCovers && !prefs.dataSaver && !calm.current);
 
 	let src = $state<string | null>(null);
 	let ready = $state(false);

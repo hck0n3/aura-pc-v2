@@ -105,6 +105,10 @@ export function followPlaying(
 	return Math.max(0, scrollTop + (to - from) * rowPx);
 }
 
+/** Whether row `i` can be dragged: only what is still to come, and nothing in a locked queue. */
+export const canMove = (i: number, currentIndex: number, locked: boolean): boolean =>
+	!locked && i > currentIndex;
+
 /**
  * Drag-to-reorder: the backend index a row dragged from `from` must end up at, given it was dropped
  * *in front of* the row at `dropAt`. Dropping in front of a row below yourself lands one slot

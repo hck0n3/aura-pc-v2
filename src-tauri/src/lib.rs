@@ -57,6 +57,7 @@ mod nativevideo;
 #[path = "nativevideo_windows.rs"]
 mod nativevideo;
 mod notify;
+mod offline;
 mod open_files;
 mod orchestrator;
 mod own;
@@ -64,13 +65,17 @@ mod own_edit;
 mod own_lyrics;
 mod own_marks;
 mod own_moved;
+mod playlist_export;
 mod podcast;
 mod potoken;
 mod preview;
 mod profiles;
 mod request;
+mod rescue;
 mod romanize;
+mod saver;
 mod search_memory;
+mod service_status;
 mod session;
 mod sleep;
 mod small_covers;
@@ -83,7 +88,9 @@ mod sponsorblock;
 mod spotify;
 mod state;
 mod stats;
+mod still_listening;
 mod suggestion_memory;
+mod system_volume;
 #[cfg(target_os = "windows")]
 mod taskbar;
 mod taste;
@@ -1400,6 +1407,7 @@ pub fn run() {
                     tracing::warn!("no Android sound: {e}");
                 }
             }
+            player.set_prefetch(!saver::is_on(&db));
             player.set_crossfade(state::saved_crossfade(&db));
             player.set_dj_pro(state::saved_dj_pro(&db));
             player.set_dj(state::saved_dj(&db));
@@ -1483,6 +1491,7 @@ pub fn run() {
                 app_state.db.is_on("auto_pause_other_audio"),
             );
             autopause::spawn(app_state.clone());
+            system_volume::spawn(app_state.clone());
             import::spawn_auto_updates(app_state.clone());
 
             // The player view's <video> pulls its bytes from Rust over loopback, so the webview
@@ -1810,6 +1819,7 @@ pub fn run() {
             sleep::set_sleep_timer,
             translate::translate_lyrics,
             covers::cover_is_small,
+            covers::song_cover,
             canvas::animated_cover,
             canvas::animated_artist,
             canvas::animated_day,
@@ -2103,6 +2113,11 @@ pub fn run() {
             discover::correct_taste,
             closing::close_question_shown,
             closing::answer_close,
+            still_listening::still_listening_asking,
+            still_listening::answer_still_listening,
+            rescue::rescue_playback,
+            service_status::service_status,
+            playlist_export::export_playlist_csv,
         ]))
         .on_window_event(|window, event| {
             // Windows/Linux do not tell the page about minimize/restore.

@@ -6,6 +6,10 @@
 //! "Migración selectiva" is one JSON file. Neither knows about this computer's settings, so both are
 //! added to what is here and never take its place.
 //!
+//! A copy with only some parts, of either app, has the same entries inside a folder ([`INSIDE`]) and
+//! says what it is in [`ABOUT`]: a phone from before them finds nothing it knows and leaves its
+//! library alone. Both apps add it to what they have.
+//!
 //! Android skips the entries it doesn't know, and so does this computer: a whole copy made here
 //! holds both libraries side by side, and each app reads its own.
 //!
@@ -19,10 +23,10 @@ use aura_reco::dislikes::{Disliked, Kind};
 use innertube::models::metadata::{ArtistRun, Rating};
 use innertube::SongItem;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{Data, Part, Rows};
+use super::{shared_list, Data, Names, Part, Rows, Summary};
 use crate::devicesync::travels;
 use crate::discover::recognize::Recognized;
 use crate::lyrics::{self, Lyrics};
@@ -31,6 +35,11 @@ use crate::taste;
 const DATABASE: &str = "song.db";
 const DISLIKES: &str = "aura_dislikes.json";
 const SCHEMA: &str = include_str!("android_schema.sql");
+/// The folder and the label of a copy with parts.
+pub const INSIDE: &str = "parts/";
+pub const ABOUT: &str = "aura_parts.json";
+const PARTS: &str = "aura-parts";
+const PARTS_VERSION: u32 = 1;
 const SELECTIVE: &str = "aura-selective-backup";
 /// Every entry but the library: text the phone keeps small.
 const MAX_TEXT: u64 = 64 * 1024 * 1024;
@@ -63,6 +72,42 @@ pub fn is_copy<R: Read + std::io::Seek>(zip: &zip::ZipArchive<R>) -> bool {
     zip.index_for_name(DATABASE).is_some() || zip.index_for_name(DISLIKES).is_some()
 }
 
+/// What a copy with parts says of itself.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct About {
+    r#type: String,
+    version: u32,
+    /// For a person who opens the file: what is inside is what counts.
+    #[serde(default)]
+    parts: Value,
+    /// Milliseconds.
+    #[serde(default)]
+    created_at: i64,
+}
+
+impl About {
+    pub fn new(summary: &Summary) -> Self {
+        Self {
+            r#type: PARTS.into(),
+            version: PARTS_VERSION,
+            parts: json!(summary.parts),
+            created_at: summary.created_at * 1000,
+        }
+    }
+
+    /// When it was made, in seconds.
+    pub fn check(&self) -> Result<Option<i64>, String> {
+        if self.r#type != PARTS {
+            return Err("not_a_backup".into());
+        }
+        if self.version > PARTS_VERSION {
+            return Err("newer".into());
+        }
+        Ok(Some(self.created_at / 1000).filter(|at| *at > 0))
+    }
+}
+
 fn https(url: Option<String>) -> Option<String> {
     url.filter(|u| u.starts_with("https://") || u.starts_with("http://"))
 }
@@ -83,17 +128,20 @@ fn rows(columns: &[&str], rows: Vec<Vec<Value>>) -> Rows {
 
 // --- reading a phone's copy ----------------------------------------------------------------------
 
-/// Everything of a phone's copy that has a place here. `now` dates what the phone left undated.
+/// Everything of a phone's copy that has a place here, from the `folder` of the file it is in.
+/// `now` dates what the phone left undated.
 pub fn read<R: Read + std::io::Seek>(
     zip: &mut zip::ZipArchive<R>,
+    folder: &str,
     now: i64,
 ) -> Result<Data, String> {
     let mut out = Out::default();
-    if zip.index_for_name(DATABASE).is_some() {
+    let database = format!("{folder}{DATABASE}");
+    if zip.index_for_name(&database).is_some() {
         // SQLite only reads files. It is gone again when this returns.
         let dir = tempfile::tempdir().map_err(|_| "write_failed")?;
         let path = dir.path().join(DATABASE);
-        let entry = zip.by_name(DATABASE).map_err(|_| "damaged")?;
+        let entry = zip.by_name(&database).map_err(|_| "damaged")?;
         let mut file = std::fs::File::create(&path).map_err(|_| "write_failed")?;
         let size = std::io::copy(&mut entry.take(super::MAX_BYTES + 1), &mut file)
             .map_err(|_| "damaged")?;
@@ -105,7 +153,11 @@ pub fn read<R: Read + std::io::Seek>(
     }
     let mut text = |name: &str| -> Option<String> {
         let mut out = String::new();
-        zip.by_name(name).ok()?.take(MAX_TEXT).read_to_string(&mut out).ok()?;
+        zip.by_name(&format!("{folder}{name}"))
+            .ok()?
+            .take(MAX_TEXT)
+            .read_to_string(&mut out)
+            .ok()?;
         Some(out)
     };
     if let Some(json) = text(DISLIKES) {
@@ -187,6 +239,7 @@ pub fn parts(data: &Data) -> Vec<Part> {
         (Part::Playlists, has("local_playlists")),
         (Part::Likes, has("liked_songs")),
         (Part::History, has("listens") || has("recognitions")),
+        (Part::Shuffle, has("shuffle_heard")),
         (Part::Following, learned(true) || !data.web.is_empty()),
         (Part::Taste, learned(false)),
         (Part::Lyrics, has("lyrics_cache")),
@@ -256,6 +309,7 @@ impl Phone<'_> {
         self.likes(out)?;
         self.playlists(out)?;
         self.listens(out)?;
+        self.shuffle(out)?;
         self.saved(out)?;
         self.lyrics(out)?;
         self.recognized(out)?;
@@ -455,6 +509,49 @@ impl Phone<'_> {
         }
         out.tables.insert("listens".into(), rows(&["video_id", "played_at", "secs"], plays));
         out.tables.insert("listen_songs".into(), rows(&["video_id", "song_json"], songs));
+        Ok(())
+    }
+
+    /// What the shuffle of each list has already played, by the name every device knows the list by.
+    fn shuffle(&mut self, out: &mut Out) -> rusqlite::Result<()> {
+        if !self.has("enhanced_shuffle_played", "playedAt") {
+            return Ok(());
+        }
+        let browse = self.or("playlist", "browseId", "NULL");
+        let lists: HashMap<String, String> = self
+            .conn
+            .prepare(&format!("SELECT id, {browse} FROM playlist"))?
+            .query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?)))?
+            .filter_map(|r| r.map(|(id, b)| Some((id, b.filter(|b| !b.is_empty())?))).transpose())
+            .collect::<rusqlite::Result<_>>()?;
+        let shared = |ctx: String| match ctx.strip_prefix("PL:").and_then(|id| lists.get(id)) {
+            Some(browse) => format!("PL:{}", browse.strip_prefix("VL").unwrap_or(browse)),
+            None => ctx,
+        };
+        let (mut heard, mut laps) = (Vec::new(), BTreeMap::new());
+        let mut stmt = self.conn.prepare(
+            "SELECT contextId, songId FROM enhanced_shuffle_played ORDER BY playedAt, rowid",
+        )?;
+        let mut found = stmt.query([])?;
+        while let Some(r) = found.next()? {
+            let (ctx, song): (String, String) = (shared(r.get(0)?), r.get(1)?);
+            if travels(&song) {
+                laps.insert(ctx.clone(), (0_i64, None));
+                heard.push(vec![ctx.into(), song.into()]);
+            }
+        }
+        if self.has("enhanced_shuffle_context", "cycleCount") {
+            let sql = "SELECT contextId, cycleCount, lastSongId FROM enhanced_shuffle_context";
+            let mut stmt = self.conn.prepare(sql)?;
+            let mut found = stmt.query([])?;
+            while let Some(r) = found.next()? {
+                let last = r.get::<_, Option<String>>(2)?.filter(|id| travels(id));
+                laps.insert(shared(r.get(0)?), (r.get(1)?, last));
+            }
+        }
+        let laps = laps.into_iter().map(|(ctx, (n, last))| vec![ctx.into(), n.into(), last.into()]);
+        out.tables.insert("shuffle_heard".into(), rows(&["ctx", "video_id"], heard));
+        out.tables.insert("shuffle_laps".into(), rows(&["ctx", "epoch", "last"], laps.collect()));
         Ok(())
     }
 
@@ -763,11 +860,7 @@ pub fn read_selective(file: impl Read, made: i64) -> Result<Data, String> {
 
 /// The entries that let Android restore a whole copy made here, by name. `names` are the ones the
 /// user's playlists have on their other devices: its own and YouTube's, by its number here.
-pub fn entries(
-    data: &Data,
-    names: &HashMap<i64, (String, Option<String>)>,
-    now: i64,
-) -> Result<Vec<(String, Vec<u8>)>, String> {
+pub fn entries(data: &Data, names: &Names, now: i64) -> Result<Vec<(String, Vec<u8>)>, String> {
     let library = write_database(data, names, now).map_err(|e| e.to_string())?;
     let mut out = vec![(DATABASE.to_owned(), library)];
     let empty = Rows::default();
@@ -807,11 +900,7 @@ pub fn entries(
     Ok(out)
 }
 
-fn write_database(
-    data: &Data,
-    names: &HashMap<i64, (String, Option<String>)>,
-    now: i64,
-) -> rusqlite::Result<Vec<u8>> {
+fn write_database(data: &Data, names: &Names, now: i64) -> rusqlite::Result<Vec<u8>> {
     let failed = |e: std::io::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
     let dir = tempfile::tempdir().map_err(failed)?;
     let path = dir.path().join(DATABASE);
@@ -838,11 +927,7 @@ struct Library<'a> {
 }
 
 impl Library<'_> {
-    fn write(
-        mut self,
-        data: &Data,
-        names: &HashMap<i64, (String, Option<String>)>,
-    ) -> rusqlite::Result<()> {
+    fn write(mut self, data: &Data, names: &Names) -> rusqlite::Result<()> {
         let empty = Rows::default();
         let table = |name: &str| data.tables.get(name).unwrap_or(&empty);
         let of = |t: &str, columns: [&str; 3]| -> Vec<(String, String, i64)> {
@@ -870,6 +955,7 @@ impl Library<'_> {
             }
         }
         self.playlists(table("local_playlists"), table("local_playlist_tracks"), names)?;
+        self.shuffle(table("shuffle_heard"), table("shuffle_laps"), names)?;
         for (id, json, _) in of("listen_songs", ["video_id", "song_json", ""]) {
             self.song(&id, &json)?;
         }
@@ -962,12 +1048,7 @@ impl Library<'_> {
         Ok(())
     }
 
-    fn playlists(
-        &mut self,
-        lists: &Rows,
-        tracks: &Rows,
-        names: &HashMap<i64, (String, Option<String>)>,
-    ) -> rusqlite::Result<()> {
+    fn playlists(&mut self, lists: &Rows, tracks: &Rows, names: &Names) -> rusqlite::Result<()> {
         let mut songs: Vec<_> = tracks.rows.iter().collect();
         songs.sort_by_key(|r| (tracks.get(r, "pos").as_i64(), tracks.get(r, "id").as_i64()));
         let mut of: HashMap<i64, Vec<(&str, &str)>> = HashMap::new();
@@ -1015,6 +1096,56 @@ impl Library<'_> {
                     position += 1;
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// After the playlists: the phone files a list's shuffle under the number the list has there.
+    fn shuffle(&mut self, heard: &Rows, laps: &Rows, names: &Names) -> rusqlite::Result<()> {
+        let mut known: HashMap<String, Option<String>> = HashMap::new();
+        let mut list = |ctx: Option<&str>| -> rusqlite::Result<Option<String>> {
+            let Some(ctx) = ctx else { return Ok(None) };
+            if let Some(found) = known.get(ctx) {
+                return Ok(found.clone());
+            }
+            let shared = shared_list(ctx, names);
+            let there: Option<String> = match shared.as_deref().and_then(|s| s.strip_prefix("PL:"))
+            {
+                Some(key) => self
+                    .tx
+                    .query_row(
+                        "SELECT 'PL:' || id FROM playlist WHERE id = ?1 OR browseId = ?1",
+                        [key],
+                        |r| r.get(0),
+                    )
+                    .optional()?,
+                None => None,
+            };
+            let found = there.or(shared);
+            known.insert(ctx.to_owned(), found.clone());
+            Ok(found)
+        };
+        // One moment for each, in order: the phone takes many with the same one for a mistake of
+        // an old version, and drops them.
+        let first = self.now * 1000 - heard.rows.len() as i64;
+        for (r, at) in heard.rows.iter().zip(first..) {
+            let song = heard.get(r, "video_id").as_str().filter(|id| travels(id));
+            if let (Some(song), Some(ctx)) = (song, list(heard.get(r, "ctx").as_str())?) {
+                self.tx.execute(
+                    "INSERT OR IGNORE INTO enhanced_shuffle_played(contextId, songId, playedAt)
+                     VALUES(?1, ?2, ?3)",
+                    params![ctx, song, at],
+                )?;
+            }
+        }
+        for r in &laps.rows {
+            let Some(ctx) = list(laps.get(r, "ctx").as_str())? else { continue };
+            let last = laps.get(r, "last").as_str().filter(|id| travels(id));
+            self.tx.execute(
+                "INSERT OR IGNORE INTO enhanced_shuffle_context(contextId, lastSongId,
+                 lastPositionMs, cycleCount, updatedAt) VALUES(?1, ?2, 0, ?3, ?4)",
+                params![ctx, last, laps.get(r, "epoch").as_i64().unwrap_or(0), self.now * 1000],
+            )?;
         }
         Ok(())
     }
@@ -1209,6 +1340,11 @@ mod tests {
              INSERT INTO lyrics(id, lyrics, provider, userEdited) VALUES
                  ('aaaaaaaaaaa', '[00:01.50]Hi\n[00:03.00]there', 'LrcLib', 1),
                  ('bbbbbbbbbbb', 'found by itself', 'LrcLib', 0);
+             INSERT INTO enhanced_shuffle_played(contextId, songId, playedAt) VALUES
+                 ('PL:LPabcdefgh', 'bbbbbbbbbbb', 2), ('PL:LPabcdefgh', 'aaaaaaaaaaa', 1),
+                 ('PL:LPqwertyui', 'aaaaaaaaaaa', 3), ('PL:LPabcdefgh', 'content://media/7', 4);
+             INSERT INTO enhanced_shuffle_context(contextId, lastSongId, lastPositionMs, cycleCount,
+                 updatedAt) VALUES ('PL:LPabcdefgh', 'bbbbbbbbbbb', 0, 3, 2);
              INSERT INTO recognition_history(trackId, title, artist, recognizedAt, liked)
                  VALUES ('1', 'Heard', 'Someone', {NOON}, 0);"
         );
@@ -1239,8 +1375,8 @@ mod tests {
         let s = inspect(&file).unwrap();
         assert!(s.android);
         assert_eq!((s.playlists, s.songs, s.listens, s.likes), (2, 3, 1, 1));
-        use Part::{Following, History, Likes, Lyrics as Words, Playlists, Taste};
-        assert_eq!(s.parts, [Playlists, Likes, History, Following, Taste, Words]);
+        use Part::{Following, History, Likes, Lyrics as Words, Playlists, Shuffle, Taste};
+        assert_eq!(s.parts, [Playlists, Likes, History, Shuffle, Following, Taste, Words]);
 
         let db = Db::open(&d.join("pc.db")).unwrap();
         db.create_local_playlist("Here", 1).unwrap();
@@ -1284,6 +1420,10 @@ mod tests {
             assert_eq!(names[&mine], ("LPabcdefgh".into(), None), "as the phone calls it");
             let linked = lists.iter().find(|l| l.title == "On YouTube").unwrap().id;
             assert_eq!(names[&linked].1.as_deref(), Some("PLmine"));
+            let lap = db.shuffle_lap(&format!("PL:LOCALPLAYLIST:{mine}"));
+            assert_eq!(lap.ids, ["aaaaaaaaaaa", "bbbbbbbbbbb"], "in the order they played");
+            assert_eq!((lap.epoch, lap.last.as_deref()), (3, Some("bbbbbbbbbbb")));
+            assert_eq!(db.shuffle_lap(&format!("PL:LOCALPLAYLIST:{linked}")).ids.len(), 1);
 
             let likes = taste::likes(&db);
             assert_eq!(likes.len(), 1);
@@ -1421,11 +1561,27 @@ mod tests {
         assert_eq!(one("SELECT isLocal FROM playlist WHERE id = 'LPabcdefgh'"), "1");
         assert_eq!(one("SELECT isLocal FROM playlist WHERE browseId = 'PLmine'"), "0");
         assert_eq!(
+            one("SELECT group_concat(contextId || ' ' || songId, ',') FROM
+                 (SELECT * FROM enhanced_shuffle_played WHERE contextId = 'PL:LPabcdefgh'
+                  ORDER BY playedAt)"),
+            "PL:LPabcdefgh aaaaaaaaaaa,PL:LPabcdefgh bbbbbbbbbbb"
+        );
+        assert_eq!(
+            one("SELECT COUNT(DISTINCT playedAt) FROM enhanced_shuffle_played"),
+            one("SELECT COUNT(*) FROM enhanced_shuffle_played")
+        );
+        assert_eq!(
+            one(
+                "SELECT cycleCount FROM enhanced_shuffle_context WHERE contextId = 'PL:LPabcdefgh'"
+            ),
+            "3"
+        );
+        assert_eq!(
             one("SELECT lyrics FROM lyrics WHERE userEdited"),
             "[00:01.50]Hi\n[00:03.00]there"
         );
 
-        let back = read(&mut zip, 9).unwrap();
+        let back = read(&mut zip, "", 9).unwrap();
         let hidden = back.tables["reco_store"].clone();
         let hidden = hidden.rows.iter().find(|r| r[0] == "dislikes").unwrap()[2].to_string();
         assert!(hidden.contains("UCblocked"));
@@ -1459,6 +1615,75 @@ mod tests {
         save(&db, &page, &file, Some(&some), 1).unwrap();
         let zip = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
         assert!(!is_copy(&zip), "the phone would replace its library with only this");
+    }
+
+    /// What was picked, for every Aura: the same file, with its own part or with only the phone's.
+    #[test]
+    fn a_copy_with_parts_goes_to_the_phone_and_to_another_computer() {
+        let d = dir("parts");
+        let db = Db::open(&d.join("pc.db")).unwrap();
+        db.create_local_playlist("Takes the first number", 1).unwrap();
+        let page =
+            restore(&db, &Web::new(), &phone(&d), &d.join("safe.backup"), 9).unwrap().entries;
+        db.shuffle_mark("OL:PLother", "aaaaaaaaaaa").unwrap();
+        db.shuffle_mark("OL:PLnew", "aaaaaaaaaaa").unwrap();
+        db.shuffle_mark("AL:LOCALALBUM:x", "LOCAL:/a.mp3").unwrap();
+        db.shuffle_mark("PL:LOCALPLAYLIST:99", "aaaaaaaaaaa").unwrap();
+        let ids: Vec<i64> = db.local_playlists().iter().map(|p| p.id).collect();
+        let parts = vec![Part::Playlists, Part::Shuffle, Part::Following];
+        let file = d.join("pc.backup");
+        let choice = Choice { parts: parts.clone(), playlists: ids };
+        save(&db, &page, &file, Some(&choice), 1_800_000_000).unwrap();
+
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
+        assert!(!is_copy(&zip));
+        let names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+        let own = ["manifest.json", "data.json", ABOUT];
+        assert!(names.iter().all(|n| own.contains(&n.as_str()) || n.starts_with(INSIDE)));
+        let entries: Vec<(String, Vec<u8>)> = names
+            .iter()
+            .filter(|n| *n != "manifest.json" && *n != "data.json")
+            .map(|n| (n.clone(), super::super::entry(&mut zip, n).unwrap()))
+            .collect();
+        let entries: Vec<_> = entries.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+        let phones = d.join("phones.backup");
+        zipped(&phones, &entries);
+        assert_eq!(inspect(&phones).unwrap().created_at, 1_800_000_000);
+
+        for (i, copy) in [&file, &phones].into_iter().enumerate() {
+            let other = Db::open(&d.join(format!("other{i}.db"))).unwrap();
+            other.shuffle_mark("OL:PLother", "bbbbbbbbbbb").unwrap();
+            other.shuffle_mark("OL:PLnew", "bbbbbbbbbbb").unwrap();
+            other.shuffle_restart("OL:PLnew").unwrap();
+            for _ in 0..2 {
+                let back = restore(&other, &Web::new(), copy, &d.join("safe.backup"), 9).unwrap();
+                assert!(back.entries[super::super::PERSONAL].contains("MPREb_1"));
+                let mine = other.local_playlists().into_iter().find(|l| l.title == "Mine").unwrap();
+                let lap = other.shuffle_lap(&format!("PL:LOCALPLAYLIST:{}", mine.id));
+                assert_eq!(lap.ids, ["aaaaaaaaaaa", "bbbbbbbbbbb"], "the same list, by its name");
+                assert_eq!(lap.epoch, 3);
+                let theirs = other.shuffle_lap("OL:PLother");
+                assert_eq!(theirs.ids, ["bbbbbbbbbbb", "aaaaaaaaaaa"], "added to what played here");
+                assert!(other.shuffle_lap("OL:PLnew").ids.is_empty(), "a lap that ended stays so");
+                assert_eq!(other.shuffle_laps().len(), 4, "nothing of a list that is not here");
+                assert!(taste::follows(&other, "UCone"));
+                assert!(taste::likes(&other).is_empty(), "not picked");
+            }
+        }
+
+        // The same list, that goes here by another name.
+        let other = Db::open(&d.join("named.db")).unwrap();
+        let conn = rusqlite::Connection::open(d.join("pc.db")).unwrap();
+        let sql = "SELECT created_at FROM local_playlists WHERE title = 'Mine'";
+        let created = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        drop(conn);
+        let id = other.create_local_playlist("Mine", created).unwrap();
+        restore(&other, &Web::new(), &file, &d.join("safe.backup"), 9).unwrap();
+        assert_eq!(other.shuffle_lap(&format!("PL:LOCALPLAYLIST:{id}")).ids.len(), 2);
+
+        let newer = br#"{"type":"aura-parts","version":2}"#;
+        zipped(&phones, &[(ABOUT, newer)]);
+        assert_eq!(inspect(&phones).unwrap_err(), "newer");
     }
 
     #[test]

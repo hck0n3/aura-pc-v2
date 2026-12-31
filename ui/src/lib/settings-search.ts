@@ -45,7 +45,16 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 
 	['general', 'settings.sections.license', [['settings.general.license']]],
 	['general', 'settings.sections.language', [['settings.general.language', 'settings.general.language_hint']]],
-	['general', 'settings.sections.activity', [['player.history', 'settings.playback.play_history_hint']]],
+	[
+		'general',
+		'settings.sections.activity',
+		[
+			['player.history', 'settings.playback.play_history_hint'],
+			['settings.general.pause_searches', 'settings.general.pause_searches_hint'],
+			['settings.general.clear_searches', 'settings.general.clear_searches_hint'],
+			['settings.general.forget_searches', 'settings.general.forget_searches_hint']
+		]
+	],
 	[
 		'general',
 		'settings.sections.system',
@@ -60,7 +69,8 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.general.play_on_start', 'settings.general.play_on_start_hint'],
 			['settings.general.autostart', 'settings.general.autostart_hint'],
 			['settings.general.start_minimized', 'settings.general.start_minimized_hint', 'settings.general.autostart'],
-			['settings.general.system_titlebar', 'settings.general.system_titlebar_hint']
+			['settings.general.system_titlebar', 'settings.general.system_titlebar_hint'],
+			['settings.general.song_link', 'settings.general.song_link_hint']
 		]
 	],
 
@@ -122,6 +132,7 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.normalize_volume', 'settings.playback.normalize_volume_hint'],
 			['settings.playback.android_sound', 'settings.playback.android_sound_hint'],
 			['settings.playback.autoplay', 'settings.playback.autoplay_hint'],
+			['player.lock_queue', 'player.lock_queue_hint'],
 			['hidden.focus.title', 'hidden.focus.desc'],
 			['settings.playback.crossfade', 'settings.playback.crossfade_hint'],
 			['settings.playback.dj', 'settings.playback.dj_hint', 'settings.playback.crossfade'],
@@ -143,6 +154,16 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 			['settings.playback.sponsorblock', 'settings.playback.sponsorblock_hint'],
 			['settings.playback.animated_covers', 'settings.playback.animated_covers_hint'],
 			['settings.playback.hide_videos', 'settings.playback.hide_videos_hint']
+		]
+	],
+	[
+		'playback',
+		'settings.sections.connection',
+		[
+			['settings.playback.data_saver', 'settings.playback.data_saver_hint'],
+			['offline.mode', 'offline.setting_hint'],
+			['offline.auto', 'offline.auto_hint'],
+			['rescue.row', 'rescue.row_hint']
 		]
 	],
 	['playback', 'hidden.title', [['hidden.title', 'hidden.desc']]],
@@ -313,7 +334,9 @@ const TABLE: [SettingsTab, K | null, Row[]][] = [
 		[
 			['settings.about.diagnostics', 'settings.about.diagnostics_hint'],
 			['settings.about.diagnostics_save', 'settings.about.diagnostics_save_hint'],
-			['settings.about.report_issue', 'settings.about.report_issue_hint']
+			['settings.about.report_issue', 'settings.about.report_issue_hint'],
+			['settings.about.write_us', 'settings.about.write_us_hint'],
+			['settings.about.service', 'settings.about.service_hint']
 		]
 	],
 	['about', 'settings.sections.whats_new', [['settings.about.changelog']]]

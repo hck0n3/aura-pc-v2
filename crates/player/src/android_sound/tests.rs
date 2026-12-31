@@ -227,6 +227,28 @@ fn low_volume_adds_bass_like_android() {
     assert!(half.0 == 8.0 && (2.6..2.9).contains(&half.1));
 }
 
+/// The phone has one volume. Here Aura's slider can be at the top with the computer turned down.
+#[test]
+fn the_computers_volume_adds_bass_like_the_slider() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 48_000, 1.5, 2, |t| {
+        0.05 * (TAU * 60.0 * t).sin() + 0.05 * (TAU * 1_000.0 * t).sin()
+    });
+    let p = player(dir.path());
+    p.set_android_sound(true).unwrap();
+    play(&p, dir.path(), &[&input]);
+    let heard = |system| {
+        p.set_system_volume(system);
+        let out = play(&p, dir.path(), &[&input]);
+        [60.0, 1_000.0].map(|hz| level(&out, 48_000, hz, 0.5, 1.4))
+    };
+    let (full, half) = (heard(0.0), heard(-10.5));
+    // Android's shelf of 5.3 dB, at 60 Hz.
+    assert!((half[0] - full[0] - 4.3).abs() < 0.3, "{full:?} {half:?}");
+    assert!((half[1] - full[1]).abs() < 0.2, "the voice as loud as it was: {full:?} {half:?}");
+}
+
 /// What a filter rings on with after a song's last note never quite ends: it shrinks into numbers a
 /// processor takes ages with, and a silence cost four times what the music did.
 #[test]

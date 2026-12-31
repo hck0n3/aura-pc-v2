@@ -321,7 +321,6 @@
 			onMore: foundAll && found?.moreGuests ? moreGuests : undefined
 		});
 	});
-	const mine = $derived(liked.length ? library : -1);
 </script>
 
 {#if loading}
@@ -452,8 +451,9 @@
 			</section>
 		{/if}
 
-		{#if mine >= 0}
-			<Shelves sections={shelves.slice(0, mine)} />
+		<!-- What the user has of them goes after the records and the videos, as on the phone. -->
+		<Shelves sections={shelves.slice(0, Math.max(library, 0))} />
+		{#if library >= 0 && liked.length}
 			<Shelf
 				title={t('artist.your_library')}
 				tracks={liked}
@@ -461,13 +461,13 @@
 				onplay={(start) => playFrom(asItem(), liked, start)}
 			/>
 		{/if}
-		{#if artist.name}
+		{#if library >= 0 && artist.name}
 			<!-- As the user's files name them, when the page was opened from there. -->
 			{@const own = page.url.searchParams.get('own') ?? artist.name}
 			<OwnOnArtist name={own} source="cloud" />
 			<OwnOnArtist name={own} source="local" />
 		{/if}
-		<Shelves sections={shelves.slice(Math.max(mine, 0))} />
+		<Shelves sections={shelves.slice(Math.max(library, 0))} />
 
 		<ArtistBio
 			name={artist.name}

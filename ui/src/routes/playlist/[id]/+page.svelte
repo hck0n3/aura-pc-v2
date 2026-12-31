@@ -13,6 +13,7 @@
 		PencilEdit02Icon,
 		Delete02Icon,
 		Download04Icon,
+		FileExportIcon,
 		MoreVerticalIcon,
 		Radio02Icon,
 		ArrowUpNarrowWideIcon,
@@ -30,7 +31,7 @@
 		SpotifyIcon,
 		Search01Icon
 	} from '@hugeicons/core-free-icons';
-	import { downloadItem } from '$lib/browse';
+	import { downloadItem, exportPlaylist } from '$lib/browse';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
@@ -1752,6 +1753,15 @@
 		>
 			<HugeiconsIcon icon={DashboardSquare02Icon} class="h-4 w-4" /> {t('player.add_to_shortcuts')}
 		</button>
+		{#if !isStoreList}
+			<button
+				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"
+				onclick={() => run(() => exportPlaylist(id, pl?.title ?? ''))}
+				disabled={!rows.length}
+			>
+				<HugeiconsIcon icon={FileExportIcon} class="h-4 w-4" /> {t('export.action')}
+			</button>
+		{/if}
 		{#if !isOnRepeat && !isLocalList && !isStoreList}
 			<button
 				class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent/10"

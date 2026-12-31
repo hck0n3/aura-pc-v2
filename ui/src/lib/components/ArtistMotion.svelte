@@ -22,7 +22,7 @@
 		class?: string;
 	} = $props();
 
-	const wanted = $derived(prefs.animatedCovers && !calm.current ? artist : undefined);
+	const wanted = $derived(prefs.animatedCovers && !prefs.dataSaver && !calm.current ? artist : undefined);
 
 	let src = $state<string | null>(null);
 	let ready = $state(false);

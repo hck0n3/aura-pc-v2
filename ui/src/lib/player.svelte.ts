@@ -332,8 +332,24 @@ export const prefs = $state({
 	dj: 'off' as DjMode,
 	/** The Scrobbling tab's on switch (`lastfm_config.enabled`). The track menu offers "Edit
 	 *  scrobble" only while it is on, so a user who paused scrobbling isn't shown it. */
-	scrobbling: true
+	scrobbling: true,
+	/** `share_song_link`: links go out through song.link, which opens them in any service. */
+	songLink: true,
+	/** `queue_locked`: nothing in the queue is moved or taken out by a slip of the mouse. */
+	queueLocked: false,
+	/** `pause_search_history`: searches are not remembered. */
+	searchPaused: false,
+	/** `data_saver`: only the song itself is fetched (saver.rs). */
+	dataSaver: false
 });
+
+/** Whether songs come with their music video, which data saver leaves out. */
+export const showsVideos = () => prefs.musicVideos && !prefs.dataSaver;
+
+export async function setQueueLocked(on: boolean): Promise<void> {
+	prefs.queueLocked = on;
+	await api.setSetting('queue_locked', on ? 'true' : 'false');
+}
 
 /** Rust drops the upcoming autoplay tracks when this goes off, and tops a short queue up when it
  *  comes on, so the queue shows what will actually play. */
@@ -843,7 +859,7 @@ export function touchPick(id: string) {
 
 /** The search page's history: a query it ran, one the user took out, or all of them. */
 export function noteSearch(query: string) {
-	if (!pl.noteSearch(personal, query)) return;
+	if (prefs.searchPaused || !pl.noteSearch(personal, query)) return;
 	savePersonal();
 	api.searchMade(query).catch(() => {});
 }
@@ -852,10 +868,10 @@ export function forgetSearch(query: string) {
 	savePersonal();
 	api.searchForgotten(query).catch(() => {});
 }
+/** The list alone, as on Android: what the search learnt has a button of its own in Settings. */
 export function clearSearches() {
 	pl.clearSearches(personal);
 	savePersonal();
-	api.searchForgotten().catch(() => {});
 }
 
 /**
@@ -1606,6 +1622,7 @@ export const ui = $state({
 	shareAura: false, // the "Share Aura" screen: the app itself, not a song
 	toast: null as Toast | null,
 	settingsOpen: false, // the settings modal
+	rescueOpen: false, // "Repair playback" (RescueDialog)
 	tempoPitchOpen: false, // playback effects stay open when the current track menu is replaced
 	settingsFocus: null as 'lyrics' | 'scrobbling' | 'karaoke' | null, // a section to open settings on, once
 	scrobbleTrack: null as SongItem | null, // "Edit scrobble" from a track menu: the track to edit
@@ -1672,7 +1689,7 @@ export type ToastAction = { label: string; run: () => void };
 // true and the toast would never clear. It also means a repeated message can't cut its own retry short.
 let seq = 0;
 
-function show(msg: string, kind: Toast['kind'], action?: ToastAction) {
+function show(msg: string, kind: Toast['kind'], action?: ToastAction, ms?: number) {
 	const id = ++seq;
 	// The one chokepoint every `toast.error(String(e))` and every `playback-error` event goes
 	// through, so a dead connection is worded once here instead of at forty call sites. Anything
@@ -1684,13 +1701,13 @@ function show(msg: string, kind: Toast['kind'], action?: ToastAction) {
 		() => {
 			if (seq === id) ui.toast = null;
 		},
-		action || kind === 'error' ? 8000 : 2500
+		ms ?? (action || kind === 'error' ? 8000 : 2500)
 	);
 }
 
 /** Sonner-shaped. Bare `toast(msg)` is a neutral notice; .success/.error pick the icon. */
 export const toast = Object.assign((msg: string) => show(msg, 'info'), {
-	info: (msg: string, action?: ToastAction) => show(msg, 'info', action),
+	info: (msg: string, action?: ToastAction, ms?: number) => show(msg, 'info', action, ms),
 	success: (msg: string) => show(msg, 'success'),
 	error: (msg: string) => show(msg, 'error')
 });
@@ -1973,7 +1990,7 @@ export function initApp(mini = false): () => void {
 			// Nothing playing: nothing more to show.
 			if (!n) return;
 			// Without music videos on there is no picture, only its sound.
-			if (!mini && prefs.musicVideos && opensForVideo(pressedAt, n, Date.now())) np.open = true;
+			if (!mini && showsVideos() && opensForVideo(pressedAt, n, Date.now())) np.open = true;
 			pressedAt = null;
 			playback.rating = n.rating ?? 'indifferent'; // the track's real rating when known
 			syncKaraokeStatus();
@@ -1986,7 +2003,7 @@ export function initApp(mini = false): () => void {
 			// Warm the music video now rather than when the view opens: the resolve is a round trip
 			// to YouTube, and paid here it overlaps the track starting instead of the user's click.
 			// Not in the mini player, which has no player view to show it in.
-			if (!mini && prefs.musicVideos && !prefs.nativeVideo && n.isVideo) videoUrlFor(n.videoId);
+			if (!mini && showsVideos() && !prefs.nativeVideo && n.isVideo) videoUrlFor(n.videoId);
 		}),
 		api.onCoverFound((videoId, thumbnail) => {
 			if (playback.now?.videoId === videoId) playback.now.thumbnail = thumbnail;
@@ -2297,6 +2314,10 @@ export function initApp(mini = false): () => void {
 			prefs.autoplay = s.autoplay !== 'false';
 			prefs.dj =
 				s.dj_pro === 'true' ? 'pro' : s.dj_transition === 'true' ? 'transition' : 'off';
+			prefs.songLink = s.share_song_link !== 'false';
+			prefs.queueLocked = s.queue_locked === 'true';
+			prefs.searchPaused = s.pause_search_history === 'true';
+			prefs.dataSaver = s.data_saver === 'true';
 			prefs.scrobbling = parseScrobbleConfig(s.lastfm_config).enabled;
 			// Half of what the app shows is YouTube's own text, and Rust asks for it in the language
 			// this setting holds (#274). It reads the setting at startup, before the SPA exists to

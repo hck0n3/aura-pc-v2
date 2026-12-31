@@ -1131,9 +1131,13 @@ pub fn parse_artist(root: &Value, browse_id: &str) -> ArtistPage {
                             .map(str::to_owned);
                 }
             } else if let Some(carousel) = node.get("musicCarouselShelfRenderer") {
-                if let Some(sec) = parse_artist_carousel(carousel) {
-                    sections.push(sec);
-                }
+                // Signed in, the page repeats the account's library: the user's own songs of the
+                // artist have their own shelf.
+                let library = |s: &ArtistCarousel| {
+                    super::home_shelves::kind(&s.title, s.more_browse_id.as_deref())
+                        == Some("from_library")
+                };
+                sections.extend(parse_artist_carousel(carousel).filter(|s| !library(s)));
             }
         }
     }
@@ -2614,6 +2618,27 @@ mod tests {
         assert_eq!(a.sections[0].items[0].kind, "album");
         assert_eq!(a.sections[0].more_browse_id.as_deref(), Some("UCdrake"));
         assert_eq!(a.sections[0].more_params.as_deref(), Some("ALBUMS_PARAMS"));
+    }
+
+    #[test]
+    fn an_artist_page_leaves_out_the_accounts_library() {
+        let shelf = |title: &str| {
+            json!({ "musicCarouselShelfRenderer": {
+                "header": { "musicCarouselShelfBasicHeaderRenderer": {
+                    "title": { "runs": [{ "text": title }] }
+                } },
+                "contents": [{ "musicTwoRowItemRenderer": {
+                    "title": { "runs": [{ "text": "Bad" }] },
+                    "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREbad" } }
+                } }]
+            } })
+        };
+        let root = json!({ "sectionListRenderer": { "contents": [
+            shelf("De tu biblioteca"), shelf("Álbumes")
+        ] } });
+        let page = parse_artist(&root, "UCmj");
+        let titles: Vec<&str> = page.sections.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["Álbumes"]);
     }
 
     #[test]

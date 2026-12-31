@@ -210,6 +210,17 @@ export function downloadItem(item: BrowseItem): Promise<void> {
 	);
 }
 
+/** Save a playlist as a CSV file, wherever the user says. */
+export async function exportPlaylist(id: string, title: string): Promise<void> {
+	try {
+		const count = await api.exportPlaylistCsv(id, title);
+		if (count === null) return;
+		toast.success(count === 1 ? t('export.done_one') : t('export.done', { count }));
+	} catch (e) {
+		toast.error(String(e));
+	}
+}
+
 /**
  * The second line of a typeahead row. A song's subtitle is its artists alone, so it gets "Song"
  * in front. Every other row's already opens with YouTube's own "Album" or "Artist", and prefixing

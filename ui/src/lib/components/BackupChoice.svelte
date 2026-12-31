@@ -104,9 +104,9 @@
 							/>
 							<span class="min-w-0">
 								<span class="block text-sm font-medium">{t(`settings.backup.parts.${part}`)}</span>
-								{#if part === 'taste'}
+								{#if part === 'shuffle' || part === 'taste' || part === 'settings'}
 									<span class="block text-xs text-muted-foreground">
-										{t('settings.backup.taste_hint')}
+										{t(`settings.backup.${part}_hint`)}
 									</span>
 								{/if}
 							</span>

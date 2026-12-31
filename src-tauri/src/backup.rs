@@ -7,13 +7,15 @@
 //! [`FORBIDDEN`] is the second lock on that door, for a name added to the list by mistake.
 //!
 //! A copy holds everything, or the [`Part`]s the user picked. A whole one replaces what is here when
-//! it is restored; one with parts is only ever added to it, as on Android ("Migración selectiva").
+//! it is restored; one with parts is only ever added to it.
 //!
 //! The file is a zip of `manifest.json` (what is inside, and a checksum) and `data.json`. Rows are
 //! dumped by column name, so a copy from an older version restores into a newer table.
 //!
 //! Aura for Android's copies are read too, and a whole copy made here also carries the library the
-//! way Android keeps it ([`android`]), so either app restores what the other saved.
+//! way Android keeps it ([`android`]), so either app restores what the other saved. One with parts
+//! carries them under names of its own, which an Android that would take them for a whole library
+//! doesn't know.
 //!
 //! The appearance lives in the window's localStorage, which only the page can read: it hands the
 //! entries over with every request, and gets them back from a restore. That is also why the
@@ -22,7 +24,7 @@
 //! The scheduled copy can't be turned off, and another is written before every update
 //! ([`before_update`]). Without a folder picked for them they go to Aura's own ([`own_folders`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -34,6 +36,8 @@ use tauri::{AppHandle, Manager};
 use crate::db::Db;
 
 mod android;
+
+pub use android::is_own_playlist;
 
 const FORMAT: &str = "aura-pc-backup";
 /// A copy with only some parts says 2: a build that knows only whole copies would take what is
@@ -93,6 +97,7 @@ const SETTINGS: &[&str] = &[
     "ambient_light",
     "android_sound",
     "animated_covers",
+    "auto_offline_mode",
     "auto_pause_other_audio",
     "autoplay",
     "blocked_artists",
@@ -129,6 +134,7 @@ const SETTINGS: &[&str] = &[
     "normalize_volume",
     "onboarding_genres",
     "own_auto_lists",
+    "pause_search_history",
     "pinnedPodcasts",
     "play_on_start",
     "podcastProgress",
@@ -140,6 +146,7 @@ const SETTINGS: &[&str] = &[
     "queue_focus",
     "radar_followed",
     "radar_notifications",
+    "share_song_link",
     "shuffle_whole_queue",
     "sponsorblock",
     "start_minimized",
@@ -230,6 +237,8 @@ pub enum Part {
     Playlists,
     Likes,
     History,
+    /// What the shuffle of each list has already played.
+    Shuffle,
     /// Artists, radio stations and podcasts.
     Following,
     /// What Aura learned about the listener, and what they hid.
@@ -245,13 +254,14 @@ pub struct Choice {
     pub playlists: Vec<i64>,
 }
 
-/// The part a table belongs to. `None`: it says nothing outside a whole copy (where a shuffle got
-/// to, playlist ids that are only good on this computer).
+/// The part a table belongs to. `None`: it says nothing outside a whole copy (playlist ids that are
+/// only good on this computer).
 fn table_part(table: &str) -> Option<Part> {
     Some(match table {
         "local_playlists" | "local_playlist_tracks" | "import_matches" => Part::Playlists,
         "liked_songs" => Part::Likes,
         "listens" | "listen_songs" | "recognitions" => Part::History,
+        "shuffle_laps" | "shuffle_heard" => Part::Shuffle,
         "live_stations" => Part::Following,
         // Its `followed_artists` are Following; see `choose`.
         "reco_store" => Part::Taste,
@@ -285,8 +295,62 @@ pub fn source_of(key: &str) -> Option<(&str, i64)> {
     Some((prefix, id.parse().ok()?))
 }
 
+/// The names the playlists here have on the user's other devices, by their number: Aura's own and
+/// YouTube's.
+pub type Names = HashMap<i64, (String, Option<String>)>;
+
+/// The name every device knows a shuffled list by; `None` when it is only on this computer.
+fn shared_list(ctx: &str, names: &Names) -> Option<String> {
+    let Some((kind, id)) = ctx.split_once(':') else { return Some(ctx.to_owned()) };
+    if id.starts_with(crate::local::ALBUM_PREFIX) {
+        return None;
+    }
+    let plain = id.strip_prefix("VL").unwrap_or(id);
+    let shared = |(own, browse): &(String, Option<String>)| {
+        let browse = browse.as_deref().map(|b| b.strip_prefix("VL").unwrap_or(b));
+        format!("PL:{}", browse.unwrap_or(own))
+    };
+    match (kind, id.strip_prefix(crate::state::LOCAL_PLAYLIST_PREFIX)) {
+        ("PL", Some(number)) => names.get(&number.parse().ok()?).map(shared),
+        // The YouTube list this computer has a copy of.
+        ("OL", _)
+            if names.values().any(|(_, b)| {
+                b.as_deref().is_some_and(|b| b.strip_prefix("VL").unwrap_or(b) == plain)
+            }) =>
+        {
+            Some(format!("PL:{plain}"))
+        }
+        _ => Some(ctx.to_owned()),
+    }
+}
+
+/// The shuffle's rows with their lists named as every device knows them.
+fn share_lists(rows: &mut Rows, names: &Names) {
+    let Some(at) = rows.columns.iter().position(|c| c == "ctx") else { return };
+    rows.rows.retain_mut(|r| {
+        let shared = r[at].as_str().and_then(|ctx| shared_list(ctx, names));
+        shared.map(|ctx| r[at] = ctx.into()).is_some()
+    });
+}
+
+/// Of the library's own cards, the artists, albums and playlists any device can open.
+fn cards_to_share(personal: &str) -> Option<String> {
+    let page: Value = serde_json::from_str(personal).ok()?;
+    let travels = |c: &&Value| {
+        let id = c["id"].as_str().unwrap_or_default();
+        match c["kind"].as_str() {
+            Some("artist") => id.starts_with("UC"),
+            Some("album") => id.starts_with("MPRE"),
+            Some("playlist") => id.starts_with("VL"),
+            _ => false,
+        }
+    };
+    let saved: Vec<Value> = page["saved"].as_array()?.iter().filter(travels).cloned().collect();
+    (!saved.is_empty()).then(|| serde_json::json!({ "saved": saved }).to_string())
+}
+
 /// Leave in `data` only what was picked.
-fn choose(data: &mut Data, choice: &Choice) {
+fn choose(data: &mut Data, choice: &Choice, names: &Names) {
     let has = |p: Part| choice.parts.contains(&p);
     let picked = |v: &Value| v.as_i64().is_some_and(|id| choice.playlists.contains(&id));
     data.tables.retain(|name, rows| {
@@ -305,6 +369,19 @@ fn choose(data: &mut Data, choice: &Choice) {
                 let id = if name == "local_playlists" { "id" } else { "playlist_id" };
                 let Some(at) = column(id) else { return false };
                 rows.rows.retain(|r| picked(&r[at]));
+                if name == "local_playlists" {
+                    // What each is called elsewhere, which is how the shuffle's part names it.
+                    rows.columns.extend(["sync_id".to_owned(), "browse_id".to_owned()]);
+                    for r in &mut rows.rows {
+                        let called = r[at].as_i64().and_then(|id| names.get(&id));
+                        r.push(called.map(|(sync, _)| sync.clone()).into());
+                        r.push(called.and_then(|(_, browse)| browse.clone()).into());
+                    }
+                }
+                has(part)
+            }
+            "shuffle_laps" | "shuffle_heard" => {
+                share_lists(rows, names);
                 has(part)
             }
             _ => has(part),
@@ -315,7 +392,11 @@ fn choose(data: &mut Data, choice: &Choice) {
             && (!key.starts_with(SETTING_PREFIXES[0])
                 || source_of(key).is_some_and(|(_, id)| choice.playlists.contains(&id)))
     });
+    let cards = data.web.get(PERSONAL).and_then(|p| cards_to_share(p));
     data.web.retain(|key, _| has(Part::Settings) && !WEB_BY_ID.contains(&key.as_str()));
+    if let Some(cards) = cards.filter(|_| has(Part::Following)) {
+        data.web.insert(PERSONAL.into(), cards);
+    }
 }
 
 /// Settings that are lists of the user's own things: a copy with parts adds to them. The rest are
@@ -400,6 +481,8 @@ pub struct Contents {
     playlists: Vec<PlaylistEntry>,
     likes: usize,
     history: usize,
+    /// Songs its shuffles will not repeat yet.
+    shuffle: usize,
     following: usize,
     lyrics: usize,
 }
@@ -428,6 +511,7 @@ pub fn contents(db: &Db) -> Result<Contents, String> {
             .collect(),
         likes: count("liked_songs", "1")?,
         history: count("listens", "1")?,
+        shuffle: count("shuffle_heard", "1")?,
         following: count("reco_store", "name = 'followed_artists'")?
             + count("live_stations", "favorite_at IS NOT NULL")?
             + podcasts,
@@ -575,15 +659,41 @@ fn for_android(db: &Db, data: &Data, now: i64) -> Vec<(String, Vec<u8>)> {
     })
 }
 
+/// The same for a copy with parts, which Android adds to its library. An error is one that would
+/// leave the user with a copy that only this computer opens.
+fn parts_for_android(
+    data: &Data,
+    names: &Names,
+    summary: &Summary,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    // Settings are each app's own.
+    let entries = match summary.parts[..] {
+        [Part::Settings] => Vec::new(),
+        _ => android::entries(data, names, summary.created_at)?,
+    };
+    let about = android::About::new(summary);
+    let about = serde_json::to_vec_pretty(&about).map_err(|e| e.to_string())?;
+    let inside = entries.into_iter().map(|(name, b)| (format!("{}{name}", android::INSIDE), b));
+    Ok(std::iter::once((android::ABOUT.to_owned(), about)).chain(inside).collect())
+}
+
 /// A copy from Aura for Android, or `None` when it isn't one.
 fn unpack_android(path: &Path) -> Option<Result<(Data, Summary), String>> {
     let file = std::fs::File::open(path).ok()?;
     let made = file.metadata().and_then(|m| m.modified()).ok()?;
-    let made = made.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let mut made = made.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     let data = match zip::ZipArchive::new(file) {
         Ok(zip) if zip.index_for_name("manifest.json").is_some() => return None,
+        Ok(mut zip) if zip.index_for_name(android::ABOUT).is_some() => {
+            let about = entry(&mut zip, android::ABOUT)
+                .and_then(|json| serde_json::from_slice(&json).map_err(|_| "damaged".into()));
+            about.and_then(|a: android::About| a.check()).and_then(|at| {
+                made = at.unwrap_or(made);
+                android::read(&mut zip, android::INSIDE, made)
+            })
+        }
         Ok(zip) if !android::is_copy(&zip) => return None,
-        Ok(mut zip) => android::read(&mut zip, made),
+        Ok(mut zip) => android::read(&mut zip, "", made),
         Err(_) => match std::fs::File::open(path).map(|f| android::read_selective(f, made)) {
             Ok(Ok(data)) => Ok(data),
             Ok(Err(e)) if e == "nothing_inside" => Err(e),
@@ -640,11 +750,13 @@ pub fn save(
     now: i64,
 ) -> Result<Summary, String> {
     let mut data = collect(db, web)?;
+    let mut names = Names::new();
     if let Some(choice) = choice {
         if choice.parts.is_empty() {
             return Err("nothing_chosen".into());
         }
-        choose(&mut data, choice);
+        names = db.playlist_names().map_err(|_| "database")?;
+        choose(&mut data, choice, &names);
     }
     let mut summary = summarize(&data, now);
     if let Some(choice) = choice {
@@ -652,8 +764,13 @@ pub fn save(
         summary.parts.sort_unstable();
         summary.parts.dedup();
     }
-    // Android replaces its library with the one it is given: only a whole one is for it.
-    let more = if choice.is_none() { for_android(db, &data, now) } else { Vec::new() };
+    let more = match choice {
+        Some(_) => parts_for_android(&data, &names, &summary).map_err(|e| {
+            tracing::warn!(error = %e, "backup: no part for Android");
+            "database"
+        })?,
+        None => for_android(db, &data, now),
+    };
     write_file(path, &pack(&data, &summary, more)?)?;
     Ok(summary)
 }

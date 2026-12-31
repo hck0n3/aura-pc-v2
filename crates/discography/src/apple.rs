@@ -108,6 +108,26 @@ pub fn artist_pages(body: &str, name: &str) -> Vec<String> {
     )
 }
 
+/// The page Apple Music's own site searches with. iTunes refuses whoever asks a lot; this one answers.
+pub fn site_search(name: &str, store: &str) -> Request {
+    Request::get(format!("{SITE}{store}/search?term={}", urlencoding::encode(name)))
+}
+
+/// [`artist_pages`], from what [`site_search`] answers. `None` when it is no such page.
+pub fn searched_artists(html: &str, name: &str) -> Option<Vec<String>> {
+    let wanted = fold(name);
+    let data = server_data(html)?;
+    let pages = rows(&data, "/sections")
+        .iter()
+        .flat_map(|s| rows(s, "/items"))
+        .filter(|i| text(i, "/contentDescriptor/kind").as_deref() == Some("artist"))
+        .filter(|i| fold(&text(i, "/title").unwrap_or_default()) == wanted)
+        .filter_map(|i| text(i, "/contentDescriptor/url"))
+        .filter(|u| !wanted.is_empty() && u.starts_with(SITE))
+        .collect();
+    Some(distinct(pages, String::clone))
+}
+
 pub fn artist_search(name: &str, store: &str) -> Request {
     Request::get(format!(
         "https://itunes.apple.com/search?term={}&entity=musicArtist&country={store}&limit=5",
@@ -281,8 +301,7 @@ async fn all_playlists(
     all.extend(shown);
     let mut complete = true;
     if data.get("nextIntent").is_some_and(Value::is_object) {
-        let search = format!("{SITE}{store}/search?term={}", urlencoding::encode(name));
-        match web.send(Request::get(search)).await.and_then(|a| a.ok()) {
+        match web.send(site_search(name, store)).await.and_then(|a| a.ok()) {
             Some(html) => all.extend(searched_playlists(&html, store, name)),
             None => complete = false,
         }
@@ -663,5 +682,22 @@ mod tests {
         assert_eq!(page.essentials[0].note.as_deref(), Some("Her best."));
         assert_eq!((page.videos[0].as_str(), page.similar[0].as_str()), ("Rescue", "Mandisa"));
         assert_eq!(page.top_songs, ["You Say"]);
+    }
+
+    #[test]
+    fn the_sites_search_names_the_artists_pages() {
+        let artist = |name: &str, id: &str| {
+            serde_json::json!({ "title": name, "contentDescriptor": {
+                "kind": "artist", "url": format!("https://music.apple.com/us/artist/x/{id}")
+            } })
+        };
+        let data = serde_json::json!({ "data": [{ "data": { "sections": [
+            { "items": [artist("Prince", "1"), artist("Prince Royce", "2")] },
+            { "items": [artist("PRINCE", "1"), artist("Prince", "3")] },
+        ] } }] });
+        let html = format!(r#"<script id="serialized-server-data">{data}</script>"#);
+        let want = ["1", "3"].map(|id| format!("https://music.apple.com/us/artist/x/{id}"));
+        assert_eq!(searched_artists(&html, "Prince").unwrap(), want);
+        assert_eq!(searched_artists("<html>", "Prince"), None);
     }
 }

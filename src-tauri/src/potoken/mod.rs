@@ -113,6 +113,13 @@ impl PoTokenGenerator {
         self.db.delete_setting(SESSION_TOKEN_KEY);
     }
 
+    /// As at launch, with nothing stored: the token, the minter and the "runtime is bad" verdict go.
+    pub async fn start_over(&self) {
+        self.invalidate_session_token().await;
+        *self.minter.lock().await = None;
+        self.runtime_bad.store(false, Ordering::SeqCst);
+    }
+
     /// Session token for the `/player` request body (context/04). Cheap when cached; otherwise
     /// performs the full bootstrap (and leaves the minter warm for streaming-token mints).
     pub async fn get_session_po_token(&self, visitor_data: &str) -> Option<String> {

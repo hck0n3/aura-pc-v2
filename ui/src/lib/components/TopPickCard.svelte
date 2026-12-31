@@ -10,6 +10,7 @@
 	import type { SongItem } from '$lib/api';
 	import { groundOf } from '$lib/playlistcover';
 	import { thumb } from '$lib/thumb';
+	import { dropCover, seekCover, songPicture } from '$lib/songcover.svelte';
 	import { PALETTES, type Mood, type Pick } from '$lib/toppicks';
 
 	let {
@@ -64,7 +65,7 @@
 		palette ? palette[2] : mood ? mood[2] : pick?.type === 'discovery' ? '#CDBDFF' : 'rgb(255 255 255 / .85)'
 	);
 	const cover = $derived(
-		song?.thumbnail ??
+		songPicture(song?.video_id, song?.thumbnail) ??
 			(pick?.type === 'release' ? pick.item.thumbnail : undefined)
 	);
 	const photo = $derived(pick?.type === 'featured' ? pick.photo : undefined);
@@ -153,7 +154,8 @@
 			alt=""
 			loading="lazy"
 			draggable="false"
-			onerror={() => fail(cover)}
+			onload={() => seekCover(song)}
+			onerror={() => dropCover(song?.video_id) || fail(cover)}
 			class="sleeve absolute inset-x-0 top-0 aspect-square w-full object-cover"
 		/>
 		<div class="foot absolute inset-0"></div>

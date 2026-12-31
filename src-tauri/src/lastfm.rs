@@ -182,7 +182,7 @@ const ERR_TEMP_UNAVAILABLE: i64 = 16;
 #[serde(default)]
 pub struct ScrobbleConfig {
     /// Scrobble at all. Off pauses scrobbling without signing out of Last.fm.
-    enabled: bool,
+    pub(crate) enabled: bool,
     /// Send `track.updateNowPlaying` when a track starts.
     now_playing: bool,
     /// Scrobble once this share of the track has played, 1 to 100. Last.fm's rule is 50.
@@ -230,6 +230,7 @@ impl ScrobbleConfig {
         let mut cfg = Self::parse(&db.get_setting("lastfm_config").unwrap_or_default());
         cfg.primary_artist = db.get_setting("lastfm_primary_artist").as_deref() == Some("true");
         cfg.primary_strict = db.get_setting("lastfm_primary_strict").as_deref() == Some("true");
+        cfg.enabled &= !crate::saver::is_on(db);
         cfg
     }
 }
@@ -1130,7 +1131,7 @@ fn web_url(url: &str) -> Result<tauri::Url, String> {
 /// Same bug class as the bundled-libwayland breakage: our libs shadowing the host's for code we
 /// don't control. Fixed the same way, by scope: strip AppDir paths from the child, keep the user's.
 #[cfg(target_os = "linux")]
-fn unappimage(cmd: &mut std::process::Command) {
+pub(crate) fn unappimage(cmd: &mut std::process::Command) {
     let Some(appdir) = std::env::var("APPDIR").ok().filter(|d| !d.is_empty()) else { return };
     for (key, value) in std::env::vars_os() {
         let (Some(key), Some(value)) = (key.to_str(), value.to_str()) else { continue };

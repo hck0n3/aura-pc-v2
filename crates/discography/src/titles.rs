@@ -159,6 +159,14 @@ pub fn display_title(title: &str) -> String {
     SINGLE_OR_EP_SUFFIX.replace(title, "").trim().to_owned()
 }
 
+re!(RELEASE_TYPE_TAIL, r"(?i)\s*(?:[-–—]\s*(?:ep|single)|\((?:ep|single)\))\s*$");
+
+/// The name a release is told by: "How Can It Be - EP" is the album "How Can It Be", and another
+/// version ("X (Acoustic)") is another name.
+pub fn release_name(title: &str) -> String {
+    fold(&RELEASE_TYPE_TAIL.replace(title, ""))
+}
+
 pub fn album_key(raw: &str) -> String {
     fold(&normalize_title(raw))
 }
@@ -533,5 +541,15 @@ mod tests {
         assert!(writing_marks("Любовь").contains("cyrillic"));
         assert!(writing_marks("Meilė ir džiaugsmas").contains("latin-extended"));
         assert_eq!(writing_marks("人生×僕 라일락").into_iter().collect::<Vec<_>>(), [EAST_ASIAN]);
+    }
+
+    #[test]
+    fn a_release_is_told_by_its_name_whatever_its_type() {
+        for t in
+            ["How Can It Be", "How Can It Be - EP", "How can it be – Single", "How Can It Be (EP)"]
+        {
+            assert_eq!(release_name(t), "how can it be");
+        }
+        assert_ne!(release_name("X (Acoustic)"), release_name("X"));
     }
 }
