@@ -1,0 +1,192 @@
+//! How DJ Pro mixes two songs, as a DJ does live: both go into one effect little by little, the new
+//! one takes the bass and the lead on the first beat of a phrase, and the old one is lost inside the
+//! effect. The person who asked for it chose this mix by ear among many, on their own songs: its
+//! numbers are not to be touched without asking them. The same ones as in `DjLive.kt` of Aura for
+//! Android.
+//!
+//! Everything is told by `v`: the bars since the songs change hands, negative before.
+
+use super::smooth;
+use super::style::Style;
+
+/// The bars both songs are together, before and after they change hands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Live {
+    pub before: f64,
+    pub after: f64,
+    /// Their beats cannot meet: the new one waits without its drums.
+    pub apart: bool,
+}
+
+/// About how long a mix lasts, in seconds.
+const LONG: f64 = 17.0;
+
+/// Where a song without a voice of its own yet leaves room for the other, and how wide that is, in
+/// octaves.
+pub(crate) const VOICE_HZ: f64 = 1_300.0;
+pub(crate) const VOICE_OCTAVES: f64 = 1.8;
+/// Under this, the bass.
+pub(crate) const BASS_HZ: f64 = 190.0;
+/// How low the bass of the old song is let through, and up to where it is taken away.
+pub(crate) const THIN_HZ: (f64, f64) = (30.0, 230.0);
+/// Neither song goes further into the hall than this.
+pub(crate) const HALL: (f64, f64) = (0.7, 0.75);
+
+/// The level of the old song from the change on, in dB, for every tenth of what is left of it.
+const LOST: [f64; 11] = [1.3, -0.6, -1.7, -2.9, -4.3, -5.9, -7.2, -8.5, -9.9, -10.5, -10.5];
+/// The level of the new one until the change, in dB, for every tenth of the way there.
+const RISE: [f64; 11] = [-17.0, -15.2, -9.8, -6.2, -4.4, -3.4, -2.4, -1.7, -1.4, -1.4, -0.4];
+
+/// What each song is lifted by around the change, in dB by bars from it, for the bass that is
+/// missing there: without it the mix would sink just before its best moment.
+const LIFT_OLD: [(f64, f64); 8] = [
+    (-2.2, 0.0),
+    (-1.75, 0.8),
+    (-1.25, 2.2),
+    (-0.75, 3.5),
+    (-0.25, 2.9),
+    (0.25, 2.1),
+    (1.0, 1.8),
+    (2.0, 1.5),
+];
+const LIFT_NEW: [(f64, f64); 6] =
+    [(-3.0, 1.8), (-2.0, 2.4), (-1.25, 3.2), (-0.75, 2.6), (-0.25, 1.3), (0.0, 0.6)];
+
+/// What an effect does to the highs of a song.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Dark {
+    /// From where up it takes them down, and by how much in dB.
+    pub hz: f64,
+    pub db: f64,
+    /// How much it lifts what is just below.
+    pub peak_db: f64,
+}
+
+fn between(from: f64, to: f64, x: f64) -> f64 {
+    smooth((x - from) / (to - from))
+}
+
+fn along(knots: &[f64; 11], share: f64) -> f64 {
+    let x = share.clamp(0.0, 1.0) * 10.0;
+    let i = (x as usize).min(9);
+    knots[i] + (knots[i + 1] - knots[i]) * (x - i as f64)
+}
+
+fn lift(knots: &[(f64, f64)], v: f64) -> f64 {
+    let after = knots.partition_point(|k| k.0 <= v);
+    if after == 0 || after == knots.len() {
+        return knots[after.min(knots.len() - 1)].1;
+    }
+    let ((a, from), (b, to)) = (knots[after - 1], knots[after]);
+    from + (to - from) * (v - a) / (b - a)
+}
+
+impl Live {
+    /// For two songs whose bars last `bar` seconds when they are together.
+    pub fn of(bar: f64) -> Self {
+        let before = if bar <= 2.29 {
+            5.0
+        } else if bar <= 3.08 {
+            4.0
+        } else {
+            3.0
+        };
+        let after = ((LONG / bar - before) * 2.0).round() / 2.0;
+        Self { before, after, apart: false }
+    }
+
+    pub fn bars(&self) -> f64 {
+        self.before + self.after
+    }
+
+    /// How far into the effect a song is, 0 to 1. Both go in together; the old one stays.
+    pub fn effect(&self, v: f64, leaves: bool) -> f64 {
+        let way = (v + self.before) / self.before;
+        let into = 0.6 * between(0.0, 0.22, way) + 0.4 * between(0.15, 0.97, way);
+        if leaves {
+            return into;
+        }
+        let free = (0.8 * self.after).clamp(0.4, 2.0);
+        into * (1.0 - 0.72 * between(-0.06, 0.35, v) - 0.28 * between(0.3, free, v))
+    }
+
+    /// The effects that darken a song: the filter, and the wave that also sways.
+    pub fn dark(style: Style, q: f64, v: f64) -> Option<Dark> {
+        let (hz, share, peak) = match style {
+            Style::LowPass => (15_000.0 * (1.0 / 15.0f64).powf(q), 0.6, 1.778),
+            Style::Wave => {
+                let sway = 0.8 * (2.0 * q).min(1.0) * (std::f64::consts::PI * v).sin();
+                (14_000.0 * (11.0 / 140.0f64).powf(q) * 2f64.powf(sway), 0.45, 1.585)
+            }
+            _ => return None,
+        };
+        let wet = share * (4.0 * q).min(1.0);
+        let db = |gain: f64| 20.0 * gain.log10();
+        // A shelf is half way down where the filter is all but closed.
+        Some(Dark { hz: hz * 1.34, db: db(1.0 - wet), peak_db: db(1.0 - wet + wet * peak) })
+    }
+
+    /// The curtain: how much of the middle of a song is left, and how much wider it is.
+    pub fn sides(q: f64) -> (f64, f64) {
+        (1.0 - 0.42 * q, 1.0 + 0.95 * q)
+    }
+
+    /// How much of a song is heard next to its hall.
+    pub fn dry(q: f64, leaves: bool) -> f64 {
+        1.0 - if leaves { 0.45 } else { 0.5 } * q
+    }
+
+    /// What the voices of a song step back by, in dB.
+    pub fn voice_db(&self, v: f64, leaves: bool) -> f64 {
+        if leaves {
+            -3.5 * between(0.05, 0.45, (v + self.before) / self.before)
+        } else {
+            -2.0 * (1.0 - between(-0.03, 0.03, v))
+        }
+    }
+
+    /// The level of a song in dB, before what the two together need.
+    pub fn level_db(&self, style: Style, v: f64, leaves: bool) -> f64 {
+        let way = (v + self.before) / self.before;
+        if !leaves {
+            return if v < 0.0 { along(&RISE, way) + lift(&LIFT_NEW, v) } else { 0.0 };
+        }
+        // What the effect takes from it is given back.
+        let taken = match style {
+            Style::LowPass => 2.2,
+            Style::Wave => 1.8,
+            _ => 4.6,
+        };
+        if v < 0.0 {
+            return taken * self.effect(v, true) - 2.0 * between(0.3, 1.0, way)
+                + lift(&LIFT_OLD, v);
+        }
+        let share = v / self.after;
+        along(&LOST, share)
+            + (taken - 2.0 - LOST[0]) * (1.0 - between(0.0, 0.2, share))
+            + lift(&LIFT_OLD, v)
+    }
+
+    /// The last of the old song, and the very first moment of the new one, as a gain.
+    pub fn edge(&self, v: f64, leaves: bool) -> f64 {
+        if leaves {
+            ((self.after - v) / (0.12 * self.after)).clamp(0.0, 1.0)
+        } else {
+            ((v + self.before) / 0.15).clamp(0.0, 1.0)
+        }
+    }
+
+    /// The most both songs add up to at the share `p` of the mix, for the most each can put out.
+    /// Their peaks hardly ever meet: told as a plain sum, as measured on eight pairs of songs, the
+    /// whole mix would sink by up to 5 dB for nothing.
+    pub fn sum(&self, style: Style, p: f64, (old, new): (f64, f64)) -> f64 {
+        /// Of its peaks, what a song has left without its bass.
+        const THIN: f64 = 0.7;
+        let v = p * self.bars() - self.before;
+        let gain =
+            |leaves| 10f64.powf(self.level_db(style, v, leaves) / 20.0) * self.edge(v, leaves);
+        let old = old * gain(true) * (1.0 - (1.0 - THIN) * between(-1.7, -0.5, v));
+        let new = new * gain(false) * (THIN + (1.0 - THIN) * between(-0.03, 0.03, v));
+        (old.min(1.0).powi(3) + new.min(1.0).powi(3)).cbrt()
+    }
+}

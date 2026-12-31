@@ -33,6 +33,18 @@ pub(super) fn analyse(bass_db: &[f32], others: [&[f32]; 2], hop_ms: f64) -> Opti
     })
 }
 
+/// Whether a stretch without a clear beat of its own still keeps that of another part of the song:
+/// its strokes fall every `bpm`, wherever that is.
+pub(super) fn keeps(bands: [&[f32]; 3], hop_ms: f64, bpm: f64) -> bool {
+    const LEAST: f64 = 1.4;
+    const NEAR: f64 = 0.004;
+    let [a, b, c] = bands.map(onsets);
+    let sum: Vec<f64> = a.iter().zip(b.iter().zip(&c)).map(|(a, (b, c))| a + b + c).collect();
+    let period = 60_000.0 / bpm / hop_ms;
+    let found = refine(&sum, period * (1.0 - NEAR), period * (1.0 + NEAR));
+    sum.len() >= MIN_HOPS && found.is_some_and(|f| f.peak_ratio >= LEAST)
+}
+
 /// How much a level rises from one hop to the next: kicks, bass notes and strokes.
 fn onsets(db: &[f32]) -> Vec<f64> {
     let rises: Vec<f64> = (0..db.len())

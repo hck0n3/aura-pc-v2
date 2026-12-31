@@ -12,6 +12,7 @@
 mod beats;
 mod facts;
 mod graph;
+mod live;
 mod plan;
 mod sections;
 mod style;
@@ -30,8 +31,9 @@ use libmpv2::Mpv;
 
 use crate::{apply_filters, start_crossfade, Decks, Error, PlayerEvent, Transition};
 use graph::{Leaving, Sound};
+use live::Live;
 use plan::{BeatMatch, Phase, Side};
-use style::{Ask, Flavor, Handover, Pair, Picker, Shape, Style};
+use style::{Ask, Flavor, Pair, Picker, Shape, Style};
 
 pub use facts::{measure, Facts, Grid, Pro};
 pub use style::Genre;
@@ -42,8 +44,6 @@ pub struct Track {
     /// `None` until it is measured.
     pub facts: Option<Facts>,
     pub genre: Genre,
-    /// Dance music, made to be mixed: DJ Pro blends two of them for longer.
-    pub club: bool,
     /// A show or a broadcast: it is always heard whole.
     pub talk: bool,
     /// How long it is, when that is known before it opens.
@@ -58,10 +58,8 @@ const TRACKS_KEPT: usize = 8;
 const MIX: f64 = 16.0;
 /// The least a change by hand lasts.
 const MIN_MANUAL_MIX: f64 = 10.0;
-/// Where in one the songs change hands with DJ Pro, and how long the bass takes to: whoever asks for
-/// a song wants to hear it soon.
+/// Where in one the songs change hands with DJ Pro: whoever asks for a song wants to hear it soon.
 const MANUAL_AT: f64 = 0.4;
-const MANUAL_BAR: f64 = 0.2;
 /// A song asked for that is shorter than this, in seconds, or a session longer than it, starts at
 /// its beginning.
 const PRO_SONG: std::ops::RangeInclusive<f64> = 60.0..=1_200.0;
@@ -69,9 +67,10 @@ const PRO_SONG: std::ops::RangeInclusive<f64> = 60.0..=1_200.0;
 const LEAD: f64 = 3.0;
 /// DJ Pro starts the new song far from its beginning, which has to be fetched first.
 const PRO_LEAD: f64 = 8.0;
-/// How long it takes to go back to its own tempo, in seconds, and at most how much a second.
-const PRO_EASE: f64 = 30.0;
+/// At most how much a second the new song goes back to its own tempo.
 const EASE: f64 = 0.02;
+/// The tempo of the old song moves in steps of this, which nobody hears.
+const BEND_STEP: f64 = 0.002;
 const STEP: Duration = Duration::from_millis(20);
 /// The time a change by hand gives itself to be ready for its beat.
 const CUE_LEAD: f64 = 0.4;
@@ -262,6 +261,8 @@ pub(crate) struct Mix {
     brake: Option<f64>,
     /// `None` for the volumes of a crossfade.
     shape: Option<Shape>,
+    /// With DJ Pro the graphs move the volumes, and only the room for both songs is left.
+    live: Option<(Live, Style)>,
     beats: Option<BeatMatch>,
     /// Where in the new song its filters are done.
     settled: f64,
@@ -319,10 +320,17 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
 /// How long before a mix it is made ready, in seconds.
 fn lead(plan: &plan::Plan) -> f64 {
     if plan.pro.is_some() {
-        PRO_LEAD
+        PRO_LEAD.max(bend(plan).map_or(0.0, |(secs, _)| secs + LEAD))
     } else {
         LEAD
     }
+}
+
+/// How long before a mix the old song starts to go to its tempo, and the speed that is, when it is
+/// not its own.
+fn bend(plan: &plan::Plan) -> Option<(f64, f64)> {
+    let ratio = plan.beats.map(|b| b.out_ratio).filter(|r| *r != 1.0)?;
+    Some((plan::PRO_BEND * plan.fade / plan.pro?.bars(), ratio))
 }
 
 /// How long the mix out of a song of `duration` lasts, all in listening seconds: whole bars of the
@@ -349,7 +357,7 @@ fn side(track: Track) -> Side {
     let facts = track.facts.unwrap_or_default();
     let bpm = |g: Option<Grid>| g.map(|g| g.bpm);
     let genre = track.genre.or_tempo(bpm(facts.ending), bpm(facts.intro));
-    Side { genre, facts, club: track.club }
+    Side { genre, facts }
 }
 
 /// One mix at the end of a song, from [`tick`] to its first moment.
@@ -382,9 +390,18 @@ impl Job {
                 && position().is_some_and(|pos| (start - pos) / self.speed > lead(&self.plan) + 1.0)
         };
         let mut wait = None;
+        let mut bent = 1.0;
         while stands() {
             let Some(pos) = position() else { break };
             let left = (start - pos) / self.speed;
+            if let Some(((secs, ratio), mix)) = bend(&self.plan).zip(mix) {
+                let speed = 1.0 + (ratio - 1.0) * smooth(1.0 - left / secs);
+                let there = left <= 0.0 && bent != ratio;
+                if there || (speed - bent).abs() >= BEND_STEP {
+                    bent = if there { ratio } else { speed };
+                    set_stretch(decks, self.deck, mix.epochs[self.deck], bent);
+                }
+            }
             if left > lead(&self.plan) + 1.0 {
                 break;
             }
@@ -421,12 +438,13 @@ impl Job {
         // One that starts late is no longer than what is left: both songs change hands together.
         let left = (self.duration - start).max(0.0);
         let fade = self.plan.fade.min(left);
+        let out_ratio = self.plan.beats.map_or(1.0, |b| b.out_ratio);
         let setup = Setup {
             from: self.deck,
             start,
             incoming_start: self.plan.incoming_start,
             fade,
-            fade_out: plan::outgoing_fade(fade, left),
+            fade_out: plan::outgoing_fade(fade * out_ratio, left),
             duration: self.duration,
             speed: self.speed,
             beats: self.plan.beats,
@@ -507,11 +525,9 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
         duration,
         speed,
         beats: cue.map(|c| c.beats),
-        pro: entered.then_some(Handover {
-            at: MANUAL_AT,
-            bar: MANUAL_BAR,
-            blend: false,
-            apart: false,
+        pro: entered.then(|| {
+            let bars = fade / speed / plan::PRO_APART_BAR;
+            Live { before: MANUAL_AT * bars, after: (1.0 - MANUAL_AT) * bars, apart: false }
         }),
         manual: true,
         gen: decks.preload_gen.load(Ordering::SeqCst),
@@ -532,12 +548,13 @@ struct Setup {
     from: usize,
     start: f64,
     incoming_start: f64,
+    /// As the player hears it; `fade_out` as the old song, whose tempo DJ Pro may change.
     fade: f64,
     fade_out: f64,
     duration: f64,
     speed: f64,
     beats: Option<BeatMatch>,
-    pro: Option<Handover>,
+    pro: Option<Live>,
     manual: bool,
     gen: u64,
 }
@@ -550,7 +567,8 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     // The fade is shortened for a short song when it starts: the filters have to know now.
     let half = incoming.get_property::<f64>("duration").ok().filter(|d| *d > 0.0).map(|d| d / 2.0);
     let fade = half.map_or(s.fade, |half| s.fade.min(half));
-    let fade_out = s.fade_out.min(fade);
+    let out_ratio = s.beats.map_or(1.0, |b| b.out_ratio);
+    let fade_out = s.fade_out.min(fade * out_ratio);
 
     let (a, b) = (side(out), side(next));
     let af = *decks.af.lock().unwrap();
@@ -572,13 +590,17 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         brake_fits: own_sound && style::BRAKE_AT * fade_out >= decks.buffered(),
         stereo: out_sound.channels == 2,
         bpm: a.facts.ending.or(a.facts.intro).map(|g| g.bpm),
-        fade: fade_out / s.speed,
-        whole: fade_out >= MIN_OVERLAP * fade,
+        fade: fade_out / out_ratio / s.speed,
+        whole: fade_out >= MIN_OVERLAP * fade * out_ratio,
     };
     let (style, flavor) = pick(decks, s.gen, ask);
     let echo_secs = flavor.echo_secs(ask.bpm);
-    let response = style.rings().then(|| {
-        let wav = graph::response(out_sound.rate, &flavor, style, echo_secs);
+    let rings = if s.pro.is_some() { style == Style::Space } else { style.rings() };
+    let response = rings.then(|| {
+        let wav = match s.pro {
+            Some(_) => graph::live_hall(out_sound.rate),
+            None => graph::response(out_sound.rate, &flavor, style, echo_secs),
+        };
         let path = keep_response(decks, &wav)?;
         Ok::<_, Error>((path, crate::afir_normalization(decks)?))
     });
@@ -605,8 +627,6 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let gone = style::drums_gone(style, brake_end).min(latest);
     let voice = style::voice_gone(style, brake_end).min(latest);
     let shape = shape.map(|shape| if apart { shape.apart(gone) } else { shape }.one_voice(voice));
-    let shape =
-        shape.map(|shape| s.pro.map_or(shape, |pro| shape.pro(style, Handover { apart, ..pro })));
     let leaving = Leaving {
         style,
         start: s.start,
@@ -621,9 +641,24 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let ratio = s.beats.map_or(1.0, |b| b.ratio);
     // Its clock runs at the stretched speed too.
     let in_fade = fade * ratio;
-    let in_graph = graph::incoming(&in_sound, s.incoming_start, in_fade, style, shape, apart);
-    let set = put(decks, from, graph::outgoing(&out_sound, leaving), 0.0).and_then(|out_epoch| {
-        let epoch = put(decks, to, in_graph, ratio).inspect_err(|_| clear(decks, from, None))?;
+    let live = s.pro.map(|live| Live { apart, ..live });
+    let (out_graph, in_graph) = match live {
+        Some(live) => {
+            let hall = leaving.response;
+            let (out, new) = ((s.start, fade_out), (s.incoming_start, in_fade));
+            (
+                graph::live(&out_sound, &live, style, true, out, hall),
+                graph::live(&in_sound, &live, style, false, new, hall),
+            )
+        }
+        None => (
+            graph::outgoing(&out_sound, leaving),
+            graph::incoming(&in_sound, s.incoming_start, in_fade, style, shape, apart),
+        ),
+    };
+    let set = put(decks, from, out_graph, 1.0, false).and_then(|out_epoch| {
+        let epoch =
+            put(decks, to, in_graph, ratio, true).inspect_err(|_| clear(decks, from, None))?;
         Ok(if from == 0 { [out_epoch, epoch] } else { [epoch, out_epoch] })
     });
     let epochs = match set {
@@ -653,13 +688,17 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     );
     let peak = |deck: usize| 10f64.powf(af.gain[deck].unwrap_or(0.0).min(0.0) / 20.0);
     Some(Mix {
-        fade_out: fade_out / s.speed,
+        fade_out: fade_out / out_ratio / s.speed,
         trim_db,
         brake,
         shape,
+        live: live.map(|live| (live, style)),
         beats: s.beats,
         settled: s.incoming_start + in_fade + graph::BLEND_HIGH + 0.2,
-        ease: s.pro.map_or(EASE, |_| ((ratio - 1.0).abs() / PRO_EASE).clamp(0.001, EASE)),
+        ease: s.pro.map_or(EASE, |live| {
+            let secs = plan::PRO_EASE * fade / live.bars();
+            ((ratio - 1.0).abs() / secs).clamp(0.001, EASE)
+        }),
         peaks: [peak(0), peak(1)],
         epochs,
     })
@@ -723,7 +762,7 @@ fn sound(decks: &Decks, deck: usize) -> Option<Sound> {
 }
 
 /// Give a deck its part of a mix. Answers the epoch that [`clear`] and the fade know it by.
-fn put(decks: &Decks, deck: usize, graph: String, stretch: f64) -> Result<u64, Error> {
+fn put(decks: &Decks, deck: usize, graph: String, stretch: f64, comes: bool) -> Result<u64, Error> {
     let af = decks.af.lock().unwrap();
     let epoch = {
         let part = &mut decks.dj.parts.lock().unwrap()[deck];
@@ -731,7 +770,7 @@ fn put(decks: &Decks, deck: usize, graph: String, stretch: f64) -> Result<u64, E
         *part = Part {
             graph,
             stretch,
-            comes: stretch > 0.0,
+            comes,
             braked: false,
             epoch,
             done: std::mem::take(&mut part.done),
@@ -944,9 +983,10 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
         let elapsed = started.elapsed().as_secs_f64();
         let gone = (elapsed / mix.fade_out.min(fade).max(0.001)).min(1.0);
         let come = (elapsed / fade.max(0.001)).min(1.0);
-        let (mut old, new) = match mix.shape {
-            Some(shape) => (shape.old_gain(gone), shape.new_gain(come)),
-            None => (landing((gone * FRAC_PI_2).cos().max(0.0), gone), (come * FRAC_PI_2).sin()),
+        let (mut old, new) = match (mix.live, mix.shape) {
+            (Some(_), _) => (f64::from(u8::from(gone < 1.0)), 1.0),
+            (_, Some(shape)) => (shape.old_gain(gone), shape.new_gain(come)),
+            _ => (landing((gone * FRAC_PI_2).cos().max(0.0), gone), (come * FRAC_PI_2).sin()),
         };
         let new = new * trim(mix.trim_db, come);
         if let Some(secs) = mix.brake {
@@ -954,12 +994,13 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
         }
         // The system adds both decks up: together they never go past full scale.
         let (most_old, most_new) = (old * mix.peaks[from], new * mix.peaks[1 - from]);
-        let sum = match mix.shape {
-            Some(shape) => shape.sum(most_old, gone, most_new, come),
-            None => most_old + most_new,
+        let sum = match (mix.live, mix.shape) {
+            (Some((live, style)), _) => live.sum(style, come, (most_old, most_new)),
+            (_, Some(shape)) => shape.sum(most_old, gone, most_new, come),
+            _ => most_old + most_new,
         };
         let room = if sum > 1.0 { 1.0 / sum } else { 1.0 };
-        let level = mix.shape.map_or(1.0, |shape| shape.level(gone));
+        let level = mix.shape.filter(|_| mix.live.is_none()).map_or(1.0, |s| s.level(gone));
         let _ = out.set_property("volume", decks.level(old * room * level));
         let _ = incoming.set_property("volume", decks.level(new * room));
         // A song that is being braked has no beat to follow.
