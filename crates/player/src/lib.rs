@@ -643,7 +643,8 @@ impl Player {
     /// Only for a change to another track. A reload of the same song (karaoke on or off, the
     /// song/video switch) would overlap the song with itself, a fraction of a second behind, so
     /// those call [`Self::load`]. A broadcast (`live`, #424) has no track position to fade at and
-    /// always takes the plain load. A skip that lands mid-fade ends that fade first, so it still
+    /// always takes the plain load. With DJ Pro the new track comes in already under way, unless
+    /// `start` says where. A skip that lands mid-fade ends that fade first, so it still
     /// fades from whatever is playing.
     pub fn load_fading(
         &self,
@@ -660,6 +661,7 @@ impl Player {
             self.settle_fade();
         }
         if let Some(fade) = self.manual_fade_len() {
+            let start = self.decks.dj.enter(url, start, fade);
             match self.load_overlapping(url, headers, gain_db, start, fade, &[], None) {
                 Ok(()) => return Ok(true),
                 Err(e) => {

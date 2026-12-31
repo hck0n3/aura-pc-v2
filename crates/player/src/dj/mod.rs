@@ -44,6 +44,10 @@ pub struct Track {
     pub genre: Genre,
     /// Dance music, made to be mixed: DJ Pro blends two of them for longer.
     pub club: bool,
+    /// A show or a broadcast: it is always heard whole.
+    pub talk: bool,
+    /// How long it is, when that is known before it opens.
+    pub secs: Option<f64>,
     /// As YouTube gives it, and only when nothing else levels the songs.
     pub loudness_db: Option<f64>,
 }
@@ -57,6 +61,12 @@ const SOFT_MIX: f64 = 18.0;
 const CLASH_MIX: f64 = 12.0;
 /// The least a change by hand lasts.
 const MIN_MANUAL_MIX: f64 = 10.0;
+/// Where in one the songs change hands with DJ Pro, and how long the bass takes to: whoever asks for
+/// a song wants to hear it soon.
+const MANUAL_AT: f64 = 0.4;
+const MANUAL_BAR: f64 = 0.2;
+/// A song asked for that is shorter than this, in seconds, starts at its beginning.
+const PRO_FROM: f64 = 60.0;
 /// A mix is made ready this many seconds before it starts.
 const LEAD: f64 = 3.0;
 /// DJ Pro starts the new song far from its beginning, which has to be fetched first.
@@ -103,6 +113,9 @@ pub(crate) struct State {
     /// What the idle deck was last given to preload.
     next: Mutex<String>,
     picker: Mutex<Picker>,
+    /// Where DJ Pro lets in the song of the last change by hand. `None` for one that starts where it
+    /// was asked to.
+    entered: Mutex<Option<f64>>,
     /// The effect picked for a preload whose mix was put off, by a seek back for one.
     reserved: Mutex<Option<(u64, Style, Flavor)>>,
     parts: Mutex<[Part; 2]>,
@@ -120,6 +133,7 @@ impl State {
             tracks: Mutex::default(),
             next: Mutex::default(),
             picker: Mutex::new(Picker::new(move || xorshift(&mut seed))),
+            entered: Mutex::default(),
             reserved: Mutex::default(),
             parts: Mutex::default(),
             started: Instant::now(),
@@ -132,6 +146,22 @@ impl State {
 
     pub fn set_next(&self, url: &str) {
         url.clone_into(&mut self.next.lock().unwrap());
+    }
+
+    /// Where a song changed to by hand starts, `fade` long: where it was asked to, or already under
+    /// way with DJ Pro.
+    pub fn enter(&self, url: &str, start: Option<f64>, fade: f64) -> Option<f64> {
+        let track = self.track(url);
+        let pro = self.is_on() && self.pro.load(Ordering::Relaxed) && !track.talk;
+        let pro = pro && start.is_none();
+        let entered = track.secs.filter(|secs| pro && *secs >= PRO_FROM).map(|secs| {
+            let takeoff = track.facts.and_then(|f| f.pro).map(|p| p.takeoff_ms / 1000.0);
+            let before = MANUAL_AT * fade;
+            let room = |at: &f64| *at > before && secs - at >= plan::PRO_PLAY;
+            takeoff.filter(room).map_or_else(|| plan::pro_enter(Some(secs)), |at| at - before)
+        });
+        *self.entered.lock().unwrap() = entered;
+        entered.or(start)
     }
 
     fn track(&self, url: &str) -> Track {
@@ -173,8 +203,8 @@ impl crate::Player {
     }
 
     /// With the mix on, the songs change as a live DJ changes them: the old one leaves when a phrase
-    /// ends and the new one comes in already under way. Songs that were not measured for it, and
-    /// changes by hand, are mixed as without it.
+    /// ends and the new one comes in already under way, around its second 30 when nothing better is
+    /// known of it. Only what has no time for that is mixed as without it.
     pub fn set_dj_pro(&self, on: bool) {
         self.decks.dj.pro.store(on, Ordering::Relaxed);
     }
@@ -234,7 +264,7 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
         let secs = next_secs.map(|s| s / speed);
         let fade = mix_length(decks.crossfade_secs(), duration / speed, secs, &a, &b) * speed;
         let natural = own_sound && !seen;
-        let pro = dj.pro.load(Ordering::Relaxed);
+        let pro = dj.pro.load(Ordering::Relaxed) && !out.talk && !next.talk;
         let plan = pro.then(|| plan::pro(pos, duration, next_secs, &a, &b, natural)).flatten();
         let plan = plan.unwrap_or_else(|| plan::natural(pos, duration, fade, &a, &b, natural));
         (pos >= plan.start - lead(&plan) * speed).then_some(plan)
@@ -444,6 +474,7 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
         let next_length = length(1 - from).unwrap_or(f64::MAX);
         plan::cue((&a, duration, start + CUE_LEAD), (&b, next_length, incoming_start))
     });
+    let entered = *decks.dj.entered.lock().unwrap() == Some(incoming_start);
     let start = start + cue.map_or(0.0, |_| CUE_LEAD);
     let incoming_start = cue.map_or(incoming_start, |c| c.incoming_start);
     let setup = Setup {
@@ -455,7 +486,12 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
         duration,
         speed,
         beats: cue.map(|c| c.beats),
-        pro: None,
+        pro: entered.then_some(Handover {
+            at: MANUAL_AT,
+            bar: MANUAL_BAR,
+            blend: false,
+            apart: false,
+        }),
         manual: true,
         gen: decks.preload_gen.load(Ordering::SeqCst),
     };

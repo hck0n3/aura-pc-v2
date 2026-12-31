@@ -32,7 +32,7 @@
 	import * as api from '$lib/api';
 	import { license } from '$lib/license.svelte';
 	import HiddenList from './HiddenList.svelte';
-	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDjPro, setDjTransition, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
+	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDj, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
 	import BackupSettings from '$lib/components/BackupSettings.svelte';
@@ -400,7 +400,7 @@
 	// Experimental, and it runs a second decoder while tracks overlap.
 	const crossfadeOn = $derived(settings.crossfade === 'true');
 	// On by itself it mixes every change, with crossfade's length. The player bar has the same switch.
-	const djOn = $derived(prefs.djTransition);
+	const djOn = $derived(prefs.dj !== 'off');
 	// A room carries one track and one position, so an overlap cannot be synced: the backend
 	// suspends the fade for as long as we are in one (`AppState::apply_crossfade`). Say so here,
 	// or it reads as crossfade quietly breaking.
@@ -1580,9 +1580,9 @@
 
 {#snippet crossfadeSwitch()}<Switch checked={crossfadeOn} onCheckedChange={setCrossfade} />{/snippet}
 
-{#snippet djProSwitch()}<Switch checked={djOn && prefs.djPro} onCheckedChange={setDjPro} />{/snippet}
+{#snippet djProSwitch()}<Switch checked={prefs.dj === 'pro'} onCheckedChange={(on) => setDj(on ? 'pro' : 'off')} />{/snippet}
 
-{#snippet djSwitch()}<Switch checked={djOn} onCheckedChange={setDjTransition} />{/snippet}
+{#snippet djSwitch()}<Switch checked={prefs.dj === 'transition'} onCheckedChange={(on) => setDj(on ? 'transition' : 'off')} />{/snippet}
 
 {#snippet crossfadeSlider()}
 	<div class="flex w-44 shrink-0 items-center gap-3">

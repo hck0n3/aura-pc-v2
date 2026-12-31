@@ -125,6 +125,8 @@ pub struct AppState {
     smart_epoch: AtomicU64,
     /// Why the playing song is about to end, for the engine to learn from.
     leaving: std::sync::Mutex<Leaving>,
+    /// The generation of the last Previous: that song starts at its beginning, also with DJ Pro.
+    went_back: AtomicU64,
     queue: Mutex<QueueState>,
     /// Bumped on every explicit `play`/jump so superseded async resolves discard their result
     /// (cancellation without JoinHandle bookkeeping). context/06 §6.
@@ -732,6 +734,7 @@ impl AppState {
             smart,
             smart_epoch: AtomicU64::new(u64::MAX),
             leaving: std::sync::Mutex::default(),
+            went_back: AtomicU64::new(0),
             queue: Mutex::new(QueueState::default()),
             playback_effects: Mutex::new(()),
             crossfade_apply: Mutex::new(()),
@@ -3206,7 +3209,14 @@ impl AppState {
         } else if in_place || podcast || sleep_now || swap.is_some() {
             self.player.load(&play_u, &data.headers, gain, seek, data.live).map(|()| false)
         } else {
-            self.player.load_fading(&play_u, &data.headers, gain, seek, data.live)
+            // From its beginning, also with DJ Pro: what one goes back to, the same song again and
+            // what is not a song.
+            let whole = self.went_back.load(Ordering::SeqCst) == gen
+                || playing.as_ref() == Some(&item.video_id)
+                || !dj::is_song(&item.video_id);
+            self.dj_coming(&item.video_id, &play_u, req.expected_secs);
+            let start = seek.or(whole.then_some(0.0));
+            self.player.load_fading(&play_u, &data.headers, gain, start, data.live)
         } {
             Ok(faded) => faded,
             Err(e) => {
@@ -4839,6 +4849,7 @@ impl AppState {
             let _ = self.user_seek_here(0.0).await;
             return;
         }
+        self.went_back.store(self.generation.load(Ordering::SeqCst) + 1, Ordering::SeqCst);
         // Nothing in front of the head of the queue, so the last thing actually played is in
         // whatever this queue replaced. Falls through to the restart below when there is none.
         if self.restore_prev_context().await {

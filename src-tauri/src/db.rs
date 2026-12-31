@@ -3075,8 +3075,12 @@ mod tests {
         assert!(!crate::state::saved_dj(&d) && !d.is_on("crossfade"));
         assert!(!crate::state::saved_dj_pro(&d));
         assert_eq!(crate::state::saved_crossfade(&d), None);
-        d.set_setting("dj_transition", "true");
-        assert_eq!(crate::state::saved_crossfade(&d), Some(8.0));
+        for key in ["dj_transition", "dj_pro"] {
+            d.set_setting(key, "true");
+            assert!(crate::state::saved_dj(&d));
+            assert_eq!(crate::state::saved_crossfade(&d), Some(8.0));
+            d.set_setting(key, "false");
+        }
         // Only what differs is listed: these stay off, and nothing is written.
         assert!(!d.is_on("crossfade"));
         assert_eq!(d.preference("update_channel"), None);

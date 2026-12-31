@@ -18,7 +18,7 @@ use crate::karaoke::PrepareRequest;
 use crate::podcast::is_url_id;
 
 pub(crate) const SETTING: &str = "dj_transition";
-/// DJ Pro, a way of mixing for the switch above: it does nothing without it.
+/// DJ Pro, the other way of mixing. Never both: with this one on, the switch above counts as off.
 pub(crate) const PRO_SETTING: &str = "dj_pro";
 /// A shorter song has nothing to leave out, and is mixed as without DJ Pro.
 const PRO_FROM_SECS: f64 = 120.0;
@@ -29,9 +29,9 @@ const KEPT: usize = 4;
 /// A song that just loaded has the connection to itself.
 const MEASURE_AFTER: Duration = Duration::from_secs(8);
 
-/// On from the factory, unlike on Android (see [`crate::db::FACTORY`]).
+/// Whether songs are mixed at all, by the DJ transition or by DJ Pro.
 pub(crate) fn saved_dj(db: &Db) -> bool {
-    db.is_on(SETTING)
+    db.is_on(SETTING) || saved_dj_pro(db)
 }
 
 pub(crate) fn saved_dj_pro(db: &Db) -> bool {
@@ -91,6 +91,14 @@ impl AppState {
         }
     }
 
+    /// Before the player loads a song: what is known already of where to let it in, and how long it is.
+    pub(super) fn dj_coming(&self, id: &str, play_url: &str, secs: Option<f64>) {
+        if saved_dj_pro(&self.db) && !self.dj_songs.has(play_url) {
+            let facts = self.smart.dj_facts(id);
+            self.player.set_dj_track(play_url, Track { facts, secs, ..Track::default() });
+        }
+    }
+
     /// The switch moved. A song already playing is learned about now.
     pub(crate) fn apply_dj(self: &Arc<Self>) {
         let on = saved_dj(&self.db);
@@ -144,16 +152,21 @@ impl AppState {
         let (genre, club) = kind.unwrap_or_default();
         // With the volumes leveled there is nothing left to match.
         let leveled = self.levels_volume();
-        let track =
-            Track { facts, genre, club, loudness_db: song.loudness_db.filter(|_| !leveled) };
+        let loudness_db = song.loudness_db.filter(|_| !leveled);
+        let secs = song.stream.expected_secs;
+        let talk = !is_song(&song.item.video_id);
+        let track = Track { facts, genre, club, talk, secs, loudness_db };
         self.player.set_dj_track(&song.play_url, track);
     }
 }
 
+/// Not a broadcast nor a show: it can be let in already under way.
+pub(super) fn is_song(id: &str) -> bool {
+    !is_station(id) && !is_url_id(id)
+}
+
 fn measurable(song: &Handed) -> bool {
     let id = &song.item.video_id;
-    // Not a broadcast, a jingle, a long mix or a show.
-    !is_station(id)
-        && !is_url_id(id)
-        && song.stream.expected_secs.is_none_or(|s| MEASURED_SECS.contains(&s))
+    // Nor a jingle or a long mix.
+    is_song(id) && song.stream.expected_secs.is_none_or(|s| MEASURED_SECS.contains(&s))
 }

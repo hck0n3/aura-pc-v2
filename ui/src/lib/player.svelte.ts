@@ -308,6 +308,8 @@ export function openKaraokeSettings(): void {
 	ui.settingsOpen = true;
 }
 
+export type DjMode = 'off' | 'transition' | 'pro';
+
 /**
  * Backend settings the app has to know outside the settings modal (which holds the rest in its own
  * local state). Hydrated once in `initApp`; the modal writes here too, so a toggle takes effect
@@ -325,10 +327,9 @@ export const prefs = $state({
 	/** `autoplay`: the queue keeps going with similar songs. Switched from the queue panel as well
 	 *  as Settings, so both read it here. */
 	autoplay: true,
-	/** `dj_transition`: songs change with a DJ mix. Switched from the player bar and from Settings. */
-	djTransition: true,
-	/** `dj_pro`: that mix is made as a live DJ makes it. Nothing without `djTransition`. */
-	djPro: false,
+	/** How songs are mixed: `dj_transition`, `dj_pro` or neither. Never both, and DJ Pro wins when an
+	 *  older version left both on. Switched from the player bar and from Settings. */
+	dj: 'off' as DjMode,
 	/** The Scrobbling tab's on switch (`lastfm_config.enabled`). The track menu offers "Edit
 	 *  scrobble" only while it is on, so a user who paused scrobbling isn't shown it. */
 	scrobbling: true
@@ -342,29 +343,17 @@ export function setAutoplay(on: boolean): void {
 	api.setSetting('autoplay', on ? 'true' : 'false').catch((e) => toast.error(String(e)));
 }
 
-/** From the next change of song on: what is playing keeps its sound. */
-export async function setDjTransition(on: boolean): Promise<void> {
-	prefs.djTransition = on;
+/** From the next change of song on: what is playing keeps its sound. One on, the other off. */
+export async function setDj(mode: DjMode): Promise<void> {
+	const before = prefs.dj;
+	prefs.dj = mode;
 	try {
-		await api.setSetting('dj_transition', on ? 'true' : 'false');
+		await api.setSetting('dj_pro', mode === 'pro' ? 'true' : 'false');
+		await api.setSetting('dj_transition', mode === 'transition' ? 'true' : 'false');
 	} catch (e) {
-		prefs.djTransition = !on;
+		prefs.dj = before;
 		toast.error(String(e));
 	}
-}
-
-/** DJ Pro is a way of mixing: switched on, it brings the DJ transition with it. */
-export async function setDjPro(on: boolean): Promise<void> {
-	const before = prefs.djPro;
-	prefs.djPro = on;
-	try {
-		await api.setSetting('dj_pro', on ? 'true' : 'false');
-	} catch (e) {
-		prefs.djPro = before;
-		toast.error(String(e));
-		return;
-	}
-	if (on && !prefs.djTransition) await setDjTransition(true);
 }
 
 /** Linux: the tracks mpv has the music video for (`video-ready`), so the view knows a picture is
@@ -2306,8 +2295,8 @@ export function initApp(mini = false): () => void {
 			prefs.ambient = s.ambient_light === 'true';
 			prefs.animatedCovers = s.animated_covers !== 'false';
 			prefs.autoplay = s.autoplay !== 'false';
-			prefs.djTransition = s.dj_transition === 'true';
-			prefs.djPro = s.dj_pro === 'true';
+			prefs.dj =
+				s.dj_pro === 'true' ? 'pro' : s.dj_transition === 'true' ? 'transition' : 'off';
 			prefs.scrobbling = parseScrobbleConfig(s.lastfm_config).enabled;
 			// Half of what the app shows is YouTube's own text, and Rust asks for it in the language
 			// this setting holds (#274). It reads the setting at startup, before the SPA exists to

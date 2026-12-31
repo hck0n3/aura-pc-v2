@@ -679,6 +679,28 @@ fn dj_pro_lets_the_next_song_in_already_under_way() {
     });
 }
 
+#[test]
+fn dj_pro_lets_in_under_way_a_song_picked_by_hand() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    (0..3).for_each(|n| wav(path(n).as_ref(), 125.0, drum(120.0)));
+    let p = decks(dir.path());
+    p.set_dj_pro(true);
+    (0..3).for_each(|n| p.set_dj_track(&path(n), Track { secs: Some(125.0), ..Track::default() }));
+    p.load(&path(0), &Default::default(), None, None, false).unwrap();
+    p.play().unwrap();
+    wait_for("the first song", 3.0, || p.clock().is_some_and(|t| t > 0.5));
+    assert!(p.load_fading(&path(1), &Default::default(), None, None, false).unwrap());
+    wait_for("the mix", 3.0, || p.is_crossfading());
+    wait_for("the new song", 1.0, || p.clock().is_some_and(|t| (30.0..33.0).contains(&t)));
+    // Going back asks for the beginning.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(p.load_fading(&path(2), &Default::default(), None, Some(0.0), false).unwrap());
+    wait_for("the song from its start", 4.0, || {
+        p.is_crossfading() && p.clock().is_some_and(|t| t < 2.0)
+    });
+}
+
 /// A skip can come while the end of the song is being made ready: neither takes the other's file.
 #[test]
 fn an_effect_keeps_its_file_until_it_is_long_past() {
