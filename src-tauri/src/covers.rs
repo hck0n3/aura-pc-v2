@@ -1,14 +1,16 @@
-//! A large cover for what is playing when YouTube only has a small picture of it.
+//! A large cover for a song when YouTube only has a small picture of it: the one playing, and the ones
+//! on cards.
 //!
 //! A song somebody uploaded as a video carries a 400x225 frame, which the player view stretches over
 //! half the screen. The record's own cover is looked for instead, in this order: YouTube's own audio
-//! twin, the store's covers (Apple), YouTube Music's own song, the frame at 1280x720, and the
-//! artist's photo, which is what Aura on Android shows (`VideoSongCover.kt`).
+//! twin, the store's covers (Apple) and YouTube Music's own song. A song with none of them shows its
+//! artist's photo, as in Aura on Android (`VideoSongCover.kt`), and only without one its own frame at
+//! 1280x720.
 //!
 //! A cover of another record is worse than a small one. A store's cover is taken when it is the same
 //! picture as the small one, whatever the names say, or when title, version, artist and length are
 //! the song's and the record is not a compilation. A picture that is already a cover, only small, is
-//! never swapped for a different one.
+//! never swapped for another record's, and the user's own file keeps the cover it has.
 //!
 //! What was found is only shown: the queue, the history and the playlists keep the row they had.
 
@@ -24,6 +26,7 @@ use innertube::SongItem;
 use regex::Regex;
 use serde_json::Value;
 use tauri::State;
+use tokio::sync::Semaphore;
 
 use crate::db::{now_secs, Db};
 use crate::local_web;
@@ -33,6 +36,8 @@ const DAY: i64 = 24 * 60 * 60;
 const FOUND_TTL: i64 = 90 * DAY;
 /// A frame, a photo or nothing: the record may be in the store by then.
 const STAND_IN_TTL: i64 = 7 * DAY;
+/// The artist's page did not answer.
+const FOR_NOW_TTL: i64 = 60 * 60;
 /// The stores' cuts of a recording differ by a few seconds of silence.
 const LENGTH_SLACK: u32 = 6;
 /// How alike two pictures must be to be the same one, from -1 to 1. The same cover recompressed and
@@ -40,6 +45,10 @@ const LENGTH_SLACK: u32 = 6;
 const SAME: f32 = 0.9;
 const COMPARED: usize = 8;
 const TRIES: usize = 3;
+/// A shelf asks for all of its cards at once.
+static CARDS: Semaphore = Semaphore::const_new(3);
+/// Under this, a picture is not a high quality cover. The window's `SMALL_COVER`.
+const SMALL: u32 = 500;
 const RETRY: Duration = Duration::from_secs(20);
 
 /// A source did not answer, or may not be asked right now.
@@ -48,12 +57,12 @@ struct NoAnswer;
 
 struct Found {
     url: String,
-    /// The record's cover, as opposed to what stands in for it.
-    cover: bool,
+    /// How long it is good for: the record's cover, or what stands in for it.
+    ttl: i64,
 }
 
 fn key(video_id: &str) -> String {
-    format!("still|{video_id}")
+    format!("cover|{video_id}")
 }
 
 /// The picture to show for `item`: the larger one, once found, or its own.
@@ -99,14 +108,10 @@ pub fn seek(state: &Arc<AppState>, item: &SongItem, small: bool) {
                 }
             }
             let found = find(&state, &item).await;
-            let cover = found.as_ref().ok().map(|f| f.as_ref().map(|f| f.cover));
-            tracing::debug!(video_id = %item.video_id, ?cover, "looked for a larger cover");
+            let ttl = found.as_ref().ok().map(|f| f.as_ref().map(|f| f.ttl));
+            tracing::debug!(video_id = %item.video_id, ?ttl, "looked for a larger cover");
             if let Ok(found) = found {
-                let ttl =
-                    if found.as_ref().is_some_and(|f| f.cover) { FOUND_TTL } else { STAND_IN_TTL };
-                let url = found.map(|f| f.url);
-                state.db.put_canvas(&key(&item.video_id), url.as_deref(), now_secs() + ttl);
-                if url.is_some() {
+                if keep(&state.db, &item.video_id, found).is_some() {
                     state.cover_found(&item.video_id).await;
                 }
                 break;
@@ -114,6 +119,57 @@ pub fn seek(state: &Arc<AppState>, item: &SongItem, small: bool) {
         }
         SEEKING.lock().unwrap().remove(&item.video_id);
     });
+}
+
+fn keep(db: &Db, video_id: &str, found: Option<Found>) -> Option<String> {
+    let ttl = found.as_ref().map_or(STAND_IN_TTL, |f| f.ttl);
+    let url = found.map(|f| f.url);
+    db.put_canvas(&key(video_id), url.as_deref(), now_secs() + ttl);
+    url
+}
+
+/// The picture for a card of `song`, which came with a video's frame. `None`: there is no better one.
+#[tauri::command]
+pub async fn song_cover(
+    state: State<'_, Arc<AppState>>,
+    song: SongItem,
+) -> Result<Option<String>, String> {
+    let state = state.inner();
+    let known = || state.db.get_canvas(&key(&song.video_id), now_secs());
+    if let Some(known) = known() {
+        return Ok(known);
+    }
+    if song.is_episode || !song.thumbnail.as_deref().is_none_or(is_frame) {
+        return Ok(None);
+    }
+    let _turn = CARDS.acquire().await.map_err(|e| e.to_string())?;
+    if let Some(known) = known() {
+        return Ok(known);
+    }
+    let song = whole(state, song).await?;
+    if song.is_episode {
+        return Ok(keep(&state.db, &song.video_id, None));
+    }
+    let found = find(state, &song).await.map_err(|_| "no answer".to_owned())?;
+    // Its record was not really looked for, which it will be when it plays.
+    if song.duration.is_none() {
+        return Ok(found.map(|f| f.url));
+    }
+    Ok(keep(&state.db, &song.video_id, found))
+}
+
+/// A card says little of its song: without its length no record can be told to be the song's, and one
+/// of a podcast's episode looks the same.
+async fn whole(state: &Arc<AppState>, card: SongItem) -> Result<SongItem, String> {
+    let artist = card.artist_id.as_deref().is_some_and(|id| id.starts_with("UC"));
+    if card.duration.is_some() && artist {
+        return Ok(card);
+    }
+    let client = crate::commands::metadata_client(state)?;
+    let next =
+        state.it.next(client, Some(&card.video_id), None).await.map_err(|e| e.to_string())?;
+    let row = next.items.into_iter().find(|i| i.video_id == card.video_id);
+    Ok(row.map(|row| SongItem { thumbnail: card.thumbnail.clone(), ..row }).unwrap_or(card))
 }
 
 /// The window drew the playing song's cover and it came out small.
@@ -133,7 +189,7 @@ async fn find(state: &Arc<AppState>, item: &SongItem) -> Result<Option<Found>, N
     let frame = own.is_none_or(is_frame);
     if let Some(twin) = item.counterpart_thumbnail.as_deref().filter(|u| frame && is_google_art(u))
     {
-        return Ok(Some(Found { url: twin.to_owned(), cover: true }));
+        return Ok(Some(Found { url: twin.to_owned(), ttl: FOUND_TTL }));
     }
     let picture = async {
         match own {
@@ -146,27 +202,39 @@ async fn find(state: &Arc<AppState>, item: &SongItem) -> Result<Option<Found>, N
     let rows = rows?;
     if let Some(picture) = picture {
         if let Some(url) = same_cover(picture, &rows).await {
-            return Ok(Some(Found { url, cover: true }));
+            return Ok(Some(Found { url, ttl: FOUND_TTL }));
         }
     }
-    // The user's own cover, or the record's: only the same one, larger, may take its place.
     if !frame {
-        return Ok(None);
+        // The user's own cover stays, and so does the record's when Google does have it large.
+        let Some(url) = own.filter(|u| is_google_art(u)) else { return Ok(None) };
+        let Some(whole) = self::picture(&google_large(url)).await else { return Err(NoAnswer) };
+        if whole.width().min(whole.height()) >= SMALL {
+            return Ok(None);
+        }
+        return Ok(artist_photo(state, item, &rows, &names)
+            .await?
+            .map(|url| Found { url, ttl: STAND_IN_TTL }));
     }
     let secs = seconds(item.duration.as_deref());
     if let Some(row) = best(&rows, &names, item.album.as_deref(), secs) {
-        return Ok(Some(Found { url: large(&row.art), cover: true }));
+        return Ok(Some(Found { url: large(&row.art), ttl: FOUND_TTL }));
     }
     for (title, artist) in &names {
         let song = local_web::find_song(state, title, artist, secs.unwrap_or(0)).await;
         if let Some(url) = song.and_then(|s| s.thumbnail).filter(|u| is_google_art(u)) {
-            return Ok(Some(Found { url, cover: true }));
+            return Ok(Some(Found { url, ttl: FOUND_TTL }));
         }
     }
-    if let Some(url) = wide_frame(&item.video_id).await {
-        return Ok(Some(Found { url, cover: false }));
+    let photo = artist_photo(state, item, &rows, &names).await;
+    let ttl = if photo.is_ok() { STAND_IN_TTL } else { FOR_NOW_TTL };
+    if let Ok(Some(url)) = photo {
+        return Ok(Some(Found { url, ttl }));
     }
-    Ok(artist_photo(state, item).await.map(|url| Found { url, cover: false }))
+    match wide_frame(&item.video_id).await {
+        Some(url) => Ok(Some(Found { url, ttl })),
+        None => photo.map(|_| None),
+    }
 }
 
 /// Who and what to look for, the row's own names first. An upload by anyone else writes both in the
@@ -403,13 +471,50 @@ async fn wide_frame(video_id: &str) -> Option<String> {
     get.await.ok()?.status().is_success().then_some(url)
 }
 
+/// The same picture of Google's as large as a big player draws it.
+fn google_large(url: &str) -> String {
+    static SIZE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"=(w\d+-h\d+|s\d+)").expect("a constant pattern"));
+    let large = |c: &regex::Captures| if c[1].starts_with('w') { "=w1200-h1200" } else { "=s1200" };
+    SIZE.replace(url, large).into_owned()
+}
+
 /// The photo of the song's artist. A channel that is not an artist's has an avatar instead, and
-/// whoever uploaded a song is not who sings it.
-async fn artist_photo(state: &Arc<AppState>, item: &SongItem) -> Option<String> {
-    let id = item.artist_id.as_deref().filter(|id| id.starts_with("UC"))?;
-    let client = crate::commands::metadata_client(state).ok()?;
-    let page = state.it.artist(client, id).await.ok()?;
-    page.thumbnail.filter(|u| page.avatar.is_none() && is_google_art(u))
+/// whoever uploaded a song is not who sings it: then the singer is the one its title names, if a song
+/// of that title is theirs ("Hello - Adele" is not by anyone called Hello).
+async fn artist_photo(
+    state: &Arc<AppState>,
+    item: &SongItem,
+    rows: &[Row],
+    names: &[(String, String)],
+) -> Result<Option<String>, NoAnswer> {
+    let client = crate::commands::metadata_client(state).map_err(|_| NoAnswer)?;
+    let page = |id: String| async move {
+        let page = state.it.artist(client, &id).await.map_err(|_| NoAnswer)?;
+        let photo = page.thumbnail.filter(|u| page.avatar.is_none() && is_google_art(u));
+        Ok::<_, NoAnswer>((photo, page.top_songs))
+    };
+    if let Some(id) = item.artist_id.clone().filter(|id| id.starts_with("UC")) {
+        if let (Some(url), _) = page(id).await? {
+            return Ok(Some(url));
+        }
+    }
+    for (title, artist) in names {
+        let channel = local_web::artist_channel(state, artist).await.map_err(|_| NoAnswer)?;
+        // The row's own channel was asked above.
+        let Some(id) = channel.filter(|id| item.artist_id.as_ref() != Some(id)) else { continue };
+        let (photo, songs) = page(id).await?;
+        let sold = rows.iter().filter(|r| local_web::credits(artist, &r.artist, &[]));
+        let mut theirs = sold.map(|r| &r.title).chain(songs.iter().map(|s| &s.title));
+        if photo.is_some() && theirs.any(|t| same_title(t, title, artist)) {
+            return Ok(photo);
+        }
+    }
+    Ok(None)
+}
+
+fn same_title(one: &str, other: &str, artist: &str) -> bool {
+    local_web::title_key(one, artist) == local_web::title_key(other, artist)
 }
 
 #[cfg(test)]
@@ -458,6 +563,31 @@ mod tests {
         let names = names(&item);
         assert!(names.contains(&("Tan Enamorados".into(), "Ricardo Montaner".into())));
         assert_eq!(names.len(), 2);
+    }
+
+    #[test]
+    fn a_title_is_the_artists_whatever_it_says_around_it() {
+        assert!(same_title("Tan Enamorados", "tan enamorados", "Ricardo Montaner"));
+        assert!(!same_title("Hello", "Adele", "Hello"));
+    }
+
+    /// No cover in high quality: the artist, and the video's frame only when there is no artist.
+    #[test]
+    fn the_artist_comes_before_the_frame() {
+        let code = include_str!("covers.rs");
+        let find = &code[code.find("async fn find(").unwrap()..code.find("fn names(").unwrap()];
+        let at = |what: &str| find.rfind(what).unwrap();
+        assert!(
+            at("best(&rows") < at("artist_photo(state")
+                && at("artist_photo(state") < at("wide_frame(")
+        );
+    }
+
+    #[test]
+    fn a_google_picture_is_measured_large() {
+        let at = |tail: &str| google_large(&format!("https://lh3.googleusercontent.com/a{tail}"));
+        assert!(at("=w60-h60-l90-rj").ends_with("/a=w1200-h1200-l90-rj"));
+        assert!(at("=s88").ends_with("/a=s1200"));
     }
 
     #[test]

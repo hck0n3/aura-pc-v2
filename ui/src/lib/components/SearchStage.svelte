@@ -32,9 +32,10 @@
 	import SuggestionRow from './SuggestionRow.svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { artworkAccent } from '$lib/artcolor';
-	import { rowMeta } from '$lib/browse';
+	import { asSong, rowMeta } from '$lib/browse';
 	import { coverMissed } from '$lib/cover';
 	import { thumb } from '$lib/thumb';
+	import { dropCover, seekCover, songPicture } from '$lib/songcover.svelte';
 	import { t } from '$lib/i18n.svelte';
 
 	let {
@@ -64,7 +65,7 @@
 	const music = $derived(!!stage && stage.songs.length + stage.albums.length + stage.lists.length > 0);
 
 	const lead = $derived.by(() => {
-		if (stage) return { title: stage.hero.title, url: stage.hero.thumbnail, artist: stage.hero.kind === 'artist' };
+		if (stage) return { title: stage.hero.title, url: songPicture(stage.hero.kind === 'song' ? stage.hero.id : undefined, stage.hero.thumbnail), artist: stage.hero.kind === 'artist' };
 		const q = queries.find((q) => found.picture(q));
 		const pic = q && found.picture(q);
 		return pic ? { title: q.text, url: pic.url, artist: pic.artist } : null;
@@ -197,7 +198,11 @@
 								alt=""
 								draggable="false"
 								class="absolute inset-0 h-full w-full object-cover object-[center_20%] transition-transform duration-500 group-hover:scale-[1.03]"
-								onerror={() => (missed = photo)}
+								onload={() => stage?.hero.kind === 'song' && seekCover(asSong(stage.hero))}
+								onerror={() => {
+									if (missed === photo) dropCover(stage?.hero.id);
+									missed = photo;
+								}}
 							/>
 						{/key}
 					{:else}

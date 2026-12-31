@@ -12,6 +12,7 @@
 	import PlayBadge from '$lib/components/PlayBadge.svelte';
 	import { playTasteMix, smartHome } from '$lib/smarthome.svelte';
 	import { auth, library, np, personal, ui } from '$lib/player.svelte';
+	import { dropCover, seekCover, songPicture } from '$lib/songcover.svelte';
 	import { thumb, wideThumb } from '$lib/thumb';
 	import { pageTop } from '$lib/topglass.svelte';
 	import { t, type TranslationKey } from '$lib/i18n.svelte';
@@ -31,6 +32,7 @@
 	const quick = $derived(quickPicks());
 	const hero = $derived(todayHero());
 	const first = $derived(quick[0]);
+	const cover = $derived(songPicture(first?.video_id, first?.thumbnail));
 	const queued = $derived(quick.length > 0 || !!hero);
 	const lead = $derived(hero?.artist.name ?? first?.artists);
 	const faces = $derived(
@@ -45,8 +47,8 @@
 			? []
 			: hero
 				? [wideThumb(hero.photo, 1920), hero.photo]
-				: forYou.heroReady && first?.thumbnail
-					? [thumb(first.thumbnail, 1200)!, first.thumbnail]
+				: forYou.heroReady && cover
+					? [thumb(cover, 1200)!, cover]
 					: []
 	);
 	let missed = $state(0);
@@ -107,7 +109,10 @@
 					alt=""
 					class="absolute inset-0 h-full w-full object-cover object-[center_22%]"
 					draggable="false"
-					onerror={() => (missed += 1)}
+					onload={() => !hero && seekCover(first)}
+					onerror={() => {
+						if (hero || missed + 1 < sources.length || !dropCover(first?.video_id)) missed += 1;
+					}}
 				/>
 			{/key}
 			<!-- Held as soon as Home is scrolled: from there the glass on top blurs whatever is under it,

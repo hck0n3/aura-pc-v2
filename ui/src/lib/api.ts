@@ -1990,6 +1990,8 @@ export const onCoverFound = (
 	listen<{ videoId: string; thumbnail: string }>('cover-found', (e) =>
 		cb(e.payload.videoId, e.payload.thumbnail)
 	);
+/** A better picture than the video's frame a song's card came with, or null when there is none. */
+export const songCover = (song: SongItem) => invoke<string | null>('song_cover', { song });
 /** The playing song's cover came out small: look for a larger one. */
 export const coverIsSmall = (videoId: string) => invoke<void>('cover_is_small', { videoId });
 /**
