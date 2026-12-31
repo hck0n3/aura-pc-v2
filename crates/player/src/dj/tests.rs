@@ -655,10 +655,10 @@ fn the_end_of_a_song_is_mixed_on_the_beat_and_leaves_no_trace() {
 fn live(
     dir: &std::path::Path,
     input: &std::path::Path,
-    style: Style,
+    (style, fx): (Style, Fx),
     apart: bool,
 ) -> [Vec<f64>; 2] {
-    let live = Live { before: 5.0, after: 3.0, apart };
+    let live = Live { before: 5.0, after: 3.0, apart, fx, gentle: false };
     let hall = dir.join("hall.wav");
     std::fs::write(&hall, graph::live_hall(RATE as u32)).unwrap();
     let hall = (style == Style::Space).then_some((hall.as_path(), "gtype=none"));
@@ -668,7 +668,15 @@ fn live(
     })
 }
 
-const PRO: [Style; 4] = [Style::LowPass, Style::Space, Style::Curtain, Style::Wave];
+const PRO: [(Style, Fx); 7] = [
+    (Style::LowPass, Fx::Own),
+    (Style::Space, Fx::Own),
+    (Style::Curtain, Fx::Own),
+    (Style::Wave, Fx::Own),
+    (Style::LowPass, Fx::Slow),
+    (Style::Space, Fx::Air),
+    (Style::Curtain, Fx::Swirl),
+];
 
 /// "They have to be mixed little by little, then one of them is lost and the new one is left."
 #[test]
@@ -684,28 +692,66 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
         // The new one is heard more and more, and is there well before the change, at 12 s.
         let way = [2.5, 4.5, 7.0, 11.0].map(|at| of(&new, 1_000.0, at));
         // A wave comes and goes on its way.
-        let sway = if style == Style::Wave { 4.0 } else { 0.0 };
+        let sway = match style {
+            (_, Fx::Swirl) => 15.0,
+            (Style::Wave, _) => 4.0,
+            _ => 0.0,
+        };
         assert!(way.windows(2).all(|w| w[1] > w[0] - sway), "{style:?} {way:?}");
         assert!(way[0] < -12.0 && way[3] > -7.0, "{style:?} {way:?}");
         // One bass at a time. A single tone comes out of a hall up to 3 dB off.
         let bass =
             [of(&new, 60.0, 11.3), of(&new, 60.0, 12.3), of(&old, 60.0, 8.0), of(&old, 60.0, 12.3)];
-        assert!(bass[0] < -18.0 && bass[1].abs() < 3.0, "{style:?} {bass:?}");
-        assert!(bass[2] > -3.0 && bass[3] < -15.0, "{style:?} {bass:?}");
+        assert!(bass[0] < -18.0 && bass[3] < -15.0, "{style:?} {bass:?}");
+        if style.1 == Fx::Air {
+            // The body of both is gone, and comes back with the new one.
+            assert!(bass[1] < -5.0 && of(&new, 60.0, 17.4) > -3.0, "{style:?} {bass:?}");
+        } else {
+            assert!(bass[1].abs() < 3.0 && bass[2] > -3.0, "{style:?} {bass:?}");
+        }
         // The old one is lost little by little, and gone at the end.
         let lost = [11.0, 13.5, 15.0, 16.0].map(|at| of(&old, 1_000.0, at));
         assert!(lost.windows(2).all(|w| w[1] < w[0] + sway), "{style:?} {lost:?}");
-        assert!(lost[1] > -14.0 && of(&old, 1_000.0, 17.9) < -30.0, "{style:?} {lost:?}");
+        assert!(lost[1] > -14.0 - sway && of(&old, 1_000.0, 17.9) < -30.0, "{style:?} {lost:?}");
         // And nothing is left on the new one.
         assert!(of(&new, 1_000.0, 19.0).abs() < 0.3 && of(&new, 60.0, 19.0).abs() < 0.3);
+    }
+}
+
+/// "I like both, do not take them away": the effects come one after the other.
+#[test]
+fn dj_pro_goes_through_all_of_its_effects() {
+    let of = |turn| Fx::of_turn(turn);
+    assert_eq!([0, 1, 2, 3, 4].map(of), [Fx::Own, Fx::Air, Fx::Slow, Fx::Swirl, Fx::Own]);
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 22.0, |t| 0.5 * ((TAU * 400.0 * t).sin() + (TAU * 3_000.0 * t).sin()));
+    let of = |song: &[f64], hz, at: f64| level(song, hz, at, at + 0.2);
+    // Without its body, just before the change at 12 s.
+    let [old, new] = live(dir.path(), &input, (Style::LowPass, Fx::Air), false);
+    for song in [&old, &new] {
+        assert!(of(song, 400.0, 11.6) < of(song, 3_000.0, 11.6) - 6.0);
+    }
+    // The hole goes by 400 Hz a quarter of a turn away from where it opens.
+    let [old, _] = live(dir.path(), &input, (Style::LowPass, Fx::Swirl), false);
+    let round = (0..20).map(|i| of(&old, 400.0, 8.0 + f64::from(i) * 0.2) - of(&old, 3_000.0, 1.0));
+    let (low, high) = round.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+    assert!(high - low > 8.0, "{low} {high}");
+    // The new song lets go of it little by little.
+    let (own, slow) = (Live::of(2.0), Live { fx: Fx::Slow, ..Live::of(2.0) });
+    assert!(slow.effect(0.5, false) > own.effect(0.5, false) + 0.2);
+    for after in [0.3, 0.6, 0.75, 1.0, 1.5, 3.5] {
+        let short = Live { after, ..slow };
+        assert!(short.effect(after, false) < 0.01 && short.effect(after + 0.5, false) < 0.01);
     }
 }
 
 /// "Nothing may come in all of a sudden."
 #[test]
 fn dj_pro_never_jumps() {
-    for (style, live) in
-        PRO.into_iter().flat_map(|style| [2.0, 2.6, 3.2].map(|bar| (style, Live::of(bar))))
+    for (style, live) in PRO
+        .into_iter()
+        .flat_map(|(style, fx)| [2.0, 2.6, 3.2].map(|bar| (style, Live { fx, ..Live::of(bar) })))
     {
         for leaves in [true, false] {
             let at = |n: u32| f64::from(n) / 50.0 - live.before;

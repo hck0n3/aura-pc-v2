@@ -203,7 +203,7 @@ pub(crate) fn pro(
     });
     let any = PRO_APART.into_iter().map(|l| (l, PRO_APART_BAR, None));
     own.chain(any).find_map(|((before, after), bar, phrases)| {
-        let live = Live { before, after, apart: true };
+        let live = Live { before, after, apart: true, ..Live::default() };
         let (before, after) = (before * bar, after * bar);
         let strong = incoming.facts.pro.map(|p| p.takeoff_ms / 1000.0);
         let takeoff = strong

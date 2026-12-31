@@ -31,7 +31,7 @@ use libmpv2::Mpv;
 
 use crate::{apply_filters, start_crossfade, Decks, Error, PlayerEvent, Transition};
 use graph::{Leaving, Sound};
-use live::Live;
+use live::{Fx, Live};
 use plan::{BeatMatch, Phase, Side};
 use style::{Ask, Flavor, Pair, Picker, Shape, Style};
 
@@ -527,7 +527,7 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
         beats: cue.map(|c| c.beats),
         pro: entered.then(|| {
             let bars = fade / speed / plan::PRO_APART_BAR;
-            Live { before: MANUAL_AT * bars, after: (1.0 - MANUAL_AT) * bars, apart: false }
+            Live { before: MANUAL_AT * bars, after: (1.0 - MANUAL_AT) * bars, ..Live::default() }
         }),
         manual: true,
         gen: decks.preload_gen.load(Ordering::SeqCst),
@@ -593,11 +593,13 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         fade: fade_out / out_ratio / s.speed,
         whole: fade_out >= MIN_OVERLAP * fade * out_ratio,
     };
-    let (style, flavor) = pick(decks, s.gen, ask);
+    let (style, flavor, turn) = pick(decks, s.gen, ask);
+    let gentle = [a.genre, b.genre].iter().any(|g| matches!(g, Genre::Soft | Genre::Unknown));
+    let pro = s.pro.map(|live| Live { fx: Fx::of_turn(turn), gentle, ..live });
     let echo_secs = flavor.echo_secs(ask.bpm);
-    let rings = if s.pro.is_some() { style == Style::Space } else { style.rings() };
+    let rings = pro.map_or(style.rings(), |p| style == Style::Space && p.fx.by_style());
     let response = rings.then(|| {
-        let wav = match s.pro {
+        let wav = match pro {
             Some(_) => graph::live_hall(out_sound.rate),
             None => graph::response(out_sound.rate, &flavor, style, echo_secs),
         };
@@ -641,7 +643,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let ratio = s.beats.map_or(1.0, |b| b.ratio);
     // Its clock runs at the stretched speed too.
     let in_fade = fade * ratio;
-    let live = s.pro.map(|live| Live { apart, ..live });
+    let live = pro.map(|live| Live { apart, ..live });
     let (out_graph, in_graph) = match live {
         Some(live) => {
             let hall = leaving.response;
@@ -676,6 +678,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let trim_db = plan::trim_db(out.loudness_db, next.loudness_db);
     tracing::info!(
         style = style.name(),
+        fx = ?live.map(|live| live.fx),
         from = ?a.genre,
         to = ?b.genre,
         pair = ?ask.pair,
@@ -704,19 +707,20 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     })
 }
 
-/// The effect for a mix; the same one when that mix was already made ready once.
-fn pick(decks: &Decks, gen: u64, ask: Ask) -> (Style, Flavor) {
+/// The effect for a mix; the same one when that mix was already made ready once. With whose turn it
+/// is among those of DJ Pro.
+fn pick(decks: &Decks, gen: u64, ask: Ask) -> (Style, Flavor, i64) {
     let mut reserved = decks.dj.reserved.lock().unwrap();
     if let Some((_, style, flavor)) = reserved.filter(|r| r.0 == gen && !ask.manual) {
         if style != Style::LoopRoll || ask.roll_fits {
-            return (style, flavor);
+            return (style, flavor, decks.dj.picker.lock().unwrap().turn());
         }
     }
     let mut picker = decks.dj.picker.lock().unwrap();
     let (style, flavor) = picker.next(ask);
     *reserved = Some((gen, style, flavor));
     let _ = decks.tx.send(PlayerEvent::DjMemory(picker.encode()));
-    (style, flavor)
+    (style, flavor, picker.turn())
 }
 
 /// The echo or the room of this mix, in a file: ffmpeg takes it from nowhere else.
