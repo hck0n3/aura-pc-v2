@@ -211,7 +211,7 @@ impl Style {
                 }
             }
             LoopRoll => after(fx_end / fade, 0.06),
-            Space => together(0.72, 1.0, 0.64, 0.72),
+            Space => together(0.7, 1.0, 0.64, 0.72),
             TapeEcho => together(0.76, 1.0, 0.6, 0.62),
             BrakeEcho => together(0.8, 1.0, 0.62, 0.78).map(|s| Shape { level: (-1.8, 0.5), ..s }),
             // Nothing of the new song until its turntable starts.
@@ -221,17 +221,17 @@ impl Style {
                 ..s
             }),
             // The effect is over the new song, which waits until it has had its say.
-            Curtain => shape(0.56, 0.9, 0.75, 0.54, 0.7).map(|s| Shape {
+            Curtain => shape(0.56, 1.0, 0.75, 0.48, 0.76).map(|s| Shape {
                 under_at: 0.3,
                 cut_at: 0.4,
                 level: (-1.0, 0.32),
                 tail_fall: 0.35,
                 ..s
             }),
-            Wave => shape(0.86, 1.0, 0.6, 0.58, 0.72).map(|s| Shape {
+            Wave => shape(0.8, 1.0, 0.6, 0.5, 0.74).map(|s| Shape {
                 under_at: 0.3,
                 cut_at: 0.52,
-                tail_fall: 0.8,
+                tail_fall: 0.65,
                 ..s
             }),
         }

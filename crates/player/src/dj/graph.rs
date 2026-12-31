@@ -382,7 +382,7 @@ fn leave_behind(
     match l.style {
         Style::Space => {
             moves.ramp(at(0.4), at(0.65), &send, SMOOTH, 1.0);
-            moves.ramp(at(0.74), at(0.92), &send, &format!("1-{SMOOTH}"), 0.0);
+            moves.ramp(at(0.78), at(0.98), &send, &format!("1-{SMOOTH}"), 0.0);
             go(moves, at(0.52), at(0.85));
         }
         Style::TapeEcho => {
@@ -413,8 +413,8 @@ fn leave_behind(
         }
         Style::Wave => {
             moves.ramp(at(0.35), at(0.5), &send, SMOOTH, 1.0);
-            moves.ramp(at(0.6), at(0.9), &["volume@back volume"], &format!("1-{SMOOTH}"), 0.0);
-            go(moves, at(0.5), at(0.76));
+            moves.ramp(at(0.66), at(1.0), &["volume@back volume"], &format!("1-{SMOOTH}"), 0.0);
+            go(moves, at(0.5), at(0.94));
         }
         _ => moves.ramp(at(DECK_BRAKE.0), at(DECK_BRAKE.0 + 0.16), &send, SMOOTH, 1.0),
     }
