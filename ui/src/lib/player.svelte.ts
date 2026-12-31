@@ -1607,13 +1607,6 @@ export async function startRadio(
 export type ShuffleAnswer = 'continue' | 'restart' | null;
 
 // Transient UI state for write actions.
-/** The song whose lyric is being shared, and the line it starts from. */
-export interface LyricShare {
-	song: NowPlaying;
-	lines: string[];
-	at: number;
-}
-
 export const ui = $state({
 	/** The "you've already heard part of this list" question. No `total`: the length isn't known. */
 	shuffleMemory: null as {
@@ -1629,7 +1622,6 @@ export const ui = $state({
 	shareAura: false, // the "Share Aura" screen: the app itself, not a song
 	toast: null as Toast | null,
 	settingsOpen: false, // the settings modal
-	lyricShare: null as LyricShare | null, // "Share lyrics" (LyricShareDialog)
 	rescueOpen: false, // "Repair playback" (RescueDialog)
 	tempoPitchOpen: false, // playback effects stay open when the current track menu is replaced
 	settingsFocus: null as 'lyrics' | 'scrobbling' | 'karaoke' | null, // a section to open settings on, once
@@ -1697,7 +1689,7 @@ export type ToastAction = { label: string; run: () => void };
 // true and the toast would never clear. It also means a repeated message can't cut its own retry short.
 let seq = 0;
 
-function show(msg: string, kind: Toast['kind'], action?: ToastAction) {
+function show(msg: string, kind: Toast['kind'], action?: ToastAction, ms?: number) {
 	const id = ++seq;
 	// The one chokepoint every `toast.error(String(e))` and every `playback-error` event goes
 	// through, so a dead connection is worded once here instead of at forty call sites. Anything
@@ -1709,13 +1701,13 @@ function show(msg: string, kind: Toast['kind'], action?: ToastAction) {
 		() => {
 			if (seq === id) ui.toast = null;
 		},
-		action || kind === 'error' ? 8000 : 2500
+		ms ?? (action || kind === 'error' ? 8000 : 2500)
 	);
 }
 
 /** Sonner-shaped. Bare `toast(msg)` is a neutral notice; .success/.error pick the icon. */
 export const toast = Object.assign((msg: string) => show(msg, 'info'), {
-	info: (msg: string, action?: ToastAction) => show(msg, 'info', action),
+	info: (msg: string, action?: ToastAction, ms?: number) => show(msg, 'info', action, ms),
 	success: (msg: string) => show(msg, 'success'),
 	error: (msg: string) => show(msg, 'error')
 });

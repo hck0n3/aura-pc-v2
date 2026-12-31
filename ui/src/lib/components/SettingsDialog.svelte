@@ -34,7 +34,7 @@
 	import { offline, setAutoOffline, setOfflineMode } from '$lib/offline.svelte';
 	import { license } from '$lib/license.svelte';
 	import HiddenList from './HiddenList.svelte';
-	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, clearSearches, personal, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDj, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
+	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, clearSearches, personal, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDj, setQueueLocked, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
 	import BackupSettings from '$lib/components/BackupSettings.svelte';
@@ -1145,6 +1145,11 @@
 									control: autoplaySwitch
 								})}
 								{@render row({
+									title: t('player.lock_queue'),
+									desc: t('player.lock_queue_hint'),
+									control: queueLockSwitch
+								})}
+								{@render row({
 									title: t('hidden.focus.title'),
 									desc: t('hidden.focus.desc'),
 									control: queueFocusSelect
@@ -1719,6 +1724,10 @@
 		</Select.Content>
 	</Select.Root>
 {/snippet}
+{#snippet queueLockSwitch()}<Switch
+		checked={prefs.queueLocked}
+		onCheckedChange={(on) => setQueueLocked(on).catch((e) => toast.error(String(e)))}
+	/>{/snippet}
 {#snippet autoplaySwitch()}<Switch checked={prefs.autoplay} onCheckedChange={setAutoplay} />{/snippet}
 
 {#snippet crossfadeSwitch()}<Switch checked={crossfadeOn} onCheckedChange={setCrossfade} />{/snippet}

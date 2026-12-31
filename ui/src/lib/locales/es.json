@@ -218,7 +218,7 @@
 		"float_back": "Volver a Aura",
 		"float_close": "Cerrar la ventanita (la música sigue)",
 		"lock_queue": "Bloquear cola",
-		"unlock_queue": "Desbloquear cola"
+		"lock_queue_hint": "Las canciones de la cola no se mueven ni se quitan sin querer."
 	},
 	"home": {
 		"smart": {
@@ -1312,17 +1312,7 @@
 		"unison_rate": "Valora estas letras en Unison",
 		"rate": "¿Estas letras están bien?",
 		"rate_hint": "Privado, el inicio de sesión no se necesita.",
-		"lrcred_view": "Letras de Lrc.Red",
-		"share": "Compartir letra",
-		"share_hint": "Elige hasta {count} líneas.",
-		"share_full": "Caben {count} líneas como máximo.",
-		"share_text": "Copiar texto",
-		"share_text_done": "Letra copiada",
-		"share_ground": "Fondo",
-		"share_solid": "Oscuro",
-		"share_blur": "Portada",
-		"share_gradient": "Color",
-		"share_preview": "Vista previa de la imagen"
+		"lrcred_view": "Letras de Lrc.Red"
 	},
 	"queue": {
 		"title": "Cola"
@@ -2801,23 +2791,17 @@
 		"remember": "Recordar mi elección y no volver a preguntar"
 	},
 	"still_listening": {
-		"title": "¿Sigues escuchando?",
-		"body": "La música lleva 3 horas sonando, así que la pausamos. Si no respondes en un minuto, se queda detenida.",
-		"yes": "Sí, sigo escuchando",
-		"no": "No"
+		"body": "¿Sigues escuchando? La música lleva 3 horas sonando, así que la pausamos.",
+		"yes": "Sí, sigo escuchando"
 	},
 	"offline": {
 		"mode": "Modo sin conexión",
-		"title": "Sin conexión",
-		"hint_manual": "Solo lo que está en esta computadora. La reproducción no usará internet.",
-		"hint_auto": "Te muestro tu música descargada. Lo demás vuelve solo en cuanto haya red.",
-		"on_this_computer": "En esta computadora",
 		"back": "Volver a conectar",
 		"needs_internet": "El modo sin conexión está activado y esta canción necesita internet.",
 		"skipped": "Sin conexión: pasé a una canción que está en esta computadora.",
 		"setting_hint": "Reproduce solo lo que está en esta computadora, sin usar internet.",
 		"auto": "Modo sin conexión automático",
-		"auto_hint": "Sin red, muestra solo la música descargada y vuelve solo al recuperarla."
+		"auto_hint": "Sin red, reproduce solo la música descargada y vuelve solo al recuperarla."
 	},
 	"rescue": {
 		"row": "¿La música dejó de sonar?",

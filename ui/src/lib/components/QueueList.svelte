@@ -5,11 +5,7 @@
 	import { fade, fly } from 'svelte/transition';
 	import { calm } from '$lib/calm.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { ArrowTurnBackwardIcon,
-		InfinityIcon,
-		SquareLock02Icon,
-		SquareUnlock02Icon
-	} from '@hugeicons/core-free-icons';
+	import { ArrowTurnBackwardIcon, InfinityIcon } from '@hugeicons/core-free-icons';
 	import TrackRow from '$lib/components/TrackRow.svelte';
 	import QueueSteering from '$lib/components/QueueSteering.svelte';
 	import SuggestionMark from '$lib/components/discover/SuggestionMark.svelte';
@@ -29,7 +25,7 @@
 	import { blockWindows, fullWindow, type RowWindow } from '$lib/rows';
 	import { rowScroller } from '$lib/rows.svelte';
 	import { dragScroll, QUEUE_ROW_MIME } from '$lib/dnd';
-	import { expectVideo, playback, prefs, setAutoplay, setQueueLocked, toast, openAddToPlaylist } from '$lib/player.svelte';
+	import { expectVideo, playback, prefs, setAutoplay, openAddToPlaylist } from '$lib/player.svelte';
 	import { reasonText } from '$lib/hidden.svelte';
 	import { appearance } from '$lib/theme.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
@@ -367,26 +363,9 @@
 				</p>
 			{/if}
 			{#if leftLabel}
-				<p class="text-xs text-muted-foreground tabular-nums">{leftLabel}</p>
+				<p class="truncate text-xs text-muted-foreground tabular-nums">{leftLabel}</p>
 			{/if}
 		</div>
-		<!-- As in Aura for Android: a locked queue plays on, and its songs stay where they are. -->
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			class="shrink-0 cursor-pointer {prefs.queueLocked ? 'text-primary' : 'text-muted-foreground'}"
-			aria-pressed={prefs.queueLocked}
-			aria-label={t(prefs.queueLocked ? 'player.unlock_queue' : 'player.lock_queue')}
-			title={t(prefs.queueLocked ? 'player.unlock_queue' : 'player.lock_queue')}
-			onclick={() => setQueueLocked(!prefs.queueLocked).catch((e) => toast.error(String(e)))}
-		>
-			<HugeiconsIcon
-				icon={SquareUnlock02Icon}
-				altIcon={SquareLock02Icon}
-				showAlt={prefs.queueLocked}
-				class="size-4"
-			/>
-		</Button>
 		<!-- Right where its tracks are drawn, rather than three levels into Settings. -->
 		<label
 			class="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground"

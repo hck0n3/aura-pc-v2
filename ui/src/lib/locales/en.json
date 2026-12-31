@@ -397,7 +397,7 @@
 		"float_back": "Back to Aura",
 		"float_close": "Close the window (the music keeps playing)",
 		"lock_queue": "Lock queue",
-		"unlock_queue": "Unlock queue"
+		"lock_queue_hint": "Songs in the queue can't be moved or taken out by accident."
 	},
 	"home": {
 		"smart": {
@@ -1583,17 +1583,7 @@
 			"kugou": "Chinese catalogue, for the rarer tracks.",
 			"betterlyrics": "Apple Music lyrics, word by word, for the songs Better Lyrics has saved.",
 			"paxsenix": "Apple Music lyrics through PaxSenix. A last resort: it refuses some connections."
-		},
-		"share": "Share lyrics",
-		"share_hint": "Pick up to {count} lines.",
-		"share_full": "{count} lines is the most that fit.",
-		"share_text": "Copy text",
-		"share_text_done": "Lyrics copied",
-		"share_ground": "Background",
-		"share_solid": "Dark",
-		"share_blur": "Cover",
-		"share_gradient": "Colour",
-		"share_preview": "Preview of the picture"
+		}
 	},
 	"queue": {
 		"title": "Queue"
@@ -2800,23 +2790,17 @@
 		"remember": "Remember my choice and don't ask again"
 	},
 	"still_listening": {
-		"title": "Still listening?",
-		"body": "The music has been playing for 3 hours, so it was paused. If there is no answer within a minute, it stays stopped.",
-		"yes": "Yes, keep playing",
-		"no": "No"
+		"body": "Still listening? The music has been playing for 3 hours, so it was paused.",
+		"yes": "Yes, keep playing"
 	},
 	"offline": {
 		"mode": "Offline mode",
-		"title": "No connection",
-		"hint_manual": "Only what is on this computer. Playback won't use the internet.",
-		"hint_auto": "Here is your downloaded music. The rest comes back by itself as soon as there is a network.",
-		"on_this_computer": "On this computer",
 		"back": "Go back online",
 		"needs_internet": "Offline mode is on and this song needs the internet.",
 		"skipped": "No connection: skipped to a song on this computer.",
 		"setting_hint": "Play only what is on this computer, without using the internet.",
 		"auto": "Automatic offline mode",
-		"auto_hint": "With no network, show only the downloaded music, and go back by itself when it returns."
+		"auto_hint": "With no network, plays only the downloaded music, and goes back by itself when it returns."
 	},
 	"rescue": {
 		"row": "Music stopped playing?",

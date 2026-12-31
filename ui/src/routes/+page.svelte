@@ -20,7 +20,6 @@
 	import { Button } from '$lib/components/ui/button';
 	import MediaCardSkeleton from '$lib/components/MediaCardSkeleton.svelte';
 	import ErrorState from '$lib/components/ErrorState.svelte';
-	import OfflineHome from '$lib/components/OfflineHome.svelte';
 	import HomeHero from '$lib/components/HomeHero.svelte';
 	import WrappedHomeCard from '$lib/components/WrappedHomeCard.svelte';
 	import SearchSuggest from '$lib/components/SearchSuggest.svelte';
@@ -48,7 +47,6 @@
 		toast
 	} from '$lib/player.svelte';
 	import { isGuest } from '$lib/guest';
-	import { offline } from '$lib/offline.svelte';
 	import { t } from '$lib/i18n.svelte';
 	import {
 		HOME_KINDS,
@@ -498,9 +496,6 @@
 	});
 </script>
 
-{#if offline.now}
-	<OfflineHome />
-{:else}
 <!-- isolate: the day's photo sits at -z-10 and must stay inside this page, above the window's
      background rather than behind it. --home-top: the control row's height, which is how far
      up the photo has to reach from under it. -->
@@ -740,4 +735,3 @@
 {/if}
 
 <HomeLayoutDialog bind:open={editing} sections={known} />
-{/if}
