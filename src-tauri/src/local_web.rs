@@ -879,10 +879,31 @@ fn merge(page: AlbumPage, tracks: &[LocalTrack], web_id: String, kept: Kept) -> 
     }
 }
 
+/// What was downloaded in Aura of an artist is with their files, as in Library ▸ Local, where most of
+/// it is no file of the collection. An MP3 is one, and is linked to its song (`link_downloads`).
+fn add_downloads(db: &Db, name: &str, page: &mut AlbumPage) {
+    let have: HashSet<String> = page.items.iter().map(|i| i.video_id.clone()).collect();
+    let mut more = crate::download_shelves::songs_by(db, name);
+    more.retain(|s| !have.contains(&s.video_id));
+    if more.is_empty() {
+        return;
+    }
+    if page.items.is_empty() {
+        page.subtitle = Some("On this device".into());
+    }
+    page.thumbnail =
+        page.thumbnail.take().or_else(|| more.iter().find_map(|s| s.thumbnail.clone()));
+    page.items.extend(more);
+    let secs =
+        page.items.iter().filter_map(|s| seconds(s.duration.as_deref())).map(i64::from).sum();
+    page.second_subtitle = Some(local::songs_line(page.items.len(), secs));
+}
+
 fn artist_page(db: &Db, name: &str, web: Option<&Web>) -> AlbumPage {
     let mut page = local::artist_page(db, name);
     let twins = db.twins_for(&page.items);
     link_rows(&mut page.items, &twins);
+    add_downloads(db, name, &mut page);
     if let Some(web) = web.filter(|w| !w.id.is_empty()) {
         page.artist_id = Some(web.id.clone());
         page.web_id = Some(web.id.clone());

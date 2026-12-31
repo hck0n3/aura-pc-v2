@@ -268,7 +268,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::item::Artist;
     use crate::memory::Memory;
@@ -310,7 +310,7 @@ mod tests {
     }
 
     /// YouTube Music with nothing in it but what these tests look for.
-    struct Fake;
+    pub(crate) struct Fake;
 
     impl Catalog for Fake {
         async fn albums(&self, query: &str) -> Option<Vec<Item>> {
@@ -359,7 +359,7 @@ mod tests {
     }
 
     /// Every store and Wikipedia answer that they have nothing.
-    struct Nothing;
+    pub(crate) struct Nothing;
 
     impl Web for Nothing {
         async fn send(&self, _: Request) -> Option<crate::web::Answer> {

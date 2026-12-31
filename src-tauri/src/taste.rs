@@ -251,6 +251,21 @@ pub fn forget_drop(db: &Db, id: &str) {
     db.reco_edit(ARTIST_DROPS, |rows| rows.remove(id));
 }
 
+/// The liked songs an artist's page shows as theirs: by their channel or by their name. One artist
+/// has several channels, and most likes come with none at all.
+pub fn likes_shown_for(db: &Db, id: Option<&str>, name: &str) -> Vec<Like> {
+    let name = key(name);
+    likes(db)
+        .into_iter()
+        .filter(|l| {
+            song_of(&l.song)
+                .artists
+                .iter()
+                .any(|a| (id.is_some() && a.id.as_deref() == id) || key(&a.name) == name)
+        })
+        .collect()
+}
+
 /// The liked songs this artist sings on.
 pub fn likes_by(db: &Db, id: Option<&str>, name: &str) -> Vec<Like> {
     let name = key(name);
@@ -550,6 +565,26 @@ mod tests {
         let ids = db.liked_ids();
         assert!(ids.contains("here") && ids.contains("new") && !ids.contains("gone"));
         assert_eq!(likes_by(&db, Some("UC3"), "Tres").len(), 1);
+    }
+
+    #[test]
+    fn an_artists_page_shows_the_likes_of_all_their_channels() {
+        let db = db();
+        like(&db, &item("page", "Una", ("UC1", "Barak")), 1);
+        like(&db, &item("topic", "Dos", ("UC1topic", "Barak")), 2);
+        like(&db, &item("renamed", "Tres", ("UC1", "Grupo Barak")), 3);
+        let text = SongItem {
+            artists: "Otra, Barak".into(),
+            video_id: "text".into(),
+            ..Default::default()
+        };
+        like(&db, &text, 4);
+        like(&db, &item("other", "Cinco", ("UC9", "Otra")), 5);
+        let shown = likes_shown_for(&db, Some("UC1"), "Barak");
+        let ids: Vec<_> = shown.iter().map(|l| l.song.video_id.as_str()).collect();
+        assert_eq!(ids, ["text", "renamed", "topic", "page"]);
+        // Hiding an artist takes likes away, so there it stays strict.
+        assert_eq!(likes_by(&db, Some("UC1"), "Barak").len(), 3);
     }
 
     #[test]

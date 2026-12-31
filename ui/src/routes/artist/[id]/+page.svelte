@@ -39,6 +39,7 @@
 	} from '$lib/player.svelte';
 	import { getCached, putCached } from '$lib/pagecache';
 	import { keptUntil } from '$lib/pagekeep';
+	import { openedFrom } from '$lib/seeall';
 	import { take } from '$lib/ahead';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
 	import { askHideArtist, hiddenArtist, isHidden, seen, unhide } from '$lib/hidden.svelte';
@@ -94,6 +95,7 @@
 	const id = $derived(page.params.id ?? '');
 	// The whole list of their songs, which the playlist page then completes.
 	const songsHref = $derived(`/playlist/${artist?.topSongsId}?artist=${id}`);
+	const likedId = $derived(api.likedById(id, artist?.name ?? ''));
 	const hiddenHere = $derived(isHidden('artist', id));
 	// Saved to the library on this machine (the signed-out counterpart of subscribing).
 	const savedHere = $derived(isSaved(id));
@@ -299,7 +301,8 @@
 		}
 	}
 
-	function showMore(section: { title: string; moreBrowseId?: string; moreParams?: string }) {
+	function showMore(section: { title: string; items: BrowseItem[]; moreBrowseId?: string; moreParams?: string }) {
+		openedFrom(section.moreBrowseId!, section.moreParams, section.items);
 		const q = new URLSearchParams({ id: section.moreBrowseId!, title: section.title, artist: id });
 		if (section.moreParams) q.set('params', section.moreParams);
 		goto(`/list?${q.toString()}`);
@@ -454,6 +457,7 @@
 			<Shelf
 				title={t('artist.your_library')}
 				tracks={liked}
+				onMore={() => goto(`/playlist/${encodeURIComponent(likedId)}`)}
 				onplay={(start) => playFrom(asItem(), liked, start)}
 			/>
 		{/if}

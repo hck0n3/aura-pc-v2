@@ -32,6 +32,7 @@
     import type { ShelfRow } from "$lib/shelfrows";
     import { genreLabel, genreOf } from "$lib/songfacts.svelte";
     import TrackSelectionBar from "$lib/components/TrackSelectionBar.svelte";
+    import OwnAlbums from "$lib/components/OwnAlbums.svelte";
     import OwnKeep from "$lib/components/OwnKeep.svelte";
     import TrackSelectButton from "$lib/components/TrackSelectButton.svelte";
     import { trackSelection } from "$lib/selection.svelte";
@@ -90,6 +91,11 @@
     const id = $derived(page.params.id ?? "");
     const isLocal = $derived(api.isLocalId(id));
     const isLocalArtist = $derived(id.startsWith(api.LOCAL_ARTIST_PREFIX));
+    /** Opened by "See all" of the albums the user has of an artist: those, in place of the songs. */
+    const albumsIn = $derived.by(() => {
+        const from = page.url.searchParams.get("albums");
+        return isLocalArtist && (from === "cloud" || from === "local") ? from : null;
+    });
     // A local album or artist is what the user has of it, on this computer or in their cloud: only that
     // is shown and played. The whole one is its page on YouTube Music (`openWeb`).
     /** A hidden album or a hidden artist's, opened on purpose, is whole. */
@@ -710,6 +716,9 @@
         </div>
         </div>
 
+        {#if albumsIn && !query.trim()}
+        <div class="p-6 pt-2"><OwnAlbums artist={id} source={albumsIn} /></div>
+        {:else}
         <!-- Numbered track list -->
         <div class="content-in p-6 pt-2">
             <TrackSelectionBar {selection} from={album.title} />
@@ -744,6 +753,7 @@
                 </p>
             {/if}
         </div>
+        {/if}
 
     <!-- Who made it, other versions of this release, and what sits near it. -->
     {#if artist || shelves.length}

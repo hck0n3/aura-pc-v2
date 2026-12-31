@@ -253,6 +253,12 @@ export const BUILT_ALBUM_PREFIX = 'AURA-REL:';
 export const STORE_LIST_PREFIX = 'AURA-LIST:';
 export const isStoreList = (id: string | undefined | null): boolean =>
 	!!id && id.startsWith(STORE_LIST_PREFIX);
+/** Every liked song of an artist, as a playlist page (Rust `LIKED_BY_PREFIX`). */
+const LIKED_BY_PREFIX = 'AURA-LIKED:';
+export const likedById = (channel: string, name: string): string =>
+	`${LIKED_BY_PREFIX}${channel}:${name}`;
+export const isLikedBy = (id: string | undefined | null): boolean =>
+	!!id && id.startsWith(LIKED_BY_PREFIX);
 /** Anything with no YouTube item behind it: nothing to share, no radio, no account to save it to. */
 export const isLocalId = (id: string | undefined | null): boolean =>
 	!!id &&
@@ -262,6 +268,7 @@ export const isLocalId = (id: string | undefined | null): boolean =>
 		id.startsWith(LOCAL_ARTIST_PREFIX) ||
 		id.startsWith(BUILT_ALBUM_PREFIX) ||
 		id.startsWith(STORE_LIST_PREFIX) ||
+		id.startsWith(LIKED_BY_PREFIX) ||
 		id.startsWith(LOCAL_PLAYLIST_PREFIX) ||
 		// A podcast episode's id is the address of its audio (podcast.rs).
 		/^https?:\/\//i.test(id));

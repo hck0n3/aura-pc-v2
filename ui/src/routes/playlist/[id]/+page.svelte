@@ -270,7 +270,8 @@
 	// On Repeat is built locally from play counts: no artwork, and no radio to seed autoplay from.
 	const isOnRepeat = $derived(id === ON_REPEAT_ID);
 	// Apple Music's or Spotify's: no YouTube playlist to share, save or seed a radio from.
-	const isStoreList = $derived(api.isStoreList(id));
+	// The liked songs of an artist are no list of YouTube's either.
+	const isStoreList = $derived(api.isStoreList(id) || api.isLikedBy(id));
 	// Kept on this machine (#251): no YouTube item behind it, so no radio and nothing to share, and
 	// every row is already here (no pages to walk).
 	const isLocalList = $derived(api.isLocalPlaylist(id));

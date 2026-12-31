@@ -262,6 +262,20 @@ impl Db {
     }
 }
 
+/// Who a downloaded song is filed under.
+pub(crate) fn lead_of(song: &SongItem) -> &str {
+    let run = song.artist_runs.iter().find(|r| r.id.is_some());
+    run.map_or(primary_artist(&song.artists), |r| r.text.as_str())
+}
+
+/// The downloaded songs of the artist called `name`.
+pub(crate) fn songs_by(db: &Db, name: &str) -> Vec<SongItem> {
+    let name = crate::own::fold(name);
+    let mut songs = downloaded(db).songs;
+    songs.retain(|s| crate::own::fold(lead_of(s)) == name);
+    songs
+}
+
 struct Downloaded {
     /// The newest first, each once however many forms it has.
     songs: Vec<SongItem>,
@@ -630,6 +644,21 @@ mod tests {
         assert_eq!(ids(&s.singles), ["s1"]);
         assert_eq!(s.songs.len(), 5);
         assert!(unknown.is_empty());
+    }
+
+    /// «See all» of "Albums on your computer" said the album was empty: its songs were downloads.
+    #[test]
+    fn an_artists_own_page_has_what_was_downloaded_of_them() {
+        let b = Bench::new("shelves-artist");
+        for i in 0..3 {
+            b.have(&song(&format!("d{i}"), Some("MPREd")));
+        }
+        b.have(&SongItem { artists: "B".into(), ..song("x", None) });
+        let page = crate::local_web::page(&b.db, "LOCALARTIST:A").unwrap();
+        assert_eq!(page.items.len(), 3);
+        assert_eq!(page.own.len(), 3);
+        assert_eq!(page.subtitle.as_deref(), Some("On this device"));
+        assert!(page.second_subtitle.unwrap().starts_with("3 songs"));
     }
 
     #[test]
