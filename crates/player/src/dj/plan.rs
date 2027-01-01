@@ -230,10 +230,9 @@ pub(crate) fn pro(
     own.chain(any).find_map(|((before, after), bar, phrases)| {
         let live = Live { before, after, apart: true, ..Live::default() };
         let (before, after) = (before * bar, after * bar);
-        let strong = incoming.facts.pro.map(|p| p.takeoff_ms / 1000.0);
-        let takeoff = strong
-            .filter(|at| *at > before && lasts(*at, before + after))
-            .unwrap_or(pro_enter(next_secs) + before);
+        let strong = incoming.facts.pro.map(|p| later(p.takeoff_ms / 1000.0, before, LATER));
+        let takeoff =
+            strong.filter(|at| lasts(*at, before + after)).unwrap_or(pro_enter(next_secs) + before);
         let on_phrase =
             |l: f64| phrases.map_or(l, |(at, long)| at + ((l - at) / long + 1e-3).floor() * long);
         // While its music is still whole, or later when that has gone by.
@@ -250,6 +249,15 @@ pub(crate) fn pro(
         })
     })
 }
+
+/// Where a song takes off when `before` seconds of it are to be heard until then: at `takeoff`, or, when
+/// that comes too soon for it, as many phrases later as it takes.
+pub(crate) fn later(takeoff: f64, before: f64, phrase: f64) -> f64 {
+    takeoff + ((before - takeoff) / phrase + 1e-3).ceil().max(0.0) * phrase
+}
+
+/// The phrase of a song without a beat, in seconds: it has none to wait for.
+pub(crate) const LATER: f64 = 1.0;
 
 /// Where in a song of `secs` nobody has measured DJ Pro lets it in.
 pub(crate) fn pro_enter(secs: Option<f64>) -> f64 {
@@ -294,7 +302,7 @@ fn exit(facts: &Facts, duration: f64) -> Option<(Pulse, f64)> {
 
 /// Where the new song takes off.
 enum Takeoff {
-    At(f64),
+    At(f64, f64),
     /// On a bar of this beat, the mix coming in at the instant given.
     Near(Pulse, f64),
 }
@@ -303,7 +311,7 @@ impl Takeoff {
     /// `before`: how much of the new song is heard until then.
     fn of(&self, before: f64) -> f64 {
         match self {
-            Self::At(at) => *at,
+            Self::At(at, phrase) => later(*at, before, *phrase),
             Self::Near(y, from) => {
                 let bar = 4.0 * y.beat;
                 y.anchor + ((from + before - y.anchor) / bar).round() * bar
@@ -316,7 +324,7 @@ impl Takeoff {
 fn enter(facts: &Facts, secs: Option<f64>) -> Option<(Pulse, Takeoff)> {
     if let Some(y) = counted(facts, secs).0 {
         if secs.is_none_or(|s| s - y.anchor >= PRO_PLAY) {
-            return Some((y, Takeoff::At(y.anchor)));
+            return Some((y, Takeoff::At(y.anchor, 16.0 * y.beat)));
         }
     }
     let at = pro_enter(secs);
@@ -595,6 +603,12 @@ pub(crate) fn trim_db(out: Option<f64>, incoming: Option<f64>) -> f64 {
     } else {
         -louder.min(6.0)
     }
+}
+
+/// How far down, in dB, a louder old song goes to meet the new one, so that nothing falls when that one
+/// is left alone. The new one is not turned up instead: most songs already go as far as they can.
+pub(crate) fn drop_db(out: Option<f64>, incoming: Option<f64>) -> f64 {
+    trim_db(incoming, out)
 }
 
 /// Into half a period to either side of 0.
@@ -903,6 +917,19 @@ mod tests {
         assert!(far.pro.unwrap().apart);
     }
 
+    /// Strong from its first seconds on, it has no room for the mix before: a phrase later it does.
+    #[test]
+    fn a_song_that_begins_at_once_waits_for_a_later_phrase() {
+        let (out, next) = (pro_side(120.0, 5_000.0, 40_000.0), pro_side(125.0, 0.0, 3_000.0));
+        let plan = pro(10.0, 200.0, Some(180.0), &out, &next, true).unwrap();
+        let phrase = 16.0 * 0.48;
+        let before = plan.fade * plan.pro.unwrap().before / plan.pro.unwrap().bars();
+        assert!((0.0..phrase).contains(&plan.incoming_start), "{plan:?}");
+        meets(&plan, 3.0 + ((before * 1.0417 - 3.0) / phrase).ceil() * phrase);
+        let far = pro(10.0, 200.0, None, &out, &pro_side(170.0, 0.0, 3_000.0), true).unwrap();
+        assert!((0.0..2.0).contains(&far.incoming_start) && far.beats.is_none(), "{far:?}");
+    }
+
     #[test]
     fn dj_pro_acts_without_its_measures() {
         // Nothing at all: the new song comes in at its second 30, and the old one is over 20 s before its end.
@@ -969,5 +996,8 @@ mod tests {
         assert_eq!(trim_db(Some(-9.0), Some(3.0)), -6.0);
         assert_eq!(trim_db(Some(1.0), Some(-3.0)), 0.0);
         assert_eq!(trim_db(None, Some(3.0)), 0.0);
+        assert_eq!(drop_db(Some(-7.0), Some(-10.5)), -3.5);
+        assert_eq!(drop_db(Some(-10.5), Some(-7.0)), 0.0);
+        assert_eq!(drop_db(Some(-7.0), Some(-19.0)), -6.0);
     }
 }

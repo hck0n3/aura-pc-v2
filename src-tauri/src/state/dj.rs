@@ -171,7 +171,7 @@ impl AppState {
         let secs = song.stream.expected_secs;
         let talk = !is_song(&song.item)
             || song.stream.expected_secs.is_some_and(|secs| secs > *MEASURED_SECS.end());
-        let track = Track { facts, genre, kind, talk, secs, loudness_db };
+        let track = Track { facts, genre, kind, talk, secs, loudness_db, leveled };
         self.player.set_dj_track(&song.play_url, track);
     }
 }

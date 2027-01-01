@@ -66,6 +66,9 @@ pub struct Pro {
     pub leaves: Option<Figure>,
     /// How much it is heard as tropical music, 0 to 1.
     pub tropical: Option<f64>,
+    /// How loud it is heard from `takeoff_ms` on, and before it is left, as [`loudness`] tells it.
+    pub came_db: Option<f64>,
+    pub left_db: Option<f64>,
 }
 
 /// A steady beat: one falls at `beat_ms`, after the start of the song for its intro and before the
@@ -82,7 +85,7 @@ pub struct Grid {
 /// Of what is kept: a song measured in an older way is measured again.
 const VERSION: &str = "6";
 /// Of what DJ Pro adds to it, which comes last.
-const PRO: &str = "pro4";
+const PRO: &str = "pro6";
 
 impl Facts {
     /// One line for the app to keep.
@@ -112,7 +115,9 @@ impl Facts {
             let (takes, leaves) = (figure(p.takes), figure(p.leaves));
             let tropical = p.tropical.map_or("-".to_owned(), |t| format!("{t:.3}"));
             let (exit, enter) = (grid(p.exit), grid(p.enter));
-            format!("{PRO};{exit};{solid};{enter};{takeoff};{takes};{leaves};{tropical}")
+            let (came, left) = (num(p.came_db), num(p.left_db));
+            let ends = format!("{exit};{solid};{enter};{takeoff};{takes};{leaves}");
+            format!("{PRO};{ends};{tropical};{came};{left}")
         }))
         .collect::<Vec<_>>()
         .join(",")
@@ -146,6 +151,8 @@ impl Facts {
                 takes: Figure::decode(parts.next()?),
                 leaves: Figure::decode(parts.next()?),
                 tropical: num(parts.next()?),
+                came_db: num(parts.next()?),
+                left_db: num(parts.next()?),
             })
         });
         (version == VERSION).then(|| Self {
@@ -226,6 +233,79 @@ pub(super) fn around(
     }
 }
 
+/// With this much of a start, in seconds, its rhythm is known to have begun.
+pub(super) const ENTRANCE_LEAST: f64 = 60.0;
+
+/// Where in a song, in seconds, a strong part begins once its rhythm has, from its first minute and a
+/// half and only from its levels: somebody waits for it. With how loud it is there.
+pub(super) fn entrance(
+    url: &str,
+    headers: &HashMap<String, String>,
+    scratch: &Path,
+    cancel: &AtomicBool,
+) -> Option<(f64, Option<f64>)> {
+    let intro = crate::decode_edge(url, scratch, headers, cancel, PRO_SECS, false);
+    let intro = intro.inspect_err(|e| tracing::debug!(error = %e, "could not listen")).ok()?;
+    let rate = f64::from(crate::EDGE_RATE);
+    if (intro.len() as f64) < (ENTRANCE_LEAST - 1.0) * rate {
+        return None;
+    }
+    let start = Hops::of(&intro, rate);
+    let enter = start.beat(&ENTER_SPANS);
+    let (start, bend) = start.made_even(enter.as_ref());
+    let first = Edge { bend, ..start.edge(&intro, rate) };
+    let beat = enter.as_ref().map(|p| first.count(&p.beat));
+    let ms = sections::takeoff(&first, beat.as_ref())?;
+    let secs = first.bend.map_or(ms, |b| b.real(ms, first.hop_ms)) / 1000.0;
+    Some((secs, loudness(&intro, rate, secs)))
+}
+
+/// This much of a song, in seconds, says how loud it is there, and the least that does.
+const LOUD_SECS: f64 = 20.0;
+const LOUD_LEAST: f64 = 8.0;
+
+/// How loud a song is heard from `from` seconds on, in LUFS: its power, weighted as an ear does (ITU-R
+/// BS.1770). Of one channel, which is enough to tell one song from another.
+fn loudness(samples: &[i16], rate: f64, from: f64) -> Option<f64> {
+    let at = |secs: f64| ((secs.max(0.0) * rate) as usize).min(samples.len());
+    let part = &samples[at(from)..at(from + LOUD_SECS)];
+    if (part.len() as f64) < LOUD_LEAST * rate {
+        return None;
+    }
+    // The head, and then the low end nobody hears.
+    let (k, q) = ((std::f64::consts::PI * 1_681.974 / rate).tan(), 0.707_175);
+    let (high, mid) = (10f64.powf(3.999_84 / 20.0), 10f64.powf(3.999_84 / 20.0 * 0.499_667));
+    let a0 = 1.0 + k / q + k * k;
+    let head = [
+        (high + mid * k / q + k * k) / a0,
+        2.0 * (k * k - high) / a0,
+        (high - mid * k / q + k * k) / a0,
+        2.0 * (k * k - 1.0) / a0,
+        (1.0 - k / q + k * k) / a0,
+    ];
+    let (k, q) = ((std::f64::consts::PI * 38.135_47 / rate).tan(), 0.500_327);
+    let a0 = 1.0 + k / q + k * k;
+    let low = [1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0];
+    let mut kept = [[0.0f64; 2]; 2];
+    let mut power = 0.0;
+    for sample in part {
+        let mut x = f64::from(*sample) / 32_768.0;
+        for ([b0, b1, b2, a1, a2], z) in [head, low].into_iter().zip(&mut kept) {
+            let y = b0 * x + z[0];
+            *z = [b1 * x - a1 * y + z[1], b2 * x - a2 * y];
+            x = y;
+        }
+        power += x * x;
+    }
+    // Both channels sound alike.
+    let power = 2.0 * power / part.len() as f64;
+    (power > 1e-7).then(|| 10.0 * power.log10() - 0.691)
+}
+
+/// Where in the start of a song its beat is looked for, in seconds: one that is played with, or that
+/// stops for a moment, only keeps it for a while.
+const ENTER_SPANS: [(f64, f64); 4] = [(15.0, 90.0), (30.0, 75.0), (45.0, 85.0), (20.0, 60.0)];
+
 /// Both ends as DJ Pro looks at them. `None` for a song too short to leave either out.
 fn of_pro(intro: &[i16], ending: &[i16], rate: f64, heard: [Option<Heard>; 2]) -> Option<Pro> {
     let secs = |samples: &[i16]| samples.len() as f64 / rate;
@@ -237,8 +317,7 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64, heard: [Option<Heard>; 2]) -
         if (secs(ending) - PRO_SECS).abs() < 0.1 { PRO_SECS } else { secs(ending) } * 1000.0;
     let [first, last] = heard;
     let (start, end) = (Hops::of(intro, rate).heard(first), Hops::of(ending, rate).heard(last));
-    // A song that is played with, or that stops for a moment, only keeps its beat for a while.
-    let enter = start.beat(&[(15.0, 90.0), (30.0, 75.0), (45.0, 85.0), (20.0, 60.0)]);
+    let enter = start.beat(&ENTER_SPANS);
     let exit = end.beat(&[(0.0, 90.0), (30.0, 90.0), (45.0, 85.0), (30.0, 70.0)]);
     // One played by hand is looked at as if its beat had never moved.
     let (start, came_bend) = start.made_even(enter.as_ref());
@@ -302,6 +381,8 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64, heard: [Option<Heard>; 2]) -
         takes,
         leaves,
         tropical: None,
+        came_db: loudness(intro, rate, takeoff_ms / 1000.0),
+        left_db: loudness(ending, rate, solid_ms / 1000.0 - LOUD_SECS),
     })
 }
 
@@ -856,6 +937,21 @@ mod tests {
         assert_eq!(of(&|t| if t < 40.0 { 1.0 } else { 0.1 + 0.2 * f64::from(t > 50.0) }), None);
     }
 
+    /// The tone the measure is defined on, as loud as it goes and a tenth of it, and a deep one.
+    #[test]
+    fn loudness_is_told_as_an_ear_hears_it() {
+        let tone = |hz: f64, gain: f64| -> Vec<i16> {
+            let at = |n: usize| (n as f64 / 8_000.0 * std::f64::consts::TAU * hz).sin();
+            (0..30 * 8_000).map(|n| (at(n) * gain * 32_767.0) as i16).collect()
+        };
+        let db = |samples: &[i16]| loudness(samples, 8_000.0, 2.0).unwrap();
+        assert!(db(&tone(997.0, 1.0)).abs() < 0.15, "{}", db(&tone(997.0, 1.0)));
+        assert!((db(&tone(997.0, 0.1)) + 20.0).abs() < 0.15);
+        assert!(db(&tone(40.0, 1.0)) < -4.0);
+        assert_eq!(loudness(&tone(997.0, 1.0), 8_000.0, 25.0), None, "too little of it");
+        assert_eq!(loudness(&[0; 30 * 8_000], 8_000.0, 0.0), None);
+    }
+
     #[test]
     fn facts_survive_being_kept() {
         let grid = Grid { bpm: 96.125, beat_ms: 411.5, bar: true, bent: true };
@@ -878,6 +974,8 @@ mod tests {
             takes: None,
             leaves: Figure::decode(&"0f5a".repeat(12)),
             tropical: Some(0.125),
+            came_db: Some(-9.5),
+            left_db: None,
         };
         assert!(pro.leaves.is_some());
         let both = Facts { pro: Some(pro), ..facts };
