@@ -224,7 +224,8 @@ pub(crate) fn live(
     moves.follow(&clock, "volume@level volume", false, level);
     let _ = write!(middle, ",volume@level={:.5}", level(-live.before));
     if let Some((path, option)) = echo.filter(|_| leaves && live.fx == Fx::Echo) {
-        // What it was goes on by itself when the song is gone, without its bass.
+        // What it was goes on by itself when the song is gone, without its bass. A held note piles up
+        // in it, and never gets louder than a soft echo.
         moves.follow(&clock, "volume@sent volume", false, |v| live.echo(v).0);
         moves.follow(&clock, "volume@tail volume", false, |v| live.echo(v).1);
         let _ = write!(
@@ -232,7 +233,7 @@ pub(crate) fn live(
             ",asplit[gone][left];[left]volume@sent=0,highpass=f=350,lowpass=f=3800[said];\
              amovie=filename={}[wall];\
              [said][wall]afir=dry=1:wet=1:irfmt=input:irgain=1:{option}:minp=1024:maxp=8192,\
-             volume@tail=1[again];[gone][again]amix=inputs=2:normalize=0:duration=first",
+             alimiter=level=0:limit=0.5:attack=1:release=100,volume@tail=1[again];[gone][again]amix=inputs=2:normalize=0:duration=first",
             crate::filter_path(path)
         );
     }

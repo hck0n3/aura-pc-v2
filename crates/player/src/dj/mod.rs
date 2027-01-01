@@ -800,10 +800,14 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     };
     let repeats = pro.filter(|p| p.fx == Fx::Echo).map(|p| {
         // Three quarters of a beat of the old song; its bars are made up when nothing else is known.
-        let beat = match (s.beats, ask.bpm) {
-            (None, Some(bpm)) => 60.0 / if bpm > sections::FASTEST { bpm / 2.0 } else { bpm },
-            _ => fade_out / p.bars() / 4.0,
-        };
+        let beat = s.beats.map(|b| b.out_beat).or(ask.bpm.map(|bpm| 60.0 / bpm));
+        let beat = beat.map_or(fade_out / p.bars() / 4.0, |beat| {
+            if 60.0 / beat > sections::FASTEST {
+                2.0 * beat
+            } else {
+                beat
+            }
+        });
         let path = keep_response(decks, &graph::live_echo(out_sound.rate, 0.75 * beat))?;
         Ok::<_, Error>((path, crate::afir_normalization(decks)?))
     });
