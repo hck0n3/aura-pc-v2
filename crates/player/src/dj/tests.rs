@@ -1231,6 +1231,9 @@ fn the_last_mix_can_be_listened_to_again() {
     wav(path(1).as_ref(), 60.0, song(126.0, 5_000.0));
     let p = decks(dir.path());
     assert!(p.dj_tape().is_none());
+    // Any effect but Wave, the last one played: it opens the treble of the new song little by little, and
+    // the notes looked for here are in it.
+    p.restore_dj_memory("wave;wave:1;1;;");
     let grid = |bpm| Some(Grid { bpm, beat_ms: 0.0, bar: false, bent: false });
     let ending = Facts { tail_ms: Some(0.0), ending: grid(120.0), ..Facts::default() };
     let intro = Facts { intro: grid(126.0), ..Facts::default() };
