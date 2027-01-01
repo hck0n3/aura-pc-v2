@@ -73,6 +73,9 @@ const LOST: [f64; 11] = [1.3, -0.6, -1.7, -2.9, -4.3, -5.9, -7.2, -8.5, -9.9, -1
 /// The level of the new one until the change, in dB, for every tenth of the way there.
 const RISE: [f64; 11] = [-17.0, -15.2, -9.8, -6.2, -4.4, -3.4, -2.4, -1.7, -1.4, -1.4, -0.4];
 
+/// How much later, in bars, the bass of the old song leaves when the beats do not meet.
+const STAYS: f64 = 0.9;
+
 /// What each song is lifted by around the change, in dB by bars from it, for the bass that is
 /// missing there: without it the mix would sink just before its best moment.
 const LIFT_OLD: [(f64, f64); 8] = [
@@ -123,6 +126,16 @@ fn lift(knots: &[(f64, f64)], v: f64) -> f64 {
 }
 
 impl Live {
+    /// The bar that the old song's bass leaves by: with no beat in common it stays until the new one
+    /// brings its own, or both would go without for two seconds.
+    pub fn bass_bar(&self, v: f64) -> f64 {
+        if self.apart {
+            v - STAYS
+        } else {
+            v
+        }
+    }
+
     /// For two songs whose bars last `bar` seconds when they are together.
     pub fn of(bar: f64) -> Self {
         let before = if bar <= 2.29 {
@@ -199,8 +212,11 @@ impl Live {
         match self.fx {
             Fx::Own | Fx::Slow => 0.0,
             Fx::Air => {
-                let bass =
-                    if leaves { 1.0 - between(-1.9, -0.7, v) } else { between(-0.5, 0.7, v) };
+                let bass = if leaves {
+                    1.0 - between(-1.9, -0.7, self.bass_bar(v))
+                } else {
+                    between(-0.5, 0.7, v)
+                };
                 let (whole, thin) = if self.gentle { (5.6, 3.5) } else { (6.0, 3.4) };
                 whole * full(q) * bass + thin * q * q * (1.0 - bass)
             }
@@ -212,7 +228,7 @@ impl Live {
     /// beat to land on, over a bar.
     pub fn bass_in(&self, v: f64) -> f64 {
         if self.apart {
-            between(-0.5, 0.5, v)
+            between(-1.2, 0.0, v)
         } else {
             between(-0.25, 0.03, v)
         }
@@ -255,13 +271,13 @@ impl Live {
         };
         if v < 0.0 {
             return taken * self.effect(v, true) - 2.0 * between(0.3, 1.0, way)
-                + lift(&LIFT_OLD, v)
+                + lift(&LIFT_OLD, self.bass_bar(v))
                 + more;
         }
         let share = v / self.after;
         along(&LOST, share)
             + (taken - 2.0 - LOST[0]) * (1.0 - between(0.0, 0.2, share))
-            + lift(&LIFT_OLD, v)
+            + lift(&LIFT_OLD, self.bass_bar(v))
             + more
     }
 
@@ -283,7 +299,7 @@ impl Live {
         let v = p * self.bars() - self.before;
         let gain =
             |leaves| 10f64.powf(self.level_db(style, v, leaves) / 20.0) * self.edge(v, leaves);
-        let old = old * gain(true) * (1.0 - (1.0 - THIN) * between(-1.7, -0.5, v));
+        let old = old * gain(true) * (1.0 - (1.0 - THIN) * between(-1.7, -0.5, self.bass_bar(v)));
         let new = new * gain(false) * (THIN + (1.0 - THIN) * self.bass_in(v));
         (old.min(1.0).powi(3) + new.min(1.0).powi(3)).cbrt()
     }

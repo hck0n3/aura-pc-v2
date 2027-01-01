@@ -587,7 +587,8 @@ fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
     near(5.0, 90.0, &any, &slow, 11.25);
     near(5.0, 40.0, &any, &any, 5.0);
     assert_eq!(mix_length(5.0, 200.0, Some(30.0), &any, &slow), 7.5);
-    assert_eq!((manual_length(5.0), manual_length(12.0)), (10.0, 12.0));
+    assert_eq!((manual_length(5.0, false), manual_length(12.0, false)), (10.0, 12.0));
+    assert_eq!((manual_length(5.0, true), manual_length(18.0, true)), (17.0, 18.0));
 }
 
 /// Two silent outputs that keep real time, as in the crossfade tests.
@@ -852,6 +853,14 @@ fn dj_pro_leaves_no_hole_between_two_beats_that_cannot_meet() {
         let held = level(&new, 1_000.0, 9.0, 9.4) - level(&as_is, 1_000.0, 1.0, 1.4);
         assert!((-9.0..2.5).contains(&held), "{style:?} {held}");
     }
+    // The bass of the old song stays until the new one brings its own: the change is at 12 s.
+    let [old, new] = live(dir.path(), &input, PRO[0], true);
+    for n in -6..6 {
+        let at = 12.0 + f64::from(n) / 2.0;
+        let bass = |song| 10f64.powf(level(song, 60.0, at, at + 0.2) / 10.0);
+        let held = 10.0 * (bass(&old) + bass(&new)).log10() - level(&as_is, 60.0, 1.0, 1.2);
+        assert!(held > -6.0, "{at}: {held}");
+    }
 }
 
 #[test]
@@ -906,7 +915,9 @@ fn dj_pro_lets_in_under_way_a_song_picked_by_hand() {
     assert!(p.load_fading(&path(1), &Default::default(), None, None, false).unwrap());
     wait_for("the mix", 3.0, || p.is_crossfading());
     wait_for("the new song", 1.0, || p.clock().is_some_and(|t| (30.0..33.0).contains(&t)));
-    // Going back asks for the beginning.
+    // Going back asks for the beginning, and is not waited for as long.
+    let lasts = |start| p.decks.dj.manual_length(&path(2), start, 3.0);
+    assert_eq!((lasts(None), lasts(Some(0.0))), (17.0, 10.0));
     std::thread::sleep(Duration::from_millis(300));
     assert!(p.load_fading(&path(2), &Default::default(), None, Some(0.0), false).unwrap());
     wait_for("the song from its start", 4.0, || {

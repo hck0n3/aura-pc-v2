@@ -165,9 +165,11 @@ pub(crate) fn live(
     // The bass: the old song's leaves little by little, and the new one's comes on the beat.
     if leaves {
         let (from, to) = THIN_HZ;
-        let hz = |v: f64| from * (to / from).powf(super::smooth((v + 1.7) / 1.2));
+        let hz = |v: f64| from * (to / from).powf(super::smooth((live.bass_bar(v) + 1.7) / 1.2));
         moves.follow(&clock, "lowshelf@bass f", true, hz);
-        moves.follow(&clock, "lowshelf@bass g", false, |v| -24.0 * super::smooth((v + 1.9) / 0.4));
+        moves.follow(&clock, "lowshelf@bass g", false, |v| {
+            -24.0 * super::smooth((live.bass_bar(v) + 1.9) / 0.4)
+        });
         chain.push(format!("lowshelf@bass=f={from}:t=s:w=1:g=0"));
     } else {
         moves.follow(&clock, "lowshelf@bass g", false, |v| -24.0 * (1.0 - live.bass_in(v)));
@@ -180,8 +182,11 @@ pub(crate) fn live(
         // The drums of one would only stumble over those of the other.
         let top = sound.cutoff(20_000.0);
         let hz = |v: f64| {
-            let open = super::smooth((v + 0.75) / 1.5);
-            let open = if leaves { 1.0 - open } else { open };
+            let open = if leaves {
+                1.0 - super::smooth((v + 0.5) / 2.0)
+            } else {
+                super::smooth((v + 1.5) / 2.0)
+            };
             PRO_NO_DRUMS_HZ * (top / PRO_NO_DRUMS_HZ).powf(open)
         };
         for pass in ["lowpass@o1", "lowpass@o2"] {

@@ -59,10 +59,12 @@ pub struct Track {
 const TRACKS_KEPT: usize = 8;
 /// About how long every mix at the end of a song lasts, in seconds.
 const MIX: f64 = 16.0;
-/// The least a change by hand lasts.
+/// The least a change by hand lasts, and with DJ Pro: as long as any other mix of it, or the new
+/// song would come in almost at once.
 const MIN_MANUAL_MIX: f64 = 10.0;
-/// Where in one the songs change hands with DJ Pro: whoever asks for a song wants to hear it soon.
-const MANUAL_AT: f64 = 0.4;
+const MIN_MANUAL_PRO: f64 = 17.0;
+/// Where in one the songs change hands with DJ Pro, as in its longest mix.
+const MANUAL_AT: f64 = 10.0 / 17.0;
 /// A song asked for that is shorter than this, in seconds, or a session longer than it, starts at
 /// its beginning.
 const PRO_SONG: std::ops::RangeInclusive<f64> = 60.0..=1_200.0;
@@ -165,13 +167,22 @@ impl State {
         url.clone_into(&mut self.next.lock().unwrap());
     }
 
+    /// The length of a song changed to by hand, if DJ Pro lets it in already under way.
+    fn under_way(&self, track: &Track, start: Option<f64>) -> Option<f64> {
+        let pro = self.is_on() && self.pro.load(Ordering::Relaxed);
+        track.secs.filter(|secs| pro && !track.talk && start.is_none() && PRO_SONG.contains(secs))
+    }
+
+    /// How long the change by hand to this song lasts, for a crossfade of `fade`.
+    pub fn manual_length(&self, url: &str, start: Option<f64>, fade: f64) -> f64 {
+        manual_length(fade, self.under_way(&self.track(url), start).is_some())
+    }
+
     /// Where a song changed to by hand starts, `fade` long: where it was asked to, or already under
     /// way with DJ Pro.
     pub fn enter(&self, url: &str, start: Option<f64>, fade: f64) -> Option<f64> {
         let track = self.track(url);
-        let pro = self.is_on() && self.pro.load(Ordering::Relaxed) && !track.talk;
-        let pro = pro && start.is_none();
-        let entered = track.secs.filter(|secs| pro && PRO_SONG.contains(secs)).map(|secs| {
+        let entered = self.under_way(&track, start).map(|secs| {
             let takeoff = track.facts.and_then(|f| f.pro).map(|p| p.takeoff_ms / 1000.0);
             let before = MANUAL_AT * fade;
             let room = |at: &f64| *at > before && secs - at >= plan::PRO_PLAY;
@@ -361,8 +372,8 @@ fn mix_length(fade: f64, duration: f64, next_secs: Option<f64>, out: &Side, next
 }
 
 /// The length of a change by hand, for a crossfade of `fade`: whoever asks waits for the new song.
-pub(crate) fn manual_length(fade: f64) -> f64 {
-    fade.max(MIN_MANUAL_MIX)
+fn manual_length(fade: f64, pro: bool) -> f64 {
+    fade.max(if pro { MIN_MANUAL_PRO } else { MIN_MANUAL_MIX })
 }
 
 fn side(track: Track) -> Side {
