@@ -15,9 +15,11 @@ mod facts;
 mod graph;
 mod live;
 mod plan;
+mod rhythm;
 mod sections;
 mod style;
 mod tape;
+mod tropical;
 
 #[cfg(test)]
 mod tests;
@@ -180,7 +182,12 @@ impl State {
     pub fn manual_length(&self, from: &str, to: &str, start: Option<f64>, fade: f64) -> f64 {
         let next = self.track(to);
         let pro = self.under_way(&next, start).is_some();
-        manual_length(fade, pro.then(|| self.track(from).kind.brief(next.kind)))
+        let brief = || {
+            let from = self.track(from);
+            let facts = |t: &Track| t.facts.unwrap_or_default();
+            rhythm::brief((&facts(&from), from.kind), (&facts(&next), next.kind))
+        };
+        manual_length(fade, pro.then(brief))
     }
 
     /// Where a song changed to by hand starts, `fade` long: where it was asked to, or already under
@@ -779,7 +786,8 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let (style, flavor, turn) = pick(decks, s.gen, ask);
     let gentle = [a.genre, b.genre].iter().any(|g| matches!(g, Genre::Soft | Genre::Unknown));
     // Two rhythms that do not go together are joined by an echo.
-    let fx = if a.kind.brief(b.kind) { Fx::Echo } else { Fx::of_turn(turn) };
+    let brief = rhythm::brief((&a.facts, a.kind), (&b.facts, b.kind));
+    let fx = if brief { Fx::Echo } else { Fx::of_turn(turn) };
     let pro = s.pro.map(|live| Live { fx, gentle, ..live });
     let echo_secs = flavor.echo_secs(ask.bpm);
     let rings = pro.map_or(style.rings(), |p| style == Style::Space && p.fx.by_style());

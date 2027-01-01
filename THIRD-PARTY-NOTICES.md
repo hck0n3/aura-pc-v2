@@ -134,3 +134,12 @@ and from what YouTube itself marks as AI on each artist's page:
   > OTHER DEALINGS IN THE SOFTWARE.
 
 - It runs on the user's computer, over [tract](https://github.com/sonos/tract) (MIT OR Apache-2.0).
+
+## EfficientAT (hearing whether a song is tropical music for the DJ mix)
+
+- `crates/player/assets/efficientat-latin.onnx`: the model `mn05_as` of
+  [EfficientAT](https://github.com/fschmid56/EfficientAT) (weights from its release `v0.0.1`,
+  `mn05_as_mAP_443.pt`), converted to ONNX for 10 seconds of music at a time with 16-bit weights. Of its
+  527 outputs only «Salsa music» and «Music of Latin America» are kept. The model was trained on
+  AudioSet (Google). Code and weights: MIT License, Copyright (c) 2022 Florian Schmid. Its text is the
+  one above. It runs on the user's computer, over tract.

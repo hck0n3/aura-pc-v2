@@ -4,6 +4,7 @@
 
 use super::facts::{Facts, Grid};
 use super::live::Live;
+use super::rhythm;
 use super::style::{Genre, Kind};
 
 /// Alone, the new song is stretched by this share at most, and not at all under the second.
@@ -160,7 +161,7 @@ pub(crate) fn pro(
         start >= duration / 2.0 && now <= start - PRO_READY && incoming_start > 0.0
     };
 
-    let brief = out.kind.brief(incoming.kind);
+    let brief = rhythm::brief((&out.facts, out.kind), (&incoming.facts, incoming.kind));
     let longest = move |bar| if brief { Live::brief(bar) } else { Live::of(bar) };
 
     let counted = natural.then(|| exit(&out.facts, duration)).flatten();
@@ -806,8 +807,13 @@ mod tests {
 
     fn pro_side(bpm: f64, exit_ms: f64, takeoff_ms: f64) -> Side {
         let beat = |beat_ms| Some(Grid { bpm, beat_ms, bar: true, bent: false });
-        let pro =
-            Pro { exit: beat(exit_ms), solid_ms: 4_000.0, enter: beat(takeoff_ms), takeoff_ms };
+        let pro = Pro {
+            exit: beat(exit_ms),
+            solid_ms: 4_000.0,
+            enter: beat(takeoff_ms),
+            takeoff_ms,
+            ..Pro::default()
+        };
         let facts = Facts { tail_ms: Some(2_000.0), pro: Some(pro), ..Facts::default() };
         Side { facts, ..Side::default() }
     }
@@ -890,9 +896,10 @@ mod tests {
         let beats = plan.beats.unwrap();
         assert!(beats.ride && (beats.ratio - 120.0 / 110.0).abs() < 1e-9);
         meets(&plan, 50.0);
-        // Beats that cannot meet: nothing stretched, and still at the end of a phrase.
+        // Beats that cannot meet: nothing stretched, still at the end of a phrase, and only for a
+        // moment.
         let far = pro(10.0, 200.0, None, &out, &pro_side(170.0, 0.0, 50_000.0), true).unwrap();
-        assert_eq!((far.start, far.fade, far.beats, far.incoming_start), (159.0, 24.0, None, 38.0));
+        assert_eq!((far.start, far.fade, far.beats, far.incoming_start), (165.0, 13.0, None, 44.0));
         assert!(far.pro.unwrap().apart);
     }
 

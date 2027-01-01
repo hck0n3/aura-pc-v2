@@ -82,8 +82,9 @@ const RISEN: f64 = 0.36;
 const GONE: f64 = 0.62;
 /// What a song is lifted by for the bass it does not have, in dB.
 const LIFT: f64 = 2.0;
-/// How far into the effect both go while they are heard together: any further and neither is whole.
-const TOGETHER: f64 = 0.6;
+/// How far into the effect both are as they change hands, which is when it is most of all: a DJ has
+/// it grow over the last bars of the phrase, and not before.
+const TOGETHER: f64 = 0.75;
 
 /// How much later, in bars, the bass of the old song leaves when the beats do not meet.
 const STAYS: f64 = 0.9;
@@ -119,7 +120,7 @@ impl Live {
         Self::lasting(LONG, if bar <= 2.4 { 6.0 } else { 4.0 }, bar)
     }
 
-    /// The same, for two that a DJ keeps together only for a moment: see [`super::Kind::brief`].
+    /// The same, for two that a DJ keeps together only for a moment: see [`super::rhythm::brief`].
     pub fn brief(bar: f64) -> Self {
         Self::lasting(BRIEF, if bar <= 2.6 { 3.0 } else { 2.0 }, bar)
     }
@@ -136,7 +137,7 @@ impl Live {
     /// How far into the effect a song is, 0 to 1. Both go in together; the old one stays.
     pub fn effect(&self, v: f64, leaves: bool) -> f64 {
         let way = (v + self.before) / self.before;
-        let into = TOGETHER * between(0.1, 0.75, way);
+        let into = TOGETHER * between(0.3, 0.98, way);
         let share = v / self.after;
         if leaves {
             return into + (1.0 - TOGETHER) * between(-0.05, 0.9 * GONE, share);

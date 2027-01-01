@@ -746,7 +746,7 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
         // One bass at a time. A single tone comes out of a hall up to 3 dB off.
         let bass =
             [of(&new, 60.0, 11.3), of(&new, 60.0, 12.3), of(&old, 60.0, 8.0), of(&old, 60.0, 12.3)];
-        assert!(bass[0] < -17.0 && bass[3] < -15.0, "{style:?} {bass:?}");
+        assert!(bass[0] < -16.5 && bass[3] < -15.0, "{style:?} {bass:?}");
         if style.1 == Fx::Air {
             // The body of both is gone, and comes back with the new one.
             assert!(bass[1] < -5.0 && of(&new, 60.0, 17.4) > -3.0, "{style:?} {bass:?}");
@@ -754,7 +754,7 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
             // The new one is let go of over more than a bar.
             // And what goes far away has less of its own bass: more so since the effects are noticed.
             let (new, old) = if style.0 == Style::Space { (-7.0, -5.0) } else { (-3.0, -3.0) };
-            assert!(bass[1] > new && bass[1] < 4.0 && bass[2] > old, "{style:?} {bass:?}");
+            assert!(bass[1] > new && bass[1] < 4.5 && bass[2] > old, "{style:?} {bass:?}");
         }
         // The old one is lost little by little, and gone at the end.
         if style.1 == Fx::Echo {
@@ -957,6 +957,7 @@ fn dj_pro_lets_the_next_song_in_already_under_way() {
         solid_ms: 0.0,
         enter: beat(123.0, takeoff_ms),
         takeoff_ms,
+        ..Pro::default()
     };
     let track = |tail_ms| Track {
         facts: Some(Facts { tail_ms, pro: Some(pro), ..Facts::default() }),
