@@ -224,7 +224,7 @@ pub(crate) fn live(
     moves.follow(&clock, "volume@level volume", false, level);
     let _ = write!(middle, ",volume@level={:.5}", level(-live.before));
     if let Some((path, option)) = echo.filter(|_| leaves && live.fx == Fx::Echo) {
-        // What it was goes on by itself when the song is gone, without its bass. A held note piles up
+        // What it was is heard again under it as it fades, without its bass. A held note piles up
         // in it, and never gets louder than a soft echo.
         moves.follow(&clock, "volume@sent volume", false, |v| live.echo(v).0);
         moves.follow(&clock, "volume@tail volume", false, |v| live.echo(v).1);
@@ -233,7 +233,7 @@ pub(crate) fn live(
             ",asplit[gone][left];[left]volume@sent=0,highpass=f=350,lowpass=f=3800[said];\
              amovie=filename={}[wall];\
              [said][wall]afir=dry=1:wet=1:irfmt=input:irgain=1:{option}:minp=1024:maxp=8192,\
-             alimiter=level=0:limit=0.5:attack=1:release=100,volume@tail=1[again];[gone][again]amix=inputs=2:normalize=0:duration=first",
+             alimiter=level=0:limit=0.25:attack=1:release=100,volume@tail=1[again];[gone][again]amix=inputs=2:normalize=0:duration=first",
             crate::filter_path(path)
         );
     }
@@ -908,7 +908,7 @@ pub(crate) fn live_hall(rate: u32) -> Vec<u8> {
 /// The echo of [`Fx::Echo`], every `secs`: each time a little lower and darker.
 pub(crate) fn live_echo(rate: u32, secs: f64) -> Vec<u8> {
     const LOUD: f64 = 1.7;
-    const AGAIN: f64 = 0.84;
+    const AGAIN: f64 = 0.66;
     const TIMES: usize = 15;
     let delay = ((secs * f64::from(rate)) as usize).max(1);
     let damp = 1.0 - (-std::f64::consts::TAU * 3_800.0 / f64::from(rate)).exp();

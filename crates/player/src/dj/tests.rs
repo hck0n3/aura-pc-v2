@@ -855,20 +855,23 @@ fn dj_pro_keeps_both_songs_equally_loud_before_one_goes() {
     }
 }
 
-/// The old song goes on by itself for a moment when it is gone, and then there is silence.
+/// It is heard as the old song fades away, always well under what that was, and it is gone almost
+/// with it: left by itself it was too much (the person, 2027-01-01).
 #[test]
-fn the_echo_of_dj_pro_is_left_behind_and_dies_away() {
+fn the_echo_of_dj_pro_is_soft_and_goes_with_the_old_song() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("in.wav");
     wav(&input, 24.0, tones);
-    let of = |fx, at: f64| {
+    let [echo, without] = [Fx::Echo, Fx::Own].map(|fx| {
         let [old, _] = live(dir.path(), &input, (Style::LowPass, fx), false);
-        level(&old, 1_000.0, at, at + 0.4)
-    };
-    // The change is at 12 s, and the old song is gone at 17.
-    let (echo, without) = (of(Fx::Echo, 17.2), of(Fx::Own, 17.2));
-    assert!(echo > without + 20.0, "{echo} {without}");
-    assert!(of(Fx::Echo, 19.9) < echo - 15.0);
+        move |at: f64| level(&old, 1_000.0, at, at + 0.4)
+    });
+    // The change is at 12 s, and the old song is gone at 17. A tone piles up in an echo as no music
+    // does, and even so there is not much left of it by then.
+    let song = without(8.0);
+    assert!(echo(16.0) > without(16.0) + 3.0, "{} {}", echo(16.0), without(16.0));
+    assert!(echo(17.0) < song - 15.0, "{} {song}", echo(17.0));
+    assert!(echo(18.6) < song - 60.0, "{} {song}", echo(18.6));
 }
 
 /// Salsa, merengue and a change of genre: shorter, and always with the echo.
