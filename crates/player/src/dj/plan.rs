@@ -126,6 +126,9 @@ pub(crate) const PRO_PLAY: f64 = 45.0;
 /// left out.
 const PRO_ENTER: f64 = 30.0;
 const PRO_ENTER_SHARE: f64 = 0.25;
+/// About this much of the end of the old song is not played: the mix is over by then, give or take
+/// half a phrase. Whoever jumped later than that in it gets a mix all the same.
+const PRO_LEAVE: f64 = 20.0;
 /// Nearer than this, there is no time left to get a mix ready.
 const PRO_READY: f64 = 3.0;
 /// A phrase, in bars.
@@ -173,8 +176,16 @@ pub(crate) fn pro(
                 continue;
             }
             let incoming_start = takeoff - live.before * bar * ratio;
-            let latest = [(end - after).min(solid - after + 0.1), end - after];
-            for (latest, grain) in latest.into_iter().flat_map(|l| [(l, grain), (l, 1.0)]) {
+            let whole = (end - after).min(solid - after + 0.1);
+            let early = |grain: f64| whole.min(duration - PRO_LEAVE - after + grain * bar / 2.0);
+            for (latest, grain) in [
+                (early(grain), grain),
+                (early(1.0), 1.0),
+                (whole, grain),
+                (whole, 1.0),
+                (end - after, grain),
+                (end - after, 1.0),
+            ] {
                 let leave =
                     x.anchor + ((latest - x.anchor) / (grain * bar) + 1e-3).floor() * grain * bar;
                 if fits(leave - before, incoming_start) {
@@ -217,7 +228,9 @@ pub(crate) fn pro(
         let on_phrase =
             |l: f64| phrases.map_or(l, |(at, long)| at + ((l - at) / long + 1e-3).floor() * long);
         // While its music is still whole, or later when that has gone by.
-        let leave = [(end - after).min(solid - after), end - after].map(on_phrase);
+        let whole = (end - after).min(solid - after);
+        let early = duration - PRO_LEAVE - after + phrases.map_or(0.0, |(_, long)| long / 2.0);
+        let leave = [whole.min(early), whole, end - after].map(on_phrase);
         let start = leave.into_iter().map(|l| l - before).find(|s| fits(*s, takeoff - before))?;
         lasts(takeoff, before + after).then_some(Plan {
             start,
@@ -856,10 +869,11 @@ mod tests {
 
     #[test]
     fn dj_pro_leaves_at_the_end_of_a_phrase_and_takes_off_there() {
-        // Bars of 2 s; phrases end 5 s before the end, with too little after it, and every 8 s.
+        // Bars of 2 s; phrases end 5 s before the end and every 8 s: the one that leaves it over
+        // nearest to 20 s before its end.
         let (out, next) = (pro_side(120.0, 5_000.0, 40_000.0), pro_side(125.0, 0.0, 50_000.0));
         let plan = pro(10.0, 200.0, Some(180.0), &out, &next, true).unwrap();
-        assert_eq!((plan.start, plan.fade), (177.0, 17.0));
+        assert_eq!((plan.start, plan.fade), (161.0, 17.0));
         assert!(!plan.beats.unwrap().ride);
         meets(&plan, 50.0);
         // Farther apart, each goes its part of the way.
@@ -870,16 +884,16 @@ mod tests {
         meets(&plan, 50.0);
         // Beats that cannot meet: nothing stretched, and still at the end of a phrase.
         let far = pro(10.0, 200.0, None, &out, &pro_side(170.0, 0.0, 50_000.0), true).unwrap();
-        assert_eq!((far.start, far.fade, far.beats, far.incoming_start), (177.0, 17.0, None, 40.0));
+        assert_eq!((far.start, far.fade, far.beats, far.incoming_start), (161.0, 17.0, None, 40.0));
         assert!(far.pro.unwrap().apart);
     }
 
     #[test]
     fn dj_pro_acts_without_its_measures() {
-        // Nothing at all: the new song comes in at its second 30, near the end of the old one.
+        // Nothing at all: the new song comes in at its second 30, and the old one is over 20 s before its end.
         let none = Side::default();
         let plan = pro(10.0, 200.0, None, &none, &none, true).unwrap();
-        assert_eq!((plan.start, plan.fade, plan.incoming_start), (182.75, 17.0, 30.0));
+        assert_eq!((plan.start, plan.fade, plan.incoming_start), (163.0, 17.0, 30.0));
         assert!(plan.pro.is_some() && plan.beats.is_none());
         // With only the beat of both ends known, they meet on a bar.
         let (mut out, mut next) = (Side::default(), Side::default());
