@@ -251,7 +251,7 @@ pub(super) const DECK_BRAKE: (f64, f64) = (0.6, 0.84);
 pub(super) const SPIN_UP: (f64, f64) = (0.2, 0.44);
 /// From where to where the middle of a song goes away and its sides open, and from where, over
 /// where and to where a wave comes and goes back.
-pub(super) const OPENS: (f64, f64) = (0.32, 0.52);
+pub(super) const OPENS: (f64, f64) = (0.26, 0.52);
 pub(super) const SEA: (f64, f64, f64) = (0.24, 0.66, 0.98);
 /// Where a tape echo takes its beat.
 pub(super) const TAPE_AT: f64 = 0.5;

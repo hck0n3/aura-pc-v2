@@ -86,9 +86,9 @@ fn each_sweep_takes_away_what_it_should_and_nothing_before() {
     for hz in [60.0, 1_000.0, 9_000.0] {
         assert!(change(&low, hz, 1.0).abs() < 0.1, "{hz} before the mix");
     }
-    assert!(change(&low, 9_000.0, 3.2) < -50.0);
+    assert!(change(&low, 9_000.0, 4.0) < -50.0);
     // The peak at the cutoff that makes the sweep heard.
-    assert!((3.0..9.0).contains(&change(&low, 1_000.0, 3.2)));
+    assert!((3.0..9.0).contains(&change(&low, 1_000.0, 4.0)));
     assert!(change(&low, 1_000.0, 6.5) < -40.0);
     assert!(change(&low, 60.0, 4.0).abs() < 0.5, "the bass stays until the middle");
     assert!(change(&low, 60.0, 6.5) < -20.0, "and goes after it");
@@ -533,8 +533,11 @@ fn a_wave_follows_the_level_of_the_song() {
 #[test]
 fn a_mix_lasts_whole_bars_of_the_song_that_comes() {
     let grid = |bpm| Some(Grid { bpm, beat_ms: 500.0, bar: true, bent: false });
-    let song =
-        |intro, ending, genre| Side { facts: Facts { intro, ending, ..Facts::default() }, genre };
+    let song = |intro, ending, genre| Side {
+        facts: Facts { intro, ending, ..Facts::default() },
+        genre,
+        seen: false,
+    };
     let any = Side::default();
     let near = |fade: f64, duration: f64, out: &Side, next: &Side, secs: f64| {
         let got = mix_length(fade, duration, None, out, next);
@@ -707,7 +710,9 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
             // The body of both is gone, and comes back with the new one.
             assert!(bass[1] < -5.0 && of(&new, 60.0, 17.4) > -3.0, "{style:?} {bass:?}");
         } else {
-            assert!(bass[1].abs() < 3.0 && bass[2] > -3.0, "{style:?} {bass:?}");
+            // The new one is let go of over more than a bar.
+            let least = if style.0 == Style::Space { -7.0 } else { -3.0 };
+            assert!(bass[1] > least && bass[1] < 3.0 && bass[2] > -3.0, "{style:?} {bass:?}");
         }
         // The old one is lost little by little, and gone at the end.
         let lost = [11.0, 13.5, 15.0, 16.0].map(|at| of(&old, 1_000.0, at));
@@ -739,7 +744,7 @@ fn dj_pro_goes_through_all_of_its_effects() {
     assert!(high - low > 8.0, "{low} {high}");
     // The new song lets go of it little by little.
     let (own, slow) = (Live::of(2.0), Live { fx: Fx::Slow, ..Live::of(2.0) });
-    assert!(slow.effect(0.5, false) > own.effect(0.5, false) + 0.2);
+    assert!(slow.effect(1.2, false) > own.effect(1.2, false) + 0.2);
     for after in [0.3, 0.6, 0.75, 1.0, 1.5, 3.5] {
         let short = Live { after, ..slow };
         assert!(short.effect(after, false) < 0.01 && short.effect(after + 0.5, false) < 0.01);
@@ -781,6 +786,19 @@ fn every_dj_pro_mix_lasts_about_the_same() {
     }
 }
 
+/// With hardly anything left of the old song.
+#[test]
+fn a_very_short_dj_pro_mix_is_still_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 6.0, tones);
+    let live = Live { before: 0.3, after: 0.45, apart: true, ..Live::default() };
+    for leaves in [true, false] {
+        let graph = graph::live(&sound("s16"), &live, Style::LowPass, leaves, (2.0, 1.5), None);
+        assert!(!render(dir.path(), &input, &graph).is_empty());
+    }
+}
+
 /// One whose beat cannot meet the other's waits without its drums, but is heard.
 #[test]
 fn dj_pro_leaves_no_hole_between_two_beats_that_cannot_meet() {
@@ -791,7 +809,7 @@ fn dj_pro_leaves_no_hole_between_two_beats_that_cannot_meet() {
     for style in PRO {
         let [_, new] = live(dir.path(), &input, style, true);
         let held = level(&new, 1_000.0, 9.0, 9.4) - level(&as_is, 1_000.0, 1.0, 1.4);
-        assert!((-9.0..2.0).contains(&held), "{style:?} {held}");
+        assert!((-9.0..2.5).contains(&held), "{style:?} {held}");
     }
 }
 
@@ -853,6 +871,42 @@ fn dj_pro_lets_in_under_way_a_song_picked_by_hand() {
     wait_for("the song from its start", 4.0, || {
         p.is_crossfading() && p.clock().is_some_and(|t| t < 2.0)
     });
+}
+
+/// "Aura does not detect how fast the songs go": one is changed in the middle, where nobody had
+/// measured it, for one nobody had heard, far from its tempo.
+#[test]
+fn a_change_by_hand_hears_both_beats_and_moves_both_songs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    wav(path(0).as_ref(), 125.0, drum(120.0));
+    wav(path(1).as_ref(), 125.0, drum(100.0));
+    let p = decks(dir.path());
+    p.set_dj_pro(true);
+    (0..2).for_each(|n| p.set_dj_track(&path(n), Track { secs: Some(125.0), ..Track::default() }));
+    p.load(&path(0), &Default::default(), None, Some(55.0), false).unwrap();
+    p.play().unwrap();
+    wait_for("the first song", 3.0, || p.clock().is_some_and(|t| t > 55.5));
+    assert!(p.load_fading(&path(1), &Default::default(), None, None, false).unwrap());
+    wait_for("the mix", 6.0, || p.is_crossfading());
+    let incoming = p.mpv().clone();
+    let outgoing = p.decks.mpv(p.decks.idle_deck()).unwrap().clone();
+    let speed = |m: &Mpv| m.get_property::<f64>("speed").unwrap();
+    // How many seconds apart two beats are heard, each song at its own.
+    let apart = || {
+        let (a, b) = (position(&outgoing).unwrap(), position(&incoming).unwrap());
+        let (a, b) = (a * 2.0, b * 100.0 / 60.0);
+        ((b - a) - (b - a).round()) * 0.5
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    wait_for("the beats together", 4.0, || apart().abs() < 0.015);
+    // Half way each has gone its part, and they are still together.
+    wait_for("both on the move", 8.0, || (0.89..0.94).contains(&speed(&outgoing)));
+    let ratio = speed(&incoming) / speed(&outgoing);
+    assert!((1.1..1.3).contains(&ratio), "{ratio}");
+    wait_for("the beats still together", 2.0, || apart().abs() < 0.02);
+    wait_for("the end of the mix", 14.0, || !p.is_crossfading());
+    assert_eq!(speed(&incoming), 1.0);
 }
 
 /// A skip can come while the end of the song is being made ready: neither takes the other's file.

@@ -6,9 +6,15 @@ use super::facts::{Facts, Grid};
 use super::live::Live;
 use super::style::Genre;
 
-/// The new song is stretched by this share at most, and not at all under the second.
-const MAX_STRETCH: f64 = 0.10;
+/// Alone, the new song is stretched by this share at most, and not at all under the second.
+const MAX_STRETCH: f64 = 0.15;
 const MIN_STRETCH: f64 = 0.002;
+/// When both songs can be moved, tempos up to this many times apart are matched. The mix starts at
+/// the tempo of the old song and ends at that of the new one: each is at most about 17 % off as they
+/// change hands, and neither when it is alone.
+const RIDE_MOST: f64 = 1.35;
+/// Nearer than this only the new one is moved.
+const RIDE_FROM: f64 = 1.045;
 /// Closer than this to the mix, or to the end of the song, the start is not moved any more.
 const MIN_ALIGN: f64 = 2.0;
 /// Every song keeps at least this much before its own mix, or a wrong tail would eat it.
@@ -36,15 +42,17 @@ const END_HEADROOM: f64 = 0.25;
 pub(crate) struct Side {
     pub facts: Facts,
     pub genre: Genre,
+    /// Its picture is being watched: it goes at its own speed.
+    pub seen: bool,
 }
 
 /// Both songs on one beat.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct BeatMatch {
-    /// The speed of the new song while they are together.
+    /// How many times as fast as the old song the new one goes while they are together.
     pub ratio: f64,
-    /// And that of the old one, which only DJ Pro changes.
-    pub out_ratio: f64,
+    /// The old one goes little by little to the tempo of the new one: see [`BeatMatch::speed`].
+    pub ride: bool,
     out_anchor: f64,
     out_beat: f64,
     in_anchor: f64,
@@ -110,8 +118,7 @@ const PRO_SHORTER: [(f64, f64); 2] = [(3.0, 2.0), (2.0, 1.0)];
 /// The same for two songs without a beat in common, in bars of [`PRO_APART_BAR`] seconds.
 const PRO_APART: [(f64, f64); 4] = [(5.0, 3.5), (3.0, 2.0), (2.0, 1.0), (1.5, 0.75)];
 pub(crate) const PRO_APART_BAR: f64 = 2.0;
-/// Over how many bars the old song goes to the tempo of the mix, and the new one back to its own.
-pub(crate) const PRO_BEND: f64 = 4.0;
+/// Over how many bars the new song goes back to its own tempo.
 pub(crate) const PRO_EASE: f64 = 8.0;
 /// A new song goes on for at least this long after DJ Pro has let it in.
 pub(crate) const PRO_PLAY: f64 = 45.0;
@@ -150,18 +157,16 @@ pub(crate) fn pro(
     let counted = natural.then(|| exit(&out.facts, duration)).flatten();
     let both = counted.and_then(|(x, grain)| {
         let (y, takeoff) = enter(&incoming.facts, next_secs)?;
-        let (out_ratio, ratio) = tempo(60.0 / x.beat, 60.0 / y.beat)?;
-        Some((x, grain, y, takeoff, out_ratio, ratio))
+        let (ratio, ride) = stretch_ratio(60.0 / x.beat, 60.0 / y.beat, !out.seen)?;
+        Some((x, grain, y, takeoff, ratio, ride))
     });
-    if let Some((x, grain, y, takeoff, out_ratio, ratio)) = both {
-        // As it is heard, and in the old song.
-        let bar = 4.0 * x.beat / out_ratio;
-        let own_bar = 4.0 * x.beat;
+    if let Some((x, grain, y, takeoff, ratio, ride)) = both {
+        let bar = 4.0 * x.beat;
         let full = Live::of(bar);
         let shorter = PRO_SHORTER.into_iter().filter(|l| l.0 < full.before);
         let shorter = shorter.map(|(before, after)| Live { before, after, ..full });
         for live in std::iter::once(full).chain(shorter) {
-            let (before, after) = (live.before * own_bar, live.after * own_bar);
+            let (before, after) = (live.before * bar, live.after * bar);
             let fade = live.bars() * bar;
             let takeoff = takeoff.of(live.before * bar * ratio);
             if !lasts(takeoff, fade) {
@@ -170,12 +175,12 @@ pub(crate) fn pro(
             let incoming_start = takeoff - live.before * bar * ratio;
             let latest = [(end - after).min(solid - after + 0.1), end - after];
             for (latest, grain) in latest.into_iter().flat_map(|l| [(l, grain), (l, 1.0)]) {
-                let leave = x.anchor
-                    + ((latest - x.anchor) / (grain * own_bar) + 1e-3).floor() * grain * own_bar;
+                let leave =
+                    x.anchor + ((latest - x.anchor) / (grain * bar) + 1e-3).floor() * grain * bar;
                 if fits(leave - before, incoming_start) {
                     let beats = BeatMatch {
                         ratio,
-                        out_ratio,
+                        ride,
                         out_anchor: leave,
                         out_beat: x.beat,
                         in_anchor: takeoff,
@@ -222,26 +227,6 @@ pub(crate) fn pro(
             pro: Some(live),
         })
     })
-}
-
-/// Alone, the new song is put on the tempo of the old one from this near.
-const TEMPO_ALONE: f64 = 0.045;
-/// And from this near each goes half of the way.
-const TEMPO_EACH: f64 = 0.085;
-
-/// The speeds that bring the old song and the new one to one tempo, or one to the half of the other.
-fn tempo(bpm_out: f64, bpm_in: f64) -> Option<(f64, f64)> {
-    let near = |r: &f64| r.ln().abs();
-    let ratios = [1.0, 2.0, 0.5].map(|octave| bpm_out / (bpm_in * octave));
-    let ratio = ratios.into_iter().min_by(|a, b| near(a).total_cmp(&near(b)))?;
-    if (ratio - 1.0).abs() < MIN_STRETCH {
-        Some((1.0, 1.0))
-    } else if (ratio - 1.0).abs() <= TEMPO_ALONE {
-        Some((1.0, ratio))
-    } else {
-        let half = ratio.sqrt();
-        (near(&half) <= (1.0 + TEMPO_EACH).ln()).then_some((1.0 / half, half))
-    }
 }
 
 /// Where in a song of `secs` nobody has measured DJ Pro lets it in.
@@ -327,7 +312,7 @@ fn align(
     in_start: f64,
 ) -> Option<(f64, BeatMatch)> {
     let (a, b): (Grid, Grid) = (out.facts.ending?, incoming.facts.intro?);
-    let ratio = stretch_ratio(a.bpm, b.bpm)?;
+    let (ratio, ride) = stretch_ratio(a.bpm, b.bpm, !out.seen)?;
     let (out_beat, in_beat) = (60.0 / a.bpm, 60.0 / b.bpm);
     let out_anchor = duration - a.beat_ms / 1000.0;
     let in_anchor = b.beat_ms / 1000.0;
@@ -345,17 +330,17 @@ fn align(
     if start + shift > duration - MIN_ALIGN {
         return None;
     }
-    let found = BeatMatch { ratio, out_ratio: 1.0, out_anchor, out_beat, in_anchor, in_beat };
+    let found = BeatMatch { ratio, ride, out_anchor, out_beat, in_anchor, in_beat };
     Some((start + shift, found))
 }
 
 /// The beats around some place of a song.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Pulse {
-    anchor: f64,
-    beat: f64,
+pub(crate) struct Pulse {
+    pub anchor: f64,
+    pub beat: f64,
     /// The anchor is the first of a bar.
-    bar: bool,
+    pub bar: bool,
 }
 
 impl Pulse {
@@ -368,7 +353,7 @@ impl Pulse {
 
 /// `at` is anywhere in the song. A song whose two ends agree has the same beat in between; one that
 /// speeds up and slows down, only near where it was measured.
-fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
+pub(crate) fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
     let start =
         facts.intro.map(|g| Pulse { anchor: g.beat_ms / 1000.0, beat: 60.0 / g.bpm, bar: g.bar });
     let end = facts.ending.filter(|_| duration < f64::MAX).map(|g| Pulse {
@@ -413,20 +398,16 @@ pub(crate) struct Cue {
 }
 
 /// The old song is at `at` when the mix starts, and the new one was to start at `in_start`. Nobody
-/// waits for the beat: the new song gives up as much of its start as it takes.
-pub(crate) fn cue(
-    (out, duration, at): (&Facts, f64, f64),
-    (incoming, in_duration, in_start): (&Facts, f64, f64),
-) -> Option<Cue> {
-    let a = pulse(out, duration, at)?;
-    let b = pulse(incoming, in_duration, in_start)?;
-    let ratio = stretch_ratio(60.0 / a.beat, 60.0 / b.beat)?;
+/// waits for the beat: the new song gives up as much of its start as it takes. `both`: the speed of
+/// the old song can be moved too.
+pub(crate) fn cue((a, at): (Pulse, f64), (b, in_start): (Pulse, f64), both: bool) -> Option<Cue> {
+    let (ratio, ride) = stretch_ratio(60.0 / a.beat, 60.0 / b.beat, both)?;
     let same_octave = (b.beat / (a.beat * ratio) - 1.0).abs() < 0.01;
     let period = if same_octave && a.bar && b.bar { 4.0 * b.beat } else { b.beat };
     let on_beat = b.anchor + (at - a.anchor) * ratio;
     let beats = BeatMatch {
         ratio,
-        out_ratio: 1.0,
+        ride,
         out_anchor: a.anchor,
         out_beat: a.beat,
         in_anchor: b.anchor,
@@ -437,6 +418,25 @@ pub(crate) fn cue(
         incoming_start: in_start + (on_beat - in_start).rem_euclid(period),
         every: b.beat / ratio,
     })
+}
+
+/// `plan`, which was made without knowing how the beats meet, with the songs put on them. The old
+/// song will be at `soon` by the time the mix is ready.
+pub(crate) fn meet(plan: &Plan, a: Pulse, b: Pulse, soon: f64, both: bool) -> Option<Plan> {
+    let (ratio, _) = stretch_ratio(60.0 / a.beat, 60.0 / b.beat, both)?;
+    let mut start = plan.start.max(soon);
+    let mut enters = plan.incoming_start;
+    if let Some(live) = plan.pro {
+        // They change hands on a bar of the old song, and the new one is then where it was to be.
+        let before = plan.fade * live.before / live.bars();
+        let early = (start + before - a.anchor).rem_euclid(if a.bar { 4.0 } else { 1.0 } * a.beat);
+        if start - early >= soon {
+            start -= early;
+        }
+        enters = (enters - before * (ratio - 1.0)).max(0.0);
+    }
+    let cue = cue((a, start), (b, enters), both)?;
+    Some(Plan { start, incoming_start: cue.incoming_start, beats: Some(cue.beats), ..*plan })
 }
 
 /// Where the new song starts: just before its first sound, when it is worth a jump.
@@ -465,14 +465,17 @@ fn soft_start(facts: &Facts, start: f64, fade: f64) -> f64 {
     }
 }
 
-/// The speed that brings the new song to the old one's tempo, or to its half or double.
-pub(crate) fn stretch_ratio(bpm_out: f64, bpm_in: f64) -> Option<f64> {
-    [1.0, 2.0, 0.5]
+/// How many times as fast the new song has to go to be at the old one's tempo, or at its half or
+/// double, and whether the old one goes to meet it, which takes `both` being free to move.
+pub(crate) fn stretch_ratio(bpm_out: f64, bpm_in: f64, both: bool) -> Option<(f64, bool)> {
+    let near = |r: f64| r.ln().abs();
+    let ratio = [1.0, 2.0, 0.5]
         .map(|octave| bpm_out / (bpm_in * octave))
         .into_iter()
-        .filter(|r| (r - 1.0).abs() <= MAX_STRETCH)
-        .min_by(|a, b| (a - 1.0).abs().total_cmp(&(b - 1.0).abs()))
-        .map(|r| if (r - 1.0).abs() < MIN_STRETCH { 1.0 } else { r })
+        .filter(|r| (r - 1.0).abs() <= MAX_STRETCH || both && near(*r) <= RIDE_MOST.ln())
+        .min_by(|a, b| near(*a).total_cmp(&near(*b)))?;
+    let ratio = if (ratio - 1.0).abs() < MIN_STRETCH { 1.0 } else { ratio };
+    Some((ratio, both && near(ratio) > RIDE_FROM.ln()))
 }
 
 /// Under this nobody hears two drums instead of one.
@@ -480,6 +483,10 @@ const PHASE_OK: f64 = 0.008;
 const NUDGE_SHARE: f64 = 0.03;
 const NUDGE_QUIET: f64 = 0.06;
 const NUDGE_MAX: f64 = 2.0;
+/// The tempo of a mix moves in steps of this, which nobody hears.
+const RIDE_STEP: f64 = 0.004;
+/// Where in the mix the new song is back at its own speed.
+const RIDE_END: f64 = 0.93;
 
 /// What to do about the beats, heard to be this far apart.
 #[derive(Debug, PartialEq)]
@@ -494,9 +501,21 @@ pub(crate) enum Phase {
 impl BeatMatch {
     /// How far ahead of the old song's beat the new one's is, both positions read at once.
     pub fn error(&self, out_pos: f64, in_pos: f64) -> f64 {
-        let fine = (self.out_beat / self.out_ratio).min(self.in_beat / self.ratio);
+        let fine = self.out_beat.min(self.in_beat / self.ratio);
         let (new, old) = (in_pos - self.in_anchor, out_pos - self.out_anchor);
-        wrap(new / self.ratio - old / self.out_ratio, fine)
+        wrap(new / self.ratio - old, fine)
+    }
+
+    /// How fast the old song goes at the share `p` of the mix, for songs that change hands at
+    /// `change`; the new one goes `ratio` times as fast, which at the end is its own speed.
+    pub fn speed(&self, p: f64, change: f64) -> f64 {
+        if !self.ride {
+            return 1.0;
+        }
+        let part = |from: f64, to: f64| super::smooth((p - from) / (to - from));
+        let steps = (self.ratio.ln().abs() / RIDE_STEP).ceil();
+        let way = (part(0.05, change) + part(change, RIDE_END)) / 2.0;
+        self.ratio.powf(-(way * steps).round() / steps)
     }
 
     /// `quiet`: the new song is hardly heard yet, and takes a stronger pull.
@@ -505,6 +524,9 @@ impl BeatMatch {
         if error.abs() < PHASE_OK {
             return Phase::Together;
         }
+        // With both songs on the move, the rest of it at the next check.
+        let error =
+            if self.ride { error.clamp(-most * NUDGE_MAX, most * NUDGE_MAX) } else { error };
         let secs = (error.abs() / most).min(NUDGE_MAX);
         let share = -error / secs;
         if share.abs() > most + 1e-9 {
@@ -658,12 +680,22 @@ mod tests {
             assert!(beats.error(plan.start, 0.0).abs() < 1e-9);
         }
         assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, false).beats, None);
+        // Farther apart, both move; one whose picture is watched does not.
         next.facts.intro = grid(100.0, 700.0, true);
+        let beats = natural(10.0, 200.0, 6.0, &out, &next, true).beats.unwrap();
+        assert!(beats.ride && (beats.ratio - 1.2).abs() < 1e-9);
+        let watched = Side { seen: true, ..out };
+        assert_eq!(natural(10.0, 200.0, 6.0, &watched, &next, true).beats, None);
+        next.facts.intro = grid(170.0, 700.0, true);
         assert_eq!(natural(10.0, 200.0, 6.0, &out, &next, true).beats, None);
     }
 
     #[test]
     fn a_change_by_hand_lands_on_the_beat_anywhere_in_a_steady_song() {
+        let cue = |(out, length, at): (&Facts, f64, f64),
+                   (next, secs, start): (&Facts, f64, f64)| {
+            cue((pulse(out, length, at)?, at), (pulse(next, secs, start)?, start), true)
+        };
         // Bars of 2 s from 0.3 s on, to the end.
         let steady = Facts {
             intro: grid(120.01, 300.0, true),
@@ -723,7 +755,7 @@ mod tests {
     fn beats_a_little_apart_are_pulled_together() {
         let beats = BeatMatch {
             ratio: 1.0,
-            out_ratio: 1.0,
+            ride: false,
             out_anchor: 100.0,
             out_beat: 0.5,
             in_anchor: 0.0,
@@ -759,18 +791,67 @@ mod tests {
         Side { facts, ..Side::default() }
     }
 
+    #[test]
+    fn a_plan_made_without_the_beats_is_put_on_them() {
+        let none = Side::default();
+        let plan = pro(10.0, 200.0, None, &none, &none, true).unwrap();
+        let (a, b) = (
+            Pulse { anchor: 180.3, beat: 0.5, bar: true },
+            Pulse { anchor: 31.0, beat: 0.6, bar: true },
+        );
+        let met = meet(&plan, a, b, 100.0, true).unwrap();
+        let (beats, live) = (met.beats.unwrap(), met.pro.unwrap());
+        let before = met.fade * live.before / live.bars();
+        assert!(wrap(met.start + before - a.anchor, 2.0).abs() < 1e-9, "{met:?}");
+        assert!(beats.error(met.start, met.incoming_start).abs() < 1e-9);
+        let takeoff = met.incoming_start + before * beats.ratio;
+        assert!((0.0..2.4).contains(&(takeoff - 30.0 - before)), "{met:?}");
+        // With no time left it starts as soon as it can, on the beat all the same.
+        let late = meet(&plan, a, b, 190.0, true).unwrap();
+        assert!(
+            late.start == 190.0
+                && late.beats.unwrap().error(190.0, late.incoming_start).abs() < 1e-9
+        );
+    }
+
+    /// "That it gets its speed back little by little, until it goes as fast as it is."
+    #[test]
+    fn the_tempo_goes_from_one_song_to_the_other() {
+        for (bpm_out, bpm_in) in [(90.0, 120.0), (120.0, 90.0), (128.0, 110.0), (70.0, 128.0)] {
+            let (ratio, ride) = stretch_ratio(bpm_out, bpm_in, true).unwrap();
+            let beats = BeatMatch {
+                ratio,
+                ride,
+                out_anchor: 0.0,
+                out_beat: 60.0 / bpm_out,
+                in_anchor: 0.0,
+                in_beat: 60.0 / bpm_in,
+            };
+            for change in [0.4, 0.6] {
+                let old = |p: f64| beats.speed(p, change);
+                // Each starts, or ends, as fast as it is.
+                assert!(old(0.0) == 1.0 && (old(1.0) * ratio - 1.0).abs() < 1e-9);
+                let halfway = [old(change), old(change) * ratio];
+                assert!(halfway.iter().all(|s| (0.85..1.18).contains(s)), "{halfway:?}");
+                let steps = (0..500).map(|n| f64::from(n) / 500.0).map(|p| old(p + 0.002) / old(p));
+                assert!(steps.into_iter().all(|s| (s - 1.0).abs() < 0.0085));
+            }
+        }
+        // Near enough, or with only one of them free, the old song stays as it is.
+        assert!(!stretch_ratio(120.0, 124.0, true).unwrap().1);
+        assert!(!stretch_ratio(120.0, 108.0, false).unwrap().1);
+        assert_eq!(stretch_ratio(120.0, 100.0, false), None);
+    }
+
     /// The bars the new song has been playing for, as long as it stays with the old one.
     fn meets(plan: &Plan, takeoff: f64) {
         let (beats, live) = (plan.beats.unwrap(), plan.pro.unwrap());
         let before = plan.fade * live.before / live.bars();
         assert!((plan.incoming_start + before * beats.ratio - takeoff).abs() < 1e-9, "{plan:?}");
-        let leaves = plan.start + before * beats.out_ratio;
+        let leaves = plan.start + before;
         assert!((leaves - beats.out_anchor).abs() < 1e-9, "{plan:?}");
         assert!(beats.error(plan.start, plan.incoming_start).abs() < 1e-9, "{plan:?}");
-        assert!(
-            (60.0 / beats.out_beat * beats.out_ratio - 60.0 / beats.in_beat * beats.ratio).abs()
-                < 1e-9
-        );
+        assert!((60.0 / beats.out_beat - 60.0 / beats.in_beat * beats.ratio).abs() < 1e-9);
     }
 
     #[test]
@@ -779,16 +860,16 @@ mod tests {
         let (out, next) = (pro_side(120.0, 5_000.0, 40_000.0), pro_side(125.0, 0.0, 50_000.0));
         let plan = pro(10.0, 200.0, Some(180.0), &out, &next, true).unwrap();
         assert_eq!((plan.start, plan.fade), (177.0, 17.0));
-        assert_eq!(plan.beats.unwrap().out_ratio, 1.0);
+        assert!(!plan.beats.unwrap().ride);
         meets(&plan, 50.0);
-        // Farther apart, each goes half of the way.
+        // Farther apart, each goes its part of the way.
         let slower = pro_side(110.0, 0.0, 50_000.0);
         let plan = pro(10.0, 200.0, None, &out, &slower, true).unwrap();
         let beats = plan.beats.unwrap();
-        assert!(beats.out_ratio < 1.0 && (beats.out_ratio * beats.ratio - 1.0).abs() < 1e-9);
+        assert!(beats.ride && (beats.ratio - 120.0 / 110.0).abs() < 1e-9);
         meets(&plan, 50.0);
         // Beats that cannot meet: nothing stretched, and still at the end of a phrase.
-        let far = pro(10.0, 200.0, None, &out, &pro_side(95.0, 0.0, 50_000.0), true).unwrap();
+        let far = pro(10.0, 200.0, None, &out, &pro_side(170.0, 0.0, 50_000.0), true).unwrap();
         assert_eq!((far.start, far.fade, far.beats, far.incoming_start), (177.0, 17.0, None, 40.0));
         assert!(far.pro.unwrap().apart);
     }

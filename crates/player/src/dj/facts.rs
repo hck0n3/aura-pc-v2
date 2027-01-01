@@ -164,6 +164,37 @@ pub fn measure(
     Ok(Facts { pro: of_pro(&intro, &ending, rate), ..of_samples(first, last, rate) })
 }
 
+/// How much of a song is heard to find its beat there, in seconds.
+pub(super) const AROUND: f64 = 22.0;
+
+/// The beat of a song near one place, from [`AROUND`] seconds of it that begin at `start`.
+pub(super) fn around(
+    url: &str,
+    headers: &HashMap<String, String>,
+    scratch: &Path,
+    cancel: &AtomicBool,
+    start: f64,
+    near: f64,
+) -> Option<super::plan::Pulse> {
+    let heard = crate::decode::decode_around(url, scratch, headers, cancel, start, AROUND);
+    let heard = heard.inspect_err(|e| tracing::debug!(error = %e, "could not listen")).ok()?;
+    let hops = Hops::of(&heard, f64::from(crate::EDGE_RATE));
+    let Pulse { beat, bend } = hops.beat(&[WHOLE])?;
+    let near = (near - start) * 1000.0;
+    let step = 60_000.0 / beat.bpm * if beat.bar { 4.0 } else { 1.0 };
+    let last = ((hops.level.len() as f64 * hops.hop_ms - beat.first_beat_ms) / step).floor();
+    let at = |n: f64| {
+        let even = beat.first_beat_ms + n * step;
+        bend.as_ref().map_or(even, |b| b.real(even, hops.hop_ms))
+    };
+    let closest = (0..=last.max(0.0) as u32)
+        .map(|n| at(f64::from(n)))
+        .min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))?;
+    let span = (near - HALF_MIX_MS, near + HALF_MIX_MS);
+    let bpm = bend.as_ref().map_or(beat.bpm, |b| b.bpm(beat.bpm, span, hops.hop_ms));
+    Some(super::plan::Pulse { anchor: start + closest / 1000.0, beat: 60.0 / bpm, bar: beat.bar })
+}
+
 /// Both ends as DJ Pro looks at them. `None` for a song too short to leave either out.
 fn of_pro(intro: &[i16], ending: &[i16], rate: f64) -> Option<Pro> {
     let secs = |samples: &[i16]| samples.len() as f64 / rate;

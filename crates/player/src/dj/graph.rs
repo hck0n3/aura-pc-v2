@@ -111,7 +111,7 @@ impl Clock {
     fn new(live: &Live, start: f64, fade: f64) -> Self {
         let mut bars: Vec<f64> = (0..=(live.bars() * 5.0).round() as usize)
             .map(|i| i as f64 / 5.0 - live.before)
-            .chain((-3..=8).map(|i| f64::from(i) * 0.05))
+            .chain((-10..=10).map(|i| f64::from(i) * 0.05))
             .chain([-0.03, 0.03, live.after])
             .collect();
         bars.sort_by(f64::total_cmp);
@@ -187,24 +187,33 @@ pub(crate) fn live(
         moves.follow(&clock, "lowshelf@bass g", false, |v| -24.0 * super::smooth((v + 1.9) / 0.4));
         chain.push(format!("lowshelf@bass=f={from}:t=s:w=1:g=0"));
     } else {
-        moves.follow(&clock, "lowshelf@bass g", false, |v| {
-            -24.0 * (1.0 - super::smooth((v + 0.03) / 0.06))
-        });
+        moves.follow(&clock, "lowshelf@bass g", false, |v| -24.0 * (1.0 - live.bass_in(v)));
         chain.push(format!("lowshelf@bass=f={BASS_HZ}:t=s:w=1:g=-24"));
     }
     moves.follow(&clock, "equalizer@voice g", false, |v| live.voice_db(v, leaves));
     let voice = live.voice_db(-live.before, leaves);
     chain.push(format!("equalizer@voice=f={LIVE_VOICE_HZ}:t=o:w={VOICE_OCTAVES}:g={voice}"));
-    if live.apart && !leaves {
-        // Its drums would only stumble over those of the other song.
+    if live.apart {
+        // The drums of one would only stumble over those of the other.
         let top = sound.cutoff(20_000.0);
-        let hz =
-            |v: f64| PRO_NO_DRUMS_HZ * (top / PRO_NO_DRUMS_HZ).powf(super::smooth((v + 0.5) / 1.0));
+        let hz = |v: f64| {
+            let open = super::smooth((v + 0.75) / 1.5);
+            let open = if leaves { 1.0 - open } else { open };
+            PRO_NO_DRUMS_HZ * (top / PRO_NO_DRUMS_HZ).powf(open)
+        };
         for pass in ["lowpass@o1", "lowpass@o2"] {
             moves.follow(&clock, &format!("{pass} f"), true, hz);
-            chain.push(format!("{pass}=f={PRO_NO_DRUMS_HZ}:t=q:w=0.7071"));
+            let (f, mix) = (hz(-live.before), u8::from(!leaves));
+            chain.push(format!("{pass}=f={f:.3}:t=q:w=0.7071:mix={mix}"));
         }
-        moves.ramp(end, end + BLEND_LOW, &["lowpass@o1 mix", "lowpass@o2 mix"], "1-TI", 0.0);
+        let mixes = ["lowpass@o1 mix", "lowpass@o2 mix"];
+        if leaves {
+            // Before it starts to close.
+            let from = (-1.5f64).max(-live.before);
+            moves.ramp(clock.at(from), clock.at((-0.75f64).max(from + 0.1)), &mixes, SMOOTH, 1.0);
+        } else {
+            moves.ramp(end, end + BLEND_LOW, &mixes, "1-TI", 0.0);
+        }
     }
     if own && style == Style::Curtain && sound.channels == 2 {
         moves.follow(&clock, "volume@mid volume", false, |v| Live::sides(q(v)).0);
@@ -373,8 +382,8 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
             sound,
             &mut moves,
             &mut middle,
-            mixed(0.4),
-            if l.shape.is_some() { 0.55 * l.fade } else { sweep },
+            mixed(0.25),
+            if l.shape.is_some() { 0.6 * l.fade } else { sweep },
         ),
         // It never gets all the way down, or its repeats would be too dull to be heard.
         Style::LowPassEcho => low_pass(
@@ -384,7 +393,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
             mixed(0.4),
             if l.shape.is_some() { 0.85 * l.fade } else { sweep / 0.6 },
         ),
-        Style::Space => low_pass(sound, &mut moves, &mut middle, mixed(0.35), 0.6 * l.fade),
+        Style::Space => low_pass(sound, &mut moves, &mut middle, mixed(0.2), 0.65 * l.fade),
         Style::Wave => {
             middle += &format!(
                 "asplit[whole][heard];[heard]{MIDDLE},aeval=exprs='abs(val(0))|abs(val(1))':c=same,\
@@ -535,7 +544,7 @@ fn leave_behind(
         }
         Style::Curtain => {
             let gone = format!("cos(PI/2*{SMOOTH})");
-            moves.ramp(at(OPENS.0), at(0.58), &["volume@mid volume"], &gone, 0.0);
+            moves.ramp(at(OPENS.0), at(OPENS.0 + 0.32), &["volume@mid volume"], &gone, 0.0);
             let wider = format!("1+{SMOOTH}");
             moves.ramp(at(OPENS.0), at(OPENS.1), &["volume@side volume"], &wider, 2.0);
             moves.ramp(at(OPENS.0), at(OPENS.1), &send, SMOOTH, 1.0);
@@ -548,7 +557,7 @@ fn leave_behind(
             );
         }
         Style::Wave => {
-            moves.ramp(at(0.35), at(0.5), &send, SMOOTH, 1.0);
+            moves.ramp(at(0.28), at(0.5), &send, SMOOTH, 1.0);
             moves.ramp(at(0.66), at(1.0), &["volume@back volume"], &format!("1-{SMOOTH}"), 0.0);
             go(moves, at(0.5), at(0.94));
         }
@@ -619,16 +628,19 @@ fn blend_in(moves: &mut Moves, filter: &str, start: f64, secs: f64) {
     moves.ramp(start, start + secs, &stages, "TI", 1.0);
 }
 
-/// From 20 kHz to 200 Hz, fast at first, with a peak at the cutoff that grows from 8 to 2 kHz.
+/// From 20 kHz to 200 Hz, little by little, with a peak at the cutoff that grows from 8 to 2 kHz.
 fn low_pass(sound: &Sound, moves: &mut Moves, middle: &mut String, start: f64, sweep: f64) {
     let top = sound.cutoff(20_000.0);
     // Where the sweep is within what this rate can hold, as a share of it.
-    let at = |hz: f64| 1.0 - (1.0 - (20_000.0 / hz).ln() / 100f64.ln()).max(0.0).sqrt();
+    let at = |hz: f64| {
+        let down = ((20_000.0 / hz).ln() / 100f64.ln()).clamp(0.0, 1.0);
+        0.5 - ((1.0 - 2.0 * down).asin() / 3.0).sin()
+    };
     let open = at(top);
     let cutoffs = ["lowpass@l1 f", "lowpass@l2 f"];
     let widths = ["lowpass@l1 w", "lowpass@l2 w"];
     let part = |from: f64, to: f64| format!("({from:.6}+{:.6}*TI)", to - from);
-    let sunk = |p: &str| format!("(1-(1-{p})*(1-{p}))");
+    let sunk = |p: &str| format!("({p}*{p}*(3-2*{p}))");
     moves.ramp(
         start + open * sweep,
         start + sweep,
@@ -681,7 +693,7 @@ fn under_water(sound: &Sound, moves: &mut Moves, middle: &mut String, start: f64
          [m]flanger=delay=7:depth=10:regen=0:width=100:speed=0.5:phase=0,volume@made=0[made];\
          [plain][made]amix=inputs=2:normalize=0:duration=first,"
     );
-    let to = start + 0.5 * fade;
+    let (from, to) = (start + 0.28 * fade, start + 0.5 * fade);
     moves.ramp(from, to, &["volume@plain volume"], &format!("1-{SMOOTH}"), 0.0);
     moves.ramp(from, to, &["volume@made volume"], &format!("1.2*{SMOOTH}"), 1.2);
 }

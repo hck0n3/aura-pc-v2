@@ -2106,6 +2106,9 @@ fn start_manual_fade(decks: &Arc<Decks>, deck: usize, armed: u64) {
             mix.wait(&decks, || stands() && !decks.manual_fade_paused.load(Ordering::Acquire));
         }
         if !stands() {
+            if let Some(mix) = mix.and_then(|m| m.mix) {
+                dj::call_off(&decks, &mix);
+            }
             return;
         }
         let rewind = mix.as_ref().map_or(rewind, |m| m.incoming_start);
