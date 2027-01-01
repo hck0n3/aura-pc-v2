@@ -149,8 +149,8 @@ impl Live {
     /// [`Fx::Echo`]: how much of the old song goes into the echo, and how much of that is heard.
     pub fn echo(&self, v: f64) -> (f64, f64) {
         let share = v / self.after;
-        let sent = between(-0.05, 0.22, share) * (1.0 - between(0.45, 0.6, share));
-        (sent, 1.0 - between(0.8, 1.0, share))
+        let sent = between(-0.05, 0.25, share);
+        (sent, 1.0 - between(0.4, 0.8, share))
     }
 
     /// The effects that darken a song: the filter, and the wave that also sways.
