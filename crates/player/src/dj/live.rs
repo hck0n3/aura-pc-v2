@@ -39,7 +39,7 @@ impl Fx {
     pub const TURNS: i64 = 18;
 
     /// One after the other, with the effect of the mix that goes with each: no two mixes in a row are
-    /// alike, and it takes two rounds of nine for one to come back just as it was.
+    /// alike. Nine make a round, and the second one plays three of them with another effect.
     pub fn of_turn(turn: i64) -> (Self, Style) {
         use Style::{Curtain, LowPass, Space, Wave};
         let turn = turn.rem_euclid(Self::TURNS);
@@ -108,6 +108,8 @@ pub(crate) const HALL: (f64, f64) = (0.85, 0.9);
 const RISEN: f64 = 0.36;
 /// How much of what comes after the change the old song takes to fade away.
 const GONE: f64 = 0.62;
+/// Shorter than this, in seconds, a whole effect would be over at once.
+const WHOLE: f64 = 8.0;
 /// What a song is lifted by for the bass it does not have, in dB.
 const LIFT: f64 = 2.0;
 /// How far into the effect both are as they change hands, which is when it is most of all: a DJ has
@@ -172,6 +174,16 @@ impl Live {
     pub fn classic(&self) -> (f64, f64) {
         let half = 1.1 * GONE * self.after;
         (-half, 2.0 * half)
+    }
+
+    /// For a mix of `fade` seconds: softly when there is no time for a whole effect.
+    pub fn with_room(self, fade: f64) -> Self {
+        let short = self.classic().1 * fade / self.bars() < WHOLE;
+        if self.fx == Fx::Classic && short {
+            Self { fx: Fx::Own, ..self }
+        } else {
+            self
+        }
     }
 
     /// How far into the effect a song is, 0 to 1. Both go in together; the old one stays.

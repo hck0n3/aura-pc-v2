@@ -795,8 +795,7 @@ fn dj_pro_goes_through_all_of_its_effects() {
     }
     // "So that it does not feel repetitive": nor are two short mixes in a row, nor the last and the
     // first. What is not by the style is heard without it.
-    let heard =
-        |(fx, style): (Fx, Style)| (fx, fx.by_style() || fx == Fx::Classic).1.then_some(style);
+    let heard = |(fx, style): (Fx, Style)| (fx.by_style() || fx == Fx::Classic).then_some(style);
     for n in 0..turns.len() {
         let (a, b) = (turns[n], turns[(n + 1) % turns.len()]);
         assert!(a.0 != b.0 && (heard(a).is_none() || heard(a) != heard(b)), "{a:?} {b:?}");
@@ -829,6 +828,10 @@ fn dj_pro_goes_through_all_of_its_effects() {
         let darker = of(&old, 400.0, 15.5) - of(&old, 7_000.0, 15.5);
         assert!(darker > 3.5, "{style:?} {darker}");
     }
+    // Nobody who jumps near the end of a song hears a whole effect go by in two seconds.
+    let classic = |before, after| Live { before, after, fx: Fx::Classic, ..Live::default() };
+    assert_eq!(classic(6.0, 6.0).with_room(24.0).fx, Fx::Classic);
+    assert_eq!(classic(2.0, 1.0).with_room(6.0).fx, Fx::Own);
     // The new song lets go of it little by little.
     let (own, slow) = (Live::of(2.0), Live { fx: Fx::Slow, ..Live::of(2.0) });
     assert!(slow.effect(4.2, false) > own.effect(4.2, false) + 0.2);
@@ -1278,7 +1281,7 @@ fn every_effect(android: bool) {
             let mut reserved = p.decks.dj.reserved.lock().unwrap();
             p.enqueue(&path(n + 1)).unwrap();
             let gen = p.decks.preload_gen.load(Ordering::SeqCst);
-            *reserved = Some((gen, style, flavor));
+            *reserved = Some((gen, style, flavor, false));
         }
         wait_for(style.name(), 9.0, || p.is_crossfading());
         let af = get("af");

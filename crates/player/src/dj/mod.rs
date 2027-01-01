@@ -138,7 +138,7 @@ pub(crate) struct State {
     /// Where the song being heard was let in, as bits of seconds: 0 unless a mix let it in on its way.
     came_in: AtomicU64,
     /// The effect picked for a preload whose mix was put off, by a seek back for one.
-    reserved: Mutex<Option<(u64, Style, Flavor)>>,
+    reserved: Mutex<Option<(u64, Style, Flavor, bool)>>,
     parts: Mutex<[Part; 2]>,
     tape: Mutex<Option<Tape>>,
     started: Instant,
@@ -786,10 +786,15 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let (style, flavor, turn) = pick(decks, s.gen, ask);
     let gentle = [a.genre, b.genre].iter().any(|g| matches!(g, Genre::Soft | Genre::Unknown));
     // Two rhythms that do not go together are joined by an echo.
-    let brief = rhythm::brief((&a.facts, a.kind), (&b.facts, b.kind));
+    // By hand, as it was decided when the mix was given its length, whatever was learnt since.
+    let brief = if s.manual && s.pro.is_some() {
+        s.fade < MIN_MANUAL_PRO
+    } else {
+        rhythm::brief((&a.facts, a.kind), (&b.facts, b.kind))
+    };
     let (fx, _) = Fx::of_turn(turn);
     let fx = if brief { fx.in_brief() } else { fx };
-    let pro = s.pro.map(|live| Live { fx, gentle, echoes: brief, ..live });
+    let pro = s.pro.map(|live| Live { fx, gentle, echoes: brief, ..live }.with_room(fade));
     let echo_secs = flavor.echo_secs(ask.bpm);
     let rings = match pro {
         Some(p) if p.fx.by_style() => style == Style::Space,
@@ -929,13 +934,14 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
 }
 
 /// The effect for a mix; the same one when that mix was already made ready once. With whose turn it
-/// is among those of DJ Pro.
+/// is among those of DJ Pro. What was chosen for one DJ is not for the other.
 fn pick(decks: &Decks, gen: u64, ask: Ask) -> (Style, Flavor, i64) {
     let mut reserved = decks.dj.reserved.lock().unwrap();
-    if let Some((_, style, flavor)) = reserved.filter(|r| r.0 == gen && !ask.manual) {
+    if let Some((_, style, flavor, _)) =
+        reserved.filter(|r| r.0 == gen && r.3 == ask.pro && !ask.manual)
+    {
         let fits = match style {
             Style::LoopRoll => ask.roll_fits,
-            Style::Air | Style::Swirl => !ask.pro,
             _ => true,
         };
         if fits {
@@ -944,7 +950,7 @@ fn pick(decks: &Decks, gen: u64, ask: Ask) -> (Style, Flavor, i64) {
     }
     let mut picker = decks.dj.picker.lock().unwrap();
     let (style, flavor) = picker.next(ask);
-    *reserved = Some((gen, style, flavor));
+    *reserved = Some((gen, style, flavor, ask.pro));
     let _ = decks.tx.send(PlayerEvent::DjMemory(picker.encode()));
     (style, flavor, picker.turn())
 }
