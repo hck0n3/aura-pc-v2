@@ -4,6 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::f64::consts::FRAC_PI_2;
 
+use super::live::Fx;
 use Style::*;
 
 /// How the song that ends leaves. Every style also hands the bass over in the middle.
@@ -562,8 +563,6 @@ impl Genre {
 /// The effects a mix plays, for any music: the ones the owner chose after hearing them all. The
 /// others stay here, never picked.
 const CHOSEN: [Style; 6] = [LowPass, Space, Curtain, Wave, Air, Swirl];
-/// Those of DJ Pro, that plays the last two in its own way.
-const CHOSEN_PRO: [Style; 4] = [LowPass, Space, Curtain, Wave];
 
 /// How the beats of the two songs meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -724,24 +723,30 @@ impl Picker {
         }
         let now = self.count;
         self.count += 1;
-        self.turn = (self.turn + 1) % super::live::Fx::TURNS;
         let ago = |s: Style| now - self.last_at.get(&s).copied().unwrap_or(-LONG_AGO);
-        let chosen: &[Style] = if ask.pro { &CHOSEN_PRO } else { &CHOSEN };
-        let candidates: Vec<Style> = chosen
+        let fits = |s: &Style| match s {
+            Echo | LowPassEcho | Reverb | Pan | Curtain => ask.stereo,
+            Space | TapeEcho | BrakeEcho | Decks | Wave => {
+                // The new turntable starts while the old one still plays: only on one beat.
+                let apart = *s == Decks && ask.pair == Pair::Clash;
+                ask.stereo && ask.whole && ask.fade >= SHOW_MIN && !apart
+            }
+            TapeStop => ask.brake_fits,
+            LoopRoll => ask.roll_fits,
+            Riser | Backspin => ask.fade >= SHOW_MIN,
+            _ => true,
+        };
+        if ask.pro {
+            // One after the other: there are enough of them for none to feel repeated.
+            self.turn = (self.turn + 1) % Fx::TURNS;
+            let pick = Some(Fx::of_turn(self.turn).1).filter(fits).unwrap_or(LowPass);
+            self.remember(pick, now);
+            return pick;
+        }
+        let candidates: Vec<Style> = CHOSEN
             .iter()
             .copied()
-            .filter(|s| match s {
-                Echo | LowPassEcho | Reverb | Pan | Curtain => ask.stereo,
-                Space | TapeEcho | BrakeEcho | Decks | Wave => {
-                    // The new turntable starts while the old one still plays: only on one beat.
-                    let apart = *s == Decks && ask.pair == Pair::Clash;
-                    ask.stereo && ask.whole && ask.fade >= SHOW_MIN && !apart
-                }
-                TapeStop => ask.brake_fits,
-                LoopRoll => ask.roll_fits,
-                Riser | Backspin => ask.fade >= SHOW_MIN,
-                _ => true,
-            })
+            .filter(fits)
             .filter(|s| ago(*s) >= s.gap())
             .filter(|s| s.tier() != Tier::Show || (!rapid && now - self.last_show >= SHOW_GAP))
             .collect();
@@ -753,7 +758,7 @@ impl Picker {
             pool = vec![LowPass];
         }
         // Never the last one; a plain one alone in its pool gives way to another.
-        let rest = (chosen.len() / 2).clamp(1, NO_REPEAT);
+        let rest = (CHOSEN.len() / 2).clamp(1, NO_REPEAT);
         let last = |s: &Style, n: usize| self.history.iter().rev().take(n).any(|h| h == s);
         let others = [(&pool, rest), (&candidates, rest), (&pool, 1), (&candidates, 1)]
             .into_iter()
@@ -776,6 +781,11 @@ impl Picker {
             x < 0.0
         });
         let pick = pool[chosen.unwrap_or(pool.len() - 1)];
+        self.remember(pick, now);
+        pick
+    }
+
+    fn remember(&mut self, pick: Style, now: i64) {
         self.history.push_back(pick);
         if self.history.len() > HISTORY {
             self.history.pop_front();
@@ -784,7 +794,6 @@ impl Picker {
         if pick.tier() == Tier::Show {
             self.last_show = now;
         }
-        pick
     }
 
     fn flavor(&mut self, style: Style, ask: Ask) -> Flavor {
@@ -847,7 +856,7 @@ impl Picker {
             return;
         }
         let turn = turn.first().and_then(|t| t.parse().ok());
-        self.turn = turn.filter(|t| (0..super::live::Fx::TURNS).contains(t)).unwrap_or(-1);
+        self.turn = turn.filter(|t| (0..Fx::TURNS).contains(t)).unwrap_or(-1);
         let known = 1..LONG_AGO;
         self.history = history.split(',').filter_map(Style::named).take(HISTORY).collect();
         self.last_at =
@@ -903,7 +912,7 @@ mod tests {
     fn dj_pro_is_never_given_an_effect_it_plays_in_its_own_way() {
         let mut p = picker(7);
         let picks: Vec<_> = (0..200).map(|_| p.next(Ask { pro: true, ..ask() }).0).collect();
-        assert!(CHOSEN_PRO.iter().all(|s| picks.contains(s)));
+        assert!([LowPass, Space, Curtain, Wave].iter().all(|s| picks.contains(s)));
         assert!(!picks.contains(&Air) && !picks.contains(&Swirl));
         assert!(picks.windows(2).all(|w| w[0] != w[1]));
     }
