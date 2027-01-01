@@ -11,9 +11,13 @@ const BEATS: usize = 4;
 const PHRASE: usize = 4;
 /// Faster than this, a song is counted at half its beat.
 pub(super) const FASTEST: f64 = 140.0;
-/// Where a new song may take off, in seconds of it, and where it is best.
-const TAKEOFF: (f64, f64) = (36.0, 72.0);
-const TAKEOFF_BEST: f64 = 46.0;
+/// How long after its rhythm has begun a new song takes off at the soonest, in seconds: it is let in
+/// about half a mix before, and its drums play by then. And how much later than that it still may.
+const TAKEOFF_AFTER: f64 = 14.0;
+const TAKEOFF_ROOM: f64 = 16.0;
+/// The rhythm of a song has begun where all it is made of comes this near to how strong it is most
+/// of the time.
+const BEGUN_DB: f64 = 5.0;
 /// How much quieter than the song is most of the time its music may be, to still be whole.
 const WHOLE_DB: f64 = 6.0;
 /// A song without a beat is looked at in steps this long.
@@ -248,6 +252,19 @@ impl Steps {
         ends.find(|end| self.mean(end - last, *end)[0] >= body - WHOLE_DB)
     }
 
+    /// Whether its rhythm plays from a step on: its bass, its highs and all of it stay about as
+    /// strong as they are most of the time.
+    fn strong(&self) -> impl Fn(usize) -> bool + '_ {
+        let usual = |band: usize| common(&self.db.iter().map(|s| s[band]).collect::<Vec<_>>());
+        let usual = [0, 1, 2].map(usual);
+        let half = self.around / 2;
+        let holds = move |from: usize| {
+            let mean = self.mean(from, from + half);
+            (0..3).all(|band| mean[band] >= usual[band] - BEGUN_DB)
+        };
+        move |step| holds(step) && holds(step + half)
+    }
+
     /// On which of every four bars its parts begin. `start`: these are the first bars of the song,
     /// and most songs are counted from there.
     fn phrase(&self, start: bool) -> usize {
@@ -278,20 +295,28 @@ impl Steps {
     }
 }
 
-/// Where a strong part begins, after the start. `beat` as [`Edge::count`] gives it.
+/// Where a strong part begins, once the rhythm of the song has. `beat` as [`Edge::count`] gives it.
 pub(super) fn takeoff(edge: &Edge, beat: Option<&Beat>) -> Option<f64> {
     let steps = Steps::of(edge, beat);
     let (phrase, body) = (steps.phrase(true), steps.body());
+    let last = (steps.db.len() + 1).saturating_sub(steps.around);
+    let strong = steps.strong();
+    let begun = (0..last).find(|s| strong(*s)).map_or(0.0, |s| steps.ms(s));
+    let starts: Vec<usize> =
+        (steps.around..last).filter(|s| !steps.bars || s % PHRASE == phrase).collect();
+    let late = |s: &&usize| steps.ms(**s) >= begun + TAKEOFF_AFTER * 1000.0;
+    // The last one, when it begins too near the end of what was measured.
+    let first = starts.iter().filter(late).find(|s| strong(**s));
+    let first = *first.or_else(|| starts.iter().find(late)).or(starts.last())?;
     let score = |step: usize| {
-        let secs = steps.ms(step) / 1000.0;
         let rise = steps.change(step).iter().sum::<f64>() / 3.0;
         let weak = (body - steps.mean(step, step + steps.around)[0]).max(0.0);
         let back = if steps.bars { steps.back(step) / 2.0 } else { 0.0 };
-        rise + back - 1.5 * weak - 0.2 * (secs - TAKEOFF_BEST).abs()
+        rise + back - 1.5 * weak - 0.2 * (steps.ms(step) - steps.ms(first)) / 1000.0
     };
-    (steps.around..(steps.db.len() + 1).saturating_sub(steps.around))
-        .filter(|s| !steps.bars || s % PHRASE == phrase)
-        .filter(|s| (TAKEOFF.0 * 1000.0..=TAKEOFF.1 * 1000.0).contains(&steps.ms(*s)))
+    starts
+        .into_iter()
+        .filter(|s| *s >= first && steps.ms(*s) <= steps.ms(first) + TAKEOFF_ROOM * 1000.0)
         .map(|s| (s, score(s)))
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(s, _)| steps.ms(s))
@@ -370,6 +395,21 @@ mod tests {
         // Without a beat, half a second is near enough.
         let ms = takeoff(&edge, None).unwrap();
         assert!((ms - 41_200.0).abs() < 600.0, "{ms}");
+    }
+
+    /// "It always falls on second 30": where each takes off is its own, by when its rhythm begins.
+    #[test]
+    fn a_song_takes_off_after_its_rhythm_has_begun() {
+        let samples = vec![0; 90 * 8_000];
+        for begins in [0.0, 9.2, 25.2, 41.2] {
+            let song = bands(90.0, 2.0, |t| if t < begins { -30.0 } else { -12.0 });
+            let edge = edge(&song, &samples);
+            for beat in [Some(edge.count(&BEAT)), None] {
+                let after = takeoff(&edge, beat.as_ref()).unwrap() / 1000.0 - begins;
+                let most = TAKEOFF_AFTER + 9.0;
+                assert!((TAKEOFF_AFTER - 1.0..most).contains(&after), "{begins}: {after}");
+            }
+        }
     }
 
     #[test]

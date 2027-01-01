@@ -1020,7 +1020,12 @@ fn dj_pro_lets_the_next_song_in_already_under_way() {
 fn dj_pro_lets_in_under_way_a_song_picked_by_hand() {
     let dir = tempfile::tempdir().unwrap();
     let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
-    (0..3).for_each(|n| wav(path(n).as_ref(), 125.0, drum(120.0)));
+    // Nobody has measured the second one, whose drums start at its second 40.
+    let beat = drum(120.0);
+    let late = |t: f64| if t < 40.0 { beat(t) * 0.02 } else { beat(t) };
+    wav(path(0).as_ref(), 125.0, drum(120.0));
+    wav(path(1).as_ref(), 125.0, late);
+    wav(path(2).as_ref(), 125.0, drum(120.0));
     let p = decks(dir.path());
     p.set_dj_pro(true);
     (0..3).for_each(|n| p.set_dj_track(&path(n), Track { secs: Some(125.0), ..Track::default() }));
@@ -1028,8 +1033,9 @@ fn dj_pro_lets_in_under_way_a_song_picked_by_hand() {
     p.play().unwrap();
     wait_for("the first song", 3.0, || p.clock().is_some_and(|t| t > 0.5));
     assert!(p.load_fading(&path(1), &Default::default(), None, None, false).unwrap());
-    wait_for("the mix", 3.0, || p.is_crossfading());
-    wait_for("the new song", 1.0, || p.clock().is_some_and(|t| (30.0..33.0).contains(&t)));
+    wait_for("the mix", 8.0, || p.is_crossfading());
+    // Its drums play by the time it takes over.
+    wait_for("the new song", 1.0, || p.clock().is_some_and(|t| (42.0..62.0).contains(&t)));
     // Going back asks for the beginning, and is not waited for as long.
     let lasts = |start| p.decks.dj.manual_length(&path(1), &path(2), start, 3.0);
     assert_eq!((lasts(None), lasts(Some(0.0))), (24.0, 10.0));

@@ -82,7 +82,7 @@ pub struct Grid {
 /// Of what is kept: a song measured in an older way is measured again.
 const VERSION: &str = "6";
 /// Of what DJ Pro adds to it, which comes last.
-const PRO: &str = "pro4";
+const PRO: &str = "pro5";
 
 impl Facts {
     /// One line for the app to keep.
@@ -226,6 +226,33 @@ pub(super) fn around(
     }
 }
 
+/// Where in a song, in seconds, a strong part begins once its rhythm has, from its first minute and a
+/// half and only from its levels: somebody waits for it.
+pub(super) fn entrance(
+    url: &str,
+    headers: &HashMap<String, String>,
+    scratch: &Path,
+    cancel: &AtomicBool,
+) -> Option<f64> {
+    let intro = crate::decode_edge(url, scratch, headers, cancel, PRO_SECS, false);
+    let intro = intro.inspect_err(|e| tracing::debug!(error = %e, "could not listen")).ok()?;
+    let rate = f64::from(crate::EDGE_RATE);
+    if (intro.len() as f64) < (PRO_SECS - 1.0) * rate {
+        return None;
+    }
+    let start = Hops::of(&intro, rate);
+    let enter = start.beat(&ENTER_SPANS);
+    let (start, bend) = start.made_even(enter.as_ref());
+    let first = Edge { bend, ..start.edge(&intro, rate) };
+    let beat = enter.as_ref().map(|p| first.count(&p.beat));
+    let ms = sections::takeoff(&first, beat.as_ref())?;
+    Some(first.bend.map_or(ms, |b| b.real(ms, first.hop_ms)) / 1000.0)
+}
+
+/// Where in the start of a song its beat is looked for, in seconds: one that is played with, or that
+/// stops for a moment, only keeps it for a while.
+const ENTER_SPANS: [(f64, f64); 4] = [(15.0, 90.0), (30.0, 75.0), (45.0, 85.0), (20.0, 60.0)];
+
 /// Both ends as DJ Pro looks at them. `None` for a song too short to leave either out.
 fn of_pro(intro: &[i16], ending: &[i16], rate: f64, heard: [Option<Heard>; 2]) -> Option<Pro> {
     let secs = |samples: &[i16]| samples.len() as f64 / rate;
@@ -237,8 +264,7 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64, heard: [Option<Heard>; 2]) -
         if (secs(ending) - PRO_SECS).abs() < 0.1 { PRO_SECS } else { secs(ending) } * 1000.0;
     let [first, last] = heard;
     let (start, end) = (Hops::of(intro, rate).heard(first), Hops::of(ending, rate).heard(last));
-    // A song that is played with, or that stops for a moment, only keeps its beat for a while.
-    let enter = start.beat(&[(15.0, 90.0), (30.0, 75.0), (45.0, 85.0), (20.0, 60.0)]);
+    let enter = start.beat(&ENTER_SPANS);
     let exit = end.beat(&[(0.0, 90.0), (30.0, 90.0), (45.0, 85.0), (30.0, 70.0)]);
     // One played by hand is looked at as if its beat had never moved.
     let (start, came_bend) = start.made_even(enter.as_ref());

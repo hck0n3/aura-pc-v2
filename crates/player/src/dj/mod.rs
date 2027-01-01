@@ -86,6 +86,8 @@ const HEAR_MOST: f64 = 2.5;
 const HEAR_SOON: f64 = 1.5;
 /// The time a change by hand gives itself to be ready for its beat.
 const CUE_LEAD: f64 = 0.4;
+/// And for this long while where the rhythm of a song nobody has measured begins is looked for.
+const ENTRANCE_MOST: f64 = 4.0;
 /// The file of an effect stays at least this long: longer than any mix takes to be made ready.
 const RESPONSE_KEPT: Duration = Duration::from_secs(60);
 /// The beats are first compared this long into a mix, with the new song still hardly heard: how soon
@@ -196,9 +198,9 @@ impl State {
         let track = self.track(url);
         let entered = self.under_way(&track, start).map(|secs| {
             let takeoff = track.facts.and_then(|f| f.pro).map(|p| p.takeoff_ms / 1000.0);
-            let before = MANUAL_AT * fade;
-            let room = |at: &f64| *at > before && secs - at >= plan::PRO_PLAY;
-            takeoff.filter(room).map_or_else(|| plan::pro_enter(Some(secs)), |at| at - before)
+            takeoff
+                .and_then(|at| manual_enter(at, secs, fade))
+                .unwrap_or_else(|| plan::pro_enter(Some(secs)))
         });
         *self.entered.lock().unwrap() = entered;
         entered.or(start)
@@ -381,6 +383,14 @@ fn mix_length(fade: f64, duration: f64, next_secs: Option<f64>, out: &Side, next
     let Some(bpm) = bpm.filter(|b| (60.0..=200.0).contains(b)) else { return fade.max(MIX) };
     let bar = 240.0 / bpm;
     fade.max((MIX / bar).round() * bar)
+}
+
+/// Where a song of `secs` that takes off at `takeoff` starts in a change by hand, or `None` when too
+/// little of it would be left.
+fn manual_enter(takeoff: f64, secs: f64, fade: f64) -> Option<f64> {
+    let before = MANUAL_AT * fade;
+    let takeoff = plan::later(takeoff, before, plan::LATER);
+    (secs - takeoff >= plan::PRO_PLAY).then_some(takeoff - before)
 }
 
 /// The length of a change by hand, for a crossfade of `fade`: whoever asks waits for the new song.
@@ -579,6 +589,53 @@ fn hear(
     Some([found[0]?, found[1]?])
 }
 
+/// Where a song asked for that nobody has measured is let in, from what its first minute and a half
+/// says, the mix `fade` long. Its deck is moved there. Blocks for a moment, with what plays untouched.
+fn entrance(decks: &Decks, from: usize, fade: f64) -> Option<f64> {
+    let (out, next) = (decks.mpv(from)?, decks.mpv(1 - from)?);
+    let (path, headers) = source(next)?;
+    if decks.dj.track(&path).facts.and_then(|f| f.pro).is_some() {
+        return None;
+    }
+    let speed = decks.speed();
+    let secs = next.get_property::<f64>("duration").ok()?;
+    let left = out.get_property::<f64>("duration").unwrap_or(f64::MAX) - position(out)?;
+    let paused = || out.get_property::<bool>("pause").unwrap_or(false);
+    if paused() || left < (fade + ENTRANCE_MOST + HEAR_MOST) * speed {
+        return None;
+    }
+    let gen = decks.preload_gen.load(Ordering::SeqCst);
+    let stands = || decks.preload_gen.load(Ordering::SeqCst) == gen;
+    static LOOKED: AtomicU64 = AtomicU64::new(0);
+    let n = LOOKED.fetch_add(1, Ordering::Relaxed);
+    let scratch = std::env::temp_dir().join(format!("aura-enter-{}-{n}.pcm", std::process::id()));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let enough = Arc::new(AtomicBool::new(false));
+    let stop = enough.clone();
+    let look = move || {
+        let _ = tx.send(facts::entrance(&path, &headers, &scratch, &stop));
+    };
+    std::thread::Builder::new().name("mpv-dj-enter".into()).spawn(look).ok()?;
+    let began = Instant::now();
+    let goes_on = || stands() && !paused() && began.elapsed().as_secs_f64() < ENTRANCE_MOST;
+    let mut found = Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+    while found == Err(std::sync::mpsc::RecvTimeoutError::Timeout) && goes_on() {
+        found = rx.recv_timeout(Duration::from_millis(50));
+    }
+    enough.store(true, Ordering::Relaxed);
+    let found = found.ok().flatten();
+    let at = found.and_then(|takeoff| manual_enter(takeoff, secs, fade)).filter(|_| stands());
+    let waited = began.elapsed().as_secs_f64();
+    tracing::info!(takeoff = ?found, ?at, waited, "looked for where the song begins");
+    next.command("seek", &[&at?.to_string(), "absolute+exact"]).ok()?;
+    // It is there before it is heard.
+    let moving = || next.get_property::<bool>("seeking").unwrap_or(false);
+    while moving() && goes_on() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    at
+}
+
 /// The file a deck has open and how it is asked for.
 fn source(mpv: &Mpv) -> Option<(String, HashMap<String, String>)> {
     let get = |name: &str| mpv.get_property::<String>(name).ok().filter(|v| !v.is_empty());
@@ -633,11 +690,21 @@ pub(crate) fn call_off(decks: &Decks, mix: &Mix) {
 
 /// Both songs of a change by hand, ready to mix: the new one is open on the idle deck.
 pub(crate) fn manual(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -> Manual {
+    let entered = *decks.dj.entered.lock().unwrap() == Some(incoming_start);
+    let found = if entered { entrance(decks, from, fade) } else { None };
+    let incoming_start = found.unwrap_or(incoming_start);
     let plain = Manual { mix: None, incoming_start, on: None, from };
-    manual_mix(decks, from, fade, incoming_start).unwrap_or(plain)
+    manual_mix(decks, from, fade, incoming_start, entered).unwrap_or(plain)
 }
 
-fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -> Option<Manual> {
+/// `entered`: DJ Pro lets the new song in where its rhythm already plays.
+fn manual_mix(
+    decks: &Arc<Decks>,
+    from: usize,
+    fade: f64,
+    incoming_start: f64,
+    entered: bool,
+) -> Option<Manual> {
     let out = decks.mpv(from)?;
     let speed = decks.speed();
     let soon = || Some(position(out)? + decks.buffered() * speed);
@@ -678,7 +745,6 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
     let both = decks.deck_picture_seen(from) == Some(false);
     let start = soon()?;
     let cue = beats.and_then(|[a, b]| plan::cue((a, start + CUE_LEAD), (b, incoming_start), both));
-    let entered = *decks.dj.entered.lock().unwrap() == Some(incoming_start);
     let start = start + cue.map_or(0.0, |_| CUE_LEAD);
     let incoming_start = cue.map_or(incoming_start, |c| c.incoming_start);
     let setup = Setup {
