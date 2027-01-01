@@ -4,6 +4,8 @@
 //! numbers are not to be touched without asking them. The same ones as in `DjLive.kt` of Aura for
 //! Android. Having heard it in the app, they asked for every effect to come and go little by little:
 //! it comes in over the whole way to the change, and the new song comes out of it over bars.
+//! Then they asked to notice the effects more: there is more of each, as a phone plays them, at the
+//! same level.
 //!
 //! Everything is told by `v`: the bars since the songs change hands, negative before.
 
@@ -64,7 +66,7 @@ pub(crate) const BASS_HZ: f64 = 190.0;
 /// How low the bass of the old song is let through, and up to where it is taken away.
 pub(crate) const THIN_HZ: (f64, f64) = (30.0, 230.0);
 /// Neither song goes further into the hall than this.
-pub(crate) const HALL: (f64, f64) = (0.7, 0.75);
+pub(crate) const HALL: (f64, f64) = (0.85, 0.9);
 
 /// The level of the old song from the change on, in dB, for every tenth of what is left of it.
 const LOST: [f64; 11] = [1.3, -0.6, -1.7, -2.9, -4.3, -5.9, -7.2, -8.5, -9.9, -10.5, -10.5];
@@ -156,11 +158,15 @@ impl Live {
     /// The effects that darken a song: the filter, and the wave that also sways.
     pub fn dark(style: Style, q: f64, v: f64) -> Option<Dark> {
         let (hz, share, peak) = match style {
-            Style::LowPass => (15_000.0 * (1.0 / 15.0f64).powf(q), 0.6, 1.778),
+            Style::LowPass => (15_000.0 * (1.1 / 15.0f64).powf(q), 0.8, 1.778),
             Style::Wave => {
                 let sway = 0.8 * (2.0 * q).min(1.0) * (std::f64::consts::PI * v).sin();
-                (14_000.0 * (11.0 / 140.0f64).powf(q) * 2f64.powf(sway), 0.45, 1.585)
+                (14_000.0 * (11.0 / 140.0f64).powf(q) * 2f64.powf(sway), 0.6, 1.585)
             }
+            // A phone has no sides to speak of, and hardly a hall: what is behind a curtain, or far
+            // away, is also heard darker.
+            Style::Curtain => (15_000.0 * (1.0 / 15.0f64).powf(q), 0.7, 1.585),
+            Style::Space => (15_000.0 * (1.6 / 15.0f64).powf(q), 0.5, 1.585),
             _ => return None,
         };
         let wet = share * full(q);
@@ -172,7 +178,7 @@ impl Live {
     /// [`Fx::Air`] at `q`: the shelf that thins a song out from the bass up, set twice, and what
     /// it lifts just over it. In Hz and dB.
     pub fn air(&self, q: f64) -> [(f64, f64); 2] {
-        let (top, share) = if self.gentle { (600.0, 0.55) } else { (900.0, 0.8) };
+        let (top, share) = if self.gentle { (800.0, 0.72) } else { (1_100.0, 0.88) };
         let hz = 180.0 * (top / 180.0f64).powf(q);
         let wet = share * full(q);
         [(0.593 * hz, 9.3 * (1.0 - wet).log10()), (1.351 * hz, 3.378 * wet)]
@@ -181,7 +187,7 @@ impl Live {
     /// [`Fx::Swirl`] at `q`: the hole that goes round, what rises over it and the shelf above both.
     pub fn swirl(&self, q: f64, v: f64) -> [(f64, f64); 3] {
         let hz = 900.0 * 2f64.powf(1.7 * (std::f64::consts::PI * v).sin());
-        let wet = if self.gentle { 0.7 } else { 0.95 } * q;
+        let wet = if self.gentle { 0.82 } else { 0.95 } * q;
         let cut = |share: f64| 20.0 * (1.0 - share * wet).log10();
         [(0.575 * hz, cut(0.956)), (1.579 * hz, 3.029 * wet), (8.617 * hz, cut(0.851))]
     }
@@ -195,7 +201,7 @@ impl Live {
             Fx::Air => {
                 let bass =
                     if leaves { 1.0 - between(-1.9, -0.7, v) } else { between(-0.5, 0.7, v) };
-                let (whole, thin) = if self.gentle { (4.3, 2.0) } else { (4.5, 2.2) };
+                let (whole, thin) = if self.gentle { (5.6, 3.5) } else { (6.0, 3.4) };
                 whole * full(q) * bass + thin * q * q * (1.0 - bass)
             }
             Fx::Swirl => (if self.gentle { 2.0 } else { 1.4 }) * q * q,
@@ -214,12 +220,12 @@ impl Live {
 
     /// The curtain: how much of the middle of a song is left, and how much wider it is.
     pub fn sides(q: f64) -> (f64, f64) {
-        (1.0 - 0.42 * q, 1.0 + 0.95 * q)
+        (1.0 - 0.5 * q, 1.0 + 1.3 * q)
     }
 
     /// How much of a song is heard next to its hall.
     pub fn dry(q: f64, leaves: bool) -> f64 {
-        1.0 - if leaves { 0.45 } else { 0.5 } * q
+        1.0 - if leaves { 0.5 } else { 0.55 } * q
     }
 
     /// What the voices of a song step back by, in dB.
@@ -242,9 +248,10 @@ impl Live {
         let more = self.taken_db(v, true);
         let taken = match style {
             _ if !self.fx.by_style() => 0.0,
-            Style::LowPass => 2.2,
-            Style::Wave => 1.8,
-            _ => 4.6,
+            Style::LowPass => 2.6,
+            Style::Wave => 2.2,
+            Style::Space => 2.0,
+            _ => 5.8,
         };
         if v < 0.0 {
             return taken * self.effect(v, true) - 2.0 * between(0.3, 1.0, way)
