@@ -2098,7 +2098,7 @@ fn start_manual_fade(decks: &Arc<Decks>, deck: usize, armed: u64) {
             }
             return;
         }
-        let mix = decks.dj.is_on().then(|| dj::manual(&decks, from, fade, rewind));
+        let mix = decks.dj.is_on().then(|| dj::manual(&decks, from, fade, rewind, gen));
         // Still armed: a newer skip would have re-armed it or dropped it. `start_crossfade` is
         // what clears it, once `fading` says the swap owns the decks.
         let stands = || {

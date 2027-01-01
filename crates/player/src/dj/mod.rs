@@ -591,7 +591,7 @@ fn hear(
 
 /// Where a song asked for that nobody has measured is let in, from what its first minute and a half
 /// says, the mix `fade` long. Its deck is moved there. Blocks for a moment, with what plays untouched.
-fn entrance(decks: &Decks, from: usize, fade: f64) -> Option<f64> {
+fn entrance(decks: &Decks, from: usize, fade: f64, gen: u64) -> Option<f64> {
     let (out, next) = (decks.mpv(from)?, decks.mpv(1 - from)?);
     let (path, headers) = source(next)?;
     if decks.dj.track(&path).facts.and_then(|f| f.pro).is_some() {
@@ -599,12 +599,15 @@ fn entrance(decks: &Decks, from: usize, fade: f64) -> Option<f64> {
     }
     let speed = decks.speed();
     let secs = next.get_property::<f64>("duration").ok()?;
-    let left = out.get_property::<f64>("duration").unwrap_or(f64::MAX) - position(out)?;
+    let duration = out.get_property::<f64>("duration").unwrap_or(f64::MAX);
+    let left = || duration - position(out).unwrap_or(duration);
     let paused = || out.get_property::<bool>("pause").unwrap_or(false);
-    if paused() || left < (fade + ENTRANCE_MOST + HEAR_MOST) * speed {
+    if paused()
+        || secs < facts::ENTRANCE_LEAST
+        || left() < (fade + ENTRANCE_MOST + HEAR_MOST) * speed
+    {
         return None;
     }
-    let gen = decks.preload_gen.load(Ordering::SeqCst);
     let stands = || decks.preload_gen.load(Ordering::SeqCst) == gen;
     static LOOKED: AtomicU64 = AtomicU64::new(0);
     let n = LOOKED.fetch_add(1, Ordering::Relaxed);
@@ -617,7 +620,13 @@ fn entrance(decks: &Decks, from: usize, fade: f64) -> Option<f64> {
     };
     std::thread::Builder::new().name("mpv-dj-enter".into()).spawn(look).ok()?;
     let began = Instant::now();
-    let goes_on = || stands() && !paused() && began.elapsed().as_secs_f64() < ENTRANCE_MOST;
+    // The user may move along the old song meanwhile.
+    let goes_on = || {
+        stands()
+            && !paused()
+            && left() > (fade + HEAR_MOST) * speed
+            && began.elapsed().as_secs_f64() < ENTRANCE_MOST
+    };
     let mut found = Err(std::sync::mpsc::RecvTimeoutError::Timeout);
     while found == Err(std::sync::mpsc::RecvTimeoutError::Timeout) && goes_on() {
         found = rx.recv_timeout(Duration::from_millis(50));
@@ -689,12 +698,19 @@ pub(crate) fn call_off(decks: &Decks, mix: &Mix) {
 }
 
 /// Both songs of a change by hand, ready to mix: the new one is open on the idle deck.
-pub(crate) fn manual(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -> Manual {
+/// `gen`: that of the change, which another one raises.
+pub(crate) fn manual(
+    decks: &Arc<Decks>,
+    from: usize,
+    fade: f64,
+    incoming_start: f64,
+    gen: u64,
+) -> Manual {
     let entered = *decks.dj.entered.lock().unwrap() == Some(incoming_start);
-    let found = if entered { entrance(decks, from, fade) } else { None };
+    let found = if entered { entrance(decks, from, fade, gen) } else { None };
     let incoming_start = found.unwrap_or(incoming_start);
     let plain = Manual { mix: None, incoming_start, on: None, from };
-    manual_mix(decks, from, fade, incoming_start, entered).unwrap_or(plain)
+    manual_mix(decks, from, fade, incoming_start, entered, gen).unwrap_or(plain)
 }
 
 /// `entered`: DJ Pro lets the new song in where its rhythm already plays.
@@ -704,7 +720,11 @@ fn manual_mix(
     fade: f64,
     incoming_start: f64,
     entered: bool,
+    gen: u64,
 ) -> Option<Manual> {
+    if decks.preload_gen.load(Ordering::SeqCst) != gen {
+        return None;
+    }
     let out = decks.mpv(from)?;
     let speed = decks.speed();
     let soon = || Some(position(out)? + decks.buffered() * speed);
@@ -724,7 +744,6 @@ fn manual_mix(
     };
     // The picture of the new song keeps its own speed, as at the end of a song.
     let matched = own_sound && decks.picture_seen(&next_path) == Some(false);
-    let gen = decks.preload_gen.load(Ordering::SeqCst);
     let songs = length(from).zip(length(1 - from)).filter(|_| matched && !out.talk && !next.talk);
     let beats = songs.and_then(|(secs, next_secs)| {
         let at = soon()? + CUE_LEAD;
