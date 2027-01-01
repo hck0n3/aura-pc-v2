@@ -687,7 +687,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
             None if has_beat(out, a.facts.ending) && has_beat(next, b.facts.intro) => Pair::Clash,
             None => Pair::Unknown,
         },
-        pro: s.pro.is_some(),
+        pro: decks.dj.pro.load(Ordering::Relaxed),
         hard_ending: a.facts.hard_ending && s.duration - s.start <= fade + 1.0,
         manual: s.manual,
         now_ms: decks.dj.started.elapsed().as_millis() as u64,
