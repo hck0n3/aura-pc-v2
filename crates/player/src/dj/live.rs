@@ -11,6 +11,10 @@
 //! after that, and that the effect let go of the new one last of all. They chose these 24 s by ear
 //! over 30, and over the 17 they had been.
 //!
+//! And that each effect be where a live DJ has it: over the last phrase of the old song and on that one
+//! alone, with the new one clean; an echo on its last two beats, as it goes. Both are in one effect only
+//! in the two mixes whose endings they asked to keep, [`Fx::Own`] and [`Fx::Slow`].
+//!
 //! Everything is told by `v`: the bars since the songs change hands, negative before.
 
 use super::smooth;
@@ -25,11 +29,11 @@ pub(crate) enum Fx {
     Own,
     /// The same one, let go of a little more slowly by the new song.
     Slow,
-    /// Both lose their body and turn light, and it comes back with the new one.
+    /// The old song loses its body and turns light.
     Air,
-    /// A slow turn that goes round both.
+    /// A slow turn that goes round the old song, for its last two bars.
     Swirl,
-    /// The effect of the mix, and the old song goes away in a soft echo of itself.
+    /// The effect of the mix on the old song, which goes away in a soft echo of its last two beats.
     Echo,
     /// The effect of the mix on the old song alone, whole, as a plain DJ transition plays it.
     Classic,
@@ -121,6 +125,9 @@ const TOGETHER: f64 = 0.75;
 /// How much later, in bars, the bass of the old song leaves when the beats do not meet.
 const STAYS: f64 = 0.9;
 
+/// For how many bars before the change a [`Fx::Swirl`] goes round.
+const ROUND: f64 = 2.0;
+
 /// What an effect does to the highs of a song.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Dark {
@@ -188,13 +195,20 @@ impl Live {
         }
     }
 
-    /// How far into the effect a song is, 0 to 1. Both go in together; the old one stays.
+    /// The new song is in the effect as well, and comes out of it after the old one is gone.
+    fn shared(&self) -> bool {
+        matches!(self.fx, Fx::Own | Fx::Slow)
+    }
+
+    /// How far into the effect a song is, 0 to 1. The old one goes in and stays; the new one is only in
+    /// it when it is [`Live::shared`].
     pub fn effect(&self, v: f64, leaves: bool) -> f64 {
-        if self.fx == Fx::Classic {
+        if self.fx == Fx::Classic || !(leaves || self.shared()) {
             return 0.0;
         }
         let way = (v + self.before) / self.before;
-        let into = TOGETHER * between(0.3, 0.98, way);
+        let from = if self.fx == Fx::Swirl { (1.0 - ROUND / self.before).max(0.3) } else { 0.3 };
+        let into = TOGETHER * between(from, 0.98, way);
         let share = v / self.after;
         if leaves {
             return into + (1.0 - TOGETHER) * between(-0.05, 0.9 * GONE, share);
@@ -204,10 +218,12 @@ impl Live {
         into * (1.0 - between(from, to, share))
     }
 
-    /// [`Fx::Echo`]: how much of the old song goes into the echo, and how much of that is heard.
+    /// [`Fx::Echo`]: how much of the old song goes into the echo, from its last two beats before the
+    /// songs change hands, and how much of that is heard.
     pub fn echo(&self, v: f64) -> (f64, f64) {
         let share = v / self.after;
-        let sent = between(-0.05, 0.25, share);
+        // Not all of it while that one is still loud.
+        let sent = 0.6 * between(-0.5, 0.0, v) + 0.4 * between(0.0, 0.5, share);
         (sent, 1.0 - between(0.4, 0.8, share))
     }
 

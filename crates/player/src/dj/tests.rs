@@ -750,7 +750,7 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
         let sway = match style {
             (_, Fx::Swirl) => 15.0,
             // The new one is heard as it is, and gets to its level at once.
-            (_, Fx::Classic) => 0.1,
+            (_, Fx::Classic | Fx::Air | Fx::Echo) => 0.1,
             (Style::Wave, _) => 4.0,
             _ => 0.0,
         };
@@ -761,11 +761,10 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
             [of(&new, 60.0, 11.3), of(&new, 60.0, 12.3), of(&old, 60.0, 8.0), of(&old, 60.0, 12.3)];
         assert!(bass[0] < -16.5 && bass[3] < -15.0, "{style:?} {bass:?}");
         if style.1 == Fx::Air {
-            // The body of both is gone, and comes back with the new one.
-            assert!(bass[1] < -5.0 && of(&new, 60.0, 17.4) > -3.0, "{style:?} {bass:?}");
+            // The body of the old one is going by then, and the new one has all of its own.
+            assert!(bass[1] > -3.0 && bass[1] < 4.5, "{style:?} {bass:?}");
         } else {
-            // The new one is let go of over more than a bar.
-            // And what goes far away has less of its own bass: more so since the effects are noticed.
+            // What goes far away has less of its own bass: more so since the effects are noticed.
             let (new, old) = if style.0 == Style::Space { (-7.0, -5.0) } else { (-3.0, -3.0) };
             assert!(bass[1] > new && bass[1] < 4.5 && bass[2] > old, "{style:?} {bass:?}");
         }
@@ -811,7 +810,7 @@ fn dj_pro_goes_through_all_of_its_effects() {
     // Without its body, just before the change at 12 s.
     let [old, new] = live(dir.path(), &input, (Style::LowPass, Fx::Air), false);
     let thin = |song: &[f64], at| of(song, 3_000.0, at) - of(song, 400.0, at);
-    assert!(thin(&old, 11.6) > 3.0 && thin(&new, 11.6) > 3.0 && thin(&old, 15.5) > 6.0);
+    assert!(thin(&old, 11.6) > 3.0 && thin(&new, 11.6).abs() < 3.0 && thin(&old, 15.5) > 6.0);
     // The hole goes by 400 Hz a quarter of a turn away from where it opens.
     let [old, _] = live(dir.path(), &input, (Style::LowPass, Fx::Swirl), false);
     let round = (0..20).map(|i| of(&old, 400.0, 8.0 + f64::from(i) * 0.2) - of(&old, 3_000.0, 1.0));
@@ -863,8 +862,12 @@ fn dj_pro_never_jumps() {
         if live.fx == Fx::Classic {
             continue;
         }
-        // Both start in the effect together, and the old one stays there.
-        assert_eq!(live.effect(-1.0, true), live.effect(-1.0, false));
+        // "Where do DJs put it?": on the song that goes, over its last phrase. Both are in it together
+        // only in the two whose endings had to stay.
+        let both = matches!(live.fx, Fx::Own | Fx::Slow);
+        let new = if both { live.effect(-1.0, true) } else { 0.0 };
+        assert_eq!(live.effect(-1.0, false), new);
+        assert!(live.effect(-4.3, true) < 0.01);
         assert!(live.effect(live.after, true) > 0.99 && live.effect(live.after, false) < 0.01);
         assert!((0.9..1.3).contains(&live.sum(style, 0.6, (1.0, 1.0))));
     }
@@ -886,8 +889,17 @@ fn dj_pro_keeps_both_songs_equally_loud_before_one_goes() {
         assert!(secs >= 8.0, "{fx:?} {secs}");
         // Lost by then, with the new one still inside the effect.
         assert!(live.edge(0.62 * live.after, true) == 0.0);
-        assert!(live.effect(0.62 * live.after, false) > 0.3, "{fx:?}");
+        assert!(fx == Fx::Echo || live.effect(0.62 * live.after, false) > 0.3, "{fx:?}");
     }
+}
+
+/// The echo is thrown on the last two beats before the new song takes the lead, and not sooner.
+#[test]
+fn the_echo_of_dj_pro_is_thrown_on_the_last_two_beats() {
+    let live = Live { fx: Fx::Echo, ..Live::of(2.0) };
+    assert_eq!(live.echo(-0.5), (0.0, 1.0));
+    assert_eq!(live.echo(0.0), (0.6, 1.0));
+    assert_eq!(live.echo(live.after).1, 0.0);
 }
 
 /// It is heard as the old song fades away, always well under what that was, and it is gone almost
