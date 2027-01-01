@@ -743,8 +743,9 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
             assert!(bass[1] < -5.0 && of(&new, 60.0, 17.4) > -3.0, "{style:?} {bass:?}");
         } else {
             // The new one is let go of over more than a bar.
-            let least = if style.0 == Style::Space { -7.0 } else { -3.0 };
-            assert!(bass[1] > least && bass[1] < 3.0 && bass[2] > -3.0, "{style:?} {bass:?}");
+            // And what goes far away has less of its own bass: more so since the effects are noticed.
+            let (new, old) = if style.0 == Style::Space { (-7.0, -5.0) } else { (-3.0, -3.0) };
+            assert!(bass[1] > new && bass[1] < 3.0 && bass[2] > old, "{style:?} {bass:?}");
         }
         // The old one is lost little by little, and gone at the end.
         let lost = [11.0, 13.5, 15.0, 16.0].map(|at| of(&old, 1_000.0, at));
@@ -774,6 +775,14 @@ fn dj_pro_goes_through_all_of_its_effects() {
     let round = (0..20).map(|i| of(&old, 400.0, 8.0 + f64::from(i) * 0.2) - of(&old, 3_000.0, 1.0));
     let (low, high) = round.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
     assert!(high - low > 8.0, "{low} {high}");
+    // "I would like to notice them more": where nothing of its sides is heard, as on a phone, too.
+    for style in [Style::LowPass, Style::Curtain, Style::Wave] {
+        let [old, new] = live(dir.path(), &input, (style, Fx::Own), false);
+        for song in [&old, &new] {
+            let darker = of(song, 400.0, 11.6) - of(song, 3_000.0, 11.6);
+            assert!(darker > 4.0, "{style:?} {darker}");
+        }
+    }
     // The new song lets go of it little by little.
     let (own, slow) = (Live::of(2.0), Live { fx: Fx::Slow, ..Live::of(2.0) });
     assert!(slow.effect(1.2, false) > own.effect(1.2, false) + 0.2);

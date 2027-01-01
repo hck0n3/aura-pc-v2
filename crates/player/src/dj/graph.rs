@@ -890,11 +890,11 @@ pub(crate) fn live_hall(rate: u32) -> Vec<u8> {
 pub(crate) fn response(rate: u32, flavor: &Flavor, style: Style, echo_secs: f64) -> Vec<u8> {
     let sides = match style {
         Style::Reverb => [0, 23].map(|spread| room(rate, spread, flavor.reverb_feedback)),
-        Style::Space => hall(rate, 0.62, &click()),
+        Style::Space => hall(rate, 0.8, &click()),
         Style::Wave => hall(rate, 0.5, &click()),
         Style::Curtain => {
             let sides = curtain(rate);
-            sum(&sides, 1.0, &hall(rate, 0.45, &sides))
+            sum(&sides, 1.0, &hall(rate, 0.6, &sides))
         }
         Style::Decks => hall(rate, 0.8, &click()),
         Style::TapeEcho => {
