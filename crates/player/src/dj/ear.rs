@@ -22,10 +22,13 @@ const FRAME_MS: f64 = 20.0;
 const RATE: f64 = 11_025.0;
 const WINDOW: usize = 512;
 
-/// Where the beats fall and where a bar begins, in ms of a stretch.
+/// Where the beats fall, in ms of a stretch, and how much each moment of it, [`FRAME_MS`] long, is
+/// like the first of a bar: above 0 when more so than not.
 pub(super) struct Heard {
     beats: Vec<f64>,
-    ones: Vec<f64>,
+    ones: Vec<f32>,
+    /// Where the first of `ones` is.
+    ones_from_ms: f64,
 }
 
 fn model() -> Option<&'static Arc<TypedRunnableModel>> {
@@ -89,13 +92,14 @@ pub(super) fn listen(samples: &[i16], rate: f64, soon: bool, cancel: &AtomicBool
         let new = said.len() - from..there;
         said.extend(all[new.start * 2..new.end * 2].as_chunks().0.iter().copied());
     }
-    Some(Heard { beats: peaks(&said, 0), ones: peaks(&said, 1) })
+    let ones = said.iter().map(|s| s[1]).collect();
+    Some(Heard { beats: beats_in(&said), ones, ones_from_ms: 0.0 })
 }
 
-/// Where one of the two things the model says stands out, between its frames.
-fn peaks(said: &[[f32; 2]], of: usize) -> Vec<f64> {
+/// Where a beat stands out in what the model says, between its frames.
+fn beats_in(said: &[[f32; 2]]) -> Vec<f64> {
     const AROUND: usize = 3;
-    let at = |i: usize| f64::from(said[i][of]);
+    let at = |i: usize| f64::from(said[i][0]);
     let mut found = Vec::new();
     for i in 1..said.len().saturating_sub(1) {
         let near = i.saturating_sub(AROUND)..(i + AROUND + 1).min(said.len());
@@ -122,11 +126,16 @@ fn bpm(beat: f64) -> f64 {
 impl Heard {
     /// What was heard from `from_ms` to `to_ms`, counted from there.
     pub fn part(&self, from_ms: f64, to_ms: f64) -> Self {
-        let cut = |all: &[f64]| {
-            let inside = all.iter().filter(|ms| (from_ms..to_ms).contains(*ms));
-            inside.map(|ms| ms - from_ms).collect()
+        let inside = self.beats.iter().filter(|ms| (from_ms..to_ms).contains(*ms));
+        let frame = |ms: f64| {
+            (((ms - self.ones_from_ms) / FRAME_MS).ceil().max(0.0) as usize).min(self.ones.len())
         };
-        Self { beats: cut(&self.beats), ones: cut(&self.ones) }
+        let (from, to) = (frame(from_ms), frame(to_ms));
+        Self {
+            beats: inside.map(|ms| ms - from_ms).collect(),
+            ones: self.ones[from..to.max(from)].to_vec(),
+            ones_from_ms: self.ones_from_ms + from as f64 * FRAME_MS - from_ms,
+        }
     }
 
     /// The beat of the first of `spans`, in seconds, that keeps one; else that of all of the stretch,
@@ -135,7 +144,7 @@ impl Heard {
         let steady = |&(from, to): &(f64, f64)| {
             let run = Run::of(&self.beats, from * 1_000.0, to * 1_000.0)?;
             let (beat, first) = run.steady()?;
-            let (first, bar) = self.one(first, beat, (from * 1_000.0, to * 1_000.0));
+            let (first, bar) = self.one(first, beat, (from * 1_000.0, to * 1_000.0), |ms| ms);
             Some(Pulse { beat: Beat { bpm: bpm(beat), first_beat_ms: first, bar }, bend: None })
         };
         spans.iter().find_map(steady).or_else(|| {
@@ -144,31 +153,64 @@ impl Heard {
                 Bend::of(&run.every().iter().map(|ms| ms / hop_ms).collect::<Vec<_>>(), hops)?;
             let (beat, first) = bend.beat(hop_ms);
             // Of the stretch made even.
-            let even = |ms: &f64| bend.even_ms(*ms, hop_ms);
-            let ones = Self { beats: Vec::new(), ones: self.ones.iter().map(even).collect() };
-            let (first, bar) = ones.one(first, beat, (0.0, f64::MAX));
+            let end = hops as f64 * hop_ms;
+            let (first, bar) = self.one(first, beat, (0.0, end), |ms| bend.real(ms, hop_ms));
             let beat = Beat { bpm: bpm(beat), first_beat_ms: first, bar };
             Some(Pulse { beat, bend: Some(bend) })
         })
     }
 
-    /// The first beat of a stretch, and whether it is known to be the first of a bar: most of the
-    /// ones in `span` agree on it, in a song that counts to four.
-    fn one(&self, first: f64, beat: f64, span: (f64, f64)) -> (f64, bool) {
+    /// The first beat of a stretch, and whether it is known to be the first of a bar: of every four
+    /// beats in `span`, one is more like it than the other three on the whole, in a song that counts
+    /// to four. `real`: where in the stretch a moment of the even beat is.
+    fn one(
+        &self,
+        first: f64,
+        beat: f64,
+        span: (f64, f64),
+        real: impl Fn(f64) -> f64,
+    ) -> (f64, bool) {
+        /// How much more.
+        const CLEARLY: f64 = 0.6;
+        /// No single beat says more than this.
+        const MOST: f32 = 6.0;
         let first = first.rem_euclid(beat);
-        let ones = self.ones.iter().filter(|ms| (span.0..=span.1).contains(*ms));
-        let on: Vec<i64> = ones
-            .map(|ms| (ms - first) / beat)
-            .filter(|n| (n - n.round()).abs() < 0.2)
-            .map(|n| n.round() as i64)
-            .collect();
-        let apart = |bars: &[i64]| on.windows(2).filter(|w| bars.contains(&(w[1] - w[0]))).count();
-        let mut votes = [0_usize; 4];
-        on.iter().for_each(|n| votes[n.rem_euclid(4) as usize] += 1);
-        let best = (0..4).max_by_key(|n| votes[*n]).unwrap_or(0);
-        let sure = votes[best] >= 3 && votes[best] as f64 >= 0.65 * on.len() as f64;
-        if sure && apart(&[4, 8]) > apart(&[3, 6]) {
-            (first + best as f64 * beat, true)
+        let end = self.ones_from_ms + self.ones.len() as f64 * FRAME_MS;
+        let mut like = Vec::new();
+        for n in 0.. {
+            let even = first + f64::from(n) * beat;
+            if even > span.1.min(end) + beat {
+                break;
+            }
+            let frame = ((real(even) - self.ones_from_ms) / FRAME_MS).round();
+            if !(span.0..=span.1).contains(&even) || frame < 0.0 {
+                continue;
+            }
+            // The model is off by a frame or two.
+            let near = (frame as usize).saturating_sub(2)..frame as usize + 3;
+            let Some(near) = self.ones.get(near.start..near.end.min(self.ones.len())) else {
+                continue;
+            };
+            let most = near.iter().copied().fold(-MOST, f32::max).min(MOST);
+            like.push((n as usize, f64::from(most)));
+        }
+        if like.len() < 12 {
+            return (first, false);
+        }
+        // For every `count` beats: which, by how much over the next, and by how much over them all.
+        let best = |count: usize| {
+            let on = |of: usize| {
+                let those = like.iter().filter(|(n, _)| n % count == of).map(|(_, like)| like);
+                those.clone().sum::<f64>() / those.count() as f64
+            };
+            let mut all: Vec<(usize, f64)> = (0..count).map(|of| (of, on(of))).collect();
+            all.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let mean = all.iter().map(|a| a.1).sum::<f64>() / count as f64;
+            (all[0].0, all[0].1 - all[1].1, all[0].1 - mean)
+        };
+        let (one, over_next, in_four) = best(4);
+        if over_next > CLEARLY && in_four > best(3).2 {
+            (first + one as f64 * beat, true)
         } else {
             (first, false)
         }
@@ -414,7 +456,9 @@ mod tests {
     }
 
     fn heard(beats: &[f64], ones: &[f64]) -> Heard {
-        Heard { beats: beats.to_vec(), ones: ones.to_vec() }
+        let mut like = vec![-4.0; 3_100];
+        ones.iter().for_each(|ms| like[(ms / FRAME_MS).round() as usize] = 4.0);
+        Heard { beats: beats.to_vec(), ones: like, ones_from_ms: 0.0 }
     }
 
     #[test]
@@ -440,6 +484,30 @@ mod tests {
         let wild: Vec<f64> =
             (0..40).map(|n| 700.0 * f64::from(n) + 300.0 * f64::from(n * n % 7)).collect();
         assert!(heard(&wild, &[]).pulse(&[(0.0, 30.0)], 3_000, 10.0).is_none());
+    }
+
+    #[test]
+    fn the_one_is_told_from_all_four_beats_and_not_only_from_the_clear_ones() {
+        let beats: Vec<f64> = (0..60).map(|n| 200.0 + 500.0 * f64::from(n)).collect();
+        let bar = |like: [f32; 4]| {
+            let mut ones = vec![-5.0; 1_500];
+            beats
+                .iter()
+                .enumerate()
+                .for_each(|(n, ms)| ones[(ms / FRAME_MS) as usize] = like[n % 4]);
+            let heard = Heard { beats: beats.clone(), ones, ones_from_ms: 0.0 };
+            // What is left of a stretch is counted from where it was cut.
+            let part = heard.part(1_010.0, 30_000.0).pulse(&[(0.0, 29.0)], 2_899, 10.0).unwrap();
+            let beat = heard.pulse(&[(0.0, 30.0)], 3_000, 10.0).unwrap().beat;
+            assert_eq!(part.beat.bar, beat.bar);
+            let same = (part.beat.first_beat_ms + 1_010.0 - beat.first_beat_ms).rem_euclid(2_000.0);
+            assert!(!beat.bar || !(1.0..1_999.0).contains(&same), "{same}");
+            beat.bar.then_some(beat.first_beat_ms.round())
+        };
+        // No beat is clearly the first of a bar, and the third is the likeliest all the same.
+        assert_eq!(bar([-3.0, -4.0, -0.5, -4.0]), Some(1_200.0));
+        // Two that are as likely: nobody knows.
+        assert_eq!(bar([2.0, -4.0, 1.8, -4.0]), None);
     }
 
     #[test]

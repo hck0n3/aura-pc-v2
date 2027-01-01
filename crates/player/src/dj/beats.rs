@@ -122,14 +122,6 @@ impl Bend {
         (self.period * hop_ms, self.first * hop_ms)
     }
 
-    /// Where what was at `ms` is in the stretch made even.
-    pub fn even_ms(&self, ms: f64, hop_ms: f64) -> f64 {
-        let x = ms / hop_ms;
-        let i = self.at.partition_point(|at| *at <= x).clamp(1, self.at.len() - 1);
-        let (a, b) = (self.at[i - 1], self.at[i]);
-        ((i - 1) as f64 + (x - a) / (b - a)) * hop_ms
-    }
-
     /// Where it was, in ms, what is at `ms` of the stretch made even.
     pub fn real(&self, ms: f64, hop_ms: f64) -> f64 {
         let x = ms / hop_ms;

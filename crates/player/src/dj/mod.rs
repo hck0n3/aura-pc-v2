@@ -73,6 +73,8 @@ const EASE: f64 = 0.02;
 const STEP: Duration = Duration::from_millis(20);
 /// The old song goes on for this long at most while the beat they will share is looked for.
 const HEAR_MOST: f64 = 2.5;
+/// And for this long when somebody waits for the change and the levels have told one already.
+const HEAR_SOON: f64 = 1.5;
 /// The time a change by hand gives itself to be ready for its beat.
 const CUE_LEAD: f64 = 0.4;
 /// The file of an effect stays at least this long: longer than any mix takes to be made ready.
@@ -446,7 +448,7 @@ impl Job {
             ];
             let soon = || position(out).map(|pos| pos + decks.buffered());
             let [a, b] = if start - soon()? >= HEAR_MOST {
-                hear(decks, self.deck, known, (start, enters), stands)?
+                hear(decks, self.deck, known, (start, enters), HEAR_MOST, stands)?
             } else {
                 [known[0]?, known[1]?]
             };
@@ -481,12 +483,14 @@ impl Job {
 
 /// The beats of the old song and of the new one where they meet, the ones of `known` that are missing
 /// heard there: near `at` in the old one, and from `enters` on in the new one. Blocks for a moment,
-/// with what plays untouched. `None` when one of them has none.
+/// with what plays untouched, and for `better` seconds at most once the levels of both have told one.
+/// `None` when one of them has none.
 fn hear(
     decks: &Decks,
     from: usize,
     known: [Option<Pulse>; 2],
     (at, enters): (f64, f64),
+    better: f64,
     stands: impl Fn() -> bool,
 ) -> Option<[Pulse; 2]> {
     let begins = [(at - facts::AROUND / 2.0).max(0.0), enters];
@@ -513,8 +517,12 @@ fn hear(
         std::thread::Builder::new().name("mpv-dj-hear".into()).spawn(heard).ok()?;
         waiting += 1;
     }
-    let limit = Instant::now() + Duration::from_secs_f64(HEAR_MOST);
-    while waiting > 0 && stands() && Instant::now() < limit {
+    let began = Instant::now();
+    let in_time = |found: &[Option<Pulse>; 2]| {
+        let most = if found.iter().all(Option::is_some) { better } else { HEAR_MOST };
+        began.elapsed().as_secs_f64() < most
+    };
+    while waiting > 0 && stands() && in_time(&found) {
         let Ok((which, pulse, sure)) = rx.recv_timeout(Duration::from_millis(50)) else { continue };
         tracing::info!(which, heard = pulse.is_some(), sure, "listened for the beat");
         found[which] = pulse;
@@ -617,7 +625,7 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
             return Some([known[0]?, known[1]?]);
         }
         let stands = || decks.preload_gen.load(Ordering::SeqCst) == gen;
-        hear(decks, from, known, (at, incoming_start), stands)
+        hear(decks, from, known, (at, incoming_start), HEAR_SOON, stands)
     });
     // The user is on to another song, which these decks are for now.
     if decks.preload_gen.load(Ordering::SeqCst) != gen {
