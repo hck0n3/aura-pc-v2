@@ -81,9 +81,33 @@ pub fn decode_edge(
     secs: f64,
     from_end: bool,
 ) -> anyhow::Result<Vec<i16>> {
+    let start = from_end.then(|| format!("-{secs:.0}"));
+    decode_small(input, scratch, headers, cancel, (start, (!from_end).then_some(secs)))
+}
+
+/// The `secs` of a track from `start` on, as [`decode_edge`] gives them.
+pub(crate) fn decode_around(
+    input: &str,
+    scratch: &Path,
+    headers: &std::collections::HashMap<String, String>,
+    cancel: &AtomicBool,
+    start: f64,
+    secs: f64,
+) -> anyhow::Result<Vec<i16>> {
+    let part = (Some(format!("{start:.3}")), Some(start + secs));
+    decode_small(input, scratch, headers, cancel, part)
+}
+
+fn decode_small(
+    input: &str,
+    scratch: &Path,
+    headers: &std::collections::HashMap<String, String>,
+    cancel: &AtomicBool,
+    (start, end): (Option<String>, Option<f64>),
+) -> anyhow::Result<Vec<i16>> {
     let edge = Part {
-        start: from_end.then(|| format!("-{secs:.0}")),
-        secs: (!from_end).then_some(secs),
+        start,
+        secs: end,
         rate: i64::from(EDGE_RATE),
         channels: "mono",
         format: &["s16"],
@@ -141,7 +165,7 @@ fn decode(
         mpv.set_property("start", start.as_str()).map_err(|e| anyhow::anyhow!("{}", e))?;
     }
     if let Some(secs) = part.secs {
-        mpv.set_property("end", format!("{secs:.0}").as_str())
+        mpv.set_property("end", format!("{secs:.3}").as_str())
             .map_err(|e| anyhow::anyhow!("{}", e))?;
     }
     // `idle` stays on, as libmpv has it: an instance told not to idle quits when it notices it has

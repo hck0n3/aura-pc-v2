@@ -20,7 +20,7 @@ mod style;
 #[cfg(test)]
 mod tests;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::f64::consts::FRAC_PI_2;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -32,7 +32,7 @@ use libmpv2::Mpv;
 use crate::{apply_filters, start_crossfade, Decks, Error, PlayerEvent, Transition};
 use graph::{Leaving, Sound};
 use live::{Fx, Live};
-use plan::{BeatMatch, Phase, Side};
+use plan::{BeatMatch, Phase, Pulse, Side};
 use style::{Ask, Flavor, Pair, Picker, Shape, Style};
 
 pub use facts::{measure, Facts, Grid, Pro};
@@ -69,9 +69,9 @@ const LEAD: f64 = 3.0;
 const PRO_LEAD: f64 = 8.0;
 /// At most how much a second the new song goes back to its own tempo.
 const EASE: f64 = 0.02;
-/// The tempo of the old song moves in steps of this, which nobody hears.
-const BEND_STEP: f64 = 0.002;
 const STEP: Duration = Duration::from_millis(20);
+/// The old song goes on for this long at most while the beat they will share is looked for.
+const HEAR_MOST: f64 = 2.5;
 /// The time a change by hand gives itself to be ready for its beat.
 const CUE_LEAD: f64 = 0.4;
 /// The file of an effect stays at least this long: longer than any mix takes to be made ready.
@@ -82,6 +82,10 @@ const PHASE_CHECK: f64 = 0.3;
 /// And again after this much of steady speed heard, as often as [`PHASE_CHECKS`].
 const PHASE_AGAIN: f64 = 0.15;
 const PHASE_CHECKS: usize = 4;
+/// While the tempo of a mix goes from one song's to the other's.
+const RIDE_CHECKS: usize = 8;
+/// Where in a mix without DJ Pro the songs change hands, about.
+const CHANGE_AT: f64 = 0.6;
 /// One reading can be off by a hiccup: the middle one of these counts.
 const PHASE_READINGS: usize = 5;
 /// With less of the old song left than this share of the new one's fade, the volumes are those of a
@@ -283,19 +287,20 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
     let speed = decks.speed();
     let next_url = dj.next.lock().unwrap().clone();
     let (out, next) = (dj.track(path), dj.track(&next_url));
-    let (a, b) = (side(out), side(next));
+    let Some(watched) = decks.deck_picture_seen(deck) else { return };
+    let (a, b) = (Side { seen: watched, ..side(out) }, side(next));
     // The player's events come through here: busy effects are looked at on the next tick.
     let Ok(af) = decks.af.try_lock().map(|af| *af) else { return };
     let Some(seen) = decks.picture_seen(&next_url) else { return };
     let own_sound = speed == 1.0 && af.semitones == 0 && !af.reverb.enabled;
+    let natural = own_sound && !seen && !out.talk && !next.talk;
     let due = |next_secs: Option<f64>| {
         let secs = next_secs.map(|s| s / speed);
         let fade = mix_length(decks.crossfade_secs(), duration / speed, secs, &a, &b) * speed;
-        let natural = own_sound && !seen;
         let pro = dj.pro.load(Ordering::Relaxed) && !out.talk && !next.talk;
         let plan = pro.then(|| plan::pro(pos, duration, next_secs, &a, &b, natural)).flatten();
         let plan = plan.unwrap_or_else(|| plan::natural(pos, duration, fade, &a, &b, natural));
-        (pos >= plan.start - lead(&plan) * speed).then_some(plan)
+        (pos >= plan.start - lead(&plan, natural) * speed).then_some(plan)
     };
     if due(None).is_none() {
         return;
@@ -306,7 +311,8 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
     dj.preparing.store(true, Ordering::Release);
     let (worker, gen) = (decks.clone(), decks.preload_gen.load(Ordering::SeqCst));
     let spawned = std::thread::Builder::new().name("mpv-dj".into()).spawn(move || {
-        let job = Job { gen, deck, plan, duration, speed, out, next };
+        let job =
+            Job { gen, deck, plan, duration, speed, out, next, natural, both: natural && !watched };
         job.run(&worker);
         worker.dj.preparing.store(false, Ordering::Release);
     });
@@ -318,19 +324,10 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
 }
 
 /// How long before a mix it is made ready, in seconds.
-fn lead(plan: &plan::Plan) -> f64 {
-    if plan.pro.is_some() {
-        PRO_LEAD.max(bend(plan).map_or(0.0, |(secs, _)| secs + LEAD))
-    } else {
-        LEAD
-    }
-}
-
-/// How long before a mix the old song starts to go to its tempo, and the speed that is, when it is
-/// not its own.
-fn bend(plan: &plan::Plan) -> Option<(f64, f64)> {
-    let ratio = plan.beats.map(|b| b.out_ratio).filter(|r| *r != 1.0)?;
-    Some((plan::PRO_BEND * plan.fade / plan.pro?.bars(), ratio))
+/// `natural`: its beats may be matched, and are looked for first when they are not known.
+fn lead(plan: &plan::Plan, natural: bool) -> f64 {
+    let hear = if natural && plan.beats.is_none() { HEAR_MOST } else { 0.0 };
+    hear + if plan.pro.is_some() { PRO_LEAD } else { LEAD }
 }
 
 /// How long the mix out of a song of `duration` lasts, all in listening seconds: whole bars of the
@@ -357,7 +354,7 @@ fn side(track: Track) -> Side {
     let facts = track.facts.unwrap_or_default();
     let bpm = |g: Option<Grid>| g.map(|g| g.bpm);
     let genre = track.genre.or_tempo(bpm(facts.ending), bpm(facts.intro));
-    Side { genre, facts }
+    Side { genre, facts, seen: false }
 }
 
 /// One mix at the end of a song, from [`tick`] to its first moment.
@@ -369,14 +366,21 @@ struct Job {
     speed: f64,
     out: Track,
     next: Track,
+    /// The speed of the new song may be moved, and that of both.
+    natural: bool,
+    both: bool,
 }
 
 impl Job {
-    fn run(self, decks: &Arc<Decks>) {
+    fn run(mut self, decks: &Arc<Decks>) {
         let Some(out) = decks.mpv(self.deck).cloned() else { return };
         let position = || position(&out);
+        if self.natural && self.plan.beats.is_none() && !self.match_beats(decks) {
+            return;
+        }
         let start = self.plan.start.max(position().unwrap_or(0.0) + decks.buffered() * self.speed);
         let mix = self.prepare(decks, start);
+        let lead = lead(&self.plan, self.natural) + HEAR_MOST;
         // A seek back puts the mix off, and anything that changes what comes next calls it off.
         let stands = || {
             decks.preload_gen.load(Ordering::SeqCst) == self.gen
@@ -385,24 +389,13 @@ impl Job {
                 && !decks.fading.load(Ordering::Acquire)
                 && !decks.loop_file.load(Ordering::Relaxed)
         };
-        let put_off = || {
-            stands()
-                && position().is_some_and(|pos| (start - pos) / self.speed > lead(&self.plan) + 1.0)
-        };
+        let put_off =
+            || stands() && position().is_some_and(|pos| (start - pos) / self.speed > lead + 1.0);
         let mut wait = None;
-        let mut bent = 1.0;
         while stands() {
             let Some(pos) = position() else { break };
             let left = (start - pos) / self.speed;
-            if let Some(((secs, ratio), mix)) = bend(&self.plan).zip(mix) {
-                let speed = 1.0 + (ratio - 1.0) * smooth(1.0 - left / secs);
-                let there = left <= 0.0 && bent != ratio;
-                if there || (speed - bent).abs() >= BEND_STEP {
-                    bent = if there { ratio } else { speed };
-                    set_stretch(decks, self.deck, mix.epochs[self.deck], bent);
-                }
-            }
-            if left > lead(&self.plan) + 1.0 {
+            if left > lead + 1.0 {
                 break;
             }
             if left <= 0.0 {
@@ -426,7 +419,7 @@ impl Job {
             std::thread::sleep(Duration::from_secs_f64(nap.max(0.001)));
         }
         if let Some(mix) = mix {
-            (0..2).for_each(|deck| clear(decks, deck, Some(mix.epochs[deck])));
+            call_off(decks, &mix);
             // Whatever comes instead starts it at its beginning.
             if let Some(next) = decks.mpv(1 - self.deck).filter(|_| put_off()) {
                 let _ = next.command("seek", &["0", "absolute+exact"]);
@@ -434,17 +427,43 @@ impl Job {
         }
     }
 
+    /// What was known did not tell how the beats meet: they are heard where the mix is, when there is
+    /// time for it. False when the mix was called off meanwhile.
+    fn match_beats(&mut self, decks: &Arc<Decks>) -> bool {
+        let stands = || decks.preload_gen.load(Ordering::SeqCst) == self.gen;
+        let enters = self.plan.incoming_start;
+        let found = decks.mpv(self.deck).zip(decks.mpv(1 - self.deck)).and_then(|(out, next)| {
+            let secs = next.get_property::<f64>("duration").ok()?;
+            let facts = [self.out, self.next].map(|track| track.facts.unwrap_or_default());
+            let start = self.plan.start;
+            let known = [
+                plan::pulse(&facts[0], self.duration, start),
+                plan::pulse(&facts[1], secs, enters),
+            ];
+            let soon = || position(out).map(|pos| pos + decks.buffered());
+            let [a, b] = if start - soon()? >= HEAR_MOST {
+                hear(decks, self.deck, known, (start, enters), stands)?
+            } else {
+                [known[0]?, known[1]?]
+            };
+            plan::meet(&self.plan, a, b, soon()?, self.both)
+        });
+        if let Some(plan) = found {
+            self.plan = plan;
+        }
+        stands()
+    }
+
     fn prepare(&self, decks: &Arc<Decks>, start: f64) -> Option<Mix> {
         // One that starts late is no longer than what is left: both songs change hands together.
         let left = (self.duration - start).max(0.0);
         let fade = self.plan.fade.min(left);
-        let out_ratio = self.plan.beats.map_or(1.0, |b| b.out_ratio);
         let setup = Setup {
             from: self.deck,
             start,
             incoming_start: self.plan.incoming_start,
             fade,
-            fade_out: plan::outgoing_fade(fade * out_ratio, left),
+            fade_out: plan::outgoing_fade(fade, left),
             duration: self.duration,
             speed: self.speed,
             beats: self.plan.beats,
@@ -454,6 +473,71 @@ impl Job {
         };
         prepare(decks, self.out, self.next, setup)
     }
+}
+
+/// The beats of the old song and of the new one where they meet, the ones of `known` that are missing
+/// heard there: near `at` in the old one, and from `enters` on in the new one. Blocks for a moment,
+/// with what plays untouched. `None` when one of them has none.
+fn hear(
+    decks: &Decks,
+    from: usize,
+    known: [Option<Pulse>; 2],
+    (at, enters): (f64, f64),
+    stands: impl Fn() -> bool,
+) -> Option<[Pulse; 2]> {
+    let begins = [(at - facts::AROUND / 2.0).max(0.0), enters];
+    let (tx, rx) = std::sync::mpsc::channel();
+    let enough = Arc::new(AtomicBool::new(false));
+    let mut found = known;
+    let mut waiting = 0;
+    for which in [0, 1].into_iter().filter(|which| known[*which].is_none()) {
+        let deck = if which == 0 { from } else { 1 - from };
+        let (path, headers) = source(decks.mpv(deck)?)?;
+        static HEARD: AtomicU64 = AtomicU64::new(0);
+        let n = HEARD.fetch_add(1, Ordering::Relaxed);
+        let scratch =
+            std::env::temp_dir().join(format!("aura-hear-{}-{n}.pcm", std::process::id()));
+        let (tx, enough, start) = (tx.clone(), enough.clone(), begins[which]);
+        let near = if which == 0 { at } else { enters + facts::AROUND / 4.0 };
+        let heard = move || {
+            let pulse = facts::around(&path, &headers, &scratch, &enough, start, near);
+            let _ = tx.send((which, pulse));
+        };
+        std::thread::Builder::new().name("mpv-dj-hear".into()).spawn(heard).ok()?;
+        waiting += 1;
+    }
+    let limit = Instant::now() + Duration::from_secs_f64(HEAR_MOST);
+    while waiting > 0 && stands() && Instant::now() < limit {
+        let Ok((which, pulse)) = rx.recv_timeout(Duration::from_millis(50)) else { continue };
+        tracing::info!(which, heard = pulse.is_some(), "listened for the beat");
+        found[which] = pulse;
+        waiting -= 1;
+        if pulse.is_none() {
+            break;
+        }
+    }
+    enough.store(true, Ordering::Relaxed);
+    Some([found[0]?, found[1]?])
+}
+
+/// The file a deck has open and how it is asked for.
+fn source(mpv: &Mpv) -> Option<(String, HashMap<String, String>)> {
+    let get = |name: &str| mpv.get_property::<String>(name).ok().filter(|v| !v.is_empty());
+    let mut headers = HashMap::new();
+    let mut last = None;
+    for part in get("http-header-fields").unwrap_or_default().split(',') {
+        // A comma can be part of a value.
+        if let Some((name, value)) = part.split_once(": ") {
+            headers.insert(name.to_owned(), value.to_owned());
+            last = Some(name.to_owned());
+        } else if let Some(value) = last.as_ref().and_then(|name| headers.get_mut(name)) {
+            *value += &format!(",{part}");
+        }
+    }
+    for (name, property) in [("User-Agent", "user-agent"), ("http-proxy", "http-proxy")] {
+        headers.extend(get(property).map(|value| (name.to_owned(), value)));
+    }
+    Some((get("path")?, headers))
 }
 
 /// A change by hand, ready to mix.
@@ -483,6 +567,11 @@ impl Manual {
     }
 }
 
+/// A mix that was made ready and does not come: nothing of it stays on the decks.
+pub(crate) fn call_off(decks: &Decks, mix: &Mix) {
+    (0..2).for_each(|deck| clear(decks, deck, Some(mix.epochs[deck])));
+}
+
 /// Both songs of a change by hand, ready to mix: the new one is open on the idle deck.
 pub(crate) fn manual(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -> Manual {
     let plain = Manual { mix: None, incoming_start, on: None, from };
@@ -492,7 +581,7 @@ pub(crate) fn manual(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start:
 fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -> Option<Manual> {
     let out = decks.mpv(from)?;
     let speed = decks.speed();
-    let start = position(out)? + decks.buffered() * speed;
+    let soon = || Some(position(out)? + decks.buffered() * speed);
     // Unknown on a radio station: it has no end to reach.
     let length = |deck: usize| {
         let secs = decks.mpv(deck)?.get_property::<f64>("duration").ok();
@@ -509,10 +598,27 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
     };
     // The picture of the new song keeps its own speed, as at the end of a song.
     let matched = own_sound && decks.picture_seen(&next_path) == Some(false);
-    let cue = out.facts.zip(next.facts).filter(|_| matched).and_then(|(a, b)| {
-        let next_length = length(1 - from).unwrap_or(f64::MAX);
-        plan::cue((&a, duration, start + CUE_LEAD), (&b, next_length, incoming_start))
+    let gen = decks.preload_gen.load(Ordering::SeqCst);
+    let songs = length(from).zip(length(1 - from)).filter(|_| matched && !out.talk && !next.talk);
+    let beats = songs.and_then(|(secs, next_secs)| {
+        let at = soon()? + CUE_LEAD;
+        let (a, b) = (out.facts.unwrap_or_default(), next.facts.unwrap_or_default());
+        let known = [plan::pulse(&a, secs, at), plan::pulse(&b, next_secs, incoming_start)];
+        let still = decks.mpv(from)?.get_property::<bool>("pause").unwrap_or(false);
+        // The old song goes on for a moment while they are looked for.
+        if still || secs - at < fade + HEAR_MOST {
+            return Some([known[0]?, known[1]?]);
+        }
+        let stands = || decks.preload_gen.load(Ordering::SeqCst) == gen;
+        hear(decks, from, known, (at, incoming_start), stands)
     });
+    // The user is on to another song, which these decks are for now.
+    if decks.preload_gen.load(Ordering::SeqCst) != gen {
+        return None;
+    }
+    let both = decks.deck_picture_seen(from) == Some(false);
+    let start = soon()?;
+    let cue = beats.and_then(|[a, b]| plan::cue((a, start + CUE_LEAD), (b, incoming_start), both));
     let entered = *decks.dj.entered.lock().unwrap() == Some(incoming_start);
     let start = start + cue.map_or(0.0, |_| CUE_LEAD);
     let incoming_start = cue.map_or(incoming_start, |c| c.incoming_start);
@@ -530,7 +636,7 @@ fn manual_mix(decks: &Arc<Decks>, from: usize, fade: f64, incoming_start: f64) -
             Live { before: MANUAL_AT * bars, after: (1.0 - MANUAL_AT) * bars, ..Live::default() }
         }),
         manual: true,
-        gen: decks.preload_gen.load(Ordering::SeqCst),
+        gen,
     };
     let mix = prepare(decks, out, next, setup)?;
     let on = cue.map(|c| (start, c.every));
@@ -567,8 +673,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     // The fade is shortened for a short song when it starts: the filters have to know now.
     let half = incoming.get_property::<f64>("duration").ok().filter(|d| *d > 0.0).map(|d| d / 2.0);
     let fade = half.map_or(s.fade, |half| s.fade.min(half));
-    let out_ratio = s.beats.map_or(1.0, |b| b.out_ratio);
-    let fade_out = s.fade_out.min(fade * out_ratio);
+    let fade_out = s.fade_out.min(fade);
 
     let (a, b) = (side(out), side(next));
     let af = *decks.af.lock().unwrap();
@@ -590,8 +695,8 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         brake_fits: own_sound && style::BRAKE_AT * fade_out >= decks.buffered(),
         stereo: out_sound.channels == 2,
         bpm: a.facts.ending.or(a.facts.intro).map(|g| g.bpm),
-        fade: fade_out / out_ratio / s.speed,
-        whole: fade_out >= MIN_OVERLAP * fade * out_ratio,
+        fade: fade_out / s.speed,
+        whole: fade_out >= MIN_OVERLAP * fade,
     };
     let (style, flavor, turn) = pick(decks, s.gen, ask);
     let gentle = [a.genre, b.genre].iter().any(|g| matches!(g, Genre::Soft | Genre::Unknown));
@@ -620,7 +725,8 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         _ => 0.0,
     };
     let shape = (fade_out >= MIN_OVERLAP * fade).then(|| style.shape(ask.fade, fx_end)).flatten();
-    let apart = ask.pair == Pair::Clash;
+    // Not found is not the same as not there: two drum kits are never heard over each other.
+    let apart = ask.pair != Pair::Matched;
     let brake_end = fx_end / ask.fade;
     // One that is fading away by itself as the mix starts leaves room for the new one sooner.
     let left = s.duration - s.start - 0.1 * fade_out;
@@ -658,6 +764,9 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
             graph::incoming(&in_sound, s.incoming_start, in_fade, style, shape, apart),
         ),
     };
+    if decks.preload_gen.load(Ordering::SeqCst) != s.gen {
+        return None;
+    }
     let set = put(decks, from, out_graph, 1.0, false).and_then(|out_epoch| {
         let epoch =
             put(decks, to, in_graph, ratio, true).inspect_err(|_| clear(decks, from, None))?;
@@ -691,7 +800,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     );
     let peak = |deck: usize| 10f64.powf(af.gain[deck].unwrap_or(0.0).min(0.0) / 20.0);
     Some(Mix {
-        fade_out: fade_out / out_ratio / s.speed,
+        fade_out: fade_out / s.speed,
         trim_db,
         brake,
         shape,
@@ -870,6 +979,13 @@ fn set_stretch(decks: &Decks, deck: usize, epoch: u64, stretch: f64) -> bool {
 struct Tempo {
     deck: usize,
     epoch: u64,
+    /// Of the old song, and how fast it goes.
+    out_epoch: u64,
+    speed: f64,
+    /// Where in the mix the songs change hands.
+    change: f64,
+    /// How much a correction adds to the speed of the new song.
+    ratio: f64,
     beats: Option<BeatMatch>,
     checks: usize,
     /// When the next comparison starts, in seconds of the mix.
@@ -886,6 +1002,10 @@ impl Tempo {
         Self {
             deck,
             epoch: mix.epochs[deck],
+            out_epoch: mix.epochs[1 - deck],
+            speed: 1.0,
+            change: mix.live.map_or(CHANGE_AT, |(live, _)| live.before / live.bars()),
+            ratio: mix.beats.map_or(1.0, |b| b.ratio),
             beats: mix.beats,
             checks: 0,
             next: PHASE_CHECK,
@@ -896,29 +1016,61 @@ impl Tempo {
         }
     }
 
-    fn set(&mut self, decks: &Decks, stretch: f64) {
-        if !set_stretch(decks, self.deck, self.epoch, stretch) {
+    /// The new song at `ratio` times the speed of the old one.
+    fn set(&mut self, decks: &Decks, ratio: f64) {
+        self.ratio = ratio;
+        let speed = ratio * self.speed;
+        let speed = if (speed - 1.0).abs() < 1e-6 { 1.0 } else { speed };
+        if !set_stretch(decks, self.deck, self.epoch, speed) {
             self.beats = None;
         }
     }
 
-    /// The new song's picture came into view after all: from now on at its own speed.
+    /// Each at its own speed from now on.
+    fn let_go(&mut self, decks: &Decks) {
+        if self.speed != 1.0 {
+            self.speed = 1.0;
+            set_stretch(decks, 1 - self.deck, self.out_epoch, 1.0);
+        }
+        self.set(decks, 1.0);
+        self.beats = None;
+    }
+
+    /// A picture came into view after all: it goes at its own speed.
     fn spare_picture(&mut self, decks: &Decks) {
-        if self.beats.is_some() && decks.deck_picture_seen(self.deck) == Some(true) {
-            self.set(decks, 1.0);
-            self.beats = None;
+        let Some(beats) = self.beats else { return };
+        let seen = |deck| decks.deck_picture_seen(deck) == Some(true);
+        if seen(self.deck) || beats.ride && seen(1 - self.deck) {
+            self.let_go(decks);
+        }
+    }
+
+    /// As a DJ does: the tempo of the mix goes from that of the old song to that of the new one.
+    fn ride(&mut self, decks: &Decks, share: f64) {
+        let Some(beats) = self.beats else { return };
+        let speed = beats.speed(share, self.change);
+        if speed == self.speed {
+            return;
+        }
+        if set_stretch(decks, 1 - self.deck, self.out_epoch, speed) {
+            self.speed = speed;
+            self.set(decks, self.ratio);
+        } else {
+            // The user has just set a tempo.
+            (self.speed, self.beats) = (1.0, None);
         }
     }
 
     fn step(&mut self, decks: &Decks, elapsed: f64, out: &Mpv, incoming: &Mpv) {
         self.spare_picture(decks);
         let Some(beats) = self.beats else { return };
+        let checks = if beats.ride { RIDE_CHECKS } else { PHASE_CHECKS };
         if self.nudged.is_some_and(|end| elapsed >= end) {
             self.nudged = None;
             self.next = elapsed + decks.buffered() + PHASE_AGAIN;
             self.set(decks, beats.ratio);
         }
-        if self.nudged.is_some() || self.checks >= PHASE_CHECKS || elapsed < self.next {
+        if self.nudged.is_some() || self.checks >= checks || elapsed < self.next {
             return;
         }
         // The old song read on both sides of the new one: apart, something came in between.
@@ -946,10 +1098,7 @@ impl Tempo {
                 self.set(decks, speed);
                 self.nudged = Some(elapsed + secs);
             }
-            Phase::Apart => {
-                self.set(decks, 1.0);
-                self.beats = None;
-            }
+            Phase::Apart => self.let_go(decks),
         }
     }
 
@@ -965,6 +1114,8 @@ impl Tempo {
         self.nudged = None;
         self.eased = Some(Instant::now());
         let speed = plan::ease(decks.dj.stretch(self.deck), self.ease);
+        // The old song is not heard any more.
+        self.speed = 1.0;
         self.set(decks, speed);
         if speed == 1.0 {
             self.beats = None;
@@ -979,12 +1130,16 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
     let started = Instant::now();
     let speed = decks.speed();
     let mut tempo = Tempo::new(1 - from, mix);
+    // Told by the old song, whose bars the mix follows, however fast it goes.
+    let (mut elapsed, mut last) = (0.0, 0.0);
     loop {
         std::thread::sleep(STEP);
         if decks.fade_gen.load(Ordering::SeqCst) != gen {
             return true;
         }
-        let elapsed = started.elapsed().as_secs_f64();
+        let now = started.elapsed().as_secs_f64();
+        elapsed += (now - last) * tempo.speed;
+        last = now;
         let gone = (elapsed / mix.fade_out.min(fade).max(0.001)).min(1.0);
         let come = (elapsed / fade.max(0.001)).min(1.0);
         let (mut old, new) = match (mix.live, mix.shape) {
@@ -1012,7 +1167,10 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
         if old < 0.1 || braking {
             tempo.ease(decks);
         } else {
-            tempo.step(decks, elapsed, out, incoming);
+            if mix.brake.is_none() {
+                tempo.ride(decks, come);
+            }
+            tempo.step(decks, now, out, incoming);
         }
         if come >= 1.0 && gone >= 1.0 {
             return false;
