@@ -10,6 +10,7 @@
 //! old one may brake: its picture has made way by then.
 
 mod beats;
+mod ear;
 mod facts;
 mod graph;
 mod live;
@@ -229,6 +230,9 @@ impl crate::Player {
     /// Mix songs as a DJ instead of fading them. It acts on every change that crossfades, so it
     /// needs [`crate::Player::set_crossfade`] on.
     pub fn set_dj(&self, on: bool) {
+        if on {
+            ear::wake();
+        }
         self.decks.dj.on.store(on, Ordering::Relaxed);
     }
 

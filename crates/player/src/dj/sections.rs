@@ -46,9 +46,18 @@ impl Edge<'_> {
 
     /// The beats counted from the first of a bar, at a speed between 70 and 140 of them a minute.
     pub fn count(&self, beat: &Beat) -> Beat {
+        if beat.bar && beat.bpm <= FASTEST {
+            return Beat { ..*beat };
+        }
         let mut step = 60_000.0 / beat.bpm;
         let first = beat.first_beat_ms.rem_euclid(step);
         let mut firsts = vec![first];
+        if beat.bar {
+            // Two of its bars make one: which of the two comes first is all there is to tell.
+            let (one, _) = self.one(2.0 * step, beat.first_beat_ms);
+            let first_beat_ms = beat.first_beat_ms + (one & !1) as f64 * 2.0 * step;
+            return Beat { bpm: beat.bpm / 2.0, first_beat_ms, bar: true };
+        }
         if beat.bpm > FASTEST {
             // Counted at half its beat, from either of the first two.
             firsts.push(first + step);

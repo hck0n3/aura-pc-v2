@@ -113,3 +113,24 @@ and from what YouTube itself marks as AI on each artist's page:
 - The filter sweep follows `CrossfadeDjSweep.kt` from Aura for Android, adapted from
   [maxrave-dev/core](https://github.com/maxrave-dev/core) (GPL-3.0).
 - The room of the reverb exit uses the tunings of Freeverb by Jezar at Dreampoint (public domain).
+
+## Beat This! (hearing the beat of a song for the DJ mix)
+
+- `crates/player/assets/beat-this-small.onnx`: the small model (`small0`) of
+  [Beat This!](https://github.com/CPJKU/beat_this) by Francesco Foscarin, Jan Schlüter and Gerhard
+  Widmer, converted to ONNX for 15 seconds of music at a time. Code and published weights: MIT License,
+  Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria. Its text:
+
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+  > associated documentation files (the "Software"), to deal in the Software without restriction,
+  > including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
+  > and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+  > subject to the following conditions: The above copyright notice and this permission notice shall be
+  > included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS",
+  > WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  > MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS
+  > OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+  > CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+  > OTHER DEALINGS IN THE SOFTWARE.
+
+- It runs on the user's computer, over [tract](https://github.com/sonos/tract) (MIT OR Apache-2.0).
