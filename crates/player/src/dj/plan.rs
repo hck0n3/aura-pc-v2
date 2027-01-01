@@ -605,6 +605,12 @@ pub(crate) fn trim_db(out: Option<f64>, incoming: Option<f64>) -> f64 {
     }
 }
 
+/// How far down, in dB, a louder old song goes to meet the new one, so that nothing falls when that one
+/// is left alone. The new one is not turned up instead: most songs already go as far as they can.
+pub(crate) fn drop_db(out: Option<f64>, incoming: Option<f64>) -> f64 {
+    trim_db(incoming, out)
+}
+
 /// Into half a period to either side of 0.
 fn wrap(x: f64, period: f64) -> f64 {
     let y = x.rem_euclid(period);
@@ -990,5 +996,8 @@ mod tests {
         assert_eq!(trim_db(Some(-9.0), Some(3.0)), -6.0);
         assert_eq!(trim_db(Some(1.0), Some(-3.0)), 0.0);
         assert_eq!(trim_db(None, Some(3.0)), 0.0);
+        assert_eq!(drop_db(Some(-7.0), Some(-10.5)), -3.5);
+        assert_eq!(drop_db(Some(-10.5), Some(-7.0)), 0.0);
+        assert_eq!(drop_db(Some(-7.0), Some(-19.0)), -6.0);
     }
 }

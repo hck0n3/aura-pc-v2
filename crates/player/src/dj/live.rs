@@ -106,6 +106,8 @@ pub(crate) const HALL: (f64, f64) = (0.85, 0.9);
 
 /// How much of the way to the change the new song takes to be as loud as the old one.
 const RISEN: f64 = 0.36;
+/// Of the way to the change, until where the old song goes down to the level of a softer new one.
+const DROPPED: f64 = 0.75;
 /// How much of what comes after the change the old song takes to fade away.
 const GONE: f64 = 0.62;
 /// Shorter than this, in seconds, a whole effect would be over at once.
@@ -313,6 +315,12 @@ impl Live {
         }
         let way = (v + self.before) / self.before;
         back + LIFT * (1.0 - self.bass_in(v)) - 20.0 * (1.0 - between(-0.05, RISEN, way))
+    }
+
+    /// How much of the way down to a softer new song the old one has gone at the share `p` of the mix: all
+    /// of it well before the songs change hands, and little by little.
+    pub fn dropped(&self, p: f64) -> f64 {
+        between(0.0, DROPPED, p * self.bars() / self.before)
     }
 
     /// The last of the old song, and the very first moment of the new one, as a gain.

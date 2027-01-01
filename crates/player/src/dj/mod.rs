@@ -56,6 +56,8 @@ pub struct Track {
     pub secs: Option<f64>,
     /// As YouTube gives it, and only when nothing else levels the songs.
     pub loudness_db: Option<f64>,
+    /// Every song is brought to one loudness already.
+    pub leveled: bool,
 }
 
 /// The playing song, the next one and a few skipped ones.
@@ -302,6 +304,8 @@ pub(crate) struct Mix {
     /// The old song goes in this long, which can be less than the whole fade.
     fade_out: f64,
     trim_db: f64,
+    /// How far down the old song goes before the songs change hands.
+    drop_db: f64,
     brake: Option<f64>,
     /// `None` for the volumes of a crossfade.
     shape: Option<Shape>,
@@ -523,6 +527,7 @@ impl Job {
             pro: self.plan.pro,
             manual: false,
             gen: self.gen,
+            came_db: None,
         };
         prepare(decks, self.out, self.next, setup)
     }
@@ -590,8 +595,8 @@ fn hear(
 }
 
 /// Where a song asked for that nobody has measured is let in, from what its first minute and a half
-/// says, the mix `fade` long. Its deck is moved there. Blocks for a moment, with what plays untouched.
-fn entrance(decks: &Decks, from: usize, fade: f64, gen: u64) -> Option<f64> {
+/// says, the mix `fade` long, and how loud it is there. Its deck is moved there. Blocks for a moment, with what plays untouched.
+fn entrance(decks: &Decks, from: usize, fade: f64, gen: u64) -> Option<(f64, Option<f64>)> {
     let (out, next) = (decks.mpv(from)?, decks.mpv(1 - from)?);
     let (path, headers) = source(next)?;
     if decks.dj.track(&path).facts.and_then(|f| f.pro).is_some() {
@@ -633,7 +638,7 @@ fn entrance(decks: &Decks, from: usize, fade: f64, gen: u64) -> Option<f64> {
     }
     enough.store(true, Ordering::Relaxed);
     let found = found.ok().flatten();
-    let at = found.and_then(|takeoff| manual_enter(takeoff, secs, fade)).filter(|_| stands());
+    let at = found.and_then(|f| manual_enter(f.0, secs, fade)).filter(|_| stands());
     let waited = began.elapsed().as_secs_f64();
     tracing::info!(takeoff = ?found, ?at, waited, "looked for where the song begins");
     next.command("seek", &[&at?.to_string(), "absolute+exact"]).ok()?;
@@ -642,7 +647,7 @@ fn entrance(decks: &Decks, from: usize, fade: f64, gen: u64) -> Option<f64> {
     while moving() && goes_on() {
         std::thread::sleep(Duration::from_millis(20));
     }
-    at
+    at.zip(found.map(|f| f.1))
 }
 
 /// The file a deck has open and how it is asked for.
@@ -708,9 +713,9 @@ pub(crate) fn manual(
 ) -> Manual {
     let entered = *decks.dj.entered.lock().unwrap() == Some(incoming_start);
     let found = if entered { entrance(decks, from, fade, gen) } else { None };
-    let incoming_start = found.unwrap_or(incoming_start);
+    let (incoming_start, came_db) = found.unwrap_or((incoming_start, None));
     let plain = Manual { mix: None, incoming_start, on: None, from };
-    manual_mix(decks, from, fade, incoming_start, entered, gen).unwrap_or(plain)
+    manual_mix(decks, from, fade, incoming_start, entered, came_db, gen).unwrap_or(plain)
 }
 
 /// `entered`: DJ Pro lets the new song in where its rhythm already plays.
@@ -720,6 +725,7 @@ fn manual_mix(
     fade: f64,
     incoming_start: f64,
     entered: bool,
+    came_db: Option<f64>,
     gen: u64,
 ) -> Option<Manual> {
     if decks.preload_gen.load(Ordering::SeqCst) != gen {
@@ -781,6 +787,7 @@ fn manual_mix(
         }),
         manual: true,
         gen,
+        came_db,
     };
     let mix = prepare(decks, out, next, setup)?;
     let on = cue.map(|c| (start, c.every));
@@ -807,6 +814,8 @@ struct Setup {
     pro: Option<Live>,
     manual: bool,
     gen: u64,
+    /// How loud the new song is where it comes in, when it was listened to just now.
+    came_db: Option<f64>,
 }
 
 /// For the log the user shares: the beats of a mix, and how they meet or why they do not.
@@ -985,7 +994,17 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     if let Err(e) = incoming.command("seek", &[&s.incoming_start.to_string(), "absolute+exact"]) {
         tracing::warn!(error = %e, "the next song would not go to its start");
     }
-    let trim_db = plan::trim_db(out.loudness_db, next.loudness_db);
+    // As they are where they meet, when that was measured, and not all of each song long.
+    let (a_db, b_db) = (
+        out.facts.and_then(|f| f.pro?.left_db),
+        next.facts.and_then(|f| f.pro?.came_db).or(s.came_db),
+    );
+    let (a_db, b_db) = match live.filter(|_| !out.leveled && !next.leveled) {
+        Some(_) if a_db.is_some() && b_db.is_some() => (a_db, b_db),
+        _ => (out.loudness_db, next.loudness_db),
+    };
+    let trim_db = plan::trim_db(a_db, b_db);
+    let drop_db = live.map_or(0.0, |_| plan::drop_db(a_db, b_db));
     log_beats(&s, [&a.facts, &b.facts], incoming, own_sound, decks.deck_picture_seen(to));
     tracing::info!(
         style = style.name(),
@@ -996,6 +1015,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         manual = s.manual,
         fade,
         trim_db,
+        drop_db,
         stretch = ratio,
         skipped = s.incoming_start,
         "dj mix"
@@ -1004,6 +1024,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     Some(Mix {
         fade_out: fade_out / s.speed,
         trim_db,
+        drop_db,
         brake,
         shape,
         live: live.map(|live| (live, style)),
@@ -1360,6 +1381,9 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
             _ => (landing((gone * FRAC_PI_2).cos().max(0.0), gone), (come * FRAC_PI_2).sin()),
         };
         let new = new * trim(mix.trim_db, come);
+        if let Some((live, _)) = mix.live {
+            old *= 10f64.powf(mix.drop_db * live.dropped(gone) / 20.0);
+        }
         if let Some(secs) = mix.brake {
             old *= brake(decks, from, out, speed, elapsed - style::BRAKE_AT * mix.fade_out, secs);
         }

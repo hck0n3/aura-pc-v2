@@ -1418,3 +1418,15 @@ fn the_last_mix_can_be_listened_to_again() {
     // Nothing is left of it on the disk but what was asked for.
     assert!(!dir.path().join("s").exists());
 }
+
+/// "So that the drop is not noticed": it is over before the songs change hands, a little at a time.
+#[test]
+fn the_old_song_meets_a_softer_one_little_by_little() {
+    for (before, after) in [(6.0, 6.0), (3.25, 3.25), (2.0, 1.0)] {
+        let live = Live { before, after, ..Live::default() };
+        let at = |n: u32| live.dropped(f64::from(n) / 1000.0);
+        let change = (1000.0 * before / live.bars()) as u32;
+        assert!(at(0) == 0.0 && at(change * 4 / 5) == 1.0);
+        assert!((1..=1000).all(|n| (0.0..0.01).contains(&(at(n) - at(n - 1)))));
+    }
+}
