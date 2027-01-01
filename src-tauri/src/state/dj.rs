@@ -20,6 +20,21 @@ use crate::podcast::is_url_id;
 pub(crate) const SETTING: &str = "dj_transition";
 /// DJ Pro, the other way of mixing. Never both: with this one on, the switch above counts as off.
 pub(crate) const PRO_SETTING: &str = "dj_pro";
+/// DJ Pro is only in the betas for now: a stable version does not offer it. Who had it on in a beta
+/// keeps the value, and hears the DJ transition meanwhile.
+pub(crate) const PRO_OFFERED: bool = beta(env!("CARGO_PKG_VERSION"));
+
+const fn beta(version: &str) -> bool {
+    let (bytes, mut i) = (version.as_bytes(), 0);
+    while i < bytes.len() {
+        if bytes[i] == b'-' {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// A shorter song has nothing to leave out, and is mixed as without DJ Pro.
 const PRO_FROM_SECS: f64 = 120.0;
 /// The effects used last, so that a restart does not repeat them.
@@ -31,11 +46,11 @@ const MEASURE_AFTER: Duration = Duration::from_secs(8);
 
 /// Whether songs are mixed at all, by the DJ transition or by DJ Pro.
 pub(crate) fn saved_dj(db: &Db) -> bool {
-    db.is_on(SETTING) || saved_dj_pro(db)
+    db.is_on(SETTING) || db.is_on(PRO_SETTING)
 }
 
 pub(crate) fn saved_dj_pro(db: &Db) -> bool {
-    db.is_on(PRO_SETTING)
+    PRO_OFFERED && db.is_on(PRO_SETTING)
 }
 
 /// A song handed to the player.
@@ -169,4 +184,13 @@ pub(super) fn is_song(item: &SongItem) -> bool {
 fn measurable(song: &Handed) -> bool {
     // Nor a jingle or a long mix.
     is_song(&song.item) && song.stream.expected_secs.is_none_or(|s| MEASURED_SECS.contains(&s))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dj_pro_is_only_in_the_betas() {
+        assert!(super::beta("1.6.1-rc.12"));
+        assert!(!super::beta("1.6.1"));
+    }
 }

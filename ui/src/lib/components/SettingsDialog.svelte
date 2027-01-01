@@ -467,6 +467,7 @@
 	const unavailable = $derived(
 		new Set<string>([
 			...(IS_MAC ? ['settings.playback.auto_pause_other_audio'] : []),
+			...(prefs.djPro ? [] : ['settings.playback.dj_pro']),
 			...(systemTitlebarFixed ? ['settings.general.system_titlebar'] : []),
 			...(karaokeAvailability.gpuSupported ? [] : ['karaoke.settings.device'])
 		])
@@ -1167,12 +1168,14 @@
 									control: djSwitch,
 									tall: true
 								})}
-								{@render row({
-									title: t('settings.playback.dj_pro'),
-									desc: t('settings.playback.dj_pro_hint'),
-									control: djProSwitch,
-									tall: true
-								})}
+								{#if prefs.djPro}
+									{@render row({
+										title: t('settings.playback.dj_pro'),
+										desc: t('settings.playback.dj_pro_hint'),
+										control: djProSwitch,
+										tall: true
+									})}
+								{/if}
 								{#if crossfadeOn || djOn}
 									{@render row({
 										title: t('settings.playback.crossfade_duration'),

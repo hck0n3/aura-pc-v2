@@ -647,6 +647,7 @@ pub async fn get_settings(state: St<'_>) -> Result<serde_json::Value, String> {
     // SPA's own rounding would leave transparent slivers inside DWM's curve (#504). Windows 10
     // rounds nothing, and square is its native corner anyway.
     map.insert("os_corners".into(), cfg!(target_os = "windows").to_string().into());
+    map.insert("dj_pro_offered".into(), crate::state::DJ_PRO_OFFERED.to_string().into());
     map.insert("native_video".into(), crate::state::native_video().to_string().into());
     if let Some(layout) = BUTTON_LAYOUT.get() {
         map.insert("button_layout".into(), layout.clone().into());

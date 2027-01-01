@@ -9,7 +9,7 @@ use super::live::{
     Dark, Fx, Live, BASS_HZ, HALL, THIN_HZ, VOICE_HZ as LIVE_VOICE_HZ, VOICE_OCTAVES,
 };
 use super::style::{
-    Flavor, Shape, Style, BACKSPIN_AT, CUT_LENGTH, DECK_BRAKE, ECHO_CUT, LIFT_DB, LONG_BRAKE,
+    into, Flavor, Shape, Style, BACKSPIN_AT, CUT_LENGTH, DECK_BRAKE, ECHO_CUT, LIFT_DB, LONG_BRAKE,
     OPENS, REVERB_CUT, SEA, SPIN_UP, TAPE_AT,
 };
 
@@ -160,24 +160,7 @@ pub(crate) fn live(
         Fx::Swirl => Some(&|v| live.swirl(q(v), v).to_vec()),
     };
     if let Some(turns) = turns {
-        let filters: &[(&str, usize, &str)] = match live.fx {
-            Fx::Air => &[
-                ("lowshelf@a1", 0, "t=s:w=1"),
-                ("lowshelf@a2", 0, "t=s:w=1"),
-                ("equalizer@a3", 1, "t=o:w=0.437"),
-            ],
-            _ => &[
-                ("equalizer@w1", 0, "t=o:w=0.5"),
-                ("equalizer@w2", 1, "t=o:w=0.903"),
-                ("highshelf@w3", 2, "t=s:w=1"),
-            ],
-        };
-        for (filter, i, width) in filters {
-            let hz = |v: f64| sound.cutoff(turns(v)[*i].0);
-            moves.follow(&clock, &format!("{filter} f"), true, hz);
-            moves.follow(&clock, &format!("{filter} g"), false, |v| turns(v)[*i].1);
-            chain.push(format!("{filter}=f={:.3}:{width}:g=0", hz(-live.before)));
-        }
+        go_round(sound, &mut moves, &mut chain, &clock, live.fx == Fx::Air, turns);
     }
     // The bass: the old song's leaves little by little, and the new one's comes on the beat.
     if leaves {
@@ -236,6 +219,36 @@ pub(crate) fn live(
     let _ = write!(middle, ",volume@level={:.5}", level(-live.before));
     middle += LIMITER;
     wrap(sound, "", &moves, &middle)
+}
+
+/// The filters of an air or a swirl, at what `turns` says of each in every bar.
+fn go_round(
+    sound: &Sound,
+    moves: &mut Moves,
+    chain: &mut Vec<String>,
+    clock: &Clock,
+    air: bool,
+    turns: &dyn Fn(f64) -> Vec<(f64, f64)>,
+) {
+    let filters: &[(&str, usize, &str)] = if air {
+        &[
+            ("lowshelf@a1", 0, "t=s:w=1"),
+            ("lowshelf@a2", 0, "t=s:w=1"),
+            ("equalizer@a3", 1, "t=o:w=0.437"),
+        ]
+    } else {
+        &[
+            ("equalizer@w1", 0, "t=o:w=0.5"),
+            ("equalizer@w2", 1, "t=o:w=0.903"),
+            ("highshelf@w3", 2, "t=s:w=1"),
+        ]
+    };
+    for (filter, i, width) in filters {
+        let hz = |v: f64| sound.cutoff(turns(v)[*i].0);
+        moves.follow(clock, &format!("{filter} f"), true, hz);
+        moves.follow(clock, &format!("{filter} g"), false, |v| turns(v)[*i].1);
+        chain.push(format!("{filter}=f={:.3}:{width}:g=0", hz(clock.bars[0])));
+    }
 }
 
 /// How loud the sea is against the song at the top of the wave, at 44.1 kHz.
@@ -351,6 +364,8 @@ pub(crate) struct Leaving<'a> {
     /// The beat of the song and an instant one falls on, when they are known.
     pub beat: Option<f64>,
     pub beat_at: Option<f64>,
+    /// As in [`Live`]: less is taken by [`Style::Air`] and [`Style::Swirl`].
+    pub gentle: bool,
     /// The room or the echo, and how this ffmpeg is told to leave it as loud as it is.
     pub response: Option<(&'a Path, &'a str)>,
 }
@@ -400,6 +415,26 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
                  lowpass=f=0.3:p=1:r=f64[level];[whole]"
             );
             under_water(sound, &mut moves, &mut middle, l.start, l.fade);
+        }
+        Style::Air | Style::Swirl => {
+            // In bars of the song that leaves, as in DJ Pro; those of most music when nobody knows.
+            let bar = 4.0 * l.beat.filter(|b| (0.3..=1.0).contains(b)).unwrap_or(0.5);
+            let count = l.fade / bar;
+            let bars = (0..=80).map(|i| f64::from(i) * count / 80.0).collect();
+            let clock = Clock { start: l.start, bar, before: 0.0, bars };
+            let live = Live { gentle: l.gentle, ..Live::default() };
+            let q = |v: f64| into(v / count);
+            let air = l.style == Style::Air;
+            let mut chain = Vec::new();
+            go_round(sound, &mut moves, &mut chain, &clock, air, &|v| {
+                if air {
+                    live.air(q(v)).to_vec()
+                } else {
+                    live.swirl(q(v), v).to_vec()
+                }
+            });
+            middle += &chain.join(",");
+            middle.push(',');
         }
         Style::HighPass | Style::Riser => {
             moves.ramp(

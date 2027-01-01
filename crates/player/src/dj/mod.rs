@@ -687,6 +687,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
             None if has_beat(out, a.facts.ending) && has_beat(next, b.facts.intro) => Pair::Clash,
             None => Pair::Unknown,
         },
+        pro: s.pro.is_some(),
         hard_ending: a.facts.hard_ending && s.duration - s.start <= fade + 1.0,
         manual: s.manual,
         now_ms: decks.dj.started.elapsed().as_millis() as u64,
@@ -743,6 +744,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         shape,
         spin: style::backspin_secs(ask.fade) * s.speed,
         beat: ask.bpm.map(|bpm| 60.0 / bpm),
+        gentle,
         beat_at: a.facts.ending.map(|g| s.duration - g.beat_ms / 1000.0),
         response: response.as_ref().map(|(path, option)| (path.as_path(), *option)),
     };
@@ -821,7 +823,12 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
 fn pick(decks: &Decks, gen: u64, ask: Ask) -> (Style, Flavor, i64) {
     let mut reserved = decks.dj.reserved.lock().unwrap();
     if let Some((_, style, flavor)) = reserved.filter(|r| r.0 == gen && !ask.manual) {
-        if style != Style::LoopRoll || ask.roll_fits {
+        let fits = match style {
+            Style::LoopRoll => ask.roll_fits,
+            Style::Air | Style::Swirl => !ask.pro,
+            _ => true,
+        };
+        if fits {
             return (style, flavor, decks.dj.picker.lock().unwrap().turn());
         }
     }
