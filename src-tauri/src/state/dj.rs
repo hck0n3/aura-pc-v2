@@ -163,7 +163,7 @@ impl AppState {
     async fn dj_tell(self: &Arc<Self>, song: &Handed, facts: Option<Facts>) {
         let (smart, item) = (self.smart.clone(), song.item.clone());
         // Several memories are read for it.
-        let genre =
+        let (genre, kind) =
             tokio::task::spawn_blocking(move || smart.dj_genre(&item)).await.unwrap_or_default();
         // With the volumes leveled there is nothing left to match.
         let leveled = self.levels_volume();
@@ -171,7 +171,7 @@ impl AppState {
         let secs = song.stream.expected_secs;
         let talk = !is_song(&song.item)
             || song.stream.expected_secs.is_some_and(|secs| secs > *MEASURED_SECS.end());
-        let track = Track { facts, genre, talk, secs, loudness_db };
+        let track = Track { facts, genre, kind, talk, secs, loudness_db };
         self.player.set_dj_track(&song.play_url, track);
     }
 }

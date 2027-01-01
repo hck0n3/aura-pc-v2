@@ -664,7 +664,7 @@ impl Player {
         if self.wants_manual_fade() {
             self.settle_fade();
         }
-        if let Some(fade) = self.manual_fade_len() {
+        if let Some(fade) = self.manual_fade_len(url, start) {
             let start = self.decks.dj.enter(url, start, fade);
             match self.load_overlapping(url, headers, gain_db, start, fade, &[], None) {
                 Ok(()) => return Ok(true),
@@ -760,7 +760,7 @@ impl Player {
     ///
     /// The length is clamped to what is left of the outgoing track, as [`fade_due`] does for an
     /// automatic fade, and under [`MIN_MANUAL_FADE`] there is nothing to hear.
-    fn manual_fade_len(&self) -> Option<f64> {
+    fn manual_fade_len(&self, url: &str, start: Option<f64>) -> Option<f64> {
         if self.decks.crossfade_ms.load(Ordering::Relaxed) == 0
             || self.decks.fading.load(Ordering::Acquire)
             || self.is_idle()
@@ -779,7 +779,10 @@ impl Player {
             _ => f64::INFINITY,
         };
         let fade = self.decks.crossfade_secs();
-        let fade = if self.decks.dj.is_on() { dj::manual_length(fade) } else { fade }.min(left);
+        let dj = &self.decks.dj;
+        let playing = self.mpv().get_property::<String>("path").unwrap_or_default();
+        let fade = if dj.is_on() { dj.manual_length(&playing, url, start, fade) } else { fade };
+        let fade = fade.min(left);
         (fade >= MIN_MANUAL_FADE).then_some(fade)
     }
 
