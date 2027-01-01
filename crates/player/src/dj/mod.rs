@@ -504,18 +504,21 @@ fn hear(
         let (tx, enough, start) = (tx.clone(), enough.clone(), begins[which]);
         let near = if which == 0 { at } else { enters + facts::AROUND / 4.0 };
         let heard = move || {
-            let pulse = facts::around(&path, &headers, &scratch, &enough, start, near);
-            let _ = tx.send((which, pulse));
+            let rough = |pulse| {
+                let _ = tx.send((which, Some(pulse), false));
+            };
+            let pulse = facts::around(&path, &headers, &scratch, &enough, (start, near), rough);
+            let _ = tx.send((which, pulse, true));
         };
         std::thread::Builder::new().name("mpv-dj-hear".into()).spawn(heard).ok()?;
         waiting += 1;
     }
     let limit = Instant::now() + Duration::from_secs_f64(HEAR_MOST);
     while waiting > 0 && stands() && Instant::now() < limit {
-        let Ok((which, pulse)) = rx.recv_timeout(Duration::from_millis(50)) else { continue };
-        tracing::info!(which, heard = pulse.is_some(), "listened for the beat");
+        let Ok((which, pulse, sure)) = rx.recv_timeout(Duration::from_millis(50)) else { continue };
+        tracing::info!(which, heard = pulse.is_some(), sure, "listened for the beat");
         found[which] = pulse;
-        waiting -= 1;
+        waiting -= usize::from(sure);
         if pulse.is_none() {
             break;
         }

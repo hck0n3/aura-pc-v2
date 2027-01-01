@@ -180,33 +180,28 @@ pub fn measure(
 /// How much of a song is heard to find its beat there, in seconds.
 pub(super) const AROUND: f64 = 15.0;
 
-/// The beat of a song near one place, from [`AROUND`] seconds of it that begin at `start`.
+/// The beat of a song near one place, from [`AROUND`] seconds of it that begin at `start`. `first`
+/// gets what its levels say, at once, for when there is no time for who knows better.
 pub(super) fn around(
     url: &str,
     headers: &HashMap<String, String>,
     scratch: &Path,
     cancel: &AtomicBool,
-    start: f64,
-    near: f64,
+    (start, near): (f64, f64),
+    first: impl FnOnce(super::plan::Pulse),
 ) -> Option<super::plan::Pulse> {
     let heard = crate::decode::decode_around(url, scratch, headers, cancel, start, AROUND);
     let heard = heard.inspect_err(|e| tracing::debug!(error = %e, "could not listen")).ok()?;
     let rate = f64::from(crate::EDGE_RATE);
-    let hops = Hops::of(&heard, rate).heard(ear::listen(&heard, rate, true, cancel));
-    let Pulse { beat, bend } = hops.beat(&[WHOLE])?;
-    let near = (near - start) * 1000.0;
-    let step = 60_000.0 / beat.bpm * if beat.bar { 4.0 } else { 1.0 };
-    let last = ((hops.level.len() as f64 * hops.hop_ms - beat.first_beat_ms) / step).floor();
-    let at = |n: f64| {
-        let even = beat.first_beat_ms + n * step;
-        bend.as_ref().map_or(even, |b| b.real(even, hops.hop_ms))
-    };
-    let closest = (0..=last.max(0.0) as u32)
-        .map(|n| at(f64::from(n)))
-        .min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))?;
-    let span = (near - HALF_MIX_MS, near + HALF_MIX_MS);
-    let bpm = bend.as_ref().map_or(beat.bpm, |b| b.bpm(beat.bpm, span, hops.hop_ms));
-    Some(super::plan::Pulse { anchor: start + closest / 1000.0, beat: 60.0 / bpm, bar: beat.bar })
+    let hops = Hops::of(&heard, rate);
+    let rough = hops.near(start, near);
+    if let Some(rough) = rough {
+        first(rough);
+    }
+    match ear::listen(&heard, rate, true, cancel) {
+        Some(ear) => hops.heard(Some(ear)).near(start, near),
+        None => rough,
+    }
 }
 
 /// Both ends as DJ Pro looks at them. `None` for a song too short to leave either out.
@@ -404,6 +399,28 @@ impl Hops {
     fn edge<'a>(&'a self, samples: &'a [i16], rate: f64) -> Edge<'a> {
         let bands = [&self.level[..], &self.bass, &self.high];
         Edge { samples, rate, bands, hop_ms: self.hop_ms, bend: None }
+    }
+
+    /// The beat of this stretch, which begins at `start`, with the one that falls closest to `near`.
+    fn near(&self, start: f64, near: f64) -> Option<super::plan::Pulse> {
+        let Pulse { beat, bend } = self.beat(&[WHOLE])?;
+        let near = (near - start) * 1000.0;
+        let step = 60_000.0 / beat.bpm * if beat.bar { 4.0 } else { 1.0 };
+        let last = ((self.level.len() as f64 * self.hop_ms - beat.first_beat_ms) / step).floor();
+        let at = |n: f64| {
+            let even = beat.first_beat_ms + n * step;
+            bend.as_ref().map_or(even, |b| b.real(even, self.hop_ms))
+        };
+        let closest = (0..=last.max(0.0) as u32)
+            .map(|n| at(f64::from(n)))
+            .min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))?;
+        let span = (near - HALF_MIX_MS, near + HALF_MIX_MS);
+        let bpm = bend.as_ref().map_or(beat.bpm, |b| b.bpm(beat.bpm, span, self.hop_ms));
+        Some(super::plan::Pulse {
+            anchor: start + closest / 1000.0,
+            beat: 60.0 / bpm,
+            bar: beat.bar,
+        })
     }
 
     /// The beat of the first of `spans`, in seconds, that has one. One that slows down and speeds
