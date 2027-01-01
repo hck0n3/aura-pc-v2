@@ -69,6 +69,7 @@ fn leaving(style: Style) -> Leaving<'static> {
         spin: 1.0,
         beat: None,
         beat_at: None,
+        gentle: false,
         response: None,
     }
 }
@@ -528,6 +529,37 @@ fn a_wave_follows_the_level_of_the_song() {
     assert!(loud[2] > loud[1] + 6.0 && loud[2] > loud[0] + 20.0 && loud[2] > loud[3] + 15.0);
     assert!((loud[2] - quiet[2] - 12.0).abs() < 2.0, "{loud:?} {quiet:?}");
     assert!(none[2] < quiet[2] - 40.0, "{none:?}");
+}
+
+/// The two effects of DJ Pro on the song that ends, in a plain DJ transition: nothing at first, and
+/// then little by little.
+#[test]
+fn an_air_and_a_swirl_come_little_by_little_over_the_old_song() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("in.wav");
+    wav(&input, 11.0, |t| 0.5 * ((TAU * 400.0 * t).sin() + (TAU * 3_000.0 * t).sin()));
+    let of = |style: Style, gentle| {
+        let l = Leaving { shape: style.shape(6.0, 0.0), gentle, ..leaving(style) };
+        render(dir.path(), &input, &graph::outgoing(&sound("s16"), l))
+    };
+    let at = |song: &[f64], hz, at: f64| level(song, hz, at, at + 0.1);
+    for style in [Style::Air, Style::Swirl] {
+        let song = of(style, false);
+        for hz in [400.0, 3_000.0] {
+            assert!((at(&song, hz, 2.0) - at(&song, hz, 1.0)).abs() < 0.3, "{style:?}");
+            let way: Vec<f64> = (0..60).map(|i| at(&song, hz, 2.0 + f64::from(i) * 0.1)).collect();
+            // The hole of a swirl goes right through a tone.
+            let most = if style == Style::Swirl { 12.0 } else { 4.0 };
+            assert!(way.windows(2).all(|w| (w[1] - w[0]).abs() < most), "{style:?} {way:.0?}");
+        }
+    }
+    let air = of(Style::Air, false);
+    assert!(at(&air, 400.0, 6.0) < at(&air, 3_000.0, 6.0) - 6.0);
+    assert!(at(&of(Style::Air, true), 400.0, 6.0) > at(&air, 400.0, 6.0) + 3.0);
+    let swirl = of(Style::Swirl, false);
+    let round = (0..40).map(|i| at(&swirl, 400.0, 4.0 + f64::from(i) * 0.1));
+    let (low, high) = round.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+    assert!(high - low > 8.0, "{low} {high}");
 }
 
 #[test]
@@ -1089,6 +1121,8 @@ fn every_effect(android: bool) {
         Style::TapeEcho,
         Style::BrakeEcho,
         Style::Decks,
+        Style::Air,
+        Style::Swirl,
     ];
     let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
     let p = decks(dir.path());
@@ -1126,6 +1160,8 @@ fn every_effect(android: bool) {
             Style::Backspin => "areverse",
             Style::Space | Style::TapeEcho => "afir",
             Style::BrakeEcho | Style::Decks => "asetrate",
+            Style::Air => "lowshelf@a1",
+            Style::Swirl => "equalizer@w1",
             _ => "lowshelf",
         };
         assert!(af.contains(sign), "{style:?}: {af}");

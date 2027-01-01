@@ -330,6 +330,8 @@ export const prefs = $state({
 	/** How songs are mixed: `dj_transition`, `dj_pro` or neither. Never both, and DJ Pro wins when an
 	 *  older version left both on. Switched from the player bar and from Settings. */
 	dj: 'off' as DjMode,
+	/** DJ Pro is only in the betas. Without it, who had it on hears the DJ transition (dj.rs). */
+	djPro: false,
 	/** The Scrobbling tab's on switch (`lastfm_config.enabled`). The track menu offers "Edit
 	 *  scrobble" only while it is on, so a user who paused scrobbling isn't shown it. */
 	scrobbling: true,
@@ -2312,8 +2314,15 @@ export function initApp(mini = false): () => void {
 			prefs.ambient = s.ambient_light === 'true';
 			prefs.animatedCovers = s.animated_covers !== 'false';
 			prefs.autoplay = s.autoplay !== 'false';
+			prefs.djPro = s.dj_pro_offered === 'true';
 			prefs.dj =
-				s.dj_pro === 'true' ? 'pro' : s.dj_transition === 'true' ? 'transition' : 'off';
+				s.dj_pro === 'true'
+					? prefs.djPro
+						? 'pro'
+						: 'transition'
+					: s.dj_transition === 'true'
+						? 'transition'
+						: 'off';
 			prefs.songLink = s.share_song_link !== 'false';
 			prefs.queueLocked = s.queue_locked === 'true';
 			prefs.searchPaused = s.pause_search_history === 'true';

@@ -48,10 +48,14 @@ pub enum Style {
     Curtain,
     /// A wave of the sea covers it, and leaves the new one when it goes back.
     Wave,
+    /// It loses its body and turns light, until it is gone. From DJ Pro.
+    Air,
+    /// A slow turn goes round it. From DJ Pro.
+    Swirl,
 }
 
 impl Style {
-    const ALL: [Style; 20] = [
+    const ALL: [Style; 22] = [
         LowPass,
         HighPass,
         Echo,
@@ -72,6 +76,8 @@ impl Style {
         Decks,
         Curtain,
         Wave,
+        Air,
+        Swirl,
     ];
 
     pub fn name(self) -> &'static str {
@@ -96,6 +102,8 @@ impl Style {
             Decks => "decks",
             Curtain => "curtain",
             Wave => "wave",
+            Air => "air",
+            Swirl => "swirl",
         }
     }
 
@@ -117,7 +125,17 @@ impl Style {
     pub(super) fn opens_incoming(self) -> bool {
         !matches!(
             self,
-            HighPass | Clean | Radio | Space | TapeEcho | BrakeEcho | Decks | Curtain | Wave
+            HighPass
+                | Clean
+                | Radio
+                | Space
+                | TapeEcho
+                | BrakeEcho
+                | Decks
+                | Curtain
+                | Wave
+                | Air
+                | Swirl
         )
     }
 
@@ -127,7 +145,7 @@ impl Style {
 
     fn tier(self) -> Tier {
         match self {
-            LowPass | Clean | HighPass | Radio | Jet | Pan => Tier::Base,
+            LowPass | Clean | HighPass | Radio | Jet | Pan | Air | Swirl => Tier::Base,
             Echo | Reverb | LowPassEcho | Gate | Space | TapeEcho | Curtain | Wave => Tier::Accent,
             LoopRoll | TapeStop | Riser | Backspin | BrakeEcho | Decks => Tier::Show,
         }
@@ -210,6 +228,9 @@ impl Style {
             }
             LoopRoll => after(fx_end / fade, 0.06),
             Space => together(0.7, 1.0, 0.64, 0.72),
+            // What it takes from the old song is given back.
+            Air => together(0.68, 1.0, 0.62, 0.68).map(|s| Shape { level: (2.2, 0.36), ..s }),
+            Swirl => together(0.68, 1.0, 0.62, 0.68).map(|s| Shape { level: (2.0, 0.4), ..s }),
             TapeEcho => together(0.76, 1.0, 0.6, 0.62),
             BrakeEcho => together(0.8, 1.0, 0.62, 0.78).map(|s| Shape { level: (-1.8, 0.5), ..s }),
             // Nothing of the new song until its turntable starts.
@@ -234,6 +255,12 @@ impl Style {
             }),
         }
     }
+}
+
+/// How much of [`Style::Air`] or [`Style::Swirl`] is there at `p` of the mix: it comes in little by
+/// little, and the song is lost inside it.
+pub(super) fn into(p: f64) -> f64 {
+    0.6 * super::smooth((p - 0.1) / 0.45) + 0.4 * super::smooth((p - 0.25) / 0.45)
 }
 
 /// The share of the fade at which a backspin begins.
@@ -277,7 +304,7 @@ pub(super) fn drums_gone(style: Style, brake_end: f64) -> f64 {
 /// And its voice: the low-pass and the room take it before the drums.
 pub(super) fn voice_gone(style: Style, brake_end: f64) -> f64 {
     match style {
-        LowPass | LowPassEcho | Space | TapeEcho | Wave => 0.61,
+        LowPass | LowPassEcho | Space | TapeEcho | Wave | Air | Swirl => 0.61,
         Curtain => 0.64,
         _ => drums_gone(style, brake_end),
     }
@@ -514,7 +541,9 @@ impl Genre {
 
 /// The effects a mix plays, for any music: the ones the owner chose after hearing them all. The
 /// others stay here, never picked.
-const CHOSEN: [Style; 4] = [LowPass, Space, Curtain, Wave];
+const CHOSEN: [Style; 6] = [LowPass, Space, Curtain, Wave, Air, Swirl];
+/// Those of DJ Pro, that plays the last two in its own way.
+const CHOSEN_PRO: [Style; 4] = [LowPass, Space, Curtain, Wave];
 
 /// How the beats of the two songs meet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -601,6 +630,8 @@ impl Flavor {
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Ask {
     pub pair: Pair,
+    /// For DJ Pro.
+    pub pro: bool,
     pub hard_ending: bool,
     pub manual: bool,
     /// Milliseconds, on any clock that only goes forward.
@@ -675,8 +706,10 @@ impl Picker {
         self.count += 1;
         self.turn = (self.turn + 1) % super::live::Fx::TURNS;
         let ago = |s: Style| now - self.last_at.get(&s).copied().unwrap_or(-LONG_AGO);
-        let candidates: Vec<Style> = CHOSEN
-            .into_iter()
+        let chosen: &[Style] = if ask.pro { &CHOSEN_PRO } else { &CHOSEN };
+        let candidates: Vec<Style> = chosen
+            .iter()
+            .copied()
             .filter(|s| match s {
                 Echo | LowPassEcho | Reverb | Pan | Curtain => ask.stereo,
                 Space | TapeEcho | BrakeEcho | Decks | Wave => {
@@ -700,7 +733,7 @@ impl Picker {
             pool = vec![LowPass];
         }
         // Never the last one; a plain one alone in its pool gives way to another.
-        let rest = (CHOSEN.len() / 2).clamp(1, NO_REPEAT);
+        let rest = (chosen.len() / 2).clamp(1, NO_REPEAT);
         let last = |s: &Style, n: usize| self.history.iter().rev().take(n).any(|h| h == s);
         let others = [(&pool, rest), (&candidates, rest), (&pool, 1), (&candidates, 1)]
             .into_iter()
@@ -835,7 +868,7 @@ mod tests {
         assert!(picks.iter().all(|p| CHOSEN.contains(&p.0)));
         for style in CHOSEN {
             let at: Vec<usize> = (0..400).filter(|i| picks[*i].0 == style).collect();
-            assert!((70..=130).contains(&at.len()), "{style:?} {}", at.len());
+            assert!((45..=100).contains(&at.len()), "{style:?} {}", at.len());
             let gap = at.windows(2).map(|w| w[1] - w[0]).min().unwrap() as i64;
             assert!(gap >= 2, "{style:?} {gap}");
             if style.varies() {
@@ -843,6 +876,16 @@ mod tests {
             }
         }
         assert!(picks.windows(6).all(|w| w.iter().any(|p| p.0.tier() == Tier::Base)));
+    }
+
+    /// DJ Pro puts both songs into an air or a swirl by itself.
+    #[test]
+    fn dj_pro_is_never_given_an_effect_it_plays_in_its_own_way() {
+        let mut p = picker(7);
+        let picks: Vec<_> = (0..200).map(|_| p.next(Ask { pro: true, ..ask() }).0).collect();
+        assert!(CHOSEN_PRO.iter().all(|s| picks.contains(s)));
+        assert!(!picks.contains(&Air) && !picks.contains(&Swirl));
+        assert!(picks.windows(2).all(|w| w[0] != w[1]));
     }
 
     #[test]
@@ -875,6 +918,8 @@ mod tests {
                 (TapeStop, BRAKE_AT, brake - 0.16),
                 (Backspin, BACKSPIN_AT, spin),
                 (Space, 0.4, 0.8),
+                (Air, 0.4, 0.7),
+                (Swirl, 0.4, 0.7),
                 (TapeEcho, TAPE_AT, 0.8),
                 (BrakeEcho, LONG_BRAKE.0, 0.84),
                 (Curtain, OPENS.0, 0.7),
@@ -937,6 +982,9 @@ mod tests {
             let want = match style {
                 BrakeEcho => -1.8,
                 Decks | Curtain => -1.0,
+                // These take more from the song than the others: it is given back.
+                Air => 2.2,
+                Swirl => 2.0,
                 _ => 0.0,
             };
             assert!((db(&shape, 0.8) - want).abs() < 1e-9 && shape.level(0.0) == 1.0, "{style:?}");
@@ -981,7 +1029,7 @@ mod tests {
             picks.push(p.next(quick).0);
         }
         assert!(picks.windows(3).all(|w| w[0] != w[1] && w[1] != w[2] && w[0] != w[2]));
-        assert!(picks.windows(12).all(|w| CHOSEN.iter().all(|s| w.contains(s))), "{picks:?}");
+        assert!(picks.windows(24).all(|w| CHOSEN.iter().all(|s| w.contains(s))), "{picks:?}");
     }
 
     #[test]
