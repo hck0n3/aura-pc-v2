@@ -205,6 +205,13 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 pick_release(r, hits, run.artist, false).cloned()
             })
             .await?;
+        let found = match found {
+            Some(item) => Some(item),
+            None => {
+                let pick = |hits: &[Item]| pick_release(r, hits, run.artist, false).cloned();
+                self.by_its_songs(r, run.artist, pick).await
+            }
+        };
         match found {
             Some(item) => Some(item),
             None => self.fallback(run, r, true).await,
@@ -219,7 +226,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         videos::official_only(&mut sections, &page.user_videos);
         let mut out = Vec::new();
         if !sections.iter().any(videos::is_music_videos) && !run.down() {
-            let found = run.note(self.yt.official_videos(&artist.name).await).unwrap_or_default();
+            let found = run.note(self.find_videos(&artist.name).await).unwrap_or_default();
             out = videos::theirs(&found, artist);
             videos::place(&mut sections, &out, &artist.name, "Videos");
         }
@@ -230,7 +237,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                     return None;
                 }
                 let query = format!("{} {title}", artist.name);
-                let found = run.note(self.yt.official_videos(&query).await)?;
+                let found = run.note(self.find_videos(&query).await)?;
                 videos::pick(&title, &found, artist)
             })
             .buffered(PARALLEL)
@@ -252,7 +259,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 if run.down() {
                     return None;
                 }
-                let hits = run.note(self.yt.artists(&name).await)?;
+                let hits = run.note(self.find_artists(&name).await)?;
                 hits.into_iter().find(|a| {
                     a.kind == Kind::Artist
                         && a.id.starts_with("UC")

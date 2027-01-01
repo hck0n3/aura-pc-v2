@@ -16,6 +16,7 @@ pub mod latest;
 pub mod list;
 pub mod lists;
 pub mod memory;
+pub mod offered;
 pub mod page;
 pub mod prepared;
 pub mod quality;

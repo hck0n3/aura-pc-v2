@@ -21,7 +21,6 @@ use ::discography::memory::Memory;
 use ::discography::page::{facts, is_singles_shelf, Labels};
 use ::discography::prepared::{Lists, Wait};
 use ::discography::videos::is_official_title;
-use ::discography::youtube::YouTube;
 use innertube::models::metadata::ArtistRun;
 use innertube::{AlbumPage, ArtistPage, BrowseItem, PlaylistContinuation, PlaylistPage, SongItem};
 use serde::Deserialize;
@@ -30,6 +29,7 @@ use tauri::{AppHandle, Manager, State};
 use tokio::sync::oneshot;
 
 use crate::commands::metadata_client;
+use crate::discography_search::Searching;
 use crate::state::AppState;
 
 type St<'a> = State<'a, Arc<AppState>>;
@@ -223,7 +223,7 @@ pub async fn complete_artist(
         if let Some(songs) = MEMORY.popular.get(&id) {
             page.top_songs = songs;
         }
-        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+        let yt = Searching::new(&state)?;
         let (region, language) = (country(&region), tag(&language));
         let engine = Engine {
             yt: &yt,
@@ -256,7 +256,7 @@ pub async fn artist_bio(
 ) -> Result<Option<Bio>, String> {
     let state = state.inner().clone();
     let page = page_of(&state, &id).await?;
-    let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+    let yt = Searching::new(&state)?;
     let (region, language) = (country(&region), tag(&language));
     let engine = Engine {
         yt: &yt,
@@ -302,7 +302,7 @@ pub async fn complete_guests(
     let state = state.inner().clone();
     until_stopped(run, move || async move {
         let page = page_of(&state, &id).await?;
-        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+        let yt = Searching::new(&state)?;
         let (region, language) = (country(&region), tag(&language));
         let engine = Engine {
             yt: &yt,
@@ -355,7 +355,7 @@ pub async fn complete_list(
         if MEMORY.facts.get(&id).is_none() {
             MEMORY.facts.put(&id, facts(&page));
         }
-        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+        let yt = Searching::new(&state)?;
         let (region, language) = (country(&region), tag(&language));
         let engine = Engine {
             yt: &yt,
@@ -399,7 +399,7 @@ pub async fn missing_songs(
     let state = state.inner().clone();
     aside(move || async move {
         let page = page_of(&state, &id).await?;
-        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+        let yt = Searching::new(&state)?;
         let engine = Engine {
             yt: &yt,
             web: crate::http::client(),
@@ -437,7 +437,7 @@ pub async fn prepare_lists(
 ) -> Result<(), String> {
     let state = state.inner().clone();
     until_stopped(run, move || async move {
-        let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+        let yt = Searching::new(&state)?;
         let engine = Engine {
             yt: &yt,
             web: crate::http::client(),
@@ -508,7 +508,7 @@ async fn list_page(
         // On its own: it goes on when the page is left, and the pages after this one find it done.
         let (state, folder) = (state.clone(), lists_folder(&state.app));
         tauri::async_runtime::spawn(aside(move || async move {
-            let yt = YouTube { it: &state.it, client: metadata_client(&state)? };
+            let yt = Searching::new(&state)?;
             let engine = Engine {
                 yt: &yt,
                 web: crate::http::client(),
@@ -541,7 +541,7 @@ pub async fn album_page(
         by.and_then(|r| r.id.as_deref()).unwrap_or_default(),
         by.map_or("", |r| r.text.as_str()),
     );
-    let yt = YouTube { it: &state.it, client: metadata_client(state)? };
+    let yt = Searching::new(state)?;
     let engine = Engine {
         yt: &yt,
         web: crate::http::client(),

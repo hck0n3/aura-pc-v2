@@ -23,6 +23,10 @@ pub trait Catalog: Send + Sync {
     fn suggested(&self, _query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send {
         async { None }
     }
+    /// Everything the search box offers for `query`. An offered song says which album it is on.
+    fn offered(&self, _query: &str) -> impl Future<Output = Option<Vec<Item>>> + Send {
+        async { None }
+    }
     /// More of the same search than [`Self::songs`] reads.
     fn many_songs(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
     fn videos(&self, query: &str) -> impl Future<Output = Option<Vec<SongItem>>> + Send;
@@ -64,6 +68,11 @@ impl Catalog for YouTube<'_> {
     async fn suggested(&self, query: &str) -> Option<Vec<SongItem>> {
         let found = self.it.search_suggestions(self.client, query).await.ok()?;
         Some(found.items.into_iter().filter(|b| b.kind == "song").map(offered).collect())
+    }
+
+    async fn offered(&self, query: &str) -> Option<Vec<Item>> {
+        let found = self.it.search_suggestions(self.client, query).await.ok()?;
+        Some(found.items.iter().map(Item::search_row).collect())
     }
 
     async fn many_songs(&self, query: &str) -> Option<Vec<SongItem>> {

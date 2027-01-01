@@ -19,6 +19,7 @@ mod devicesync;
 mod diagnostics;
 mod dictation;
 mod discography;
+mod discography_search;
 mod discover;
 mod download_shelves;
 mod downloads;
