@@ -1,7 +1,7 @@
 //! The tempo and the beat grid of a stretch of a song, from its bass level every hop. Port of
 //! `DjBeatAnalysis.kt` from Aura for Android.
 
-const MIN_BPM: f64 = 70.0;
+pub(super) const MIN_BPM: f64 = 70.0;
 const MAX_BPM: f64 = 180.0;
 /// How far the best placing of the beats must stand over the average one.
 const MIN_PEAK_RATIO: f64 = 2.0;
@@ -58,6 +58,28 @@ pub(super) fn clash(a: f64, b: f64) -> bool {
 /// Where a stretch played by hand was at every hop, had its beat never moved.
 pub(super) struct Bend {
     at: Vec<f64>,
+    /// Of the stretch made even, in hops.
+    first: f64,
+    period: f64,
+}
+
+/// The beat of a stretch and, when it moves, how: the beat is then that of the stretch made even.
+pub(super) struct Pulse {
+    pub beat: Beat,
+    pub bend: Option<Bend>,
+}
+
+/// How long a beat is and where the one counted 0 falls, from some of them.
+pub(super) fn through(at: &[(i64, f64)]) -> (f64, f64) {
+    let n = at.len() as f64;
+    let middle = at.iter().map(|a| a.0 as f64).sum::<f64>() / n;
+    let mean = at.iter().map(|a| a.1).sum::<f64>() / n;
+    let (mut rise, mut run) = (0.0, 0.0);
+    for a in at {
+        rise += (a.0 as f64 - middle) * (a.1 - mean);
+        run += (a.0 as f64 - middle).powi(2);
+    }
+    (rise / run, mean - rise / run * middle)
 }
 
 impl Bend {
@@ -68,19 +90,23 @@ impl Bend {
         let [a, b, c] = bands.map(onsets);
         let onset: Vec<f64> = a.iter().zip(b.iter().zip(&c)).map(|(a, (b, c))| a + b + c).collect();
         let beats = follow(&onset, hop_ms)?;
+        Self::of(&beats.iter().map(|b| *b as f64).collect::<Vec<_>>(), onset.len())
+    }
+
+    /// From where every beat of a stretch of `hops` was heard, in hops.
+    pub fn of(beats: &[f64], hops: usize) -> Option<Self> {
         // Nobody plays every stroke in its place: a beat is where the ones around it say.
         let last = beats.len() - 1;
         let even: Vec<f64> = (0..=last)
-            .map(|i| line(&beats, i.saturating_sub(AROUND), (i + AROUND).min(last), i as f64))
+            .map(|i| line(beats, i.saturating_sub(AROUND), (i + AROUND).min(last), i as f64))
             .collect();
-        let mut off: Vec<f64> =
-            beats.iter().zip(&even).map(|(b, e)| (*b as f64 - e).abs()).collect();
+        let mut off: Vec<f64> = beats.iter().zip(&even).map(|(b, e)| (b - e).abs()).collect();
         off.sort_by(f64::total_cmp);
         if off[last / 2] > MOST_OFF {
             return None;
         }
         let period = (even[last] - even[0]) / last as f64;
-        let at = (0..onset.len()).map(|hop| {
+        let at = (0..hops).map(|hop| {
             let beat = (hop as f64 - even[0]) / period;
             let i = (beat.max(0.0) as usize).min(last - 1);
             let step =
@@ -88,7 +114,12 @@ impl Bend {
             let from = if beat > last as f64 { (last, even[last]) } else { (i, even[i]) };
             from.1 + (beat - from.0 as f64) * step
         });
-        Some(Self { at: at.collect() })
+        Some(Self { at: at.collect(), first: even[0], period })
+    }
+
+    /// How long a beat of the stretch made even is and where the first one falls, in ms.
+    pub fn beat(&self, hop_ms: f64) -> (f64, f64) {
+        (self.period * hop_ms, self.first * hop_ms)
     }
 
     /// Where it was, in ms, what is at `ms` of the stretch made even.
@@ -124,13 +155,13 @@ const MOST_OFF: f64 = 1.1;
 const AROUND: usize = 8;
 
 /// The line through some of `beats`, at `x`.
-fn line(beats: &[usize], from: usize, to: usize, x: f64) -> f64 {
+fn line(beats: &[f64], from: usize, to: usize, x: f64) -> f64 {
     let n = (to - from + 1) as f64;
     let middle = (from + to) as f64 / 2.0;
-    let mean = beats[from..=to].iter().sum::<usize>() as f64 / n;
+    let mean = beats[from..=to].iter().sum::<f64>() / n;
     let (mut rise, mut run) = (0.0, 0.0);
     for (i, beat) in (from..).zip(&beats[from..=to]) {
-        rise += (i as f64 - middle) * (*beat as f64 - mean);
+        rise += (i as f64 - middle) * (beat - mean);
         run += (i as f64 - middle).powi(2);
     }
     mean + rise / run * (x - middle)

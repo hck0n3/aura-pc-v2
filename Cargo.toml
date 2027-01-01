@@ -60,3 +60,19 @@ opt-level = 3
 # LAME, the same reason: an exported song would take minutes.
 [profile.dev.package.mp3lame-sys]
 opt-level = 3
+
+# The model that hears the beats.
+[profile.dev.package.tract-linalg]
+opt-level = 3
+
+[profile.dev.package.tract-core]
+opt-level = 3
+
+[profile.dev.package.tract-data]
+opt-level = 3
+
+[profile.dev.package.tract-onnx]
+opt-level = 3
+
+[profile.dev.package.tract-hir]
+opt-level = 3
