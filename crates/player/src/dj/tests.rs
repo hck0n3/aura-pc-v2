@@ -1212,3 +1212,65 @@ fn a_skip_is_mixed_and_a_pause_cuts_it_clean() {
     wait_for("the fade", 3.0, || p.is_crossfading());
     assert_eq!((af(0).contains("@dj"), af(1).contains("@dj")), (false, false));
 }
+
+/// "A recording that Aura can share": the last mix put together again has both songs where they were
+/// heard, and the beats as far apart as they were.
+#[test]
+fn the_last_mix_can_be_listened_to_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    // A short high note on each beat, one for each song, over its drum.
+    let song = |bpm: f64, hz: f64| {
+        let drum = drum(bpm);
+        move |t: f64| {
+            let since = t % (60.0 / bpm);
+            0.5 * drum(t) + 0.4 * (TAU * hz * t).sin() * f64::from(u8::from(since < 0.02))
+        }
+    };
+    wav(path(0).as_ref(), 60.0, song(120.0, 3_000.0));
+    wav(path(1).as_ref(), 60.0, song(126.0, 5_000.0));
+    let p = decks(dir.path());
+    assert!(p.dj_tape().is_none());
+    let grid = |bpm| Some(Grid { bpm, beat_ms: 0.0, bar: false, bent: false });
+    let ending = Facts { tail_ms: Some(0.0), ending: grid(120.0), ..Facts::default() };
+    let intro = Facts { intro: grid(126.0), ..Facts::default() };
+    let track = |facts| Track { facts: Some(facts), genre: Genre::Rock, ..Track::default() };
+    p.set_dj_track(&path(0), track(ending));
+    p.set_dj_track(&path(1), track(intro));
+    p.load(&path(0), &Default::default(), None, Some(40.0), false).unwrap();
+    p.play().unwrap();
+    p.enqueue(&path(1)).unwrap();
+    wait_for("the mix", 22.0, || p.is_crossfading());
+    wait_for("the end of the mix", 22.0, || !p.is_crossfading());
+    std::thread::sleep(Duration::from_secs(1));
+    let out = dir.path().join("mix.wav");
+    let secs = p.dj_tape().unwrap().save(&out, &dir.path().join("s"), &false.into()).unwrap();
+    let mut file = hound::WavReader::open(&out).unwrap();
+    assert_eq!(
+        f64::from(file.duration()) / RATE as f64,
+        (secs * RATE as f64).floor() / RATE as f64
+    );
+    let sound: Vec<f64> =
+        file.samples::<i16>().step_by(2).map(|s| f64::from(s.unwrap()) / 32_768.0).collect();
+    // Where each song's notes are.
+    let notes = |hz: f64| {
+        let n = RATE / 200;
+        let at = |i: usize| (i * n) as f64 / RATE as f64;
+        let loud = |i: usize| level(&sound, hz, at(i), at(i + 1));
+        let all: Vec<f64> = (0..sound.len() / n - 1).map(loud).collect();
+        let top = all.iter().fold(-99.0_f64, |a, b| a.max(*b));
+        let on = |i: &usize| all[*i] > top - 14.0 && all[*i - 1] <= top - 14.0;
+        (1..all.len()).filter(on).map(at).collect::<Vec<_>>()
+    };
+    let (old, new) = (notes(3_000.0), notes(5_000.0));
+    assert!(old.len() > 20 && new.len() > 10, "{} {}", old.len(), new.len());
+    assert!(old[0] < 0.6 && new[0] > 7.0, "{} {}", old[0], new[0]);
+    let met: Vec<f64> = new
+        .iter()
+        .filter(|t| **t < old[old.len() - 1] + 0.1)
+        .map(|t| old.iter().map(|o| (o - t).abs()).fold(9.0, f64::min))
+        .collect();
+    assert!(met.len() >= 4 && met.iter().all(|d| *d < 0.03), "{met:?}");
+    // Nothing is left of it on the disk but what was asked for.
+    assert!(!dir.path().join("s").exists());
+}

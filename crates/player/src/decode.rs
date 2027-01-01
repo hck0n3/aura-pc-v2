@@ -98,6 +98,32 @@ pub(crate) fn decode_around(
     decode_small(input, scratch, headers, cancel, part)
 }
 
+/// What is heard of a track between two moments through `filters`, at 44.1 kHz. `scratch` is written
+/// and removed again.
+pub(crate) fn decode_span(
+    input: &str,
+    scratch: &Path,
+    headers: &std::collections::HashMap<String, String>,
+    cancel: &AtomicBool,
+    (start, end): (f64, f64),
+    filters: &str,
+) -> anyhow::Result<Vec<[f32; 2]>> {
+    let span = Part {
+        start: Some(format!("{start:.3}")),
+        secs: Some(end),
+        rate: 44_100,
+        channels: "stereo",
+        format: &["s16"],
+        header: false,
+        filters,
+    };
+    decode(input, scratch, headers, cancel, &span, &mut |_| {})?;
+    let bytes = std::fs::read(scratch);
+    let _ = std::fs::remove_file(scratch);
+    let sample = |b: &[u8]| f32::from(i16::from_ne_bytes([b[0], b[1]])) / 32_768.0;
+    Ok(bytes?.chunks_exact(4).map(|b| [sample(b), sample(&b[2..])]).collect())
+}
+
 fn decode_small(
     input: &str,
     scratch: &Path,

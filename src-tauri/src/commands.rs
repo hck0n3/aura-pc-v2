@@ -3676,10 +3676,40 @@ pub async fn save_diagnostics(
     state: St<'_>,
     path: String,
 ) -> Result<(), String> {
-    let write =
-        move |db: &crate::db::Db| std::fs::write(&path, crate::diagnostics::report(&app, db));
+    let tape = state.player.dj_tape().filter(|_| crate::state::DJ_PRO_OFFERED);
+    let write = move |db: &crate::db::Db| {
+        std::fs::write(&path, crate::diagnostics::report(&app, db))?;
+        if let Some(tape) = tape {
+            save_last_mix(&app, &tape, std::path::Path::new(&path));
+        }
+        Ok::<(), std::io::Error>(())
+    };
     from_db(&state, write).await?.map_err(|e| e.to_string())
 }
+
+/// In betas, the last mix of the DJ beside the diagnostics, to be handed over with them. Both songs
+/// are opened again for it, which can fail without taking the text with it.
+fn save_last_mix(app: &tauri::AppHandle, tape: &player::dj::Tape, beside: &std::path::Path) {
+    let name = beside.file_stem().unwrap_or_default().to_string_lossy();
+    let out = beside.with_file_name(format!("{name}-dj.wav"));
+    let cache = app.path().app_cache_dir().unwrap_or_else(|_| std::env::temp_dir());
+    let scratch = cache.join("dj-tape.pcm");
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (late, (done, wait)) = (stop.clone(), std::sync::mpsc::channel::<()>());
+    std::thread::spawn(move || {
+        if wait.recv_timeout(LAST_MIX_WAIT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            late.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    match tape.save(&out, &scratch, &stop) {
+        Ok(secs) => tracing::info!(secs, "last mix saved"),
+        Err(e) => tracing::warn!(error = %e, "the last mix could not be saved"),
+    }
+    drop(done);
+}
+
+/// The most the user waits for the last mix.
+const LAST_MIX_WAIT: std::time::Duration = std::time::Duration::from_secs(40);
 
 /// The webview's own errors, into the same log file as everything else. Without this a blank
 /// screen or a rejected `invoke` leaves no trace at all in the log a user hands over.

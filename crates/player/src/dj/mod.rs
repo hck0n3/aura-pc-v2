@@ -17,6 +17,7 @@ mod live;
 mod plan;
 mod sections;
 mod style;
+mod tape;
 
 #[cfg(test)]
 mod tests;
@@ -38,6 +39,7 @@ use style::{Ask, Flavor, Pair, Picker, Shape, Style};
 
 pub use facts::{measure, Facts, Grid, Pro};
 pub use style::Genre;
+pub use tape::Tape;
 
 /// What the app knows of a song, for its mixes.
 #[derive(Debug, Clone, Copy, Default)]
@@ -131,6 +133,7 @@ pub(crate) struct State {
     /// The effect picked for a preload whose mix was put off, by a seek back for one.
     reserved: Mutex<Option<(u64, Style, Flavor)>>,
     parts: Mutex<[Part; 2]>,
+    tape: Mutex<Option<Tape>>,
     started: Instant,
 }
 
@@ -149,6 +152,7 @@ impl State {
             came_in: AtomicU64::new(0),
             reserved: Mutex::default(),
             parts: Mutex::default(),
+            tape: Mutex::default(),
             started: Instant::now(),
         }
     }
@@ -254,6 +258,11 @@ impl crate::Player {
             tracks.pop_front();
         }
         tracks.push_back((url.to_owned(), track));
+    }
+
+    /// The last mix since Aura was opened, to be listened to again.
+    pub fn dj_tape(&self) -> Option<Tape> {
+        self.decks.dj.tape.lock().unwrap().clone()
     }
 
     /// Bring back what the last [`PlayerEvent::DjMemory`] said, before the first mix.
@@ -897,7 +906,10 @@ fn keep_response(decks: &Decks, wav: &[u8]) -> Result<PathBuf, Error> {
     for old in std::fs::read_dir(&dir).map_err(error)?.flatten() {
         let written = old.metadata().and_then(|m| m.modified()).ok();
         let past = written.and_then(|t| t.elapsed().ok()).is_some_and(|age| age > RESPONSE_KEPT);
-        if past && old.file_name().to_string_lossy().starts_with("dj-") {
+        let name = old.file_name().to_string_lossy().into_owned();
+        // The last mix can still be asked for.
+        let kept = || decks.dj.tape.lock().unwrap().as_ref().is_some_and(|t| t.uses(&name));
+        if past && name.starts_with("dj-") && !kept() {
             let _ = std::fs::remove_file(old.path());
         }
     }
@@ -1185,6 +1197,7 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
     let started = Instant::now();
     let speed = decks.speed();
     let mut tempo = Tempo::new(1 - from, mix);
+    *decks.dj.tape.lock().unwrap() = Tape::new(out, incoming);
     // Told by the old song, whose bars the mix follows, however fast it goes.
     let (mut elapsed, mut last) = (0.0, 0.0);
     loop {
@@ -1219,6 +1232,9 @@ pub(crate) fn ramp(decks: &Decks, from: usize, fade: f64, mix: &Mix, gen: u64) -
         let _ = incoming.set_property("volume", decks.level(new * room));
         // A song that is being braked has no beat to follow.
         let braking = mix.brake.is_some() && elapsed >= style::BRAKE_AT * mix.fade_out;
+        if let Some(tape) = decks.dj.tape.lock().unwrap().as_mut() {
+            tape.heard((out, incoming), (old * room * level, new * room), braking);
+        }
         if old < 0.1 || braking {
             tempo.ease(decks);
         } else {
