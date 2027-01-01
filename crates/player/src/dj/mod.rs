@@ -524,7 +524,14 @@ fn hear(
     };
     while waiting > 0 && stands() && in_time(&found) {
         let Ok((which, pulse, sure)) = rx.recv_timeout(Duration::from_millis(50)) else { continue };
-        tracing::info!(which, heard = pulse.is_some(), sure, "listened for the beat");
+        let bpm = pulse.map(|p| 60.0 / p.beat);
+        tracing::info!(
+            which,
+            ?bpm,
+            one = pulse.is_some_and(|p| p.bar),
+            sure,
+            "listened for the beat"
+        );
         found[which] = pulse;
         waiting -= usize::from(sure);
         if pulse.is_none() {
@@ -680,6 +687,31 @@ struct Setup {
     gen: u64,
 }
 
+/// For the log the user shares: the beats of a mix, and how they meet or why they do not.
+fn log_beats(
+    s: &Setup,
+    facts: [&Facts; 2],
+    incoming: &Mpv,
+    own_sound: bool,
+    picture: Option<bool>,
+) {
+    let secs = incoming.get_property::<f64>("duration").unwrap_or(f64::MAX);
+    let known =
+        [plan::pulse(facts[0], s.duration, s.start), plan::pulse(facts[1], secs, s.incoming_start)];
+    let bpm = |which: usize| known[which].map(|p| 60.0 / p.beat);
+    let why = match (s.beats, known) {
+        (Some(_), _) => "matched",
+        _ if !own_sound => "own speed, pitch or reverb",
+        _ if picture != Some(false) => "its picture is seen",
+        (_, [None, _]) => "no beat in the old song",
+        (_, [_, None]) => "no beat in the new song",
+        _ => "too far apart, or no time",
+    };
+    let met = s.beats.map(|b| (60.0 / b.out_beat, 60.0 / b.in_beat, b.ratio, b.ride));
+    let one = known.map(|p| p.is_some_and(|p| p.bar));
+    tracing::info!(old = ?bpm(0), new = ?bpm(1), ?one, ?met, at = s.start, why, "dj beats meet");
+}
+
 /// Pick the effect and put it on both decks. `None` leaves a plain crossfade.
 fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix> {
     let (from, to) = (s.from, 1 - s.from);
@@ -802,6 +834,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         tracing::warn!(error = %e, "the next song would not go to its start");
     }
     let trim_db = plan::trim_db(out.loudness_db, next.loudness_db);
+    log_beats(&s, [&a.facts, &b.facts], incoming, own_sound, decks.deck_picture_seen(to));
     tracing::info!(
         style = style.name(),
         fx = ?live.map(|live| live.fx),

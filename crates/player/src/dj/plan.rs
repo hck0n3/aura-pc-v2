@@ -54,9 +54,9 @@ pub(crate) struct BeatMatch {
     /// The old one goes little by little to the tempo of the new one: see [`BeatMatch::speed`].
     pub ride: bool,
     out_anchor: f64,
-    out_beat: f64,
+    pub out_beat: f64,
     in_anchor: f64,
-    in_beat: f64,
+    pub in_beat: f64,
 }
 
 /// A mix at the end of a song.
