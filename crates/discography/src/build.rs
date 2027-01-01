@@ -149,7 +149,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     /// checked is on YouTube Music. `None`: something did not answer.
     pub async fn built(&self, r: &Release, artist: &Artist, uploads: bool) -> Option<Option<Item>> {
         for track in self.tracks(&r.id).await?.iter().take(CHECKED) {
-            if self.song_for(track, artist, uploads).await?.is_some() {
+            if self.song_of(track, artist, uploads).await?.is_some() {
                 return Some(Some(card(r, artist)));
             }
         }
@@ -160,7 +160,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     pub async fn songs_of(&self, store_id: &str, artist: &Artist) -> Option<Vec<SongItem>> {
         let tracks = self.tracks(store_id).await?;
         let found: Vec<Option<SongItem>> = futures_util::stream::iter(tracks)
-            .map(|t| async move { self.song_for(&t, artist, true).await.flatten() })
+            .map(|t| async move { self.song_of(&t, artist, true).await.flatten() })
             .buffered(6)
             .collect()
             .await;

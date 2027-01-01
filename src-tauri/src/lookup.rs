@@ -124,4 +124,30 @@ mod tests {
         assert_eq!(of(None, Some("zh-Hans-CN")), "zh/CN");
         assert_eq!(of(None, None), "en/US");
     }
+
+    #[tokio::test]
+    async fn a_refused_search_is_made_as_the_account_and_so_are_the_next() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let session = innertube::Session {
+            cookie: Some("SAPISID=x".into()),
+            ..innertube::Session::default()
+        };
+        let it = InnerTube::new(session, None).unwrap();
+        let account = it.as_account_in(Locale { hl: "es".into(), gl: "HN".into() });
+        assert!(account.is_some());
+        // Only the first question, the one without the account, is refused.
+        let asked = AtomicUsize::new(0);
+        let search = |_| {
+            let n = asked.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if n == 0 {
+                    Err(Error::Other("403".into()))
+                } else {
+                    Ok(n)
+                }
+            }
+        };
+        assert_eq!(ask(&it, account.as_ref(), search).await.ok(), Some(1));
+        assert_eq!(ask(&it, account.as_ref(), search).await.ok(), Some(2));
+    }
 }

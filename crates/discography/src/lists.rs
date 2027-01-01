@@ -9,6 +9,7 @@ use innertube::{ArtistCarousel, ArtistPage, SongItem};
 use crate::build::{is_track, song_query};
 use crate::engine::Engine;
 use crate::item::{Artist, Item, Kind};
+use crate::offered::SEARCH_WAIT;
 use crate::page::{is_guest_title, Extras};
 use crate::release::{distinct, Release, Track, APPLE, SPOTIFY};
 use crate::titles::{fold, recon_key};
@@ -19,8 +20,6 @@ use crate::youtube::Catalog;
 pub const PREFIX: &str = "AURA-LIST:";
 
 const PARALLEL: usize = 6;
-/// A search answers in half a second. One YouTube refuses can take many.
-const SEARCH_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 /// Popular songs that are ranked (`ArtistPopularOrder.MAX_RANKED`).
 const MAX_RANKED: usize = 10;
 /// Ranked songs YouTube Music's own list lacks that are searched for.

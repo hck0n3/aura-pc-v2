@@ -18,7 +18,7 @@ use crate::item::{Artist, Item, Kind};
 use crate::itunes::{proven, Hit};
 use crate::memory::Facts;
 use crate::page::{order_by_apple, Extras};
-use crate::quality::{counts_as_have, edition_rank, is_complete, songs_look_complete, Quality};
+use crate::quality::{counts_as_have, edition_rank, is_complete, songs_look_complete};
 use crate::release::{distinct, Release};
 use crate::titles::*;
 use crate::web::Web;
@@ -341,7 +341,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
                 && matches_liveness(&i.title, &key)
                 && (instrumental_ok || !is_instrumental(&i.title))
         };
-        let albums = self.yt.albums(&query).await;
+        let albums = self.find_albums(&query).await;
         let matches: Vec<Item> = albums.iter().flatten().filter(|i| is_it(i)).cloned().collect();
         let quality = |id: &str| self.memory.quality.get(id);
         if let Some(hit) = pick_edition(&matches, floor, &target, album_release, quality) {
@@ -349,7 +349,10 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         }
         let last = matches.iter().find(|h| !single_for_album(h, album_release)).cloned();
 
-        let lists = self.yt.playlists(&query).await;
+        let lists = match self.memory.searches.refused() {
+            true => None,
+            false => self.yt.playlists(&query).await,
+        };
         let long = target.chars().count() >= 4;
         let candidates = lists.iter().flatten().filter(|p| {
             let t = normalize_title(&p.title);
@@ -408,16 +411,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             refs.retain(|r| normalize_title(r.1) == target);
         }
         let id = refs.iter().rev().max_by_key(|r| r.2)?.0;
-        let (album, quality): (Item, Option<Quality>) = match self.memory.albums.get(id) {
-            Some(known) => known,
-            None => {
-                let read = self.yt.album(id).await?;
-                let q = Quality::of(&read.songs).map(|q| self.memory.judge(id, q));
-                let read = (read.item?, q);
-                self.memory.albums.put(id, read.clone());
-                read
-            }
-        };
+        let (album, quality) = self.album_card(id).await?;
         (is_it(&album) && is_complete(quality, floor)).then_some(album)
     }
 

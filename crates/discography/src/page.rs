@@ -397,7 +397,8 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
             self.resolve(&run, &stores, &on_page, &catalog, page, guests, &found),
             self.side(&run, page, &apple, &spotify, &note),
         );
-        let complete = !run.cut.load(Ordering::Relaxed);
+        // What only a search finds is looked for again once YouTube takes them.
+        let complete = !run.cut.load(Ordering::Relaxed) && !self.memory.searches.refused();
         let side = std::mem::take(&mut *side.lock().unwrap_or_else(|e| e.into_inner()));
         tracing::info!(
             videos = side.videos.len(),
@@ -513,26 +514,27 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         }
         progress(&snapshot());
 
+        let choose = |r: &Release, live: bool, hits: &[Item]| {
+            if live {
+                return pick_live(r, hits, Some(artist), &studio).cloned();
+            }
+            let unique = times.get(&title_of(r)).is_some_and(|t| t.len() == 1);
+            pick_release(r, hits, artist, unique).cloned()
+        };
+
         // --- the rest, by search ----------------------------------------------------------------
         let unanswered: Mutex<Vec<(&Release, bool)>> = Mutex::new(Vec::new());
         futures_util::stream::iter(left)
             .map(|(r, live)| {
-                let (put, studio, times, unanswered) = (&put, &studio, &times, &unanswered);
+                let (put, choose, unanswered) = (&put, &choose, &unanswered);
                 async move {
-                    let unique = times.get(&title_of(r)).is_some_and(|t| t.len() == 1);
                     let query = if live {
                         format!("{} {}", artist.name, r.title)
                     } else {
                         format!("{} {}", artist.name, display_title(&r.title))
                     };
-                    let hit = self.matched(run, &r.id, &query, |hits| {
-                        if live {
-                            pick_live(r, hits, Some(artist), studio).cloned()
-                        } else {
-                            pick_release(r, hits, artist, unique).cloned()
-                        }
-                    });
-                    match hit.await {
+                    let pick = |hits: &[Item]| choose(r, live, hits);
+                    match self.matched(run, &r.id, &query, pick).await {
                         Some(Some(i)) => put(r, i),
                         Some(None) => {
                             unanswered.lock().unwrap_or_else(|e| e.into_inner()).push((r, live))
@@ -551,6 +553,9 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         editions.lock().unwrap_or_else(|e| e.into_inner()).extend(better);
 
         // --- the guest records --------------------------------------------------------------------
+        if self.memory.searches.refused() {
+            self.read_tracks(records.iter().take(GUESTS).copied()).await;
+        }
         futures_util::stream::iter(records.iter().take(GUESTS).copied())
             .map(|r| {
                 let put = &put;
@@ -583,12 +588,17 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         futures_util::stream::iter(lacking)
             .map(|(r, live)| {
                 let (put, own_albums, compilation_ids) = (&put, &own_albums, &compilation_ids);
+                let choose = &choose;
                 async move {
                     let volume = match live {
                         true => None,
                         false => self.first_volume(r, own_albums).await,
                     };
-                    let item = match volume {
+                    let found = match volume {
+                        Some(i) => Some(i),
+                        None => self.by_its_songs(r, artist, |hits| choose(r, live, hits)).await,
+                    };
+                    let item = match found {
                         Some(i) => Some(i),
                         None => {
                             self.fallback(run, r, !compilation_ids.contains(r.id.as_str())).await
@@ -641,17 +651,29 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         if run.down() {
             return None;
         }
-        let hit = pick(&run.note(self.yt.albums(query).await)?);
-        self.memory.matches.put(&key, hit.clone());
+        let hit = pick(&run.note(self.find_albums(query).await)?);
+        self.settle(run, &key, &hit);
         Some(hit)
+    }
+
+    /// Remember what `key` is. Not found while searches are refused is not the same as missing: it is
+    /// looked for again another day.
+    fn settle(&self, run: &Run<'_>, key: &str, found: &Option<Item>) {
+        if found.is_none() && self.memory.searches.refused() {
+            run.cut.store(true, Ordering::Relaxed);
+        } else {
+            self.memory.matches.put(key, found.clone());
+        }
     }
 
     async fn guest(&self, run: &Run<'_>, r: &Release) -> Option<Option<Item>> {
         let name = &run.artist.name;
-        self.matched(run, &format!("guest|{}", r.id), &guest_query(r, name), |hits| {
-            pick_guest(r, hits, name).cloned()
-        })
-        .await
+        let pick = |hits: &[Item]| pick_guest(r, hits, name).cloned();
+        let key = format!("guest|{}", r.id);
+        match self.matched(run, &key, &guest_query(r, name), pick).await? {
+            Some(i) => Some(Some(i)),
+            None => Some(self.by_its_songs(r, run.artist, pick).await),
+        }
     }
 
     /// The guest records left for "See all", `progress` hearing of each batch.
@@ -663,6 +685,9 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
     ) -> bool {
         let run = Run::new(artist);
         let run = &run;
+        if self.memory.searches.refused() {
+            self.read_tracks(left.iter()).await;
+        }
         futures_util::stream::iter(left)
             .map(|r| async move { self.guest(run, &r).await.flatten() })
             .buffered(PARALLEL)
@@ -708,13 +733,13 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         }
         let tracks = run.note(self.tracks(&r.id).await)?;
         let mut found = run.note(self.built(r, run.artist, false).await)?;
-        if found.is_none() && playlists {
+        if found.is_none() && playlists && !self.memory.searches.refused() {
             found = self.playlist_of(run, r, &tracks).await?;
         }
         if found.is_none() {
             found = run.note(self.built(r, run.artist, true).await)?;
         }
-        self.memory.matches.put(&key, found.clone());
+        self.settle(run, &key, &found);
         found
     }
 
@@ -810,7 +835,7 @@ impl<Y: Catalog, W: Web> Engine<'_, Y, W> {
         floor: u32,
         stores: &Shelves,
     ) -> Option<Item> {
-        let hits = self.yt.albums(&format!("{} {}", run.artist.name, album.title)).await?;
+        let hits = self.find_albums(&format!("{} {}", run.artist.name, album.title)).await?;
         let same = hits.into_iter().filter(|h| {
             replaces(album, h)
                 && is_instrumental(&h.title) == is_instrumental(&album.title)
