@@ -21,7 +21,8 @@ use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinSet;
 
 use crate::audioproxy::no_stall;
-use crate::db::{now_secs, Db};
+use crate::db::{now_secs, Db, LocalTrack};
+use crate::local::UNKNOWN_ARTIST;
 use crate::orchestrator::PlaybackData;
 use crate::state::AppState;
 
@@ -777,7 +778,7 @@ fn copy_into(from: &Path, dir: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Watch the export folder as a music folder, so what lands there is in the library at once.
-fn add_to_library(state: &Arc<AppState>) {
+pub(crate) fn add_to_library(state: &Arc<AppState>) {
     let folder = folder(state).to_string_lossy().into_owned();
     crate::local::add_folder(&state.db, folder.clone());
     crate::local::allow_music_paths(&state.app, &state.db);
@@ -1436,6 +1437,100 @@ fn destination(root: &Path, tags: &export::id3::Tags, ext: &str, subfolders: boo
     dir.join(format!("{}.{ext}", safe_name(&name).unwrap_or_else(|| "Aura".into())))
 }
 
+/// Where a song of the user's own cloud goes: in `list`, the folder of its album, or with the songs
+/// downloaded on their own. Also the folder they are all in.
+pub(crate) fn own_place(
+    state: &AppState,
+    t: &LocalTrack,
+    ext: &str,
+    list: Option<&str>,
+) -> (PathBuf, PathBuf) {
+    let (root, tags) = (folder(state), own_tags(t));
+    if let Some(list) = list.map(Path::new) {
+        // The one chosen when it was asked for may not be the one of now.
+        let root =
+            if list.starts_with(&root) { root } else { list.parent().unwrap_or(list).into() };
+        return (root, destination(list, &tags, ext, false));
+    }
+    let subfolders = state.db.get_setting(SUBFOLDERS_SETTING).as_deref() != Some("false");
+    let target = destination(&root, &tags, ext, subfolders);
+    (root, target)
+}
+
+/// What names a file, from what is known of it.
+fn own_tags(t: &LocalTrack) -> export::id3::Tags {
+    let known = |s: &str| (!s.trim().is_empty() && s != UNKNOWN_ARTIST).then(|| s.to_owned());
+    export::id3::Tags {
+        title: t.title.clone(),
+        artist: known(&t.artist),
+        album_artist: t.album_artist.as_deref().and_then(known),
+        album: known(&t.album),
+        ..Default::default()
+    }
+}
+
+/// The folder of an album of the user's own cloud, by the rules of any other album's.
+pub(crate) fn own_album_folder(
+    state: &AppState,
+    id: &str,
+    songs: &[LocalTrack],
+) -> Option<PathBuf> {
+    let first = songs.first()?;
+    let by = |t: &LocalTrack| {
+        let tags = own_tags(t);
+        let artist = tags.artist.as_deref().map(|a| crate::local::primary_artist(a).to_owned());
+        tags.album_artist.or(artist)
+    };
+    let artist = by(first).filter(|a| songs.iter().all(|t| by(t).as_ref() == Some(a)));
+    let list = List { id: id.to_owned(), title: own_tags(first).album?, thumbnail: None };
+    state.db.list_folder(&folder(state), &list, artist.as_deref())
+}
+
+/// Move a finished file to `target`, or to the name after it when something else has that one. False
+/// with it when the very same file was there already.
+pub(crate) fn take_place(from: &Path, target: &Path) -> std::io::Result<(PathBuf, bool)> {
+    if let Some(dir) = target.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    if same_file(from, target)? {
+        std::fs::remove_file(from)?;
+        return Ok((target.to_owned(), false));
+    }
+    // Another drive takes its time: under a name nobody reads until it is whole.
+    let part = part_of(target);
+    if let Err(e) = move_file(from, &part) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    let _turn = NAMING.lock().unwrap();
+    let dest = free_name(target);
+    if let Err(e) = std::fs::rename(&part, &dest) {
+        let _ = move_file(&part, from);
+        return Err(e);
+    }
+    Ok((dest, true))
+}
+
+fn same_file(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let Ok(there) = std::fs::metadata(b) else { return Ok(false) };
+    if !there.is_file() || there.len() != std::fs::metadata(a)?.len() {
+        return Ok(false);
+    }
+    let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    let (mut x, mut y) = (vec![0; 1 << 16], vec![0; 1 << 16]);
+    loop {
+        let n = a.read(&mut x)?;
+        if n == 0 {
+            return Ok(true);
+        }
+        b.read_exact(&mut y[..n])?;
+        if x[..n] != y[..n] {
+            return Ok(false);
+        }
+    }
+}
+
 /// A name every file system takes. `None` when nothing is left of it.
 fn safe_name(s: &str) -> Option<String> {
     let swapped: String = s
@@ -1629,6 +1724,60 @@ pub async fn set_auto_download_playlist(state: St<'_>, id: String, on: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A cloud song goes where an MP3 of it would, as the file it is.
+    #[test]
+    fn a_cloud_song_gets_the_place_and_name_of_any_download() {
+        let t = LocalTrack {
+            title: "Uno: dos".into(),
+            artist: "Ana & Luis".into(),
+            album: "Primero".into(),
+            album_artist: Some("Ana".into()),
+            ..blank()
+        };
+        let at = |t: &LocalTrack, ext, sub| destination(Path::new("/m"), &own_tags(t), ext, sub);
+        let whole = Path::new("/m/Ana/Primero/Ana & Luis - Uno_ dos.flac");
+        assert_eq!(at(&t, "flac", true), whole);
+        assert_eq!(at(&t, "flac", false), Path::new("/m/Ana & Luis - Uno_ dos.flac"));
+        let bare = LocalTrack { title: "pista 1".into(), artist: UNKNOWN_ARTIST.into(), ..blank() };
+        assert_eq!(at(&bare, "mp3", true), Path::new("/m/pista 1.mp3"));
+    }
+
+    fn blank() -> LocalTrack {
+        LocalTrack {
+            path: "cloud:1".into(),
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            album_key: String::new(),
+            album_artist: None,
+            track_no: 0,
+            disc_no: 0,
+            duration_secs: 0,
+            cover: None,
+            mtime: 0,
+            facts: crate::db::Facts::default(),
+        }
+    }
+
+    #[test]
+    fn a_file_takes_its_place_and_nobody_elses() {
+        let dir = std::env::temp_dir().join(format!("aura-place-{}", std::process::id()));
+        let (from, target) = (dir.join("from"), dir.join("Ana/Uno/Ana - Uno.flac"));
+        let bring = |what: &[u8]| {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&from, what).unwrap();
+            let at = take_place(&from, &target).unwrap();
+            assert!(!from.exists());
+            at
+        };
+        assert_eq!(bring(b"one"), (target.clone(), true));
+        assert_eq!(bring(b"one"), (target.clone(), false), "the very same file is not there twice");
+        let (second, mine) = bring(b"two");
+        assert!(mine && second.ends_with("Ana - Uno (2).flac"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"one");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn db() -> Db {
         Db::open(Path::new(":memory:")).unwrap()
