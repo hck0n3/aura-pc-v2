@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::beats::{self, Beat, Bend, Pulse};
 use super::ear::{self, Heard};
+use super::rhythm::{self, Figure};
 use super::sections::{self, Edge};
+use super::tropical;
 
 const HOP_SECS: f64 = 0.01;
 const INTRO_SECS: f64 = 30.0;
@@ -48,7 +50,7 @@ pub struct Facts {
 }
 
 /// Where DJ Pro leaves a song and where it comes into one.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Pro {
     /// The beat near the end. Its `beat_ms`, before the end of the file, is where a phrase ends.
     /// Without `bar`, here and in `enter`, only its tempo is known, that of the other end.
@@ -59,6 +61,11 @@ pub struct Pro {
     pub enter: Option<Grid>,
     /// Where a strong part of the song begins, from its start.
     pub takeoff_ms: f64,
+    /// What its drums draw from `takeoff_ms` on, and before it is left.
+    pub takes: Option<Figure>,
+    pub leaves: Option<Figure>,
+    /// How much it is heard as tropical music, 0 to 1.
+    pub tropical: Option<f64>,
 }
 
 /// A steady beat: one falls at `beat_ms`, after the start of the song for its intro and before the
@@ -75,7 +82,7 @@ pub struct Grid {
 /// Of what is kept: a song measured in an older way is measured again.
 const VERSION: &str = "6";
 /// Of what DJ Pro adds to it, which comes last.
-const PRO: &str = "pro3";
+const PRO: &str = "pro4";
 
 impl Facts {
     /// One line for the app to keep.
@@ -101,7 +108,11 @@ impl Facts {
         .into_iter()
         .chain(self.pro.map(|p| {
             let (solid, takeoff) = (num(Some(p.solid_ms)), num(Some(p.takeoff_ms)));
-            format!("{PRO};{};{solid};{};{takeoff}", grid(p.exit), grid(p.enter))
+            let figure = |f: Option<Figure>| f.map_or("-".to_owned(), |f| f.encode());
+            let (takes, leaves) = (figure(p.takes), figure(p.leaves));
+            let tropical = p.tropical.map_or("-".to_owned(), |t| format!("{t:.3}"));
+            let (exit, enter) = (grid(p.exit), grid(p.enter));
+            format!("{PRO};{exit};{solid};{enter};{takeoff};{takes};{leaves};{tropical}")
         }))
         .collect::<Vec<_>>()
         .join(",")
@@ -127,7 +138,15 @@ impl Facts {
             let mut parts = pro.split(';');
             let (exit, solid) = (parts.next()?, num(parts.next()?)?);
             let (enter, takeoff) = (parts.next()?, num(parts.next()?)?);
-            Some(Pro { exit: grid(exit), solid_ms: solid, enter: grid(enter), takeoff_ms: takeoff })
+            Some(Pro {
+                exit: grid(exit),
+                solid_ms: solid,
+                enter: grid(enter),
+                takeoff_ms: takeoff,
+                takes: Figure::decode(parts.next()?),
+                leaves: Figure::decode(parts.next()?),
+                tropical: num(parts.next()?),
+            })
         });
         (version == VERSION).then(|| Self {
             lead_ms: num(lead),
@@ -174,7 +193,10 @@ pub fn measure(
         end.as_ref().map(|h| h.part(ms(last), ms(ending.len()))),
     ];
     let ends = of_samples(&intro[..first], &ending[last..], rate, parts);
-    Ok(Facts { pro: of_pro(&intro, &ending, rate, [start, end]), ..ends })
+    let pro = of_pro(&intro, &ending, rate, [start, end])
+        .map(|pro| Pro { tropical: tropical::listen([&intro, &ending], rate, cancel), ..pro });
+    anyhow::ensure!(!cancel.load(Ordering::Relaxed), "cancelled");
+    Ok(Facts { pro, ..ends })
 }
 
 /// How much of a song is heard to find its beat there, in seconds.
@@ -262,12 +284,24 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64, heard: [Option<Heard>; 2]) -
         bar: true,
         bent: first.bend.is_some(),
     });
+    // Four of them in a beat, `bars` bars after the first of one.
+    let figure = |edge: &Edge, beat: &Beat, ms: f64, bars: f64| {
+        let step = 15_000.0 / beat.bpm;
+        let at = |n: usize| real(edge, ms + (16.0 * bars + n as f64) * step) / 1000.0;
+        Figure::of(edge.samples, rate, at)
+    };
+    let takes = enter.as_ref().and_then(|b| figure(&first, b, takeoff_ms, 0.0));
+    let leaves = exit.as_ref().zip(phrase_ms);
+    let leaves = leaves.and_then(|(b, ms)| figure(&last, b, ms, -(rhythm::BARS as f64)));
     let (takeoff_ms, solid_ms) = (real(&first, takeoff_ms), real(&last, solid_ms));
     Some(Pro {
         exit: left.or_else(|| kept(&last, &enter)),
         solid_ms: (end_ms - solid_ms).max(0.0),
         enter: came.or_else(|| kept(&first, &exit)),
         takeoff_ms,
+        takes,
+        leaves,
+        tropical: None,
     })
 }
 
@@ -836,7 +870,16 @@ mod tests {
             ending: None,
             pro: None,
         };
-        let pro = Pro { exit: Some(grid), solid_ms: 9_000.0, enter: None, takeoff_ms: 48_000.0 };
+        let pro = Pro {
+            exit: Some(grid),
+            solid_ms: 9_000.0,
+            enter: None,
+            takeoff_ms: 48_000.0,
+            takes: None,
+            leaves: Figure::decode(&"0f5a".repeat(12)),
+            tropical: Some(0.125),
+        };
+        assert!(pro.leaves.is_some());
         let both = Facts { pro: Some(pro), ..facts };
         assert_eq!(Facts::decode(&both.encode()), Some(both));
         assert_eq!(Facts::decode(&facts.encode()), Some(facts));
