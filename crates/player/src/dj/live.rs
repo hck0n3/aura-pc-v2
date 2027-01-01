@@ -16,7 +16,8 @@
 use super::smooth;
 use super::style::Style;
 
-/// What a DJ Pro mix puts both songs into. The person chose these by ear too, and no others.
+/// What a DJ Pro mix puts both songs into. The person chose these by ear too; and then asked for those
+/// of the plain DJ transition as well, each as it sounds there, so that it does not feel repetitive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Fx {
     /// The effect of the mix, held softly.
@@ -30,15 +31,40 @@ pub(crate) enum Fx {
     Swirl,
     /// The effect of the mix, and the old song goes away in a soft echo of itself.
     Echo,
+    /// The effect of the mix on the old song alone, whole, as a plain DJ transition plays it.
+    Classic,
 }
 
 impl Fx {
-    pub const TURNS: i64 = 5;
+    pub const TURNS: i64 = 18;
 
-    /// One after the other, so that no two mixes in a row are alike.
-    pub fn of_turn(turn: i64) -> Self {
-        [Self::Own, Self::Air, Self::Slow, Self::Swirl, Self::Echo]
-            [turn.rem_euclid(Self::TURNS) as usize]
+    /// One after the other, with the effect of the mix that goes with each: no two mixes in a row are
+    /// alike, and it takes two rounds of nine for one to come back just as it was.
+    pub fn of_turn(turn: i64) -> (Self, Style) {
+        use Style::{Curtain, LowPass, Space, Wave};
+        let turn = turn.rem_euclid(Self::TURNS);
+        let second = turn >= 9;
+        let either = |first, then| if second { then } else { first };
+        match turn % 9 {
+            0 => (Self::Classic, LowPass),
+            1 => (Self::Air, Curtain),
+            2 => (Self::Classic, Space),
+            3 => (Self::Own, either(Wave, LowPass)),
+            4 => (Self::Swirl, Space),
+            5 => (Self::Classic, Curtain),
+            6 => (Self::Echo, either(LowPass, Space)),
+            7 => (Self::Classic, Wave),
+            _ => (Self::Slow, either(Space, Curtain)),
+        }
+    }
+
+    /// What it is in a mix of two rhythms that do not go together, that always has the echo: there is
+    /// no time in it for a whole effect.
+    pub fn in_brief(self) -> Self {
+        match self {
+            Self::Air | Self::Swirl => self,
+            _ => Self::Echo,
+        }
     }
 
     /// It is played by the [`Style`] of the mix.
@@ -59,6 +85,8 @@ pub(crate) struct Live {
     /// One of them is soft music, or nobody knows: less is taken by [`Fx::Air`] and [`Fx::Swirl`]. A
     /// song with nearly all of it down there, a bossa or a jazz trio, would be gone for three bars.
     pub gentle: bool,
+    /// The old song goes away in the echo of [`Fx::Echo`], whatever they are in.
+    pub echoes: bool,
 }
 
 /// About how long a mix lasts, in seconds, and one between two rhythms that do not go together.
@@ -134,8 +162,23 @@ impl Live {
         self.before + self.after
     }
 
+    /// Whether the old song goes away in an echo of itself.
+    pub fn rings(&self) -> bool {
+        self.echoes || self.fx == Fx::Echo
+    }
+
+    /// [`Fx::Classic`]: from which bar and for how many the old song is in its effect. The songs change
+    /// hands half way, as in a plain DJ transition, and it ends with the old song.
+    pub fn classic(&self) -> (f64, f64) {
+        let half = 1.1 * GONE * self.after;
+        (-half, 2.0 * half)
+    }
+
     /// How far into the effect a song is, 0 to 1. Both go in together; the old one stays.
     pub fn effect(&self, v: f64, leaves: bool) -> f64 {
+        if self.fx == Fx::Classic {
+            return 0.0;
+        }
         let way = (v + self.before) / self.before;
         let into = TOGETHER * between(0.3, 0.98, way);
         let share = v / self.after;
@@ -196,7 +239,7 @@ impl Live {
     fn taken_db(&self, v: f64, leaves: bool) -> f64 {
         let q = self.effect(v, leaves);
         match self.fx {
-            Fx::Own | Fx::Slow | Fx::Echo => 0.0,
+            Fx::Own | Fx::Slow | Fx::Echo | Fx::Classic => 0.0,
             Fx::Air => {
                 let bass = if leaves {
                     1.0 - between(-1.9, -0.7, self.bass_bar(v))
@@ -252,7 +295,9 @@ impl Live {
         let back = taken * self.effect(v, leaves) + self.taken_db(v, leaves);
         if leaves {
             let bass = 1.0 - between(-1.7, -0.5, self.bass_bar(v));
-            return back + LIFT * (1.0 - bass) - 26.0 * between(0.0, GONE, v / self.after);
+            // A whole effect takes the song away by itself, and has to be heard as it does.
+            let gone = if self.fx == Fx::Classic { 9.0 } else { 26.0 };
+            return back + LIFT * (1.0 - bass) - gone * between(0.0, GONE, v / self.after);
         }
         let way = (v + self.before) / self.before;
         back + LIFT * (1.0 - self.bass_in(v)) - 20.0 * (1.0 - between(-0.05, RISEN, way))

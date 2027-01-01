@@ -125,7 +125,8 @@ impl Clock {
 }
 
 /// A song's side of a DJ Pro mix, that leaves or that comes: see [`Live`]. `start` and `fade` in
-/// seconds of the song. `hall` and `echo`: their files, for [`Style::Space`] and [`Fx::Echo`].
+/// seconds of the song. `hall` and `echo`: their files, for [`Style::Space`] and [`Live::rings`]; with
+/// [`Fx::Classic`] the first is that of the effect, see [`response`].
 pub(crate) fn live(
     sound: &Sound,
     live: &Live,
@@ -156,7 +157,7 @@ pub(crate) fn live(
         chain.push(format!("equalizer@peak=f={:.3}:t=o:w=0.8:g=0", below(-live.before)));
     }
     let turns: Option<&dyn Fn(f64) -> Vec<(f64, f64)>> = match live.fx {
-        Fx::Own | Fx::Slow | Fx::Echo => None,
+        Fx::Own | Fx::Slow | Fx::Echo | Fx::Classic => None,
         Fx::Air => Some(&|v| live.air(q(v)).to_vec()),
         Fx::Swirl => Some(&|v| live.swirl(q(v), v).to_vec()),
     };
@@ -214,6 +215,45 @@ pub(crate) fn live(
         ));
     }
     let mut middle = chain.join(",");
+    let classic = (leaves && live.fx == Fx::Classic).then(|| {
+        let (from, bars) = live.classic();
+        Leaving {
+            style,
+            start: clock.at(from),
+            fade: bars * clock.bar,
+            roll: None,
+            shape: None,
+            spin: 1.0,
+            beat: None,
+            beat_at: None,
+            gentle: live.gentle,
+            response: hall,
+        }
+    });
+    if let Some(l) = classic {
+        let (start, fade) = (l.start, l.fade);
+        let mut first = String::new();
+        match style {
+            Style::LowPass => {
+                low_pass(sound, &mut moves, &mut first, start + 0.25 * fade, 0.6 * fade);
+            }
+            Style::Space => {
+                low_pass(sound, &mut moves, &mut first, start + 0.2 * fade, 0.65 * fade);
+            }
+            Style::Wave => {
+                first += FOLLOWED;
+                under_water(sound, &mut moves, &mut first, start, fade);
+            }
+            _ => {}
+        }
+        middle.insert_str(0, &first);
+        if let Some(response) = hall {
+            leave_behind(&mut moves, &mut middle, &l, response);
+        }
+        if style == Style::Wave {
+            sea(sound, &mut moves, &mut middle, start, fade);
+        }
+    }
     if let Some((path, option)) = hall.filter(|_| own) {
         moves.follow(&clock, "volume@song volume", false, |v| Live::dry(q(v), leaves));
         moves.follow(&clock, "volume@send volume", false, q);
@@ -223,7 +263,7 @@ pub(crate) fn live(
     let level = |v: f64| 10f64.powf(live.level_db(style, v, leaves) / 20.0) * live.edge(v, leaves);
     moves.follow(&clock, "volume@level volume", false, level);
     let _ = write!(middle, ",volume@level={:.5}", level(-live.before));
-    if let Some((path, option)) = echo.filter(|_| leaves && live.fx == Fx::Echo) {
+    if let Some((path, option)) = echo.filter(|_| leaves && live.rings()) {
         // What it was is heard again under it as it fades, without its bass. A held note piles up
         // in it, and never gets louder than a soft echo.
         moves.follow(&clock, "volume@sent volume", false, |v| live.echo(v).0);
@@ -430,10 +470,7 @@ pub(crate) fn outgoing(sound: &Sound, l: Leaving) -> String {
         ),
         Style::Space => low_pass(sound, &mut moves, &mut middle, mixed(0.2), 0.65 * l.fade),
         Style::Wave => {
-            middle += &format!(
-                "asplit[whole][heard];[heard]{MIDDLE},aeval=exprs='abs(val(0))|abs(val(1))':c=same,\
-                 lowpass=f=0.3:p=1:r=f64[level];[whole]"
-            );
+            middle += FOLLOWED;
             under_water(sound, &mut moves, &mut middle, l.start, l.fade);
         }
         Style::Air | Style::Swirl => {
@@ -733,6 +770,10 @@ fn turn_into(moves: &mut Moves, middle: &mut String, start: f64, fade: f64, filt
 
 /// The middle of a stereo song, in both ears.
 const MIDDLE: &str = "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1";
+
+/// The song, and apart from it how loud it is, for [`sea`]: its middle, as [`MIDDLE`] makes it.
+const FOLLOWED: &str = "asplit[whole][heard];[heard]pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,\
+     aeval=exprs='abs(val(0))|abs(val(1))':c=same,lowpass=f=0.3:p=1:r=f64[level];[whole]";
 
 /// What goes under a wave: it darkens to 900 Hz and sways.
 fn under_water(sound: &Sound, moves: &mut Moves, middle: &mut String, start: f64, fade: f64) {

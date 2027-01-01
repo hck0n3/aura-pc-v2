@@ -787,14 +787,19 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let gentle = [a.genre, b.genre].iter().any(|g| matches!(g, Genre::Soft | Genre::Unknown));
     // Two rhythms that do not go together are joined by an echo.
     let brief = rhythm::brief((&a.facts, a.kind), (&b.facts, b.kind));
-    let fx = if brief { Fx::Echo } else { Fx::of_turn(turn) };
-    let pro = s.pro.map(|live| Live { fx, gentle, ..live });
+    let (fx, _) = Fx::of_turn(turn);
+    let fx = if brief { fx.in_brief() } else { fx };
+    let pro = s.pro.map(|live| Live { fx, gentle, echoes: brief, ..live });
     let echo_secs = flavor.echo_secs(ask.bpm);
-    let rings = pro.map_or(style.rings(), |p| style == Style::Space && p.fx.by_style());
+    let rings = match pro {
+        Some(p) if p.fx.by_style() => style == Style::Space,
+        Some(p) => p.fx == Fx::Classic && style.rings(),
+        None => style.rings(),
+    };
     let response = rings.then(|| {
         let wav = match pro {
-            Some(_) => graph::live_hall(out_sound.rate),
-            None => graph::response(out_sound.rate, &flavor, style, echo_secs),
+            Some(p) if p.fx.by_style() => graph::live_hall(out_sound.rate),
+            _ => graph::response(out_sound.rate, &flavor, style, echo_secs),
         };
         let path = keep_response(decks, &wav)?;
         Ok::<_, Error>((path, crate::afir_normalization(decks)?))
@@ -806,7 +811,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
             None
         }
     };
-    let repeats = pro.filter(|p| p.fx == Fx::Echo).map(|p| {
+    let repeats = pro.filter(Live::rings).map(|p| {
         // Three quarters of a beat of the old song; its bars are made up when nothing else is known.
         let beat = s.beats.map(|b| b.out_beat).or(ask.bpm.map(|bpm| 60.0 / bpm));
         let beat = beat.map_or(fade_out / p.bars() / 4.0, |beat| {

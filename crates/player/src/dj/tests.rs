@@ -697,10 +697,17 @@ fn live(
     (style, fx): (Style, Fx),
     apart: bool,
 ) -> [Vec<f64>; 2] {
-    let live = Live { before: 5.0, after: 4.0, apart, fx, gentle: false };
+    let live = Live { before: 5.0, after: 4.0, apart, fx, gentle: false, echoes: false };
     let hall = dir.join("hall.wav");
-    std::fs::write(&hall, graph::live_hall(RATE as u32)).unwrap();
-    let hall = (style == Style::Space).then_some((hall.as_path(), "gtype=none"));
+    let made = match fx {
+        Fx::Classic => {
+            graph::response(RATE as u32, &Picker::new(|| 0.5).next(Ask::default()).1, style, 0.375)
+        }
+        _ => graph::live_hall(RATE as u32),
+    };
+    std::fs::write(&hall, made).unwrap();
+    let rings = if fx == Fx::Classic { style.rings() } else { style == Style::Space };
+    let hall = rings.then_some((hall.as_path(), "gtype=none"));
     let echo = dir.join("echo.wav");
     std::fs::write(&echo, graph::live_echo(RATE as u32, 0.375)).unwrap();
     let echo = Some((echo.as_path(), "gtype=none"));
@@ -710,7 +717,7 @@ fn live(
     })
 }
 
-const PRO: [(Style, Fx); 9] = [
+const PRO: [(Style, Fx); 13] = [
     (Style::LowPass, Fx::Own),
     (Style::Space, Fx::Own),
     (Style::Curtain, Fx::Own),
@@ -720,6 +727,10 @@ const PRO: [(Style, Fx); 9] = [
     (Style::Curtain, Fx::Swirl),
     (Style::LowPass, Fx::Echo),
     (Style::Space, Fx::Echo),
+    (Style::LowPass, Fx::Classic),
+    (Style::Space, Fx::Classic),
+    (Style::Curtain, Fx::Classic),
+    (Style::Wave, Fx::Classic),
 ];
 
 /// "They have to be mixed little by little, then one of them is lost and the new one is left."
@@ -738,6 +749,8 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
         // A wave comes and goes on its way.
         let sway = match style {
             (_, Fx::Swirl) => 15.0,
+            // The new one is heard as it is, and gets to its level at once.
+            (_, Fx::Classic) => 0.1,
             (Style::Wave, _) => 4.0,
             _ => 0.0,
         };
@@ -772,8 +785,24 @@ fn dj_pro_mixes_both_songs_little_by_little_and_changes_the_bass_on_the_beat() {
 /// "I like both, do not take them away": the effects come one after the other.
 #[test]
 fn dj_pro_goes_through_all_of_its_effects() {
-    let of = |turn| Fx::of_turn(turn);
-    assert_eq!([0, 1, 2, 3, 4].map(of), [Fx::Own, Fx::Air, Fx::Slow, Fx::Swirl, Fx::Echo]);
+    let turns: Vec<_> = (0..Fx::TURNS).map(Fx::of_turn).collect();
+    for fx in [Fx::Own, Fx::Air, Fx::Slow, Fx::Swirl, Fx::Echo] {
+        assert_eq!(turns.iter().filter(|t| t.0 == fx).count(), 2, "{fx:?}");
+    }
+    // "All the same effects that the normal DJ has, plus the ones we already have."
+    for style in [Style::LowPass, Style::Space, Style::Curtain, Style::Wave] {
+        assert_eq!(turns.iter().filter(|t| **t == (Fx::Classic, style)).count(), 2, "{style:?}");
+    }
+    // "So that it does not feel repetitive": nor are two short mixes in a row, nor the last and the
+    // first. What is not by the style is heard without it.
+    let heard =
+        |(fx, style): (Fx, Style)| (fx, fx.by_style() || fx == Fx::Classic).1.then_some(style);
+    for n in 0..turns.len() {
+        let (a, b) = (turns[n], turns[(n + 1) % turns.len()]);
+        assert!(a.0 != b.0 && (heard(a).is_none() || heard(a) != heard(b)), "{a:?} {b:?}");
+        let (a, b) = ((a.0.in_brief(), a.1), (b.0.in_brief(), b.1));
+        assert!(heard(a).is_none() || heard(a) != heard(b), "{a:?} {b:?}");
+    }
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("in.wav");
     wav(&input, 24.0, |t| {
@@ -827,6 +856,9 @@ fn dj_pro_never_jumps() {
                 let effect = live.effect(at(n + 1), leaves) - live.effect(at(n), leaves);
                 assert!(effect.abs() < 0.08, "{live:?} {leaves} {}: {effect}", at(n));
             }
+        }
+        if live.fx == Fx::Classic {
+            continue;
         }
         // Both start in the effect together, and the old one stays there.
         assert_eq!(live.effect(-1.0, true), live.effect(-1.0, false));
