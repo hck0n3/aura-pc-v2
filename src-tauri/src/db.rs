@@ -480,6 +480,9 @@ impl Db {
         conn.execute_batch(crate::download_shelves::SCHEMA)?;
         conn.execute_batch(crate::own_moved::SCHEMA)?;
         conn.execute_batch(crate::cloud::offline::SCHEMA)?;
+        for column in ["folder TEXT", "root TEXT", "mine INTEGER NOT NULL DEFAULT 1"] {
+            let _ = conn.execute(&format!("ALTER TABLE cloud_kept ADD COLUMN {column}"), []);
+        }
         let _ = conn
             .execute("ALTER TABLE downloads ADD COLUMN borrowed INTEGER NOT NULL DEFAULT 0", []);
         let _ = conn.execute("ALTER TABLE downloads ADD COLUMN folder TEXT", []);

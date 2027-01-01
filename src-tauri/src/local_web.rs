@@ -349,11 +349,15 @@ pub fn source_of(db: &Db, song: &SongItem, client: &str) -> (&'static str, bool)
     };
     match path {
         Some(id) if id.starts_with(crate::cloud::SCHEME) => {
+            // Downloaded from there, it is still the cloud's song.
+            if crate::cloud::offline::file_of(db, &id).is_some() {
+                return ("cloud", true);
+            }
             // The same song on this disk plays in its place when it sounds as good.
             if local::is_local_song(&song.video_id) && nearer_copy(db, &id).is_some() {
                 return ("computer", false);
             }
-            ("cloud", crate::cloud::offline::file_of(db, &id).is_some())
+            ("cloud", false)
         }
         Some(_) => ("computer", false),
         None => {

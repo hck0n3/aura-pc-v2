@@ -1729,17 +1729,20 @@ impl Which {
 /// Keep these cloud songs on this computer, for when there is no connection.
 #[tauri::command]
 pub async fn own_keep(state: St<'_>, which: Which) -> Result<usize, String> {
+    let album = match &which {
+        Which::Ask(ask) => ask.album.clone(),
+        Which::Files(_) => None,
+    };
     let files = which.files(&state).await?;
     let n = files.len();
-    crate::cloud::offline::keep(&state, files).await;
+    crate::cloud::offline::keep(&state, files, album).await;
     Ok(n)
 }
 
 #[tauri::command]
 pub async fn own_let_go(state: St<'_>, which: Which) -> Result<(), String> {
     let files = which.files(&state).await?;
-    crate::cloud::offline::let_go(&state, files).await;
-    Ok(())
+    crate::cloud::offline::let_go(&state, files).await
 }
 
 /// The user's own file a song plays from.
