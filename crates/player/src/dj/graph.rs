@@ -125,7 +125,7 @@ impl Clock {
 }
 
 /// A song's side of a DJ Pro mix, that leaves or that comes: see [`Live`]. `start` and `fade` in
-/// seconds of the song. `hall`: its file, for [`Style::Space`].
+/// seconds of the song. `hall` and `echo`: their files, for [`Style::Space`] and [`Fx::Echo`].
 pub(crate) fn live(
     sound: &Sound,
     live: &Live,
@@ -133,6 +133,7 @@ pub(crate) fn live(
     leaves: bool,
     (start, fade): (f64, f64),
     hall: Option<(&Path, &str)>,
+    echo: Option<(&Path, &str)>,
 ) -> String {
     let clock = Clock::new(live, start, fade);
     let end = start + fade;
@@ -155,7 +156,7 @@ pub(crate) fn live(
         chain.push(format!("equalizer@peak=f={:.3}:t=o:w=0.8:g=0", below(-live.before)));
     }
     let turns: Option<&dyn Fn(f64) -> Vec<(f64, f64)>> = match live.fx {
-        Fx::Own | Fx::Slow => None,
+        Fx::Own | Fx::Slow | Fx::Echo => None,
         Fx::Air => Some(&|v| live.air(q(v)).to_vec()),
         Fx::Swirl => Some(&|v| live.swirl(q(v), v).to_vec()),
     };
@@ -222,6 +223,19 @@ pub(crate) fn live(
     let level = |v: f64| 10f64.powf(live.level_db(style, v, leaves) / 20.0) * live.edge(v, leaves);
     moves.follow(&clock, "volume@level volume", false, level);
     let _ = write!(middle, ",volume@level={:.5}", level(-live.before));
+    if let Some((path, option)) = echo.filter(|_| leaves && live.fx == Fx::Echo) {
+        // What it was goes on by itself when the song is gone, without its bass.
+        moves.follow(&clock, "volume@sent volume", false, |v| live.echo(v).0);
+        moves.follow(&clock, "volume@tail volume", false, |v| live.echo(v).1);
+        let _ = write!(
+            middle,
+            ",asplit[gone][left];[left]volume@sent=0,highpass=f=350,lowpass=f=3800[said];\
+             amovie=filename={}[wall];\
+             [said][wall]afir=dry=1:wet=1:irfmt=input:irgain=1:{option}:minp=1024:maxp=8192,\
+             volume@tail=1[again];[gone][again]amix=inputs=2:normalize=0:duration=first",
+            crate::filter_path(path)
+        );
+    }
     middle += LIMITER;
     wrap(sound, "", &moves, &middle)
 }
@@ -290,7 +304,7 @@ fn swap_bass(moves: &mut Moves, start: f64, fade: f64, shape: Option<Shape>, lea
 /// How muffled a song is whose beat cannot meet the other's: it is heard, but not its drums.
 const NO_DRUMS_HZ: f64 = 700.0;
 /// In DJ Pro it has to be noticed as it comes in: only the brightest of its drums are left out.
-const PRO_NO_DRUMS_HZ: f64 = 1600.0;
+const PRO_NO_DRUMS_HZ: f64 = 3_000.0;
 /// Where voices and tunes are, and how wide that is.
 const VOICE_HZ: f64 = 1000.0;
 const VOICE_Q: f64 = 0.3;
@@ -888,6 +902,27 @@ fn roll(sound: &Sound, at: f64, beat: f64) -> String {
 /// The hall of DJ Pro, as loud as what goes into it, as [`response`].
 pub(crate) fn live_hall(rate: u32) -> Vec<u8> {
     wav(rate, &hall(rate, 1.0, &click()))
+}
+
+/// The echo of [`Fx::Echo`], every `secs`: each time a little lower and darker.
+pub(crate) fn live_echo(rate: u32, secs: f64) -> Vec<u8> {
+    const LOUD: f64 = 1.7;
+    const AGAIN: f64 = 0.84;
+    const TIMES: usize = 15;
+    let delay = ((secs * f64::from(rate)) as usize).max(1);
+    let damp = 1.0 - (-std::f64::consts::TAU * 3_800.0 / f64::from(rate)).exp();
+    let mut line = vec![0.0; delay];
+    line[0] = LOUD;
+    let mut out = vec![0.0; delay];
+    let mut dark = 0.0;
+    for _ in 0..TIMES {
+        for x in &mut line {
+            dark += damp * (*x - dark);
+            *x = AGAIN * dark;
+            out.push(*x as f32);
+        }
+    }
+    wav(rate, &[out.clone(), out])
 }
 
 /// What an echo or a room does to a single click, as a stereo float WAV: played through it, any

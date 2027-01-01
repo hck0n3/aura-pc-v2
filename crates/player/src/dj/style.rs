@@ -463,6 +463,26 @@ pub enum Genre {
     Unknown,
 }
 
+/// What music a song is, with the names of `aura_reco::music_style`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Kind {
+    pub style: Option<&'static str>,
+    pub family: Option<&'static str>,
+}
+
+impl Kind {
+    /// Whether the two are together only for a moment, as live DJs do it: salsa and merengue are
+    /// played by hand and their tempo drifts, and a change of genre is a change of rhythm. The person
+    /// who asked for DJ Pro chose it so by ear.
+    pub(crate) fn brief(self, next: Self) -> bool {
+        let played = |k: Self| matches!(k.style, Some("salsa" | "merengue"));
+        let differ = |a: Option<&str>, b: Option<&str>| a.zip(b).is_some_and(|(a, b)| a != b);
+        // Each tropical music is a dance of its own.
+        let dance = self.family == Some("tropical") && differ(self.style, next.style);
+        played(self) || played(next) || differ(self.family, next.family) || dance
+    }
+}
+
 impl Genre {
     /// From a style and its family, both as `aura_reco::music_style` names them.
     pub fn of(style: Option<&str>, family: Option<&str>) -> Self {

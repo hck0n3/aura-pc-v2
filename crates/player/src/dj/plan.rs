@@ -4,7 +4,7 @@
 
 use super::facts::{Facts, Grid};
 use super::live::Live;
-use super::style::Genre;
+use super::style::{Genre, Kind};
 
 /// Alone, the new song is stretched by this share at most, and not at all under the second.
 const MAX_STRETCH: f64 = 0.15;
@@ -42,6 +42,7 @@ const END_HEADROOM: f64 = 0.25;
 pub(crate) struct Side {
     pub facts: Facts,
     pub genre: Genre,
+    pub kind: Kind,
     /// Its picture is being watched: it goes at its own speed.
     pub seen: bool,
 }
@@ -114,9 +115,11 @@ pub(crate) fn natural(
 }
 
 /// What is left of the bars of a DJ Pro mix for somebody who jumped near the end of the song.
-const PRO_SHORTER: [(f64, f64); 2] = [(3.0, 2.0), (2.0, 1.0)];
+const PRO_SHORTER: [(f64, f64); 3] = [(4.0, 4.0), (3.0, 2.5), (2.0, 1.0)];
 /// The same for two songs without a beat in common, in bars of [`PRO_APART_BAR`] seconds.
-const PRO_APART: [(f64, f64); 4] = [(5.0, 3.5), (3.0, 2.0), (2.0, 1.0), (1.5, 0.75)];
+const PRO_APART: [(f64, f64); 5] = [(6.0, 6.0), (4.0, 4.0), (3.0, 2.5), (2.0, 1.0), (1.5, 0.75)];
+/// The longest of those between two songs that are together only for a moment.
+const PRO_APART_BRIEF: (f64, f64) = (3.25, 3.25);
 pub(crate) const PRO_APART_BAR: f64 = 2.0;
 /// Over how many bars the new song goes back to its own tempo.
 pub(crate) const PRO_EASE: f64 = 8.0;
@@ -157,6 +160,9 @@ pub(crate) fn pro(
         start >= duration / 2.0 && now <= start - PRO_READY && incoming_start > 0.0
     };
 
+    let brief = out.kind.brief(incoming.kind);
+    let longest = move |bar| if brief { Live::brief(bar) } else { Live::of(bar) };
+
     let counted = natural.then(|| exit(&out.facts, duration)).flatten();
     let both = counted.and_then(|(x, grain)| {
         let (y, takeoff) = enter(&incoming.facts, next_secs)?;
@@ -165,7 +171,7 @@ pub(crate) fn pro(
     });
     if let Some((x, grain, y, takeoff, ratio, ride)) = both {
         let bar = 4.0 * x.beat;
-        let full = Live::of(bar);
+        let full = longest(bar);
         let shorter = PRO_SHORTER.into_iter().filter(|l| l.0 < full.before);
         let shorter = shorter.map(|(before, after)| Live { before, after, ..full });
         for live in std::iter::once(full).chain(shorter) {
@@ -211,13 +217,15 @@ pub(crate) fn pro(
     // No beat in common: the old song still leaves when a phrase of it ends.
     let own = counted.into_iter().flat_map(|(x, grain)| {
         let bar = 4.0 * x.beat;
-        let full = Live::of(bar);
+        let full = longest(bar);
         let shorter = PRO_SHORTER.into_iter().filter(move |l| l.0 < full.before);
         std::iter::once((full.before, full.after))
             .chain(shorter)
             .map(move |l| (l, bar, Some((x.anchor, grain * bar))))
     });
-    let any = PRO_APART.into_iter().map(|l| (l, PRO_APART_BAR, None));
+    let most = if brief { PRO_APART_BRIEF } else { PRO_APART[0] };
+    let any = PRO_APART.into_iter().filter(|l| l.0 < most.0);
+    let any = std::iter::once(most).chain(any).map(|l| (l, PRO_APART_BAR, None));
     own.chain(any).find_map(|((before, after), bar, phrases)| {
         let live = Live { before, after, apart: true, ..Live::default() };
         let (before, after) = (before * bar, after * bar);
@@ -873,7 +881,7 @@ mod tests {
         // nearest to 20 s before its end.
         let (out, next) = (pro_side(120.0, 5_000.0, 40_000.0), pro_side(125.0, 0.0, 50_000.0));
         let plan = pro(10.0, 200.0, Some(180.0), &out, &next, true).unwrap();
-        assert_eq!((plan.start, plan.fade), (161.0, 17.0));
+        assert_eq!((plan.start, plan.fade), (159.0, 24.0));
         assert!(!plan.beats.unwrap().ride);
         meets(&plan, 50.0);
         // Farther apart, each goes its part of the way.
@@ -884,7 +892,7 @@ mod tests {
         meets(&plan, 50.0);
         // Beats that cannot meet: nothing stretched, and still at the end of a phrase.
         let far = pro(10.0, 200.0, None, &out, &pro_side(170.0, 0.0, 50_000.0), true).unwrap();
-        assert_eq!((far.start, far.fade, far.beats, far.incoming_start), (161.0, 17.0, None, 40.0));
+        assert_eq!((far.start, far.fade, far.beats, far.incoming_start), (159.0, 24.0, None, 38.0));
         assert!(far.pro.unwrap().apart);
     }
 
@@ -893,14 +901,14 @@ mod tests {
         // Nothing at all: the new song comes in at its second 30, and the old one is over 20 s before its end.
         let none = Side::default();
         let plan = pro(10.0, 200.0, None, &none, &none, true).unwrap();
-        assert_eq!((plan.start, plan.fade, plan.incoming_start), (163.0, 17.0, 30.0));
+        assert_eq!((plan.start, plan.fade, plan.incoming_start), (156.0, 24.0, 30.0));
         assert!(plan.pro.is_some() && plan.beats.is_none());
         // With only the beat of both ends known, they meet on a bar.
         let (mut out, mut next) = (Side::default(), Side::default());
         out.facts.ending = grid(120.0, 500.0, true);
         next.facts.intro = grid(125.0, 100.0, true);
         let plan = pro(10.0, 200.0, Some(180.0), &out, &next, true).unwrap();
-        assert_eq!(plan.fade, 17.0);
+        assert_eq!(plan.fade, 24.0);
         assert!((29.0..31.0).contains(&plan.incoming_start), "{plan:?}");
         let takeoff = plan.beats.unwrap().in_anchor;
         meets(&plan, takeoff);

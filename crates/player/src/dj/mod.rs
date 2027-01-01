@@ -38,7 +38,7 @@ use plan::{BeatMatch, Phase, Pulse, Side};
 use style::{Ask, Flavor, Pair, Picker, Shape, Style};
 
 pub use facts::{measure, Facts, Grid, Pro};
-pub use style::Genre;
+pub use style::{Genre, Kind};
 pub use tape::Tape;
 
 /// What the app knows of a song, for its mixes.
@@ -47,6 +47,7 @@ pub struct Track {
     /// `None` until it is measured.
     pub facts: Option<Facts>,
     pub genre: Genre,
+    pub kind: Kind,
     /// A show or a broadcast: it is always heard whole.
     pub talk: bool,
     /// How long it is, when that is known before it opens.
@@ -62,9 +63,11 @@ const MIX: f64 = 16.0;
 /// The least a change by hand lasts, and with DJ Pro: as long as any other mix of it, or the new
 /// song would come in almost at once.
 const MIN_MANUAL_MIX: f64 = 10.0;
-const MIN_MANUAL_PRO: f64 = 17.0;
+const MIN_MANUAL_PRO: f64 = 24.0;
+/// The same between two songs that are together only for a moment.
+const MIN_MANUAL_BRIEF: f64 = 13.0;
 /// Where in one the songs change hands with DJ Pro, as in its longest mix.
-const MANUAL_AT: f64 = 10.0 / 17.0;
+const MANUAL_AT: f64 = 0.5;
 /// A song asked for that is shorter than this, in seconds, or a session longer than it, starts at
 /// its beginning.
 const PRO_SONG: std::ops::RangeInclusive<f64> = 60.0..=1_200.0;
@@ -173,9 +176,11 @@ impl State {
         track.secs.filter(|secs| pro && !track.talk && start.is_none() && PRO_SONG.contains(secs))
     }
 
-    /// How long the change by hand to this song lasts, for a crossfade of `fade`.
-    pub fn manual_length(&self, url: &str, start: Option<f64>, fade: f64) -> f64 {
-        manual_length(fade, self.under_way(&self.track(url), start).is_some())
+    /// How long the change by hand from one song to another lasts, for a crossfade of `fade`.
+    pub fn manual_length(&self, from: &str, to: &str, start: Option<f64>, fade: f64) -> f64 {
+        let next = self.track(to);
+        let pro = self.under_way(&next, start).is_some();
+        manual_length(fade, pro.then(|| self.track(from).kind.brief(next.kind)))
     }
 
     /// Where a song changed to by hand starts, `fade` long: where it was asked to, or already under
@@ -372,15 +377,20 @@ fn mix_length(fade: f64, duration: f64, next_secs: Option<f64>, out: &Side, next
 }
 
 /// The length of a change by hand, for a crossfade of `fade`: whoever asks waits for the new song.
-fn manual_length(fade: f64, pro: bool) -> f64 {
-    fade.max(if pro { MIN_MANUAL_PRO } else { MIN_MANUAL_MIX })
+/// `brief`: with DJ Pro, whether both songs are together only for a moment.
+fn manual_length(fade: f64, brief: Option<bool>) -> f64 {
+    fade.max(match brief {
+        None => MIN_MANUAL_MIX,
+        Some(false) => MIN_MANUAL_PRO,
+        Some(true) => MIN_MANUAL_BRIEF,
+    })
 }
 
 fn side(track: Track) -> Side {
     let facts = track.facts.unwrap_or_default();
     let bpm = |g: Option<Grid>| g.map(|g| g.bpm);
     let genre = track.genre.or_tempo(bpm(facts.ending), bpm(facts.intro));
-    Side { genre, facts, seen: false }
+    Side { genre, kind: track.kind, facts, seen: false }
 }
 
 /// One mix at the end of a song, from [`tick`] to its first moment.
@@ -768,7 +778,9 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     };
     let (style, flavor, turn) = pick(decks, s.gen, ask);
     let gentle = [a.genre, b.genre].iter().any(|g| matches!(g, Genre::Soft | Genre::Unknown));
-    let pro = s.pro.map(|live| Live { fx: Fx::of_turn(turn), gentle, ..live });
+    // Two rhythms that do not go together are joined by an echo.
+    let fx = if a.kind.brief(b.kind) { Fx::Echo } else { Fx::of_turn(turn) };
+    let pro = s.pro.map(|live| Live { fx, gentle, ..live });
     let echo_secs = flavor.echo_secs(ask.bpm);
     let rings = pro.map_or(style.rings(), |p| style == Style::Space && p.fx.by_style());
     let response = rings.then(|| {
@@ -786,6 +798,18 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
             None
         }
     };
+    let repeats = pro.filter(|p| p.fx == Fx::Echo).map(|p| {
+        // Three quarters of a beat of the old song; its bars are made up when nothing else is known.
+        let beat = match (s.beats, ask.bpm) {
+            (None, Some(bpm)) => 60.0 / if bpm > sections::FASTEST { bpm / 2.0 } else { bpm },
+            _ => fade_out / p.bars() / 4.0,
+        };
+        let path = keep_response(decks, &graph::live_echo(out_sound.rate, 0.75 * beat))?;
+        Ok::<_, Error>((path, crate::afir_normalization(decks)?))
+    });
+    let repeats = repeats.and_then(|made| {
+        made.inspect_err(|e| tracing::warn!(error = %e, "the mix goes without its echo")).ok()
+    });
     let brake = (style == Style::TapeStop).then(|| flavor.brake_secs(ask.fade));
     let fx_end = match (brake, roll) {
         (Some(secs), _) => style::BRAKE_AT * ask.fade + secs,
@@ -822,10 +846,11 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let (out_graph, in_graph) = match live {
         Some(live) => {
             let hall = leaving.response;
+            let echo = repeats.as_ref().map(|(path, option)| (path.as_path(), *option));
             let (out, new) = ((s.start, fade_out), (s.incoming_start, in_fade));
             (
-                graph::live(&out_sound, &live, style, true, out, hall),
-                graph::live(&in_sound, &live, style, false, new, hall),
+                graph::live(&out_sound, &live, style, true, out, hall, echo),
+                graph::live(&in_sound, &live, style, false, new, hall, None),
             )
         }
         None => (
@@ -924,7 +949,7 @@ fn keep_response(decks: &Decks, wav: &[u8]) -> Result<PathBuf, Error> {
             let _ = std::fs::remove_file(old.path());
         }
     }
-    let name = format!("dj-{}.wav", decks.dj.started.elapsed().as_millis());
+    let name = format!("dj-{}.wav", decks.dj.started.elapsed().as_nanos());
     let path = dir.join(name);
     std::fs::write(&path, wav).map_err(error)?;
     Ok(path)

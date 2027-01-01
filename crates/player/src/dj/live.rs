@@ -7,6 +7,10 @@
 //! Then they asked to notice the effects more: there is more of each, as a phone plays them, at the
 //! same level.
 //!
+//! Then, that both be heard together for longer and equally loud, that the old one fade away only
+//! after that, and that the effect let go of the new one last of all. They chose these 24 s by ear
+//! over 30, and over the 17 they had been.
+//!
 //! Everything is told by `v`: the bars since the songs change hands, negative before.
 
 use super::smooth;
@@ -24,19 +28,22 @@ pub(crate) enum Fx {
     Air,
     /// A slow turn that goes round both.
     Swirl,
+    /// The effect of the mix, and the old song goes away in a soft echo of itself.
+    Echo,
 }
 
 impl Fx {
-    pub const TURNS: i64 = 4;
+    pub const TURNS: i64 = 5;
 
     /// One after the other, so that no two mixes in a row are alike.
     pub fn of_turn(turn: i64) -> Self {
-        [Self::Own, Self::Air, Self::Slow, Self::Swirl][turn.rem_euclid(Self::TURNS) as usize]
+        [Self::Own, Self::Air, Self::Slow, Self::Swirl, Self::Echo]
+            [turn.rem_euclid(Self::TURNS) as usize]
     }
 
     /// It is played by the [`Style`] of the mix.
     pub fn by_style(self) -> bool {
-        matches!(self, Self::Own | Self::Slow)
+        matches!(self, Self::Own | Self::Slow | Self::Echo)
     }
 }
 
@@ -54,8 +61,9 @@ pub(crate) struct Live {
     pub gentle: bool,
 }
 
-/// About how long a mix lasts, in seconds.
-const LONG: f64 = 17.0;
+/// About how long a mix lasts, in seconds, and one between two rhythms that do not go together.
+const LONG: f64 = 24.0;
+const BRIEF: f64 = 13.0;
 
 /// Where a song without a voice of its own yet leaves room for the other, and how wide that is, in
 /// octaves.
@@ -68,28 +76,17 @@ pub(crate) const THIN_HZ: (f64, f64) = (30.0, 230.0);
 /// Neither song goes further into the hall than this.
 pub(crate) const HALL: (f64, f64) = (0.85, 0.9);
 
-/// The level of the old song from the change on, in dB, for every tenth of what is left of it.
-const LOST: [f64; 11] = [1.3, -0.6, -1.7, -2.9, -4.3, -5.9, -7.2, -8.5, -9.9, -10.5, -10.5];
-/// The level of the new one until the change, in dB, for every tenth of the way there.
-const RISE: [f64; 11] = [-17.0, -15.2, -9.8, -6.2, -4.4, -3.4, -2.4, -1.7, -1.4, -1.4, -0.4];
+/// How much of the way to the change the new song takes to be as loud as the old one.
+const RISEN: f64 = 0.36;
+/// How much of what comes after the change the old song takes to fade away.
+const GONE: f64 = 0.62;
+/// What a song is lifted by for the bass it does not have, in dB.
+const LIFT: f64 = 2.0;
+/// How far into the effect both go while they are heard together: any further and neither is whole.
+const TOGETHER: f64 = 0.6;
 
 /// How much later, in bars, the bass of the old song leaves when the beats do not meet.
 const STAYS: f64 = 0.9;
-
-/// What each song is lifted by around the change, in dB by bars from it, for the bass that is
-/// missing there: without it the mix would sink just before its best moment.
-const LIFT_OLD: [(f64, f64); 8] = [
-    (-2.2, 0.0),
-    (-1.75, 0.8),
-    (-1.25, 2.2),
-    (-0.75, 3.5),
-    (-0.25, 2.9),
-    (0.25, 2.1),
-    (1.0, 1.8),
-    (2.0, 1.5),
-];
-const LIFT_NEW: [(f64, f64); 6] =
-    [(-3.0, 1.8), (-2.0, 2.4), (-1.25, 3.2), (-0.75, 2.6), (-0.25, 1.3), (0.0, 0.6)];
 
 /// What an effect does to the highs of a song.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -110,42 +107,25 @@ fn full(q: f64) -> f64 {
     (std::f64::consts::FRAC_PI_2 * q.clamp(0.0, 1.0)).sin()
 }
 
-fn along(knots: &[f64; 11], share: f64) -> f64 {
-    let x = share.clamp(0.0, 1.0) * 10.0;
-    let i = (x as usize).min(9);
-    knots[i] + (knots[i + 1] - knots[i]) * (x - i as f64)
-}
-
-fn lift(knots: &[(f64, f64)], v: f64) -> f64 {
-    let after = knots.partition_point(|k| k.0 <= v);
-    if after == 0 || after == knots.len() {
-        return knots[after.min(knots.len() - 1)].1;
-    }
-    let ((a, from), (b, to)) = (knots[after - 1], knots[after]);
-    from + (to - from) * (v - a) / (b - a)
-}
-
 impl Live {
     /// The bar that the old song's bass leaves by: with no beat in common it stays until the new one
     /// brings its own, or both would go without for two seconds.
     pub fn bass_bar(&self, v: f64) -> f64 {
-        if self.apart {
-            v - STAYS
-        } else {
-            v
-        }
+        v - if self.apart { STAYS } else { 0.5 }
     }
 
     /// For two songs whose bars last `bar` seconds when they are together.
     pub fn of(bar: f64) -> Self {
-        let before = if bar <= 2.29 {
-            5.0
-        } else if bar <= 3.08 {
-            4.0
-        } else {
-            3.0
-        };
-        let after = ((LONG / bar - before) * 2.0).round() / 2.0;
+        Self::lasting(LONG, if bar <= 2.4 { 6.0 } else { 4.0 }, bar)
+    }
+
+    /// The same, for two that a DJ keeps together only for a moment: see [`super::Kind::brief`].
+    pub fn brief(bar: f64) -> Self {
+        Self::lasting(BRIEF, if bar <= 2.6 { 3.0 } else { 2.0 }, bar)
+    }
+
+    fn lasting(secs: f64, before: f64, bar: f64) -> Self {
+        let after = ((secs / bar - before) * 2.0).round() / 2.0;
         Self { before, after, ..Self::default() }
     }
 
@@ -156,16 +136,21 @@ impl Live {
     /// How far into the effect a song is, 0 to 1. Both go in together; the old one stays.
     pub fn effect(&self, v: f64, leaves: bool) -> f64 {
         let way = (v + self.before) / self.before;
-        let into = 0.6 * between(0.0, 0.8, way) + 0.4 * between(0.2, 0.97, way);
+        let into = TOGETHER * between(0.1, 0.75, way);
+        let share = v / self.after;
         if leaves {
-            return into;
+            return into + (1.0 - TOGETHER) * between(-0.05, 0.9 * GONE, share);
         }
-        let free = (0.8 * self.after).clamp(0.4, 2.0);
-        let (most, until, more) =
-            if self.fx == Fx::Own { (0.75, 1.5, 0.4) } else { (0.6, 2.1, 1.1) };
-        let end = (free + more).min(self.after);
-        let last = between((end / 2.0).min(0.6), end, v);
-        into * (1.0 - most * between(-0.15, self.after.min(until), v) - (1.0 - most) * last)
+        // The old song is all but gone by the time it starts to let go.
+        let (from, to) = if self.fx == Fx::Slow { (GONE, 1.0) } else { (0.7 * GONE, 0.98) };
+        into * (1.0 - between(from, to, share))
+    }
+
+    /// [`Fx::Echo`]: how much of the old song goes into the echo, and how much of that is heard.
+    pub fn echo(&self, v: f64) -> (f64, f64) {
+        let share = v / self.after;
+        let sent = between(-0.05, 0.22, share) * (1.0 - between(0.45, 0.6, share));
+        (sent, 1.0 - between(0.8, 1.0, share))
     }
 
     /// The effects that darken a song: the filter, and the wave that also sways.
@@ -210,7 +195,7 @@ impl Live {
     fn taken_db(&self, v: f64, leaves: bool) -> f64 {
         let q = self.effect(v, leaves);
         match self.fx {
-            Fx::Own | Fx::Slow => 0.0,
+            Fx::Own | Fx::Slow | Fx::Echo => 0.0,
             Fx::Air => {
                 let bass = if leaves {
                     1.0 - between(-1.9, -0.7, self.bass_bar(v))
@@ -247,7 +232,7 @@ impl Live {
     /// What the voices of a song step back by, in dB.
     pub fn voice_db(&self, v: f64, leaves: bool) -> f64 {
         if leaves {
-            -3.5 * between(0.05, 0.45, (v + self.before) / self.before)
+            -2.0 * between(0.05, 0.45, (v + self.before) / self.before)
         } else {
             -2.0 * (1.0 - between(-0.03, 0.03, v))
         }
@@ -255,13 +240,7 @@ impl Live {
 
     /// The level of a song in dB, before what the two together need.
     pub fn level_db(&self, style: Style, v: f64, leaves: bool) -> f64 {
-        let way = (v + self.before) / self.before;
-        if !leaves {
-            let level = if v < 0.0 { along(&RISE, way) + lift(&LIFT_NEW, v) } else { 0.0 };
-            return level + self.taken_db(v, false);
-        }
         // What the effect takes from it is given back.
-        let more = self.taken_db(v, true);
         let taken = match style {
             _ if !self.fx.by_style() => 0.0,
             Style::LowPass => 2.6,
@@ -269,22 +248,19 @@ impl Live {
             Style::Space => 2.0,
             _ => 5.8,
         };
-        if v < 0.0 {
-            return taken * self.effect(v, true) - 2.0 * between(0.3, 1.0, way)
-                + lift(&LIFT_OLD, self.bass_bar(v))
-                + more;
+        let back = taken * self.effect(v, leaves) + self.taken_db(v, leaves);
+        if leaves {
+            let bass = 1.0 - between(-1.7, -0.5, self.bass_bar(v));
+            return back + LIFT * (1.0 - bass) - 26.0 * between(0.0, GONE, v / self.after);
         }
-        let share = v / self.after;
-        along(&LOST, share)
-            + (taken - 2.0 - LOST[0]) * (1.0 - between(0.0, 0.2, share))
-            + lift(&LIFT_OLD, self.bass_bar(v))
-            + more
+        let way = (v + self.before) / self.before;
+        back + LIFT * (1.0 - self.bass_in(v)) - 20.0 * (1.0 - between(-0.05, RISEN, way))
     }
 
     /// The last of the old song, and the very first moment of the new one, as a gain.
     pub fn edge(&self, v: f64, leaves: bool) -> f64 {
         if leaves {
-            ((self.after - v) / (0.12 * self.after)).clamp(0.0, 1.0)
+            ((GONE * self.after - v) / (0.15 * self.after)).clamp(0.0, 1.0)
         } else {
             ((v + self.before) / 0.15).clamp(0.0, 1.0)
         }

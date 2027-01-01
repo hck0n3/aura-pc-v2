@@ -780,7 +780,9 @@ impl Player {
         };
         let fade = self.decks.crossfade_secs();
         let dj = &self.decks.dj;
-        let fade = if dj.is_on() { dj.manual_length(url, start, fade) } else { fade }.min(left);
+        let playing = self.mpv().get_property::<String>("path").unwrap_or_default();
+        let fade = if dj.is_on() { dj.manual_length(&playing, url, start, fade) } else { fade };
+        let fade = fade.min(left);
         (fade >= MIN_MANUAL_FADE).then_some(fade)
     }
 
