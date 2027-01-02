@@ -223,12 +223,12 @@ pub(super) fn around(
     let heard = heard.inspect_err(|e| tracing::debug!(error = %e, "could not listen")).ok()?;
     let rate = f64::from(crate::EDGE_RATE);
     let hops = Hops::of(&heard, rate);
-    let rough = hops.near(start, near);
+    let rough = hops.near(start, near, (&heard, rate));
     if let Some(rough) = rough {
         first(rough);
     }
     match ear::listen(&heard, rate, true, cancel) {
-        Some(ear) => hops.heard(Some(ear)).near(start, near),
+        Some(ear) => hops.heard(Some(ear)).near(start, near, (&heard, rate)),
         None => rough,
     }
 }
@@ -516,8 +516,14 @@ impl Hops {
         Edge { samples, rate, bands, hop_ms: self.hop_ms, bend: None }
     }
 
-    /// The beat of this stretch, which begins at `start`, with the one that falls closest to `near`.
-    fn near(&self, start: f64, near: f64) -> Option<super::plan::Pulse> {
+    /// The beat of this stretch, which begins at `start`, with the one that falls closest to `near`, and
+    /// what its drums draw from there on.
+    fn near(
+        &self,
+        start: f64,
+        near: f64,
+        (samples, rate): (&[i16], f64),
+    ) -> Option<super::plan::Pulse> {
         let Pulse { beat, bend } = self.beat(&[WHOLE])?;
         let near = (near - start) * 1000.0;
         let step = 60_000.0 / beat.bpm * if beat.bar { 4.0 } else { 1.0 };
@@ -531,10 +537,16 @@ impl Hops {
             .min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()))?;
         let span = (near - HALF_MIX_MS, near + HALF_MIX_MS);
         let bpm = bend.as_ref().map_or(beat.bpm, |b| b.bpm(beat.bpm, span, self.hop_ms));
+        let drums = || {
+            // One that moves is not told by a straight bar.
+            let first = bend.is_none().then(|| closest.rem_euclid(4.0 * 60_000.0 / beat.bpm))?;
+            Figure::of(samples, rate, |n| (first + n as f64 * 15_000.0 / beat.bpm) / 1000.0)
+        };
         Some(super::plan::Pulse {
             anchor: start + closest / 1000.0,
             beat: 60.0 / bpm,
             bar: beat.bar,
+            figure: drums(),
         })
     }
 
