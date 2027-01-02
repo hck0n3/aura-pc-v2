@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { t } from '$lib/i18n.svelte';
 	import { cn } from '$lib/utils';
-	import { DISC } from './LogoMark.svelte';
+	import { RINGS } from './LogoMark.svelte';
 
-	// The loader, from the logo: an arc that turns, growing and shrinking, round the record, whose
-	// outline traces itself, fills, then fades and starts again. One colour, `currentColor` (the
+	// The loader, from the logo: an arc that turns, growing and shrinking, round Aura's rings,
+	// which trace themselves, stay, then fade and start again. One colour, `currentColor` (the
 	// accent unless the caller says otherwise).
 	//
 	// Paint only, no transform: the arc turns by its dash offset, so it never makes a layer, and a
@@ -19,8 +19,10 @@
 	class={cn('size-12 shrink-0 text-primary', className)}
 >
 	<circle class="rind" cx="100" cy="100" r="80" />
-	<!-- The record sits inside the arc at half its size, centred. -->
-	<path class="note" d={DISC} fill-rule="evenodd" pathLength="1" transform="translate(100 100) scale(.5) translate(-100 -100)" />
+	<!-- The rings sit inside the arc at half their size, centred. -->
+	<g class="note" transform="translate(100 100) scale(.6) translate(-100 -100)">
+		{#each RINGS as d (d)}<path {d} pathLength="1" />{/each}
+	</g>
 </svg>
 
 <style>
@@ -47,11 +49,11 @@
 		}
 	}
 
-	/* Outline traces over the first 40%, fill comes in from 30% to 48%, both fade from 75%. */
+	/* The rings trace over the first 40% and fade from 75%. */
 	.note {
-		fill: currentColor;
+		fill: none;
 		stroke: currentColor;
-		stroke-width: 6;
+		stroke-width: 10;
 		stroke-linejoin: round;
 		stroke-dasharray: 1 1;
 		animation: note-trace 1.8s ease-in-out infinite;
@@ -59,23 +61,16 @@
 	@keyframes note-trace {
 		0% {
 			stroke-dashoffset: 1;
-			fill-opacity: 0;
 			stroke-opacity: 1;
-		}
-		30% {
-			fill-opacity: 0;
 		}
 		40% {
 			stroke-dashoffset: 0;
 		}
-		48%,
 		75% {
-			fill-opacity: 1;
 			stroke-opacity: 1;
 		}
 		100% {
 			stroke-dashoffset: 0;
-			fill-opacity: 0;
 			stroke-opacity: 0;
 		}
 	}

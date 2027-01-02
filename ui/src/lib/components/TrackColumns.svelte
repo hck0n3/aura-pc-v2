@@ -12,7 +12,8 @@
 -->
 <script module lang="ts">
 	import * as api from '$lib/api';
-	import { parseColumns, type TrackColumn } from '$lib/trackcolumns';
+	import { availableColumns, fitColumns, parseColumns, storeColumns, type TrackColumn } from '$lib/trackcolumns';
+	import { genreOf, yearOf } from '$lib/songfacts.svelte';
 
 	const KEY = 'track_columns';
 	function stored(): string | null {
@@ -27,10 +28,36 @@
 	function toggle(c: TrackColumn) {
 		chosen.list = chosen.list.includes(c) ? chosen.list.filter((x) => x !== c) : [...chosen.list, c];
 		try {
-			localStorage.setItem(KEY, JSON.stringify(chosen.list));
+			setWebPref(KEY, storeColumns(chosen.list));
 		} catch {
 			/* a full or disabled store only means the choice lasts until restart */
 		}
+	}
+
+	/** The columns of a list: what it can fill, and what it shows at its width (bind `px`). */
+	export class ListColumns {
+		px = $state(0);
+		#items: () => api.SongItem[];
+		#album: boolean;
+		#genre?: () => string;
+		/** `genre`: what the whole list is, where that is known. */
+		constructor(items: () => api.SongItem[], album = false, genre?: () => string) {
+			this.#genre = genre;
+			this.#items = items;
+			this.#album = album;
+		}
+		available = $derived.by(() =>
+			availableColumns(this.#items(), this.#album, {
+				genre: (s) => this.#genre?.() || genreOf(s),
+				year: yearOf
+			})
+		);
+		shown = $derived(
+			fitColumns(
+				this.available.filter((c) => chosen.list.includes(c)),
+				this.px
+			)
+		);
 	}
 
 	/** The local listening history (videoId → plays, all time), for Your plays and "Most played".
@@ -53,9 +80,11 @@
 </script>
 
 <script lang="ts">
+	import { pinned } from '$lib/topglass.svelte';
+	import { setWebPref } from '$lib/webprefs';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { ArrowDown01Icon, Clock01Icon } from '@hugeicons/core-free-icons';
-	import { CELL, END, TITLE } from '$lib/trackcolumns';
+	import { ArrowDown01Icon, Clock01Icon, Download04Icon, FavouriteIcon } from '@hugeicons/core-free-icons';
+	import { CELL, END, END_FAV, TITLE } from '$lib/trackcolumns';
 	import { anchorMenu, fitMenu, NO_ANCHOR, toBody } from '$lib/menu';
 	import { t } from '$lib/i18n.svelte';
 	import { Checkbox } from './ui/checkbox';
@@ -63,7 +92,10 @@
 	let {
 		available,
 		columns,
-		selecting = false
+		selecting = false,
+		numbered = true,
+		sticky = true,
+		trailing = false
 	}: {
 		/** What this list can fill: the picker's options. */
 		available: TrackColumn[];
@@ -71,6 +103,12 @@
 		columns: TrackColumn[];
 		/** The rows carry a checkbox in front (select mode), so the labels step right with them. */
 		selecting?: boolean;
+		/** The rows carry their position. */
+		numbered?: boolean;
+		/** Off where something else on the page stays at the top. */
+		sticky?: boolean;
+		/** The rows have a button after the ⋯. */
+		trailing?: boolean;
 	} = $props();
 
 	let open = $state(false);
@@ -87,22 +125,28 @@
 <svelte:window onkeydown={(e) => open && e.key === 'Escape' && (open = false)} />
 
 <div
-	class="sticky top-0 z-10 flex items-center gap-3 border-b bg-background px-2 py-1.5 text-xs font-medium text-muted-foreground"
+	{@attach sticky && pinned}
+	class="{sticky ? 'top-glass top-glass-slim sticky top-0 z-10' : 'border-border/60'} flex items-center gap-3 border-b px-2 py-1.5 text-xs font-medium text-muted-foreground"
 >
 	{#if selecting}
 		<span class="w-4 shrink-0"></span>
 	{/if}
 	<div class="flex min-w-0 items-center gap-3 {TITLE}">
-		<span class="w-5 shrink-0 text-center">#</span>
+		{#if numbered}<span class="w-5 shrink-0 text-center">#</span>{/if}
 		<!-- Starts over the artwork, the way the title column reads in a table. -->
 		<span class="min-w-0 truncate">{t('columns.title')}</span>
 	</div>
 	{#each columns as c (c)}
-		{#if c !== 'duration'}
+		{#if c === 'fav' || c === 'downloaded'}
+			<!-- Their cells hold one mark each: no room over them for the word. -->
+			<span class={CELL[c]} title={t(`columns.${c}`)} role="img" aria-label={t(`columns.${c}`)}>
+				<HugeiconsIcon icon={c === 'fav' ? FavouriteIcon : Download04Icon} class="h-3.5 w-3.5" />
+			</span>
+		{:else if c !== 'duration'}
 			<span class="truncate {CELL[c]}">{t(`columns.${c}`)}</span>
 		{/if}
 	{/each}
-	<div class="flex shrink-0 items-center gap-2 {END}">
+	<div class="flex shrink-0 items-center gap-2 {columns.includes('fav') ? END_FAV : END}">
 		{#if columns.includes('duration')}
 			<!-- Over the duration, which the rows end on just before the ⋯, as the picker sits over it. -->
 			<span class="flex min-w-[5ch] shrink-0 justify-end" title={t('columns.duration')}>
@@ -123,6 +167,7 @@
 		>
 			<HugeiconsIcon icon={ArrowDown01Icon} class="h-4 w-4" />
 		</button>
+		{#if trailing}<span class="w-8 shrink-0"></span>{/if}
 	</div>
 </div>
 
@@ -139,6 +184,7 @@
 		class="fixed z-50 min-w-48 animate-in rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
 		{@attach toBody}
+		data-glass="menu"
 		{@attach fitMenu(anchor)}
 	>
 		<div class="px-2 pb-1 pt-1.5 text-xs font-medium text-muted-foreground">

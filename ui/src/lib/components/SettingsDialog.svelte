@@ -1,24 +1,22 @@
 <script lang="ts">
 	import { tick, untrack, onDestroy, type Snippet } from 'svelte';
-	import { save } from '@tauri-apps/plugin-dialog';
+	import { open as openPath, save } from '@tauri-apps/plugin-dialog';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
 		Settings02Icon,
 		PaintBoardIcon,
 		PlayCircleIcon,
+		ComputerPhoneSyncIcon,
 		Database02Icon,
 		InformationCircleIcon,
 		KeyboardIcon,
-		Cancel01Icon as RemoveIcon,
-		Copy01Icon,
 		LastFmIcon,
 		Globe02Icon,
 		ArrowDown01Icon,
 		Alert02Icon,
 		LinkSquare02Icon,
 		Search01Icon,
-		ArrowRight01Icon,
-		AudioWave01Icon
+		ArrowRight01Icon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -30,24 +28,35 @@
 	import * as Select from '$lib/components/ui/select';
 	import { HELP_COMBO, IS_MAC } from '$lib/shortcuts';
 	import { copyText } from '$lib/clipboard';
+	import { appearance, setAppearance } from '$lib/theme.svelte';
 	import * as api from '$lib/api';
-	import { blocked, karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, ui, toast, unblockArtist, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
+	import { SUPPORT_EMAIL, supportMail } from '$lib/supportmail';
+	import { offline, setAutoOffline, setOfflineMode } from '$lib/offline.svelte';
+	import { license } from '$lib/license.svelte';
+	import HiddenList from './HiddenList.svelte';
+	import { karaokeAvailability, karaokeConsent, karaokeModels, karaokeSelection, cancelKaraokeModelDownload, clearSearches, personal, deleteKaraokeModel, playback, prefs, refreshLanguage, setAutoplay, setDj, setQueueLocked, ui, toast, setKaraokeDevice, applyKaraokeStatus, chooseKaraokeModel, refreshKaraokeModels } from '$lib/player.svelte';
 	import { win } from '$lib/win.svelte';
 	import AppearanceSettings from '$lib/components/AppearanceSettings.svelte';
-	import AudioSettings from '$lib/components/AudioSettings.svelte';
+	import BackupSettings from '$lib/components/BackupSettings.svelte';
+	import DevicesSettings from '$lib/components/DevicesSettings.svelte';
 	import Changelog from '$lib/components/Changelog.svelte';
+	import NewsList from '$lib/components/NewsList.svelte';
 	import ExperimentalBadge from '$lib/components/ExperimentalBadge.svelte';
 	import { KARAOKE_TIERS, tierMB } from '$lib/karaoke-tiers';
+	import GuestNotice from './GuestNotice.svelte';
 	import ScrobbleSettings from '$lib/components/ScrobbleSettings.svelte';
 	import {
 		updateState,
 		availableMessage,
 		checkForUpdatesInteractive,
+		installLabel,
 		installUpdate,
 		openDownloadPage,
 		recheckForUpdates
 	} from '$lib/updater.svelte';
+	import { followsBeta } from '$lib/version';
 	import { getVersion } from '@tauri-apps/api/app';
+	import { isGuest } from '$lib/guest';
 	import { t, tEn, setLocale, currentLocale, LOCALES, type TranslationKey } from '$lib/i18n.svelte';
 	import { SETTINGS, indexSettings, type SettingEntry, type SettingsTab } from '$lib/settings-search';
 	import { match } from '$lib/localsearch';
@@ -62,9 +71,9 @@
 		{ id: 'general', label: t('settings.tabs.general'), hint: t('settings.tabs.general_hint'), icon: Settings02Icon },
 		{ id: 'themes', label: t('settings.tabs.themes'), hint: t('settings.tabs.themes_hint'), icon: PaintBoardIcon },
 		{ id: 'playback', label: t('settings.tabs.playback'), hint: t('settings.tabs.playback_hint'), icon: PlayCircleIcon },
-		{ id: 'audio', label: t('settings.tabs.audio'), hint: t('settings.tabs.audio_hint'), icon: AudioWave01Icon },
 		{ id: 'hotkeys', label: t('settings.tabs.hotkeys'), hint: t('settings.tabs.hotkeys_hint'), icon: KeyboardIcon },
 		{ id: 'scrobbling', label: t('settings.tabs.scrobbling'), hint: t('settings.tabs.scrobbling_hint'), icon: LastFmIcon },
+		{ id: 'devices', label: t('settings.tabs.devices'), hint: t('settings.tabs.devices_hint'), icon: ComputerPhoneSyncIcon },
 		{ id: 'data', label: t('settings.tabs.data'), hint: t('settings.tabs.data_hint'), icon: Database02Icon },
 		{ id: 'about', label: t('settings.tabs.about'), hint: t('settings.tabs.about_hint'), icon: InformationCircleIcon }
 	]);
@@ -86,28 +95,32 @@
 	let settings = $state<Record<string, string>>({});
 	let clients = $state<string[]>([]);
 	let proxyInput = $state('');
-	/// How many blocked artists the section shows before the "show all" toggle. The list is never
-	/// truncated, only collapsed: a long one would otherwise push Lyrics and Advanced off the tab.
-	const BLOCKED_PREVIEW = 5;
-	let showAllBlocked = $state(false);
-	/// Export: the stored value verbatim, so it can be pasted into another player or back into a
-	/// fresh install. No file format for a list of a dozen names.
-	async function copyBlocked() {
-		try {
-			await copyText(JSON.stringify(blocked.artists, null, 2));
-			toast(t('toasts.blocked_copied', { count: blocked.artists.length }));
-		} catch {
-			toast(t('toasts.could_not_copy_link'));
-		}
-	}
+	const QUEUE_FOCUS = [
+		{ value: 'FAMILIAR', label: 'hidden.focus.familiar' },
+		{ value: 'BALANCED', label: 'hidden.focus.balanced' },
+		{ value: 'DISCOVER', label: 'hidden.focus.discover' }
+	] as const;
+	const queueFocus = $derived(
+		QUEUE_FOCUS.find((f) => f.value === settings.queue_focus)?.value ?? 'BALANCED'
+	);
+	const CLOSE_ACTIONS = [
+		{ value: 'ask', label: 'settings.general.close_ask' },
+		{ value: 'minimize', label: 'closing.minimize' },
+		{ value: 'quit', label: 'closing.quit' }
+	] as const;
+	const closeAction = $derived(
+		CLOSE_ACTIONS.find((a) => a.value === settings.close_action)?.value ?? 'ask'
+	);
 	let loaded = $state(false);
 	let clearing = $state(false);
 	let version = $state('');
 	getVersion().then((v) => (version = v));
-	// Release candidates ship only what the updater installs, so an .rpm, .deb or AUR install has
-	// nothing to take from the beta channel. Shown in dev, which is never the AppImage either.
-	let betaAvailable = $state(import.meta.env.DEV);
-	api.canSelfUpdate().then((v) => (betaAvailable ||= v)).catch(() => {});
+
+	const openSource = async (file?: string) => {
+		const url = await api.sourceUrl();
+		const at = url.includes('/tree/') ? url : `${url}/tree/main`;
+		await api.openExternal(file ? `${at}/${file}` : url);
+	};
 	// Result of the last "Check for updates" click — shown inline (a toast renders behind the modal).
 	let updateResult = $state<{ message: string; error: boolean } | null>(null);
 
@@ -380,42 +393,45 @@
 		loaded = true;
 	}
 
-	const quality = $derived(settings.quality ?? 'HIGH');
+	const quality = $derived(prefs.dataSaver ? 'LOW' : (settings.quality ?? 'HIGH'));
 	const historyOn = $derived(settings.enable_history !== 'false');
-	// On unless turned off: loudness matching is what YTM does, and it's what most people want.
-	// Off gives the untouched master, limiter included (#298, #300).
-	const normalizeOn = $derived(settings.normalize_volume !== 'false');
-	// Off by default: experimental, and it runs a second decoder while tracks overlap.
+	// Off unless turned on: every song plays exactly as it was mastered (#298, #300).
+	const normalizeOn = $derived(settings.normalize_volume === 'true');
+	const androidSoundOn = $derived(settings.android_sound === 'true');
+	// On by default (`FACTORY` in db.rs, like the others below that `getSettings` always answers).
+	// Experimental, and it runs a second decoder while tracks overlap.
 	const crossfadeOn = $derived(settings.crossfade === 'true');
+	// On by itself it mixes every change, with crossfade's length. The player bar has the same switch.
+	const djOn = $derived(prefs.dj !== 'off');
 	// A room carries one track and one position, so an overlap cannot be synced: the backend
 	// suspends the fade for as long as we are in one (`AppState::apply_crossfade`). Say so here,
 	// or it reads as crossfade quietly breaking.
 	// Clamped like the player clamps it (`set_crossfade`), so a stored value from anywhere but this
 	// slider cannot show a number the audio will not use.
 	const crossfadeSecs = $derived.by(() => {
-		const secs = Number(settings.crossfade_secs ?? '5');
-		return Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : 5;
+		const secs = Number(settings.crossfade_secs ?? '8');
+		return Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : 8;
 	});
 	const hideVideosOn = $derived(settings.hide_videos === 'true');
 	const preferWordsOn = $derived(settings.lyrics_prefer_words === 'true');
-	// Off until the setting is turned on: still experimental, so nobody gets video they didn't ask
-	// for. Same test in `player.svelte.ts`, which hydrates `prefs` at launch.
+	// On by default. Same test in `player.svelte.ts`, which hydrates `prefs` at launch.
 	const musicVideosOn = $derived(settings.music_videos === 'true');
 	// On by default, and only offered with music videos on: album songs that have a video start as
 	// it, with the song on the Song/Video switch (#442, #464). Rust reads it in `get_album`.
 	const videosFirstOn = $derived(settings.videos_first !== 'false');
-	// Off by default, and only offered with music videos on: it costs real GPU time on every frame.
+	// On by default, and only offered with music videos on: it costs real GPU time on every frame.
 	const ambientOn = $derived(settings.ambient_light === 'true');
+	const animatedCoversOn = $derived(settings.animated_covers !== 'false');
+	const sponsorblockOn = $derived(settings.sponsorblock !== 'false');
 	const preventDuplicatesOn = $derived(settings.prevent_duplicates === 'true');
-	// Off by default: pause when other apps play media.
+	// On by default: pause when other apps play media.
 	const autoPauseOn = $derived(settings.auto_pause_other_audio === 'true');
 	// Off by default: shuffle applies to the queue it was turned on for (issue #117).
 	const stickyShuffleOn = $derived(settings.sticky_shuffle === 'true');
 	// Off by default: shuffle keeps what was added with Add to queue behind the playlist (#369).
 	const shuffleWholeOn = $derived(settings.shuffle_whole_queue === 'true');
 	const updateBannerOn = $derived(settings.update_banner !== 'false');
-	const betaOn = $derived(settings.update_channel === 'beta');
-	const trayOn = $derived(settings.close_to_tray !== 'false');
+	const betaOn = $derived(followsBeta(settings.update_channel));
 	const trackNotificationsOn = $derived(settings.track_notifications === 'true');
 	const trackNotificationsFocusedOn = $derived(settings.track_notifications_focused === 'true');
 	const playOnStartOn = $derived(settings.play_on_start === 'true');
@@ -444,14 +460,15 @@
 	const HOTKEY_SECTIONS = {
 		playback: 'settings.hotkeys.section_playback',
 		audio: 'settings.hotkeys.section_audio',
+		library: 'settings.hotkeys.section_library',
 		window: 'settings.hotkeys.section_window'
 	} as const;
 	// Rows this machine never shows, the same tests as the markup below.
 	const unavailable = $derived(
 		new Set<string>([
 			...(IS_MAC ? ['settings.playback.auto_pause_other_audio'] : []),
+			...(prefs.djPro ? [] : ['settings.playback.dj_pro']),
 			...(systemTitlebarFixed ? ['settings.general.system_titlebar'] : []),
-			...(betaAvailable ? [] : ['settings.about.beta']),
 			...(karaokeAvailability.gpuSupported ? [] : ['karaoke.settings.device'])
 		])
 	);
@@ -559,6 +576,17 @@
 		await api.setSetting('normalize_volume', settings.normalize_volume);
 	}
 
+	// Heard at once, on the song that is playing. Rust refuses it when this libmpv has no way to.
+	async function setAndroidSound(on: boolean) {
+		settings.android_sound = on ? 'true' : 'false';
+		try {
+			await api.setSetting('android_sound', settings.android_sound);
+		} catch (e) {
+			settings.android_sound = on ? 'false' : 'true';
+			toast.error(String(e));
+		}
+	}
+
 	async function setCrossfade(on: boolean) {
 		settings.crossfade = on ? 'true' : 'false';
 		await api.setSetting('crossfade', settings.crossfade);
@@ -589,6 +617,17 @@
 		prefs.ambient = on;
 	}
 
+	async function setAnimatedCovers(on: boolean) {
+		settings.animated_covers = on ? 'true' : 'false';
+		prefs.animatedCovers = on;
+		await api.setSetting('animated_covers', settings.animated_covers);
+	}
+
+	async function setSponsorblock(on: boolean) {
+		settings.sponsorblock = on ? 'true' : 'false';
+		await api.setSetting('sponsorblock', settings.sponsorblock);
+	}
+
 	async function setPreferWords(on: boolean) {
 		settings.lyrics_prefer_words = on ? 'true' : 'false';
 		await api.setSetting('lyrics_prefer_words', settings.lyrics_prefer_words);
@@ -604,9 +643,62 @@
 		await api.setSetting('prevent_duplicates', settings.prevent_duplicates);
 	}
 
+	let downloadFolder = $state('');
+	$effect(() => {
+		if (!ui.settingsOpen || tab !== 'data') return;
+		api.downloadFolder().then((f) => (downloadFolder = f)).catch(() => {});
+	});
+	async function pickDownloadFolder() {
+		const picked = await openPath({ directory: true, multiple: false, defaultPath: downloadFolder });
+		if (typeof picked !== 'string') return;
+		await api.setSetting('download_folder', picked);
+		downloadFolder = picked;
+	}
+	async function setDownloadOption(key: 'download_subfolders' | 'download_on_like', on: boolean) {
+		settings[key] = on ? 'true' : 'false';
+		await api.setSetting(key, settings[key]);
+	}
+
 	async function setAutoPause(on: boolean) {
 		settings.auto_pause_other_audio = on ? 'true' : 'false';
 		await api.setSetting('auto_pause_other_audio', settings.auto_pause_other_audio);
+	}
+
+	let searches = $state<'cleared' | null>(null);
+	let forgot = $state(false);
+	async function setSearchPaused(on: boolean) {
+		prefs.searchPaused = on;
+		await api.setSetting('pause_search_history', on ? 'true' : 'false');
+	}
+
+	async function setDataSaver(on: boolean) {
+		prefs.dataSaver = on;
+		await api.setSetting('data_saver', on ? 'true' : 'false');
+		// As a change of quality: the addresses kept are the other quality's.
+		await api.clearCaches();
+	}
+
+	async function writeUs(about: 'bug' | 'idea') {
+		diagError = '';
+		try {
+			const body = `${t(`settings.about.mail_${about}_body`)}\n\n\n\n${await api.diagnosticsSummary()}`;
+			await api.openExternal(supportMail(t(`settings.about.mail_${about}`), body, version));
+		} catch (e) {
+			diagError = String(e);
+		}
+	}
+
+	let services = $state<api.ServiceStatus[] | null>(null);
+	let checking = $state(false);
+	async function checkServices() {
+		checking = true;
+		services = await api.serviceStatus().catch(() => null);
+		checking = false;
+	}
+
+	async function setSongLink(on: boolean) {
+		prefs.songLink = on;
+		await api.setSetting('share_song_link', on ? 'true' : 'false');
 	}
 
 	async function setStickyShuffle(on: boolean) {
@@ -628,11 +720,6 @@
 		settings.update_channel = on ? 'beta' : 'stable';
 		await api.setSetting('update_channel', settings.update_channel);
 		await recheckForUpdates();
-	}
-
-	async function setTray(on: boolean) {
-		settings.close_to_tray = on ? 'true' : 'false';
-		await api.setSetting('close_to_tray', settings.close_to_tray);
 	}
 
 	async function setTrackNotifications(on: boolean) {
@@ -779,13 +866,13 @@
 				query = '';
 			}
 		}}
-		class="gap-0 overflow-hidden p-0 {tab === 'scrobbling' || tab === 'themes' || tab === 'audio' ? 'sm:max-w-5xl' : tab === 'hotkeys' ? 'sm:max-w-4xl' : 'sm:max-w-3xl'}"
+		class="gap-0 overflow-hidden p-0 {tab === 'scrobbling' || tab === 'themes' ? 'sm:max-w-5xl' : tab === 'hotkeys' ? 'sm:max-w-4xl' : 'sm:max-w-[50rem]'}"
 	>
 		<Dialog.Description class="sr-only">{t('settings.title')}</Dialog.Description>
 
 		<div class="flex min-w-0 h-[min(38rem,80vh)]">
 			<!-- Tab rail -->
-			<nav data-settings-nav class="flex w-52 shrink-0 flex-col border-r bg-muted/40 p-3">
+			<nav data-settings-nav class="flex w-60 shrink-0 flex-col border-r bg-muted/40 p-3">
 				<Dialog.Title class="px-3 pt-1 pb-4 font-heading text-base font-semibold">
 					{t('settings.title')}
 				</Dialog.Title>
@@ -828,7 +915,7 @@
 								strokeWidth={2}
 								class={active ? 'text-primary' : ''}
 							/>
-							<span class="truncate">{tb.label}</span>
+							<span class="min-w-0 leading-tight">{tb.label}</span>
 						</button>
 					{/each}
 				</div>
@@ -843,10 +930,10 @@
 				<!-- h-14 also keeps the dialog's close button clear of the first row. -->
 				<header
 					data-settings-header
-					class="flex h-14 shrink-0 flex-col justify-center border-b px-6 pr-14"
+					class="flex min-h-14 shrink-0 flex-col justify-center border-b px-6 py-2 pr-14"
 				>
 					<h2 class="text-sm font-semibold">{searching ? t('common.search') : currentTab.label}</h2>
-					<p class="truncate text-xs text-muted-foreground">
+					<p class="text-xs text-muted-foreground">
 						{searching ? t('settings.search.hint') : currentTab.hint}
 					</p>
 				</header>
@@ -867,7 +954,7 @@
 											<span class="min-w-0 flex-1">
 												<span class="block text-sm font-medium">{@render marked(t(e.title))}</span>
 												{#if e.desc}
-													<span class="mt-0.5 block truncate text-xs text-muted-foreground">{t(e.desc)}</span>
+													<span class="mt-0.5 block text-xs text-muted-foreground">{t(e.desc)}</span>
 												{/if}
 												{#if e.under}
 													<span class="mt-0.5 block text-xs text-muted-foreground">
@@ -900,7 +987,7 @@
 				     unsaved edit in it included. -->
 				<div class={searching ? 'hidden' : 'contents'}>
 				{#if loaded && tab === 'scrobbling'}
-					<ScrobbleSettings {settings} />
+					{#if isGuest}<GuestNotice />{:else}<ScrobbleSettings {settings} />{/if}
 				{:else if tab === 'themes'}
 					<AppearanceSettings />
 				{:else}
@@ -928,6 +1015,20 @@
 							>
 						</button>
 						<section class={GROUP}>
+							<h3 class={LABEL}>{t('settings.sections.license')}</h3>
+							<div data-settings-card class={CARD}>
+								{@render row({
+									title: t('settings.general.license'),
+									desc:
+										license.status?.state === 'demo'
+											? t('settings.general.license_demo', { days: license.status.demoDaysLeft })
+											: t('settings.general.license_active', { hint: license.status?.keyHint ?? '' }),
+									control: licenseButton
+								})}
+							</div>
+						</section>
+
+						<section class={GROUP}>
 							<h3 class={LABEL}>{t('settings.sections.language')}</h3>
 							<div data-settings-card class={CARD}>
 								{@render row({
@@ -946,15 +1047,30 @@
 									desc: t('settings.playback.play_history_hint'),
 									control: historySwitch
 								})}
+								{@render row({
+									title: t('settings.general.pause_searches'),
+									desc: t('settings.general.pause_searches_hint'),
+									control: pauseSearchesSwitch
+								})}
+								{@render row({
+									title: t('settings.general.clear_searches'),
+									desc: t('settings.general.clear_searches_hint'),
+									control: clearSearchesButton
+								})}
+								{@render row({
+									title: t('settings.general.forget_searches'),
+									desc: t('settings.general.forget_searches_hint'),
+									control: forgetSearchesButton
+								})}
 							</div>
 						</section>
 						<section class={GROUP}>
 							<h3 class={LABEL}>{t('settings.sections.system')}</h3>
 							<div data-settings-card class={CARD}>
 								{@render row({
-									title: t('settings.general.close_to_tray'),
-									desc: t('settings.general.close_to_tray_hint'),
-									control: traySwitch
+									title: t('settings.general.close_action'),
+									desc: t('settings.general.close_action_hint'),
+									control: closeActionSelect
 								})}
 								{@render row({
 									title: t('settings.general.track_notifications'),
@@ -992,6 +1108,11 @@
 										control: systemTitlebarSwitch
 									})}
 								{/if}
+								{@render row({
+									title: t('settings.general.song_link'),
+									desc: t('settings.general.song_link_hint'),
+									control: songLinkSwitch
+								})}
 							</div>
 						</section>
 					{:else if tab === 'playback'}
@@ -1000,7 +1121,11 @@
 							<div data-settings-card class={CARD}>
 								{@render row({
 									title: t('settings.playback.audio_quality'),
-									desc: t('settings.playback.audio_quality_hint'),
+									desc: t(
+										prefs.dataSaver
+											? 'settings.playback.quality_saver'
+											: 'settings.playback.audio_quality_hint'
+									),
 									control: qualityPicker
 								})}
 								{@render row({
@@ -1010,9 +1135,25 @@
 									tall: true
 								})}
 								{@render row({
+									title: t('settings.playback.android_sound'),
+									desc: t('settings.playback.android_sound_hint'),
+									control: androidSoundSwitch,
+									tall: true
+								})}
+								{@render row({
 									title: t('settings.playback.autoplay'),
 									desc: t('settings.playback.autoplay_hint'),
 									control: autoplaySwitch
+								})}
+								{@render row({
+									title: t('player.lock_queue'),
+									desc: t('player.lock_queue_hint'),
+									control: queueLockSwitch
+								})}
+								{@render row({
+									title: t('hidden.focus.title'),
+									desc: t('hidden.focus.desc'),
+									control: queueFocusSelect
 								})}
 								{@render row({
 									title: t('settings.playback.crossfade'),
@@ -1021,7 +1162,21 @@
 									control: crossfadeSwitch,
 									tall: true
 								})}
-								{#if crossfadeOn}
+								{@render row({
+									title: t('settings.playback.dj'),
+									desc: t('settings.playback.dj_hint'),
+									control: djSwitch,
+									tall: true
+								})}
+								{#if prefs.djPro}
+									{@render row({
+										title: t('settings.playback.dj_pro'),
+										desc: t('settings.playback.dj_pro_hint'),
+										control: djProSwitch,
+										tall: true
+									})}
+								{/if}
+								{#if crossfadeOn || djOn}
 									{@render row({
 										title: t('settings.playback.crossfade_duration'),
 										desc: t('settings.playback.crossfade_duration_hint'),
@@ -1059,6 +1214,31 @@
 							</div>
 						</section>
 						<section class={GROUP}>
+							<h3 class={LABEL}>{t('settings.sections.connection')}</h3>
+							<div data-settings-card class={CARD}>
+								{@render row({
+									title: t('settings.playback.data_saver'),
+									desc: t('settings.playback.data_saver_hint'),
+									control: dataSaverSwitch
+								})}
+								{@render row({
+									title: t('offline.mode'),
+									desc: t('offline.setting_hint'),
+									control: offlineSwitch
+								})}
+								{@render row({
+									title: t('offline.auto'),
+									desc: t('offline.auto_hint'),
+									control: autoOfflineSwitch
+								})}
+								{@render row({
+									title: t('rescue.row'),
+									desc: t('rescue.row_hint'),
+									control: rescueButton
+								})}
+							</div>
+						</section>
+						<section class={GROUP}>
 							<h3 class={LABEL}>{t('settings.sections.video')}</h3>
 							<div data-settings-card class={CARD}>
 								{@render row({
@@ -1085,6 +1265,18 @@
 									})}
 								{/if}
 								{@render row({
+									title: t('settings.playback.sponsorblock'),
+									desc: t('settings.playback.sponsorblock_hint'),
+									control: sponsorblockSwitch,
+									tall: true
+								})}
+								{@render row({
+									title: t('settings.playback.animated_covers'),
+									desc: t('settings.playback.animated_covers_hint'),
+									control: animatedCoversSwitch,
+									tall: true
+								})}
+								{@render row({
 									title: t('settings.playback.hide_videos'),
 									desc: t('settings.playback.hide_videos_hint'),
 									control: hideVideoSwitch,
@@ -1093,12 +1285,12 @@
 							</div>
 						</section>
 						<section class={GROUP}>
-							<h3 class={LABEL}>{t('settings.sections.blocked')}</h3>
+							<h3 class={LABEL}>{t('hidden.title')}</h3>
 							<div data-settings-card class={CARD}>
 								{@render row({
-									title: t('settings.playback.blocked_artists'),
-									desc: t('settings.playback.blocked_artists_hint'),
-									below: blockedList
+									title: t('hidden.title'),
+									desc: t('hidden.desc'),
+									below: hiddenList
 								})}
 							</div>
 						</section>
@@ -1113,6 +1305,12 @@
 									title: t('settings.playback.lyrics_prefer_words'),
 									desc: t('settings.playback.lyrics_prefer_words_hint'),
 									control: preferWordsSwitch,
+									tall: true
+								})}
+								{@render row({
+									title: t('settings.playback.lyrics_whole_line'),
+									desc: t('settings.playback.lyrics_whole_line_hint'),
+									control: wholeLineSwitch,
 									tall: true
 								})}
 							</div>
@@ -1169,8 +1367,8 @@
 								{@render row({ title: t('settings.general.stream_clients'), below: clientList })}
 							</div>
 						</section>
-					{:else if tab === 'audio'}
-						<AudioSettings {settings} />
+					{:else if tab === 'devices'}
+						{#if isGuest}<GuestNotice />{:else}<DevicesSettings {settings} />{/if}
 					{:else if tab === 'hotkeys'}
 						<GlobalHotkeysSettings />
 					{:else if tab === 'data'}
@@ -1181,6 +1379,27 @@
 									title: t('settings.general.proxy'),
 									desc: t('settings.general.proxy_hint'),
 									below: proxyForm
+								})}
+							</div>
+						</section>
+						<BackupSettings {row} />
+						<section class={GROUP}>
+							<h3 class={LABEL}>{t('settings.sections.downloads')}</h3>
+							<div data-settings-card class={CARD}>
+								{@render row({
+									title: t('downloads.settings.folder'),
+									desc: downloadFolder || t('downloads.settings.folder_hint'),
+									control: downloadFolderButton
+								})}
+								{@render row({
+									title: t('downloads.settings.subfolders'),
+									desc: t('downloads.settings.subfolders_hint'),
+									control: downloadSubfoldersSwitch
+								})}
+								{@render row({
+									title: t('downloads.settings.on_like'),
+									desc: t('downloads.settings.on_like_hint'),
+									control: downloadOnLikeSwitch
 								})}
 							</div>
 						</section>
@@ -1227,7 +1446,7 @@
 							class="mb-7 rounded-xl border bg-gradient-to-br from-primary/8 to-transparent px-4 py-4"
 						>
 							<div class="flex items-center gap-2">
-								<span class="font-heading text-lg font-bold">Aura</span>
+								<span class="font-heading text-lg font-bold">Aura Hi-Res</span>
 								{#if version}
 									<span
 										class="rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-semibold text-primary"
@@ -1242,12 +1461,26 @@
 							<!-- Legal notice (GPL-3.0 §5a, §5d): the author of this version and the program it
 							     modifies. A proper notice, so it is the same in every language. -->
 							<p class="mt-2 text-xs text-muted-foreground" data-testid="about-legal">
-								Aura © 2026 hck0n3. Basado en Limusic —
+								Aura Hi-Res © 2026 hck0n3. Basado en Limusic —
 								<button
 									type="button"
 									class="cursor-pointer underline underline-offset-2 hover:text-foreground"
 									onclick={() => api.openExternal('https://www.gnu.org/licenses/gpl-3.0.html')}
 								>GPL-3.0</button>
+							</p>
+							<p class="mt-2 max-w-prose text-xs leading-relaxed text-muted-foreground">
+								{t('settings.about.source_hint')}
+								<button
+									type="button"
+									class="cursor-pointer underline underline-offset-2 hover:text-foreground"
+									onclick={() => openSource()}
+								>{t('settings.about.source')}</button>
+								·
+								<button
+									type="button"
+									class="cursor-pointer underline underline-offset-2 hover:text-foreground"
+									onclick={() => openSource('THIRD-PARTY-NOTICES.md')}
+								>{t('settings.about.notices')}</button>
 							</p>
 						</div>
 
@@ -1262,7 +1495,11 @@
 											? availableMessage(updateState.available)
 											: t('settings.about.up_to_date'),
 									control: updateButton,
-									below: updateResult && !updateState.available ? updateAlert : undefined
+									below: updateState.available?.news.length
+										? updateNews
+										: updateResult && !updateState.available
+											? updateAlert
+											: undefined
 								})}
 								{@render row({
 									title: t('settings.general.update_banner'),
@@ -1270,14 +1507,12 @@
 									control: bannerSwitch,
 									tall: true
 								})}
-								{#if betaAvailable}
-									{@render row({
-										title: t('settings.about.beta'),
-										desc: t('settings.about.beta_hint'),
-										control: betaSwitch,
-										tall: true
-									})}
-								{/if}
+								{@render row({
+									title: t('settings.about.beta'),
+									desc: t('settings.about.beta_hint'),
+									control: betaSwitch,
+									tall: true
+								})}
 							</div>
 						</section>
 
@@ -1300,6 +1535,17 @@
 									title: t('settings.about.report_issue'),
 									desc: t('settings.about.report_issue_hint'),
 									control: reportButton
+								})}
+								{@render row({
+									title: t('settings.about.write_us'),
+									desc: t('settings.about.write_us_hint', { email: SUPPORT_EMAIL }),
+									control: writeButtons
+								})}
+								{@render row({
+									title: t('settings.about.service'),
+									desc: t('settings.about.service_hint'),
+									control: serviceButton,
+									below: services ? serviceList : undefined
 								})}
 							</div>
 						</section>
@@ -1354,8 +1600,85 @@
 	/>
 {/snippet}
 
+{#snippet licenseButton()}
+	<Button
+		size="sm"
+		variant="outline"
+		onclick={() => {
+			ui.settingsOpen = false;
+			license.open = true;
+		}}
+	>
+		{license.status?.state === 'demo'
+			? t('settings.general.license_subscribe')
+			: t('settings.general.license_manage')}
+	</Button>
+{/snippet}
+{#snippet downloadFolderButton()}
+	<Button variant="outline" size="sm" onclick={pickDownloadFolder}>{t('downloads.settings.change')}</Button>
+{/snippet}
+{#snippet downloadSubfoldersSwitch()}<Switch
+		checked={settings.download_subfolders !== 'false'}
+		onCheckedChange={(on) => setDownloadOption('download_subfolders', on)}
+	/>{/snippet}
+{#snippet downloadOnLikeSwitch()}<Switch
+		checked={settings.download_on_like !== 'false'}
+		onCheckedChange={(on) => setDownloadOption('download_on_like', on)}
+	/>{/snippet}
+{#snippet pauseSearchesSwitch()}<Switch
+		checked={prefs.searchPaused}
+		onCheckedChange={setSearchPaused}
+	/>{/snippet}
+{#snippet clearSearchesButton()}
+	<Button
+		variant="outline"
+		size="sm"
+		disabled={searches === 'cleared' || !personal.searches.length}
+		onclick={() => {
+			clearSearches();
+			searches = 'cleared';
+		}}
+	>
+		{t(
+			searches === 'cleared'
+				? 'settings.general.clear_searches_done'
+				: 'settings.general.clear_searches_button'
+		)}
+	</Button>
+{/snippet}
+{#snippet forgetSearchesButton()}
+	<Button
+		variant="outline"
+		size="sm"
+		disabled={forgot}
+		onclick={() => api.searchForgotten().then(() => (forgot = true), (e) => toast.error(String(e)))}
+	>
+		{t(forgot ? 'settings.general.forget_searches_done' : 'settings.general.forget_searches_button')}
+	</Button>
+{/snippet}
+{#snippet dataSaverSwitch()}<Switch checked={prefs.dataSaver} onCheckedChange={setDataSaver} />{/snippet}
 {#snippet historySwitch()}<Switch checked={historyOn} onCheckedChange={setHistory} />{/snippet}
-{#snippet traySwitch()}<Switch checked={trayOn} onCheckedChange={setTray} />{/snippet}
+{#snippet closeActionSelect()}
+	<Select.Root
+		type="single"
+		value={closeAction}
+		onValueChange={(v) => {
+			settings.close_action = v;
+			api.setSetting('close_action', v).catch((e) => toast.error(String(e)));
+		}}
+	>
+		<Select.Trigger class="w-48 shrink-0" aria-label={t('settings.general.close_action')}>
+			<span class="flex-1 truncate text-left">
+				{t(CLOSE_ACTIONS.find((a) => a.value === closeAction)!.label)}
+			</span>
+		</Select.Trigger>
+		<Select.Content>
+			{#each CLOSE_ACTIONS as a (a.value)}
+				<Select.Item value={a.value} label={t(a.label)}>{t(a.label)}</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+{/snippet}
 {#snippet trackNotificationsSwitch()}<Switch
 		checked={trackNotificationsOn}
 		onCheckedChange={setTrackNotifications}
@@ -1371,9 +1694,50 @@
 		checked={systemTitlebarOn}
 		onCheckedChange={setSystemTitlebar}
 	/>{/snippet}
+{#snippet songLinkSwitch()}<Switch checked={prefs.songLink} onCheckedChange={setSongLink} />{/snippet}
+{#snippet offlineSwitch()}<Switch
+		checked={offline.manual}
+		onCheckedChange={(on) => setOfflineMode(on).catch((e) => toast.error(String(e)))}
+	/>{/snippet}
+{#snippet autoOfflineSwitch()}<Switch
+		checked={offline.auto}
+		onCheckedChange={(on) => setAutoOffline(on).catch((e) => toast.error(String(e)))}
+	/>{/snippet}
+{#snippet rescueButton()}
+	<Button variant="outline" size="sm" onclick={() => (ui.rescueOpen = true)}>{t('rescue.run')}</Button>
+{/snippet}
+{#snippet queueFocusSelect()}
+	<Select.Root
+		type="single"
+		value={queueFocus}
+		onValueChange={(v) => {
+			settings.queue_focus = v;
+			api.setSetting('queue_focus', v).catch((e) => toast.error(String(e)));
+		}}
+	>
+		<Select.Trigger class="w-48 shrink-0" aria-label={t('hidden.focus.title')}>
+			<span class="flex-1 truncate text-left">
+				{t(QUEUE_FOCUS.find((f) => f.value === queueFocus)!.label)}
+			</span>
+		</Select.Trigger>
+		<Select.Content>
+			{#each QUEUE_FOCUS as f (f.value)}
+				<Select.Item value={f.value} label={t(f.label)}>{t(f.label)}</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+{/snippet}
+{#snippet queueLockSwitch()}<Switch
+		checked={prefs.queueLocked}
+		onCheckedChange={(on) => setQueueLocked(on).catch((e) => toast.error(String(e)))}
+	/>{/snippet}
 {#snippet autoplaySwitch()}<Switch checked={prefs.autoplay} onCheckedChange={setAutoplay} />{/snippet}
 
 {#snippet crossfadeSwitch()}<Switch checked={crossfadeOn} onCheckedChange={setCrossfade} />{/snippet}
+
+{#snippet djProSwitch()}<Switch checked={prefs.dj === 'pro'} onCheckedChange={(on) => setDj(on ? 'pro' : 'off')} />{/snippet}
+
+{#snippet djSwitch()}<Switch checked={prefs.dj === 'transition'} onCheckedChange={(on) => setDj(on ? 'transition' : 'off')} />{/snippet}
 
 {#snippet crossfadeSlider()}
 	<div class="flex w-44 shrink-0 items-center gap-3">
@@ -1407,9 +1771,18 @@
 		checked={shuffleWholeOn}
 		onCheckedChange={setShuffleWhole}
 	/>{/snippet}
+{#snippet androidSoundSwitch()}<Switch checked={androidSoundOn} onCheckedChange={setAndroidSound} />{/snippet}
 {#snippet normalizeSwitch()}<Switch checked={normalizeOn} onCheckedChange={setNormalize} />{/snippet}
 {#snippet musicVideoSwitch()}<Switch checked={musicVideosOn} onCheckedChange={setMusicVideos} />{/snippet}
 {#snippet videosFirstSwitch()}<Switch checked={videosFirstOn} onCheckedChange={setVideosFirst} />{/snippet}
+{#snippet animatedCoversSwitch()}<Switch
+		checked={animatedCoversOn}
+		onCheckedChange={setAnimatedCovers}
+	/>{/snippet}
+{#snippet sponsorblockSwitch()}<Switch
+		checked={sponsorblockOn}
+		onCheckedChange={setSponsorblock}
+	/>{/snippet}
 {#snippet ambientSwitch()}<Switch checked={ambientOn} onCheckedChange={setAmbient} />{/snippet}
 <!-- The GPU note, behind a warning glyph by the title: it matters to the few whose card is weak,
      and a paragraph under the switch read as a reason not to try it. A popover rather than a
@@ -1446,6 +1819,11 @@
 	</Popover.Root>
 {/snippet}
 {#snippet preferWordsSwitch()}<Switch checked={preferWordsOn} onCheckedChange={setPreferWords} />{/snippet}
+{#snippet wholeLineSwitch()}<Switch
+		aria-label={t('settings.playback.lyrics_whole_line')}
+		checked={appearance.lyricsWholeLine}
+		onCheckedChange={(on) => setAppearance({ lyricsWholeLine: on })}
+	/>{/snippet}
 {#snippet hideVideoSwitch()}<Switch checked={hideVideosOn} onCheckedChange={setHideVideos} />{/snippet}
 {#snippet bannerSwitch()}<Switch checked={updateBannerOn} onCheckedChange={setUpdateBanner} />{/snippet}
 {#snippet betaSwitch()}<Switch checked={betaOn} onCheckedChange={setBeta} />{/snippet}
@@ -1457,6 +1835,7 @@
 			<button
 				type="button"
 				onclick={() => setQuality(q.id)}
+				disabled={prefs.dataSaver}
 				aria-pressed={quality === q.id}
 				class="cursor-pointer rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors {quality ===
 				q.id
@@ -1483,48 +1862,7 @@
 	</div>
 {/snippet}
 
-{#snippet blockedList()}
-	{#if !blocked.artists.length}
-		<p class="text-xs leading-relaxed text-muted-foreground">
-			{t('settings.playback.blocked_artists_empty')}
-		</p>
-	{:else}
-		<div class="flex flex-col gap-2">
-			{#each showAllBlocked ? blocked.artists : blocked.artists.slice(0, BLOCKED_PREVIEW) as entry (entry.id ?? entry.name)}
-				<div class="flex items-center justify-between gap-2 rounded-lg bg-muted/60 py-1.5 pr-1.5 pl-3">
-					<span class="truncate text-xs">{entry.name}</span>
-					<Button
-						variant="ghost"
-						size="icon"
-						class="h-7 w-7 shrink-0"
-						aria-label={t('settings.playback.blocked_artists_remove', { name: entry.name })}
-						onclick={() => unblockArtist(entry)}
-					>
-						<HugeiconsIcon icon={RemoveIcon} class="h-3.5 w-3.5" />
-					</Button>
-				</div>
-			{/each}
-		</div>
-		<div class="mt-2 flex items-center gap-1">
-			{#if blocked.artists.length > BLOCKED_PREVIEW}
-				<Button
-					variant="ghost"
-					size="sm"
-					class="h-7 px-2 text-xs"
-					onclick={() => (showAllBlocked = !showAllBlocked)}
-				>
-					{showAllBlocked
-						? t('settings.playback.blocked_artists_show_less')
-						: t('settings.playback.blocked_artists_show_all', { count: blocked.artists.length })}
-				</Button>
-			{/if}
-			<Button variant="ghost" size="sm" class="ml-auto h-7 gap-1.5 px-2 text-xs" onclick={copyBlocked}>
-				<HugeiconsIcon icon={Copy01Icon} class="h-3.5 w-3.5" />
-				{t('settings.playback.blocked_artists_copy')}
-			</Button>
-		</div>
-	{/if}
-{/snippet}
+{#snippet hiddenList()}<HiddenList />{/snippet}
 
 {#snippet proxyForm()}
 	<form
@@ -1580,6 +1918,37 @@
 	<Button size="sm" onclick={openBugForm}>{t('settings.about.report_issue_button')}</Button>
 {/snippet}
 
+{#snippet writeButtons()}
+	<div class="flex flex-wrap justify-end gap-2">
+		<Button variant="secondary" size="sm" onclick={() => writeUs('idea')}>
+			{t('settings.about.write_idea')}
+		</Button>
+		<Button size="sm" onclick={() => writeUs('bug')}>{t('settings.about.write_bug')}</Button>
+	</div>
+{/snippet}
+
+{#snippet serviceButton()}
+	<Button variant="secondary" size="sm" onclick={checkServices} disabled={checking}>
+		{t(checking ? 'settings.about.service_checking' : 'settings.about.service_check')}
+	</Button>
+{/snippet}
+
+{#snippet serviceList()}
+	<ul class="mt-3 flex flex-col gap-2 text-sm">
+		{#each services ?? [] as s (s.id)}
+			<li class="flex items-center gap-3">
+				<span class="size-2 shrink-0 rounded-full {s.ms === null ? 'bg-destructive' : 'bg-primary'}"></span>
+				<span class="min-w-0 flex-1">{t(`settings.about.service_${s.id}`)}</span>
+				<span class="text-muted-foreground tabular-nums">
+					{s.ms === null
+						? t('settings.about.service_down')
+						: t('settings.about.service_up', { ms: s.ms })}
+				</span>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
 {#snippet diagAlert()}
 	<Alert variant="destructive" class="mt-3">
 		<AlertDescription>{diagError}</AlertDescription>
@@ -1588,10 +1957,12 @@
 
 {#snippet updateButton()}
 	{#if updateState.available && !updateState.canInstall}
-		<Button size="sm" onclick={openDownloadPage}>{t('settings.about.download_page')}</Button>
+		<Button size="sm" onclick={openDownloadPage} disabled={updateState.copying}>
+			{updateState.copying ? installLabel() : t('settings.about.download_page')}
+		</Button>
 	{:else if updateState.available}
-		<Button size="sm" onclick={installUpdate} disabled={updateState.installing}>
-			{updateState.installing ? t('common.loading') : t('settings.about.install_update')}
+		<Button size="sm" onclick={installUpdate} disabled={updateState.installing || updateState.copying}>
+			{installLabel()}
 		</Button>
 	{:else}
 		<Button variant="outline" size="sm" onclick={checkUpdates} disabled={updateState.checking}>
@@ -1604,6 +1975,10 @@
 	<Alert variant={updateResult?.error ? 'destructive' : 'default'}>
 		<AlertDescription>{updateResult?.message}</AlertDescription>
 	</Alert>
+{/snippet}
+
+{#snippet updateNews()}
+	<NewsList items={updateState.available?.news ?? []} />
 {/snippet}
 
 {#snippet changelog()}

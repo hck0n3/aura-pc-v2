@@ -878,3 +878,25 @@ async fn playlist_pages_match_the_walk() {
         assert_eq!(ahead.continuation.is_some(), next.is_some(), "{id}: ends differ");
     }
 }
+
+/// Home's mood card picks a shelf by its title, so the seven categories it knows by id (the same in
+/// every language) have to keep answering with titled shelves of playlists.
+#[tokio::test]
+async fn mood_categories_answer_with_titled_shelves() {
+    let it = InnerTube::new(Session::default(), None).unwrap();
+    let clients = Clients::bundled();
+    let client = clients.get(innertube::METADATA_CLIENT).unwrap();
+    for params in [
+        "ggMPOg1uX1JOQWZFeDByc2Jm",
+        "ggMPOg1uX2lRZUZiMnNrQnJW",
+        "ggMPOg1uXzZQbDB5eThLRTQ3",
+        "ggMPOg1uX0NvNGNhWThMYWRh",
+        "ggMPOg1uX1JCQnB2QXVYVEIz",
+        "ggMPOg1uX3NISTh4UmtWcFgz",
+    ] {
+        let shelves = it.mood_shelves(client, params).await.unwrap();
+        let titles: Vec<_> = shelves.iter().map(|s| (s.title.as_str(), s.items.len())).collect();
+        println!("{params}: {titles:?}");
+        assert!(shelves.iter().any(|s| !s.title.is_empty() && !s.items.is_empty()), "{params}");
+    }
+}

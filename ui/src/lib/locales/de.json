@@ -172,7 +172,6 @@
 		"queue_ends": "Die Warteschlange endet nach diesem Song.",
 		"back_to": "Zurück zu „{title}“",
 		"edit_scrobble": "Scrobble bearbeiten",
-		"comments": "Kommentare",
 		"song": "Lied",
 		"video": "Video",
 		"fullscreen_video": "Vollbild-Video",
@@ -255,7 +254,6 @@
 		"albums_tab": "Alben",
 		"artists_tab": "Künstler",
 		"local_tab": "Lokal",
-		"uploads_tab": "Uploads",
 		"matching_songs": "{count} Treffer",
 		"matching_songs_so_far": "Bisher {count} Treffer",
 		"sync_idle_tooltip": "Die {count} lokal auf diesem Gerät gespeicherten Titel mit deiner YouTube Music-Bibliothek synchronisieren",
@@ -277,10 +275,6 @@
 		"saved_to_library": "In Bibliothek gespeichert",
 		"removed_from_library": "Aus Bibliothek entfernt",
 		"every_song_saved": "Alle deine gespeicherten Songs in einer übersichtlichen Liste",
-		"every_upload": "Alle Tracks, die du zu YouTube Music hochgeladen hast",
-		"no_uploads": "Noch keine Uploads vorhanden. Titel, die du auf music.youtube.com hochlädst, erscheinen hier.",
-		"no_upload_albums": "Noch keine hochgeladenen Alben vorhanden. Alben, die du auf music.youtube.com hochlädst, erscheinen hier.",
-		"uploads_signed_out": "Melde dich an, um deine auf YouTube Music hochgeladene Musik zu sehen.",
 		"songs_signed_out": "Melde dich an, um deine gespeicherten YouTube Music-Songs zu sehen. Musik auf diesem Rechner findest du im Tab „Lokal“.",
 		"no_library_songs": "Noch keine Songs in der Bibliothek. Klicke bei einem Song auf ⋯ und speichere oder like ihn – schon landet er hier.",
 		"empty_signed_out": "Noch nichts gespeichert. Öffne eine Playlist oder ein Album und klicke auf „In Bibliothek speichern“ oder melde dich mit deinem Konto an.",
@@ -320,9 +314,6 @@
 		"scanning": "Ordner wird durchsucht…",
 		"rescan": "Erneut scannen",
 		"nothing_matches_device": "Auf diesem Gerät wurde nichts zu „{query}“ gefunden.",
-		"albums_count": "Alben ({count})",
-		"artists_count": "Künstler ({count})",
-		"songs_count": "Songs ({count})",
 		"add_folder": "Ordner hinzufügen",
 		"pick_folder_dialog": "Musikordner hinzufügen",
 		"folders": "Ordner",
@@ -705,7 +696,7 @@
 			"zoom_out": "Verkleinern",
 			"reset_zoom": "Zoom zurücksetzen",
 			"show_this_list": "Diese Liste anzeigen",
-			"quit_app": "Aura beenden"
+			"quit_app": "Aura Hi-Res beenden"
 		},
 		"tempo_pitch": {
 			"title": "Tempo- und Tonhöhensteuerung",
@@ -714,9 +705,6 @@
 			"pitch": "Tonhöhe (Tonart)"
 		},
 		"link": {
-			"title": "Link öffnen",
-			"desc": "Füge einen YouTube Music- oder Spotify-Link zu einem Song, einer Playlist, einem Album oder einem Künstler ein.",
-			"open": "Öffnen",
 			"invalid_link": "Das ist kein gültiger Link von YouTube Music oder Spotify."
 		},
 		"new_playlist": {
@@ -782,8 +770,7 @@
 		"expand_sidebar": "Seitenleiste ausklappen",
 		"collapse_sidebar": "Seitenleiste einklappen",
 		"show_artwork": "Cover anzeigen",
-		"show_video": "Video anzeigen",
-		"close_comments": "Kommentare schließen"
+		"show_video": "Video anzeigen"
 	},
 	"lyrics": {
 		"title": "Songtext",
@@ -826,7 +813,6 @@
 		"translation": "Übersetzung",
 		"translation_hint": "Zeigt Übersetzungen an, die von manchen Quellen unter jeder Zeile bereitgestellt werden",
 		"about": {
-			"boidu": "Die Better Lyrics-Datenbank: Wort für Wort synchronisiert für zuvor nachgeschlagene Titel.",
 			"lyricsplus": "Apple Music-Songtexte: Wort für Wort synchronisiert mit offizieller Romanisierung.",
 			"lrclib": "Offene Datenbank für synchronisierte Songtexte mit der größten Gesamtabdeckung.",
 			"youtube": "Offizielle Songtexte von YouTube Music, sofern lizenziert.",
@@ -919,16 +905,7 @@
 		"could_not_add": "Konnte nicht hinzugefügt werden – versuche stattdessen, den Eintrag zu öffnen",
 		"added_to_playlists": "Zu {count} Playlists hinzugefügt",
 		"added_to_playlists_dupes": "Zu {count} Playlists hinzugefügt. Übersprungene Duplikate: {dupes}",
-		"already_in_selected": "Alle Titel sind bereits in den ausgewählten Playlists vorhanden",
-		"could_not_load_comments": "Kommentare konnten nicht geladen werden",
-		"comment_action_rejected": "YouTube hat das nicht angenommen. Deine Stimme wurde nicht geändert.",
-		"comment_action_failed": "Deine Stimme konnte nicht geändert werden. Versuche es erneut.",
-		"comment_write_rejected": "Youtube hat das nicht angenommen. Dein Text immernoch da.",
-		"comment_write_failed": "Das konnte nicht abgeschickt werden. Dein Text ist immernoch da.",
-		"comment_write_unconfirmed": "Konnte nicht bestätigen, das dein Kommentar gepostet wurde. Gehe sicher bevor du ihn erneut abschickst.",
-		"comment_posted": "Gepostet. Wird angezeigt, wenn du die Kommentare neu lädst.",
-		"comment_delete_failed": "Konnte nicht gelöscht werden. Schaue nach deiner Verbindung und versuche es erneut.",
-		"comment_gone": "Dieser Kommentar existiert nicht mehr."
+		"already_in_selected": "Alle Titel sind bereits in den ausgewählten Playlists vorhanden"
 	},
 	"add_playlist": {
 		"confirm": "Zu Playlists hinzufügen",
@@ -1120,52 +1097,6 @@
 		"busiest_weekday": "Aktivster Wochentag",
 		"busiest_hour": "Aktivste Stunde"
 	},
-	"comments": {
-		"title": "Kommentare",
-		"sort_top": "Oben",
-		"sort_newest": "Neuste",
-		"count": "{count} Kommentare",
-		"count_one": "Ein Kommentar",
-		"replies": "{count} Antworten",
-		"replies_one": "Eine Antwort",
-		"show_replies": "Zeige Antworten",
-		"hide_replies": "Blende Antworten aus",
-		"show_more_replies": "Zeige mehr Antworten",
-		"load_more": "Mehr laden",
-		"disabled": "Kommentare sind für diese Lied deaktiviert oder nicht verfügbar.",
-		"empty": "Bisher keine Kommentare.",
-		"load_failed": "Kommentare konnten nicht geladen werden.",
-		"retry": "Erneut versuchen",
-		"pinned": "Angeheftet",
-		"hearted": "Gefällt dem Ersteller",
-		"verified": "Verifiziert",
-		"creator": "Ersteller",
-		"artist": "Künstler",
-		"show_more": "Zeige mehr",
-		"show_less": "Zeige weniger",
-		"vote": "Deine Stimme",
-		"like": "Gefällt mir",
-		"remove_like": "Like entfernen",
-		"dislike": "Gefällt mir nicht",
-		"remove_dislike": "Dislike entfernen",
-		"reload_needed": "Die Kommentare sind nicht mehr aktuell. Lade sie neu, um weiter zu machen.",
-		"reload": "Neu laden",
-		"composer_label": "Schreibe einen Kommentar",
-		"add_placeholder": "Füge einen Kommentar hinzu...",
-		"reply_placeholder": "Füge eine Antwort hinzu...",
-		"edit_label": "Kommentar bearbeiten",
-		"reply": "Antwort",
-		"edit": "Bearbeiten",
-		"delete": "Löschen",
-		"post": "Kommentar",
-		"post_reply": "Antworten",
-		"save": "Speichern",
-		"sending": "Wird abgeschickt...",
-		"delete_title": "Diesen Kommentar löschen?",
-		"delete_desc": "Dies kann nicht rückgängig gemacht werden. Alle Antworten werden mitgelöscht.",
-		"held": "Kommentare zu {title}",
-		"follow_current": "Zeige aktuelles Lied"
-	},
 	"columns": {
 		"label": "Spalten",
 		"choose": "Wähle Spalten aus",
@@ -1213,7 +1144,58 @@
 			"slot_ready": "Bereit",
 			"slot_failed": "Vorbereitung nicht möglich",
 			"quality": "Qualität",
-			"settings": "Karaoke-Einstellungen"
+			"settings": "Karaoke-Einstellungen",
+			"slot_waiting": "Warten"
+		},
+		"setup": {
+			"title": "Einstellungen Karaoke",
+			"desc": "Aura entfernt lokal auf diesem Computer den Gesang des Songs. In welcher Qualität soll heruntergalden werden? Dies kannst du später ändern.",
+			"local": "Songs werden lokal auf diesem Computer verarbeitet.",
+			"cache": "Bereits verarbeitete Songs werden lokal gespeichert und können beim nächsten mal sofort wiedergegeben werden.",
+			"download": "Herunterladen {size}",
+			"downloaded": "Heruntergeladen",
+			"progress": "{done} von {total} MB"
+		},
+		"unavailable": {
+			"not_installed": "Karaoke ist in dieser Version von Aura nicht inkludiert.",
+			"corrupt": "Beschädigte Karaoke Dateien gefunden. Versuche Karaoke wieder zu aktivieren; Sollte dies das Problem nicht lösen installiere Aura neu.",
+			"vc_runtime": "Um Karaoke verwenden zu können benötigst du eine neuere Version von Microsoft Visual C++ Redistributable (14.44 oder neuer).",
+			"load_failed": "Karaoke konnte auf diesem Computer nicht gestartet werden.",
+			"proxy": "Karaoke kann nicht mit gesetzten Proxy Einstellungen verwendet werden.",
+			"stopped": "Karaoke ist abgestürzt. Starte Aura neu um das Problem zu beheben."
+		},
+		"error": {
+			"incomplete_download": "Die Song Audio wurde noch nicht vollständig heruntergeladen. Versuche es später erneut.",
+			"failed": "Der Gesang konnte aus dem Song nicht entfernt werden."
+		},
+		"download_error": {
+			"network": "Das Herunterladen ist fehlgeschlagen. Überprüfe deine Verbindung und versuche es erneut."
+		},
+		"download": "Herunterladen",
+		"cancel": "Abbrechen",
+		"retry": "Neu versuchen",
+		"not_now": "Nicht jetzt",
+		"settings": {
+			"title": "Karaoke",
+			"model": "KI Model",
+			"model_desc": "Wähle ein KI Model zum entfernen des Gesangs. Einmal herunterladen, funktioniert offline.",
+			"model_light": "Leicht"
 		}
+	},
+	"own": {
+		"genres": "Genres",
+		"years": "Jahre",
+		"quality": "Qualität",
+		"size": "Größe",
+		"filter": "Filtern",
+		"search_in": "{count} Songs durchsuchen",
+		"search_cloud": "Deine Cloud durchsuchen",
+		"hires_share": "{percent} % in Hi-Res",
+		"lasts": "{time} Musik",
+		"unplugged": "Laufwerk nicht verbunden. Die Songs kommen von selbst zurück, sobald du es anschließt.",
+		"drive_unplugged": "Das Laufwerk mit diesem Song ist nicht verbunden.",
+		"cloud_kicker": "Deine Musik in der Cloud",
+		"cloud_line": "{count} Songs, die spielen, ohne deine Festplatte zu füllen",
+		"up_to_date": "Aktuell"
 	}
 }

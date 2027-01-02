@@ -104,3 +104,5 @@ export function trackSelection(
 }
 
 export type TrackSelection = ReturnType<typeof trackSelection>;
+/** What the bar of actions needs of a selection, whoever keeps it. */
+export type SelectionBar = Omit<TrackSelection, 'has' | 'toggle' | 'visibleKeys'>;

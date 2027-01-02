@@ -1,0 +1,21 @@
+[package]
+name = "discography"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Completes an artist's discography the way Aura for Android does"
+
+[dependencies]
+innertube = { path = "../innertube" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time", "rt"] }
+tracing = { workspace = true }
+futures-util = { workspace = true, features = ["alloc"] }
+regex = "1"
+unicode-normalization = "0.1"
+urlencoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "test-util"] }

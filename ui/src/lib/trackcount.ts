@@ -32,3 +32,9 @@ export function withSubtitleCount(subtitle: string, count: number): string {
 		.replace(/^([\d,]+) (track|song)s?$/, (_, n, word) => `${n} ${word}${n === '1' ? '' : 's'}`);
 	return parts.join(SEP);
 }
+
+/** The count a library card's subtitle ends in ("Someone • 84 songs"). */
+export function lastCount(subtitle: string | undefined): number | undefined {
+	const digits = subtitle?.split(SEP).at(-1)?.match(NUM)?.[0].replace(/\D/g, '');
+	return digits ? Number(digits) : undefined;
+}

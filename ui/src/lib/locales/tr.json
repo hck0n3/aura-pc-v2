@@ -151,7 +151,6 @@
 		"edit_scrobble": "Skropu düzenle",
 		"song": "Müzik",
 		"video": "Video",
-		"comments": "Yorumlar",
 		"up_next": "Sıradaki",
 		"fullscreen_video": "Tam ekran video",
 		"exit_fullscreen_video": "Tam ekran videodan çık",
@@ -164,7 +163,8 @@
 		"live": "Canlı",
 		"link_playing_on": "{name} cihazında çalıyor",
 		"link_paused_on": "{name} cihazında duraklatıldı",
-		"link_continue_here": "Burada devam et"
+		"link_continue_here": "Burada devam et",
+		"shuffle_hint": "Bu şarkılar rastgele sırayla"
 	},
 	"home": {
 		"good_morning": "Günaydın",
@@ -213,7 +213,7 @@
 			"mixed_for_you": "Senin için hazırlandı",
 			"music_videos": "Senin için müzik videoları",
 			"daily_discover": "Günlük keşif",
-			"trending": "Sizin için trend şarkılar",
+			"trending": "Senin için popüler şarkılar",
 			"featured_playlists": "Sizin için öne çıkan çalma listeleri",
 			"listen_together": "Birlikte dinle"
 		},
@@ -234,7 +234,6 @@
 		"albums_tab": "Albümler",
 		"artists_tab": "Sanatçılar",
 		"local_tab": "Yerel",
-		"uploads_tab": "Yüklemeler",
 		"matching_songs": "{count} eşleşen",
 		"matching_songs_so_far": "şu ana kadar {count} eşleşen",
 		"sync_idle_tooltip": "Bu cihazda kayıtlı {count} parçayı YouTube Music kitaplığınıza ekleyin",
@@ -242,7 +241,7 @@
 		"in_library": "Kitaplıkta",
 		"no_matching_tracks": "“{query}” ile eşleşen parça bulunamadı.",
 		"empty_album": "Bu albüm boş.",
-		"play_count": "{count} dinlenme",
+		"play_count": "{count} dinleme",
 		"added_by": "{user} tarafından eklendi",
 		"search_playlists": "Çalma listelerinizde ara…",
 		"no_playlists_hint": "Şu an hiçbir çalma listesi yok. Sayfasında bir listeyi kaydedin veya kütüphanenizde bir liste oluşturun.",
@@ -256,10 +255,6 @@
 		"saved_to_library": "Kitaplığa kaydedildi",
 		"removed_from_library": "Kitaplıktan çıkarıldı",
 		"every_song_saved": "Kaydettiğin bütün şarkılar tek bir listede",
-		"every_upload": "YouTube Music’a yüklediğin bütün parçalar",
-		"no_uploads": "Henüz bir şey yüklemedin. music.youtube.com üzerinden yüklediğin şarkılar burada görünür.",
-		"uploads_signed_out": "YouTube Music’a yüklediğin müzikleri görmek için giriş yap.",
-		"no_upload_albums": "Henüz yüklenmiş bir albüm yok. music.youtube.com üzerinde yüklediğiniz albümler burada belirecek.",
 		"songs_signed_out": "YouTube Music kitaplığınızda kayıtlı şarkıları görmek için oturum açın. Bu cihazdaki müzikler Yerel sekmesinde.",
 		"no_library_songs": "Kitaplığınızda henüz şarkı yok. Bir şarkının ⋯ simgesine dokunun, kaydedin ya da beğenin; buraya gelsin.",
 		"empty_signed_out": "Henüz kaydedilmiş bir şey yok. Bir çalma listesi veya albüm açıp \"Kitaplığa kaydet\"e dokunun, ya da hesabınızdakini görmek için oturum açın.",
@@ -299,9 +294,6 @@
 		"scanning": "Klasör taranıyor...",
 		"rescan": "Yeniden tara",
 		"nothing_matches_device": "Bu cihazda “{query}” ile eşleşen hiçbir parça bulunamadı.",
-		"albums_count": "Albümler ({count})",
-		"artists_count": "Sanatçılar ({count})",
-		"songs_count": "Şarkılar ({count})",
 		"add_folder": "Klasör ekle",
 		"pick_folder_dialog": "Müzik klasörünü seç",
 		"folders": "Klasörler",
@@ -466,7 +458,10 @@
 			"theater_clock_side": "Saat konumu",
 			"theater_clock_left": "Sol üst",
 			"theater_clock_right": "Sağ üst",
-			"cover_lyric": "Kapağın altındaki şarkı sözü satırı"
+			"cover_lyric": "Kapağın altındaki şarkı sözü satırı",
+			"player_album": "Başlık altında albüm ve yıl",
+			"cover_lyric_hint": "Sözleri senkronize edilmiş şarkılarda, kapak görseli ile şarkı başlığının arasında söylenen şarkı sözü satırını gösterir. Üzerine tıklandığında şarkı sözleri açılır. Yalnızca yeni düzen için geçerlidir.",
+			"player_album_hint": "Sanatçı adlarının yanında şarkının yer aldığı albümü ve yayınlanma yılını gösterir. Tıklandığında albüm açılır. Yalnızca yeni düzen için geçerlidir."
 		},
 		"playback": {
 			"audio_quality": "Ses kalitesi",
@@ -522,7 +517,9 @@
 			"auto_pause_other_audio": "Diğer uygulamalar medya oynatırken duraklat",
 			"lyrics_prefer_words": "Sözcük sözcük şarkı sözlerini tercih et",
 			"lyrics_prefer_words_hint": "Herhangi bir kaynaktan alınan sözcük sözcük şarkı sözleri, yukarısındaki kaynaktan alınan satır satır şarkı sözlerinden daha iyidir. Bir şarkı ilk kez çalındığında, şarkı sözlerinin görünmesi birkaç saniye daha uzun sürebilir.",
-			"auto_pause_other_audio_hint": "Tarayıcı sekmesi ya da video oynatıcı gibi başka bir uygulamada medya çalarken duraklatır, bitince devam ettirir. Bildirim sesleri ve oyunlar dikkate alınmaz."
+			"auto_pause_other_audio_hint": "Tarayıcı sekmesi ya da video oynatıcı gibi başka bir uygulamada medya çalarken duraklatır, bitince devam ettirir. Bildirim sesleri ve oyunlar dikkate alınmaz.",
+			"lyrics_whole_line": "Tüm satırları vurgula",
+			"lyrics_whole_line_hint": "Sırayla her kelime yerine, tüm satır çalınırken parlar."
 		},
 		"data": {
 			"clear_cache_button": "Önbelleği temizle",
@@ -575,7 +572,7 @@
 			"off": "Kapalı",
 			"rebind": "Yeniden ata",
 			"recording": "Bir değiştirici tuşu basılı tut ve bir tuşa bas...",
-			"wayland_hint": "GNOME (Wayland) üzerinde çalışmayabilir.",
+			"wayland_hint": "Wayland'da bunlar yalnızca Aura'in ön planda olduğu sırada çalışır. Bunlardan birini herhangi bir yerde kullanmak için ilgili komutu kopyalayın ve masaüstünüzün ayarlarından ona bir tuş atayın.",
 			"clear": "Kısayolu temizle",
 			"reset": "Varsayılanlara geri dön",
 			"conflict": "Bu kısayol zaten \"{action}\" eylemine atanmış",
@@ -600,11 +597,22 @@
 			"action_seek_backward": "Geri sar",
 			"action_seek_backward_hint": "Şarkıda 10 saniye geri atlar.",
 			"action_toggle_shuffle": "Karıştırmayı aç/kapat",
-			"action_toggle_shuffle_hint": "Kuyruk için karıştırmayı açar veya kapatır.",
+			"action_toggle_shuffle_hint": "Kuyruğu; karıştırma, dinamik karıştırma ve kapalı seçenekleri arasında değiştirir.",
 			"action_toggle_repeat": "Tekrarı aç/kapat",
 			"action_toggle_repeat_hint": "Tekrar modunu değiştirir: kapalı, tümü, tek.",
 			"action_show_app": "Uygulamayı göster",
-			"action_show_app_hint": "Aura penceresini ön plana getirir."
+			"action_show_app_hint": "Aura penceresini ön plana getirir.",
+			"copy_command": "Komutu kopyala",
+			"copied": "Kopyalandı",
+			"section_library": "Kütüphane",
+			"action_toggle_playlist": "Çalma listesinden kaldır / ekle",
+			"target_playlist": "Hedef çalma listesi",
+			"target_playlist_hint": "Ekle / kaldır kısayolu tarafından kullanılan çalma listesi.",
+			"target_playlist_none": "Hiçbiri",
+			"playlist_notify": "Bildirim göster",
+			"hyprland_hint": "Hyprland masaüstünde sadece Aura penceresi önplandayken çalışır. Kısayolları heryerde kullanmak için satırı hyprland.lua dosyasına kopyalayın.",
+			"action_toggle_playlist_hint": "Çalınan şarkıyı bir çalma listesine ekleyin veya tekrar basarak şarkıyı listeden çıkarın.",
+			"playlist_notify_hint": "Bir şarkı eklendiğinde veya çıkarıldığında masaüstü bildirimi gösterir."
 		},
 		"scrobbling": {
 			"stat_artists": "Sanatçılar",
@@ -663,7 +671,7 @@
 			"import_skipped": "Burada karşılığı bulunmayan, iptal edilen: {count}.",
 			"import_unknown": "Bu dosya, Pano Scrobbler veya Web Scrobbler'dan dışa aktarılmış bir dosya değil.",
 			"edit_hint": "Bu parça her çalındığında kullanılır. YouTube Music’in ayarını kullanmak için bir alanı boş bırakın.",
-			"preview_back": "Şimdi çalana geri dön",
+			"preview_back": "Şimdi çalıyora geri dön",
 			"applied_edit": "Düzenlemeniz",
 			"applied_split": "Başlık ayrımı",
 			"since": "{date} tarihinden beri skroplanıyor",
@@ -697,7 +705,7 @@
 			"placeholder": "Ayarlarda ara",
 			"hint": "Enter tuşuna basıldığında ilk sonuç açılır, Esc tuşuna basıldığında arama silinir.",
 			"empty": "“{query}” ile eşleşen ayar bulunamadı",
-			"empty_hint": "Daha kısa bir kelimeyi ya da bir ayar tanımından kelimeyi deneyin.",
+			"empty_hint": "Daha kısa bir kelimeyi ya da bir ayar tanımından kelimeyi aramayı deneyin.",
 			"shown_when": "“{setting}” açık olduğunda görüntülenir"
 		}
 	},
@@ -718,7 +726,14 @@
 			"artwork_note": "Kapak görseli anında uygulanır ve arka planda YouTube Music’e yüklenir. Kare JPEG veya PNG en iyi sonucu verir.",
 			"pick_artwork": "Çalma listesi görselini seç",
 			"image_filter": "Resimler",
-			"local_artwork_note": "Kapak resmi bu bilgisayarda kalır. En iyi sonuç için kare JPEG veya PNG kullanın."
+			"local_artwork_note": "Kapak resmi bu bilgisayarda kalır. En iyi sonuç için kare JPEG veya PNG kullanın.",
+			"public_unlisted": "Sadece bağlantısı olan kişiler bu çalma listesini görebilir.",
+			"collaborate_on": "Davet linkine sahip kişiler bu çalma listesine şarkı ekleyebilirler.",
+			"get_invite_link": "Davet linki al",
+			"invite_link": "Davet linki",
+			"collaborate": "Birlikte düzenle",
+			"collaborate_off": "Başkalarının davet bağlantısı aracılığıyla şarkı eklemesine izin ver.",
+			"collaborate_private_note": "Diğer kullanıcılar davet bağlantısı aracılığıyla şarkı ekleyebilir. Bu özelliği etkinleştirdiğinizde çalma listesi gizli hale gelir."
 		},
 		"share": {
 			"title": "Paylaş",
@@ -750,7 +765,7 @@
 			"reset_zoom": "Yakınlaştırmayı sıfırla",
 			"show_this_list": "Bu listeyi göster",
 			"refresh_page": "Sayfayı yenile",
-			"quit_app": "Aura'ten çık",
+			"quit_app": "Aura Hi-Res'ten çık",
 			"like_song": "Şarkıyı beğen veya beğenme"
 		},
 		"tempo_pitch": {
@@ -820,9 +835,6 @@
 			}
 		},
 		"link": {
-			"title": "Bağlantı Aç",
-			"desc": "Şarkı, çalma listesi, albüm veya sanatçıya ait bir YouTube Music veya Spotify bağlantısı yapıştırın.",
-			"open": "Aç",
 			"invalid_link": "Bu geçerli bir YouTube Music veya Spotify bağlantısı değil"
 		},
 		"new_playlist": {
@@ -833,6 +845,15 @@
 			"device_desc": "Hiçbir hesaba gerek yok, bu bilgisayarda kalır",
 			"device_only": "Bu bilgisayarda kalır, hesap gerekmez. Bunun yerine YouTube Music'te çalma listesi oluşturmak için oturum açın.",
 			"local_files": "Bilgisayarınızdaki şarkılar yalnızca bu cihazdaki bir playliste dahil edilebilir."
+		},
+		"collab_invite": {
+			"loading": "Çalma listesi detayları yükleniyor…",
+			"joining": "Katılıyor…",
+			"desc": "Bu çalma listesine ortak olmak üzere davet edildiniz. Katıldığınızda şarkı ekleyebilir ve bunları kitaplığınıza kaydedebilirsiniz.",
+			"fallback_title": "Ortak çalma listesi",
+			"sign_in_required": "Bu çalma listesine ortak olarak katılmak için YouTube Music hesabınıza giriş yapın.",
+			"join": "Katılın ve katkıda bulunun",
+			"view_only": "Görüntüle"
 		}
 	},
 	"integrations": {
@@ -889,8 +910,8 @@
 		"show_artwork": "Kapak göster",
 		"show_video": "Video göster",
 		"zoom": "Arayüz ölçeği",
-		"close_comments": "Yorumları kapat",
-		"share_start_time": "Başlangıç zamanı"
+		"share_start_time": "Başlangıç zamanı",
+		"collaborate_playlist": "Çalma listesine katkıda bulunun"
 	},
 	"lyrics": {
 		"title": "Şarkı sözleri",
@@ -933,14 +954,14 @@
 		"translation": "Çeviri",
 		"translation_hint": "Bazı kaynakların her satırın altına eklediği çeviriyi göster",
 		"about": {
-			"boidu": "Better Lyrics veritabanı. Daha önce birinin aradığı şarkılar için sözcük sözcük.",
 			"lyricsplus": "Apple Music sözleri, sözcük sözcük, Apple'ın kendi romanizasyonuyla.",
 			"lrclib": "Eşzamanlı sözler kütüphanesi. En geniş kapsama alanı.",
 			"youtube": "YouTube Music'in kendi sözleri, lisanslı olduğu yerlerde.",
 			"netease": "Geniş bir Çince katalog. Birçok şarkının altına Çince çeviri ekler.",
 			"qq": "Çince katalog, Mandopop ve Cantopop'ta güçlü.",
 			"kugou": "Daha nadir parçalar için Çince katalog.",
-			"unison": "Better Lyrics'in topluluk şarkı sözleri, çoğunlukla sözcük sözcük, şarkıyla tam uyumlu."
+			"unison": "Better Lyrics'in topluluk şarkı sözleri, çoğunlukla sözcük sözcük, şarkıyla tam uyumlu.",
+			"lrcred": "Parça bazında senkronize şarkı sözleri; mevcut olduğu zaman sözcük sözcük."
 		},
 		"text_size_larger": "Daha büyük metin",
 		"text_size_smaller": "Daha küçük metin",
@@ -948,7 +969,8 @@
 		"text_size_hint": "Şarkı sözlerini daha büyük veya daha küçük yapın",
 		"unison_rate": "Unison'da bu şarkı sözlerini değerlendirin",
 		"rate": "Bu şarkı sözleri güzel mi?",
-		"rate_hint": "Gizli, oturum açmaya gerek yok."
+		"rate_hint": "Gizli, oturum açmaya gerek yok.",
+		"lrcred_view": "Lrc.Red'den şarkı sözleri"
 	},
 	"queue": {
 		"title": "Sıra"
@@ -1031,15 +1053,13 @@
 		"already_in_selected": "Her şey seçilen çalma listelerinde zaten mevcut",
 		"added_to_playlists_dupes": "{count} çalma listesine eklendi. Yinelenenler atlandı: {dupes}",
 		"added_to_playlists": "{count} çalma listesine eklendi",
-		"could_not_load_comments": "Yorumlar yüklenemedi",
-		"comment_action_rejected": "Youtube bunu kabul etmedi. Oyunuz değiştirilmedi.",
-		"comment_action_failed": "Oyunuz güncellenemedi. Tekrar deneyin.",
-		"comment_gone": "Bu yorum artık mevcut değil.",
-		"comment_delete_failed": "Silinemedi. Bağlantınızı kontrol edin ve tekrar deneyin.",
-		"comment_write_rejected": "YouTube bunu kabul etmedi. Metnin hâlâ duruyor.",
-		"comment_write_failed": "Gönderilemedi. Metnin hâlâ duruyor.",
-		"comment_write_unconfirmed": "Yorumunuzun yayınlanıp yayınlanmadığından emin olamadık. Tekrar göndermeden önce lütfen kontrol edin.",
-		"comment_posted": "Yayınlandı. Yorumlar yeniden yüklendiğinde görünecektir."
+		"playlist_not_editable": "Sadece {playlist} listesinin sahibi bu listeye şarkı ekleyebilir.",
+		"collab_already_joined": "Bu çalma listesinde zaten bir katılımcısın.",
+		"collab_invite_invalid": "Bu davet bağlantısı artık çalışmıyor. Sayfanın sahibi, birlikte düzenlemeyi devre dışı bırakmış olabilir.",
+		"collab_disabled": "Birlikte düzenleme devre dışı bırakıldı",
+		"collab_left_unlisted": "Birlikte düzenle özelliği etkinleştirilmedi ve çalma listesi artık özel yerine gizli olarak ayarlandı.",
+		"collab_joined": "Ortak çalma listesine katıldınız",
+		"collab_refused": "YouTube Music, bu çalma listesi için bir davet bağlantısı sağlamadı."
 	},
 	"history": {
 		"title": "Geçmiş",
@@ -1089,7 +1109,7 @@
 		"confirm": "Çalma listelerine ekle",
 		"confirm_one": "Çalma listesine ekle",
 		"dupes_title": "Yinelenen kayıtlar bulundu",
-		"dupes_there": "Zaten orada",
+		"dupes_there": "Zaten var",
 		"skip_hint": "Sadece eksik olanları ekleyin",
 		"skip_none": "Eklenecek yeni bir şey yok",
 		"dupes_add": "Yine de ekle",
@@ -1097,7 +1117,7 @@
 		"anyway_hint_local": "İkinci kopyalar yalnızca YouTube çalma listelerine eklenir",
 		"adds": "+{count}",
 		"dupes_of": "{total} tanenin {count} tanesi zaten var",
-		"dupes_skip": "Tekrarlayanları atla"
+		"dupes_skip": "Yinelenenleri atla"
 	},
 	"import": {
 		"button": "İçe aktar",
@@ -1196,58 +1216,15 @@
 		"toast_review": "Spotify içe aktarma işleminiz hazır. İşlemi tamamlamak için kenar çubuğundan menüyü açın.",
 		"toast_done": "Spotify çalma listeleriniz kitaplığınıza eklendi.",
 		"resolving": "Youtube Music'te aranıyor…",
-		"update_tooltip": "Spotify çalma listesine yeni eklenenleri içe aktarın ve çalma listesinden çıkarılanları silin",
+		"update_tooltip": "Spotify çalma listesine yeni eklenenleri içe aktarın, çalma listesinden çıkarılanları silin ve sıralama düzenini takip edin",
 		"update_done": "Spotify'dan güncellendi: {added} eklendi, {removed} kaldırıldı",
 		"update_none": "Spotify ile zaten güncel durumdasınız",
 		"nudge_desc": "Birkaç tıklamayla çalma listelerinizi ve Beğenilen Şarkılarınızı aktarın.",
 		"nudge_title": "Spotify'dan mı geliyorsunuz?",
-		"paste_link_hint": "YouTube'da sadece video olarak mı var? Bağlantısını yapıştırın."
-	},
-	"comments": {
-		"title": "Yorumlar",
-		"sort_top": "En popüler",
-		"sort_newest": "En yeni",
-		"count": "{count} yorum",
-		"count_one": "1 yorum",
-		"replies": "{count} yanıt",
-		"replies_one": "1 yanıt",
-		"show_replies": "Yanıtları göster",
-		"hide_replies": "Yanıtları gizle",
-		"show_more_replies": "Daha fazla yanıt göster",
-		"load_more": "Daha fazlasını yükle",
-		"disabled": "Yorumlar devre dışı bırakıldı veya bu parça için mevcut değil.",
-		"empty": "Henüz yorum yok.",
-		"load_failed": "Yorumlar yüklenemedi.",
-		"retry": "Tekrar dene",
-		"pinned": "Sabitlenmiş",
-		"verified": "Onaylı",
-		"artist": "Sanatçı",
-		"show_more": "Daha fazlasını göster",
-		"show_less": "Daha az göster",
-		"like": "Beğen",
-		"remove_like": "Beğeniyi kaldır",
-		"dislike": "Beğenme",
-		"remove_dislike": "Beğenmemeyi kaldır",
-		"reload": "Yeniden yükle",
-		"vote": "Oyunuz",
-		"composer_label": "Bir yorum yazın",
-		"add_placeholder": "Yorum ekleyin...",
-		"reply_placeholder": "Yanıt ekleyin...",
-		"edit_label": "Yorumu düzenle",
-		"reply": "Yanıtla",
-		"edit": "Düzenle",
-		"delete": "Sil",
-		"post": "Yorum",
-		"save": "Kaydet",
-		"sending": "Gönderiliyor...",
-		"delete_title": "Yorumu silmek istediğinizden emin misiniz?",
-		"follow_current": "Şuanki parçayı göster",
-		"held": "{title} parçasının yorumları",
-		"post_reply": "Yanıtla",
-		"delete_desc": "Bu işlem geri alınamaz. Bu içeriğe yapılan tüm yanıtlar da silinecektir.",
-		"hearted": "Sanatçı tarafından beğenildi",
-		"creator": "Üretici",
-		"reload_needed": "Yorumlar güncel değil. Devam etmek için sayfayı yeniden yükleyin."
+		"paste_link_hint": "YouTube'da sadece video olarak mı var? Bağlantısını yapıştırın.",
+		"keep_updated_desc": "Aura, başlatıldığında ve birkaç saatte bir Spotify çalma listesini kontrol eder; buna göre şarkıları ekler, çıkarır ve sırasını değiştirir.",
+		"auto_update_done": "{name} Spotify'dan güncellendi: {added} eklendi, {removed} kaldırıldı",
+		"keep_updated": "Spotify ile güncel tut"
 	},
 	"stats": {
 		"title": "Dinleme istatistikleri",
@@ -1325,7 +1302,7 @@
 			"source": "Modelin resmi kaynağı olan Github'dan (TRvlvr/model_repo) indirildi.",
 			"runtime": "ONNX Runtime (Microsoft, MIT Lisansı) da resmi GitHub sürümünden indirilir.",
 			"runtime_windows": "ONNX Runtime ve DirectML (her ikisi de Microsoft'a ait) de Microsoft'un resmi NuGet paketlerinden indirilir.",
-			"runtime_linux": "ONNX Runtime (resmi Github sürümü) ve ONNX Runtime WebGPU eklentisi (files.pythonhosted.org sitesinden) de indirilir.",
+			"runtime_linux": "ONNX Runtime (resmi Github sürümü) ve ONNX Runtime WebGPU eklentiside (files.pythonhosted.org) indirilir.",
 			"credit": "Ultimate Vocal Remover'dan UVR-MDX-NET-Inst_HQ_3, UVR-MDX-NET-Inst_Main ve UVR_MDXNET_3_9662; Anjok07 ve aufr33 tarafından MIT Lisansıyla geliştirildi.",
 			"credit_link": "Ultimate Vocal Remover",
 			"redownload": "Bir şarkıyı hazırlamak için Aura, şarkının ses dosyasını yeniden indirir.",
@@ -1433,5 +1410,39 @@
 		},
 		"experimental_tooltip": "Hâlâ geliştirme aşamasında. Hafif model vokallerden biraz iz bırakabilir, En iyi model ise ekran kartı olmadan yavaş çalışır. Bir şarkı hatalı işlenirse lütfen bildirin.",
 		"lyrics_hint": "Şarkı sözleri. Karaoke açık; açma/kapama tuşu sözlerin en altında yer alır."
+	},
+	"recap": {
+		"close": "Özeti Kapat",
+		"guess_kicker": "Küçük bir soru",
+		"guess_title": "Sizin için yılın şarkısı hangisiydi?",
+		"guess_right": "Tam isabet. Kendini çok iyi tanıyorsun.",
+		"again": "Tekrar izle",
+		"go_to": "Slayt {n}",
+		"sound_on": "Ses parçasını oynat",
+		"sound_off": "Ses parçasını kapat",
+		"volume": "Ses seviyesi",
+		"guess_wrong": "Tam olarak değil! Fakat bu öyle.",
+		"guess_reveal": "Gör",
+		"song_streak": "En yoğun zamanında {days} gün üst üste"
+	},
+	"recovery": {
+		"unresponsive": "Aura'in penceresi yanıt vermeyi bıraktı ve yenilendi. Müziğiniz çalmaya devam etti.",
+		"crashed": "Aura'in penceresi yanıt vermeyi bıraktı ve yenilendi. Müziğiniz çalmaya devam etti."
+	},
+	"own": {
+		"genres": "Türler",
+		"years": "Yıllar",
+		"quality": "Kalite",
+		"size": "Boyut",
+		"filter": "Filtrele",
+		"search_in": "{count} şarkıda ara",
+		"search_cloud": "Bulutunda ara",
+		"hires_share": "%{percent} Hi-Res",
+		"lasts": "{time} müzik",
+		"unplugged": "Sürücü bağlı değil. Bağladığında şarkıları kendiliğinden geri gelir.",
+		"drive_unplugged": "Bu şarkının bulunduğu sürücü bağlı değil.",
+		"cloud_kicker": "Buluttaki müziğin",
+		"cloud_line": "Diskini doldurmadan çalan {count} şarkı",
+		"up_to_date": "Güncel"
 	}
 }

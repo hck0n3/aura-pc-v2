@@ -1,0 +1,21 @@
+[package]
+name = "dictation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Speech to text on this computer: Whisper over the ONNX Runtime that karaoke loads"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+realfft = "3.5"
+karaoke = { path = "../karaoke" }
+# The same runtime, version and features as karaoke's.
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "tracing", "load-dynamic", "api-24"] }
+
+[dev-dependencies]
+hound = "3.5"
+
+[[example]]
+name = "transcribe"

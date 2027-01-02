@@ -1,32 +1,7 @@
 // Catalogs are plain JSON so translation tools can read and write them directly; see CONTRIBUTING.md.
 // English is the source of truth and the only complete one: `t()` falls back to it per key, so a
 // half-finished catalog renders English for what it is missing rather than a raw key.
-import bg from './bg.json';
-import cs from './cs.json';
-import de from './de.json';
 import en from './en.json';
-import es from './es.json';
-import et from './et.json';
-import fr from './fr.json';
-import hu from './hu.json';
-import id from './id.json';
-import it from './it.json';
-import ja from './ja.json';
-import ko from './ko.json';
-import ml from './ml.json';
-import pl from './pl.json';
-import ptPT from './pt.json';
-import ptBR from './pt_BR.json';
-import ro from './ro.json';
-import ru from './ru.json';
-import sq from './sq.json';
-import ta from './ta.json';
-import th from './th.json';
-import tr from './tr.json';
-import uk from './uk.json';
-import vi from './vi.json';
-import zhHans from './zh_Hans.json';
-import zhHant from './zh_Hant.json';
 
 export type Translations = typeof en;
 
@@ -109,31 +84,40 @@ export const LOCALES: LocaleInfo[] = [
 // YouTube does not know answers 400 to every browse, not English. Adding a locale means checking
 // its id against music.youtube.com, not just landing the catalog.
 // Partial: only English is guaranteed complete, the rest are whatever has been translated so far.
-export const translations: Record<LocaleId, DeepPartial<Translations>> = {
-	en,
-	es,
-	fr,
-	tr,
-	'pt-PT': ptPT,
-	'pt-BR': ptBR,
-	id,
-	ro,
-	ko,
-	ru,
-	uk,
-	'zh-Hant': zhHant,
-	pl,
-	de,
-	it,
-	ja,
-	vi,
-	'zh-Hans': zhHans,
-	ta,
-	hu,
-	ml,
-	cs,
-	sq,
-	et,
-	th,
-	bg
+export type Catalog = DeepPartial<Translations>;
+
+// English comes with the app, because every other catalog falls back to it. The rest are a file each,
+// read when a language is chosen: all of them together were 2.1 MB of script that every launch
+// downloaded, parsed and ran before the first paint, for one language.
+const files: Record<Exclude<LocaleId, 'en'>, () => Promise<{ default: Catalog }>> = {
+	es: () => import('./es.json'),
+	fr: () => import('./fr.json'),
+	tr: () => import('./tr.json'),
+	'pt-PT': () => import('./pt.json'),
+	'pt-BR': () => import('./pt_BR.json'),
+	id: () => import('./id.json'),
+	ro: () => import('./ro.json'),
+	ko: () => import('./ko.json'),
+	ru: () => import('./ru.json'),
+	uk: () => import('./uk.json'),
+	'zh-Hant': () => import('./zh_Hant.json'),
+	pl: () => import('./pl.json'),
+	de: () => import('./de.json'),
+	it: () => import('./it.json'),
+	ja: () => import('./ja.json'),
+	vi: () => import('./vi.json'),
+	'zh-Hans': () => import('./zh_Hans.json'),
+	ta: () => import('./ta.json'),
+	hu: () => import('./hu.json'),
+	ml: () => import('./ml.json'),
+	cs: () => import('./cs.json'),
+	sq: () => import('./sq.json'),
+	et: () => import('./et.json'),
+	th: () => import('./th.json'),
+	bg: () => import('./bg.json')
 };
+
+export const loadCatalog = async (id: LocaleId): Promise<Catalog> =>
+	id === 'en' ? en : (await files[id]()).default;
+
+export { en };

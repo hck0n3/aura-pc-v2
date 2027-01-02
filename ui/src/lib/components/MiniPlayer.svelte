@@ -30,7 +30,7 @@
 		GoBackward15SecIcon,
 		GoForward15SecIcon
 	} from '@hugeicons/core-free-icons';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { fade } from 'svelte/transition';
 	import * as api from '$lib/api';
 	import {
@@ -45,10 +45,12 @@
 		wheelVolume
 	} from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import LyricsView from './LyricsView.svelte';
 	import M3SeekWave from './M3SeekWave.svelte';
 	import Marquee from './Marquee.svelte';
 	import { t } from '$lib/i18n.svelte';
+	import { sourceText } from '$lib/songsource';
 	import LiveBadge from './LiveBadge.svelte';
 
 	// Which of the two the right column is showing. Local, and reset when the widget is destroyed:
@@ -62,8 +64,8 @@
 	// A podcast episode (#500): the full layout's shuffle and repeat become the 15-second skips.
 	// No speed here, there is no room for its menu; the main window has it.
 	const episode = $derived(!!playback.now?.isEpisode);
-	// A local file has no YouTube identity, so there is nothing to like (see api.isLocalId).
-	const likeable = $derived(!!now && !api.isLocalId(now.videoId));
+	// A file of the user's own can be liked; a dislike is of what YouTube Music offers.
+	const dislikeable = $derived(!!now && !api.isLocalId(now.videoId));
 
 	// Zoom never applies to this window, so CSS pixels are the logical size Rust set: 560 or 320.
 	let width = $state(window.innerWidth);
@@ -122,6 +124,9 @@
 		seekDrag = null;
 		api.seek(v);
 	}
+	const byline = $derived(
+		[now?.artists, now?.source && sourceText(now.source, now.downloaded)].filter(Boolean).join(' · ')
+	);
 </script>
 
 <!-- On the window, not the slider: a range drag that ends with the pointer somewhere else never
@@ -144,16 +149,17 @@
 				<img
 					src={thumb(now.thumbnail, 480)}
 					alt=""
+					onerror={coverMissed}
 					in:fade={{ duration: 300 }}
 					class="pointer-events-none absolute inset-y-0 left-0 h-full w-[88px] object-cover"
 					style="mask-image:linear-gradient(to right,#000 0,#000 65%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 65%,transparent 100%)"
 				/>
 			{:else}
 				<div
-					class="pointer-events-none absolute inset-y-0 left-0 flex w-[88px] items-center justify-center bg-muted text-muted-foreground/20"
+					class="pointer-events-none absolute inset-y-0 left-0 flex w-[88px] items-center justify-center bg-muted"
 					style="mask-image:linear-gradient(to right,#000 0,#000 65%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 65%,transparent 100%)"
 				>
-					<LogoMark class="size-3/4" />
+					<CoverFallback />
 				</div>
 			{/if}
 		{/key}
@@ -174,7 +180,7 @@
 				text={now?.title ?? t('player.not_playing')}
 				class="mr-6 font-heading text-sm font-semibold leading-tight"
 			/>
-			<Marquee text={now?.artists ?? ''} class="text-xs leading-snug text-muted-foreground" />
+			<Marquee text={byline} class="text-xs leading-snug text-muted-foreground" />
 			<div class="mt-1 flex items-center gap-1">
 				<button class={panelBtn} onclick={() => api.prevTrack()} aria-label={t('a11y.previous')}>
 					<HugeiconsIcon icon={PreviousIcon} class="h-4 w-4" />
@@ -189,7 +195,7 @@
 				<button class={panelBtn} onclick={() => api.nextTrack()} aria-label={t('a11y.next')}>
 					<HugeiconsIcon icon={NextIcon} class="h-4 w-4" />
 				</button>
-				{#if likeable}
+				{#if now}
 					<button
 						class="{panelBtn} ml-auto text-muted-foreground"
 						onclick={toggleLike}
@@ -206,16 +212,18 @@
 							/>
 						</span>
 					</button>
-					<button
-						class="{panelBtn} text-muted-foreground"
-						onclick={() => toggleNowPlayingRating('dislike')}
-						aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
-					>
-						<HugeiconsIcon
-							icon={ThumbsDownIcon}
-							class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current' : ''}"
-						/>
-					</button>
+					{#if dislikeable}
+						<button
+							class="{panelBtn} text-muted-foreground"
+							onclick={() => toggleNowPlayingRating('dislike')}
+							aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
+						>
+							<HugeiconsIcon
+								icon={ThumbsDownIcon}
+								class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current' : ''}"
+							/>
+						</button>
+					{/if}
 				{/if}
 			</div>
 		</div>
@@ -237,10 +245,18 @@
 				<img
 					src={thumb(now.thumbnail, 480)}
 					alt=""
+					onerror={coverMissed}
 					in:fade={{ duration: 300 }}
 					class="pointer-events-none absolute inset-y-0 left-0 h-full w-[56%] object-cover"
 					style="mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%)"
 				/>
+			{:else}
+				<div
+					class="pointer-events-none absolute inset-y-0 left-0 w-[56%]"
+					style="mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%);-webkit-mask-image:linear-gradient(to right,#000 0,#000 70%,transparent 100%)"
+				>
+					<CoverFallback large />
+				</div>
 			{/if}
 		{/key}
 		<!-- Enough shade to keep white text readable over a bright cover, following the same fade so it
@@ -321,7 +337,7 @@
 				>
 					<HugeiconsIcon icon={MinimizeIcon} class="h-4 w-4" />
 				</button>
-				{#if likeable}
+				{#if now}
 					<button
 						class={artBtn}
 						onclick={toggleLike}
@@ -339,18 +355,20 @@
 							/>
 						</span>
 					</button>
-					<!-- Dislike skips the track and drops it from the queue (see dropDisliked), which is
-					     the whole point of the request: no need to reopen the main window for it. -->
-					<button
-						class={artBtn}
-						onclick={() => toggleNowPlayingRating('dislike')}
-						aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
-					>
-						<HugeiconsIcon
-							icon={ThumbsDownIcon}
-							class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current' : ''}"
-						/>
-					</button>
+					{#if dislikeable}
+						<!-- Dislike skips the track and drops it from the queue (Rust `set_rating`), which is
+						     the whole point of the request: no need to reopen the main window for it. -->
+						<button
+							class={artBtn}
+							onclick={() => toggleNowPlayingRating('dislike')}
+							aria-label={playback.rating === 'dislike' ? t('player.remove_dislike') : t('common.dislike')}
+						>
+							<HugeiconsIcon
+								icon={ThumbsDownIcon}
+								class="h-4 w-4 {playback.rating === 'dislike' ? 'fill-current' : ''}"
+							/>
+						</button>
+					{/if}
 				{/if}
 			</div>
 
@@ -359,7 +377,7 @@
 					text={now?.title ?? t('player.not_playing')}
 					class="font-heading text-[0.95rem] font-semibold leading-tight text-white"
 				/>
-				<Marquee text={now?.artists ?? ''} class="text-xs leading-snug text-white/75" />
+				<Marquee text={byline} class="text-xs leading-snug text-white/75" />
 			</div>
 
 			<div class="flex items-center gap-2">
@@ -429,17 +447,18 @@
 							<img
 								src={thumb(item.thumbnail, 64)}
 								alt=""
+								onerror={coverMissed}
 								style="max-width:none"
 								class="h-6 w-6 shrink-0 rounded object-cover"
 							/>
 						{:else}
 							<div
-								class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground/20"
+								class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-muted"
 							>
-								<LogoMark class="size-3/4" />
+								<CoverFallback />
 							</div>
 						{/if}
-						<span class="truncate text-xs">{item.title}</span>
+						<span class="min-w-0 text-left text-xs [overflow-wrap:anywhere]">{item.title}</span>
 					</button>
 				{:else}
 					<p class="px-1.5 py-0.5 text-xs text-muted-foreground">{t('player.empty_queue')}</p>

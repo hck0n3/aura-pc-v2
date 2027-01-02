@@ -6,7 +6,7 @@
 	import { Search01Icon, Tick02Icon } from '@hugeicons/core-free-icons';
 	import { Input } from '$lib/components/ui/input';
 	import { matchLocales } from '$lib/langlist';
-	import { t, LOCALES, COVERAGE, currentLocale, type LocaleId } from '$lib/i18n.svelte';
+	import { t, LOCALES, readCoverage, currentLocale, type LocaleId } from '$lib/i18n.svelte';
 
 	let { onpick, onclose }: { onpick: (id: LocaleId) => void; onclose: () => void } = $props();
 
@@ -21,6 +21,9 @@
 		panel?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
 	});
 
+	let covered = $state<Partial<Record<LocaleId, number>>>({});
+	readCoverage().then((c) => (covered = c)).catch(() => {});
+
 	const matches = $derived(matchLocales(LOCALES, query));
 
 	// ponytail: 90% is where a catalog starts reading as English in normal use. Below it the number
@@ -31,7 +34,7 @@
 	function subLabel(locale: (typeof LOCALES)[number]): string {
 		const parts: string[] = [];
 		if (locale.englishLabel !== locale.nativeLabel) parts.push(locale.englishLabel);
-		const done = COVERAGE[locale.id as LocaleId];
+		const done = covered[locale.id] ?? 1;
 		if (done < PARTIAL_BELOW) parts.push(`${Math.round(done * 100)}%`);
 		return parts.join(' · ');
 	}

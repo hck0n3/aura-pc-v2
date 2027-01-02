@@ -14,9 +14,11 @@ serde = { workspace = true }
 libmpv2 = "4"
 libmpv2-sys = "4"
 libc = "0.2"
+# Runs the small model of «Beat This!» that hears the beats (`dj/ear.rs`), in plain Rust.
+tract-onnx = "0.23.12"
+tract-linalg = { version = "0.23.12", features = ["multithread-mm"] }
 
 [dev-dependencies]
-serde_json = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -20,7 +20,7 @@
 		PencilEdit02Icon
 	} from '@hugeicons/core-free-icons';
 	import AuraLoader from './AuraLoader.svelte';
-	import LogoMark from './LogoMark.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 	import { untrack, type Snippet } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
@@ -33,6 +33,7 @@
 	import { playback, prefs, toast, ui } from '$lib/player.svelte';
 	import { currentLocale, t } from '$lib/i18n.svelte';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import LastFmIcon from '$lib/components/LastFmIcon.svelte';
 	import { connectLastfm, disconnectLastfm, lastfm } from '$lib/lastfm.svelte';
 	import {
@@ -102,6 +103,29 @@
 	// --- ListenBrainz: token auth, listen count off the public API ---
 	// Connection state comes from Titlebar's single `watchListenBrainz` subscription
 	// (same as Last.fm's `watchLastfm`): a second subscription here would double the toasts.
+	/** Its top artists and loved songs also fine-tune what Aura recommends. */
+	let lbTaste = $state.raw<api.ListenBrainzTaste | null>(null);
+	let lbTasteBusy = $state(false);
+	const lbTasteNote = $derived.by(() => {
+		if (!lbTaste?.enabled) return '';
+		if (!lbTaste.readAt) return ` ${t('settings.scrobbling.lb_taste_unread')}`;
+		const date = new Date(lbTaste.readAt).toLocaleString(currentLocale.id);
+		return ` ${t('settings.scrobbling.lb_taste_read', { date, count: lbTaste.artists })}`;
+	});
+	$effect(() => {
+		if (listenbrainz.connected) api.listenbrainzTaste().then((s) => (lbTaste = s)).catch(() => {});
+	});
+	async function switchTaste(on: boolean) {
+		lbTasteBusy = true;
+		if (lbTaste) lbTaste = { ...lbTaste, enabled: on };
+		try {
+			lbTaste = await api.setListenbrainzTaste(on);
+		} catch (e) {
+			toast.error(String(e));
+		} finally {
+			lbTasteBusy = false;
+		}
+	}
 	let lbProfile = $state<api.ListenBrainzProfile | null>(null);
 	let lbToken = $state('');
 	let lbCustom = $state(false); // the URL field only exists while this is on
@@ -498,6 +522,15 @@
 						</div>
 					</div>
 				{/if}
+				{#if listenbrainz.connected && lbTaste}
+					<div class="border-t border-border/60">
+						{@render row_({
+							title: t('settings.scrobbling.lb_taste'),
+							desc: `${t('settings.scrobbling.lb_taste_hint')}${lbTasteNote}`,
+							control: tasteSwitch
+						})}
+					</div>
+				{/if}
 				{#if !listenbrainz.connected}
 					<div class="border-t border-border/60 px-4 py-3">
 						<p class="mb-2 text-xs leading-relaxed text-muted-foreground">
@@ -889,9 +922,9 @@
 				<div class="flex items-center gap-3">
 					<div class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
 						{#if track.thumbnail}
-							<img src={thumb(track.thumbnail, 96)} alt="" class="size-full object-cover" draggable="false" />
+							<img src={thumb(track.thumbnail, 96)} alt="" onerror={coverMissed} class="size-full object-cover" draggable="false" />
 						{:else}
-							<LogoMark class="size-3/4 text-muted-foreground/20" />
+							<CoverFallback />
 						{/if}
 					</div>
 					<div class="min-w-0 flex-1">
@@ -960,6 +993,11 @@
 		</Button>
 	{/if}
 {/snippet}
+{#snippet tasteSwitch()}<Switch
+		checked={lbTaste?.enabled ?? false}
+		disabled={lbTasteBusy}
+		onCheckedChange={switchTaste}
+	/>{/snippet}
 {#snippet enabledSwitch()}<Switch
 		checked={cfg.enabled}
 		onCheckedChange={(v) => {

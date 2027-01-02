@@ -67,8 +67,8 @@ Las traducciones están en `ui/src/lib/locales/` como JSON anidado, un archivo p
   inglés; puedes moverlos dentro de la frase.
 - Una clave que falta no es un error: cae al inglés.
 
-Para añadir un idioma: crea el JSON, impórtalo en `ui/src/lib/locales/index.ts` y añádelo a
-`LocaleId`, `LOCALES` y `translations`.
+Para añadir un idioma: crea el JSON, agrégalo en `ui/src/lib/locales/index.ts` y añádelo a
+`LocaleId`, `LOCALES` y `files`.
 
 ## Convenciones
 

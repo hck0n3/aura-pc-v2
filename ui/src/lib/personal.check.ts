@@ -11,6 +11,7 @@ import {
 	addPick,
 	adoptKinds,
 	arrangeSections,
+	clearSearches,
 	empty,
 	forgetSearch,
 	forgetIds,
@@ -25,6 +26,7 @@ import {
 	mergeSaved,
 	noteRecent,
 	noteSearch,
+	searchesLike,
 	MAX_SEARCHES,
 	orderLibrary,
 	placePick,
@@ -278,13 +280,13 @@ const range = (n: number, prefix: string) => Array.from({ length: n }, (_, i) =>
 	// '@familiar' and '@shortcuts' are slotted into an order saved before they existed, so neither
 	// sinks to the bottom.
 	ok(
-		back.home.order.join() === '@shortcuts,@recent,@familiar,Listen again',
+		back.home.order.join() === '@picks,@shortcuts,@recent,@familiar,Listen again',
 		'order survives persistence'
 	);
 	ok(back.home.hidden.join() === '@forgotten', 'hidden survives persistence');
 	ok(
 		hydrate({ home: { order: ['Listen again'], hidden: [] } }).home.order.join() ===
-			'@shortcuts,Listen again,@familiar',
+			'@picks,@shortcuts,Listen again,@familiar',
 		'no @recent to sit under: the new section goes last'
 	);
 	ok(
@@ -292,7 +294,7 @@ const range = (n: number, prefix: string) => Array.from({ length: n }, (_, i) =>
 		'the slotting happens once, not on every load'
 	);
 	ok(hydrate({}).home.order.length === 0, 'a blob from before the feature reads as unarranged');
-	ok(hydrate({ home: { order: [1, 'a'], hidden: 'nope' } }).home.order.join() === '@shortcuts,a,@familiar', 'junk is dropped');
+	ok(hydrate({ home: { order: [1, 'a'], hidden: 'nope' } }).home.order.join() === '@picks,@shortcuts,a,@familiar', 'junk is dropped');
 }
 
 // --- the rest of Edit home: look, reset ----------------------------------------------------------
@@ -396,23 +398,41 @@ const range = (n: number, prefix: string) => Array.from({ length: n }, (_, i) =>
 	p.home.order = ['quick_picks', 'Quick picks'];
 	adoptKinds(p, feed);
 	ok(p.home.order.join() === 'quick_picks', 'a rename never leaves the same key twice');
+	// #941: YouTube renamed Quick picks to a localized "Song mixes", so a home arranged while the
+	// title table did not know a language saved the shelf under that title instead. The feed names
+	// it now, and the arrangement follows.
+	p.home = { ...p.home, order: ['@shortcuts', 'Миксы из треков'], hidden: ['Миксы из треков'] };
+	ok(adoptKinds(p, [{ title: 'Миксы из треков', kind: 'quick_picks' }]), 'a localized title is renamed too');
+	ok(p.home.order.join() === '@shortcuts,quick_picks', 'to the kind home knows');
+	ok(p.home.hidden.join() === 'quick_picks', 'and a hidden localized shelf stays hidden');
 }
 
 // --- recent searches ------------------------------------------------------------------------------
+{
+	const p = empty();
+	for (const q of ['Canción del mar', 'mar adentro', 'amar', 'mar']) noteSearch(p, q);
+	ok(searchesLike(p, 'MAR').join() === 'mar adentro,Canción del mar', 'any word may start it');
+	ok(searchesLike(p, 'cancion d').join() === 'Canción del mar', 'accents do not matter');
+	ok(searchesLike(p, 'mar', 1).length === 1 && !searchesLike(p, ' ').length, 'as many as asked');
+}
+const qs = (x: { searches: { q: string }[] }) => x.searches.map((s) => s.q).join();
 {
 	const p = empty();
 	ok(!noteSearch(p, '   '), 'a blank query is not a search');
 	noteSearch(p, 'radiohead');
 	noteSearch(p, 'daft punk');
 	noteSearch(p, '  RadioHead ');
-	ok(p.searches.join() === 'RadioHead,daft punk', 'a repeat moves to the front, as last typed');
+	ok(qs(p) === 'RadioHead,daft punk', 'a repeat moves to the front, as last typed');
 	noteSearch(p, 'lo   fi  beats');
-	ok(p.searches[0] === 'lo fi beats', 'runs of spaces collapse');
+	ok(p.searches[0].q === 'lo fi beats', 'runs of spaces collapse');
 	for (let i = 0; i < 30; i++) noteSearch(p, `q${i}`);
-	ok(p.searches.length === MAX_SEARCHES && p.searches[0] === 'q29', 'capped, newest kept');
+	ok(p.searches.length === MAX_SEARCHES && p.searches[0].q === 'q29', 'capped, newest kept');
 	forgetSearch(p, 'q29');
-	ok(p.searches[0] === 'q28', 'forgotten');
-	ok(hydrate({ searches: ['a', 3, 'b'] }).searches.join() === 'a,b', 'hydrate drops junk');
+	ok(p.searches[0].q === 'q28', 'forgotten');
+	ok(p.searchesRemoved[0].q === 'q29', 'and the removal kept for linked devices');
+	const old = hydrate({ searches: ['a', 3, 'b'] });
+	ok(qs(old) === 'a,b', 'hydrate drops junk');
+	ok(old.searches[0].at_ms > old.searches[1].at_ms, 'a pre-sync list keeps its order');
 	ok(hydrate({}).searches.length === 0, 'an older blob has none');
 }
 

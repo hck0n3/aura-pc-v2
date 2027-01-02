@@ -200,7 +200,6 @@
 		"unpin": "Bỏ ghim",
 		"song": "Bài hát",
 		"video": "Video",
-		"comments": "Bình luận",
 		"up_next": "Tiếp theo",
 		"fullscreen_video": "Video toàn màn hình",
 		"exit_fullscreen_video": "Thoát video toàn màn hình",
@@ -213,7 +212,8 @@
 		"karaoke": "Karaoke: tách giọng hát",
 		"skip_back": "Quay lại {seconds} giây",
 		"skip_forward": "Tua {seconds} giây",
-		"live": "Phát trực tuyến"
+		"live": "Phát trực tuyến",
+		"shuffle_hint": "Phát các bài này theo thứ tự ngẫu nhiên"
 	},
 	"home": {
 		"good_morning": "Chào buổi sáng",
@@ -292,7 +292,6 @@
 		"albums_tab": "Album",
 		"artists_tab": "Nghệ sĩ",
 		"local_tab": "Cục bộ",
-		"uploads_tab": "Tệp tải lên",
 		"subscriptions_tab": "Kênh đăng ký",
 		"matching_songs": "{count} kết quả phù hợp",
 		"matching_songs_so_far": "Đã tìm thấy {count} kết quả phù hợp",
@@ -317,10 +316,6 @@
 		"saved_to_library": "Đã lưu vào thư viện",
 		"removed_from_library": "Đã xoá khỏi thư viện",
 		"every_song_saved": "Tất cả bài hát bạn đã lưu, gộp trong một danh sách",
-		"every_upload": "Mọi bài bạn đã tải lên YouTube Music",
-		"no_uploads": "Chưa có tệp tải lên nào. Các bài hát bạn tải lên tại music.youtube.com sẽ xuất hiện ở đây.",
-		"no_upload_albums": "Chưa có album tải lên nào. Các album bạn tải lên tại music.youtube.com sẽ xuất hiện ở đây.",
-		"uploads_signed_out": "Đăng nhập để xem các bài bạn đã tải lên YouTube Music.",
 		"songs_signed_out": "Đăng nhập để xem các bài hát đã lưu trong thư viện YouTube Music. Nhạc trên máy này nằm ở thẻ Cục bộ.",
 		"no_library_songs": "Chưa có bài hát nào trong thư viện. Nhấn biểu tượng ⋯ trên một bài hát rồi lưu hoặc thích bài đó để thêm vào đây.",
 		"empty_signed_out": "Chưa có nội dung nào được lưu. Mở một danh sách phát hoặc album rồi nhấn Lưu vào thư viện, hoặc đăng nhập để đồng bộ tài khoản của bạn.",
@@ -357,9 +352,6 @@
 		"scanning": "Đang quét thư mục...",
 		"rescan": "Quét lại",
 		"nothing_matches_device": "Không có nội dung nào trên thiết bị này khớp với “{query}”.",
-		"albums_count": "Album ({count})",
-		"artists_count": "Nghệ sĩ ({count})",
-		"songs_count": "Bài hát ({count})",
 		"add_folder": "Thêm thư mục",
 		"pick_folder_dialog": "Thêm một thư mục nhạc",
 		"folders": "Thư mục",
@@ -485,8 +477,8 @@
 			"classic_player_hint": "Giao diện gốc: Chỉ hiển thị ảnh bìa trên nền mờ, các thông tin bài hát nằm ở thanh điều khiển bên dưới. Khi tắt, ứng dụng sử dụng bố cục mới với tên bài hát, nghệ sĩ và đặt album nằm bên dưới ảnh bìa, được bao phủ bởi màu sắc rực rỡ từ ảnh bìa.",
 			"blur_playlist_header": "Làm mờ tiêu đề danh sách phát",
 			"blur_playlist_header_hint": "Hiển thị ảnh bìa danh sách phát làm nền mờ phía sau phần tiêu đề. Giúp làm mượt các ảnh bìa bị vỡ khi bị kéo giãn hết cỡ chiều rộng.",
-			"matugen": "Matugen",
-			"matugen_hint": "Lấy toàn bộ màu sắc, bao gồm cả màu điểm nhấn, từ bảng màu mà Matugen tạo ra từ hình nền của bạn. Trước tiên, hãy thiết lập mẫu cho Aura trong Matugen.",
+			"matugen": "Bảng màu hình nền",
+			"matugen_hint": "Lấy toàn bộ màu sắc, gồm cả màu nhấn, từ bảng màu mà Matugen, wallust hoặc pywal tạo từ hình nền của bạn. Hãy thiết lập mẫu cho Aura trong công cụ đó trước.",
 			"now_playing_pill": "Nút \"Đang phát\"",
 			"now_playing_pill_hint": "Hiện nút bấm để nhảy đến bài hát đang phát khi bị cuộn khỏi tầm nhìn trong danh sách phát hoặc hàng đợi.",
 			"enhanced_lyrics_line_sync_hint": "Ước tính thời gian từng từ cho lời bài hát chỉ có thời gian theo từng dòng. Tắt sẽ giữ đồng bộ theo từng dòng.",
@@ -523,7 +515,11 @@
 			"theater_clock_format_12": "12 giờ",
 			"theater_clock_format_24": "24 giờ",
 			"enhanced_lyrics": "Lời hát đẹp hơn",
-			"enhanced_lyrics_line_sync": "Cũng tạo hiệu ứng cho lời bài hát đã đồng bộ"
+			"enhanced_lyrics_line_sync": "Cũng tạo hiệu ứng cho lời bài hát đã đồng bộ",
+			"player_album": "Album và năm phát hành dưới tiêu đề",
+			"player_album_hint": "Hiển thị album và năm phát hành của bài hát sau tên nghệ sĩ. Nhấp vào album để mở album đó. Chỉ áp dụng cho bố cục mới.",
+			"lyrics_anim_pop": "Nảy",
+			"lyrics_anim_slide": "Trượt"
 		},
 		"playback": {
 			"audio_quality": "Chất lượng âm thanh",
@@ -554,7 +550,7 @@
 			"ambient_light_gpu_title": "Yêu cầu card đồ hoạ đủ mạnh",
 			"ambient_light_gpu": "Nếu card đồ hoạ đạt dưới 1000 điểm PassMark, giao diện trình phát có thể bị giật lag khi phát video âm nhạc.",
 			"ambient_light_gpu_check": "Kiểm tra thông số card đồ hoạ",
-			"hide_videos": "Ẩn video trong kết quả tìm kiếm",
+			"hide_videos": "Ẩn video trong tìm kiếm và radio",
 			"hide_videos_hint": "Các mục Tìm kiếm, Trang chủ, trang của nghệ sĩ, đài phát nhạc (radio) và tính năng tự động phát sẽ chỉ hiển thị phiên bản âm thanh. Các danh sách phát và album mà bạn mở vẫn hiển thị đầy đủ mọi nội dung, còn đài phát nhạc bắt đầu từ một video âm nhạc sẽ phát các video tương ứng.",
 			"blocked_artists": "Nghệ sĩ đã chặn",
 			"blocked_artists_hint": "Nghệ sĩ bị chặn sẽ bị loại khỏi radio, tự động phát và đề xuất. Tuy nhiên danh sách phát và album bạn chủ động mở vẫn phát bình thường.",
@@ -576,10 +572,11 @@
 			"lyrics_sources_none": "Tất cả các nguồn đã bị tắt, nên sẽ không tìm thấy lời bài hát nào.",
 			"videos_first": "Ưu tiên phát video",
 			"videos_first_hint": "Các bài hát trong album và danh sách phát có MV sẽ khởi chạy dưới dạng video. Tắt để bắt đầu bằng bài hát. Công tắc Bài hát/Video cho phép chuyển đổi qua lại giữa hai chế độ này.",
-			"auto_pause_other_audio": "Dừng lại khi ứng dụng khác mở âm thanh",
-			"auto_pause_other_audio_hint": "Tạm dừng khi một ứng dụng khác, như khi tab trình duyệt hoặc trình phát video đang phát âm thanh, và tiếp tục phát lại khi ứng dụng đó dừng. Âm thanh thông báo và game không áp dụng trong trường hợp này.",
+			"auto_pause_other_audio": "Tạm dừng khi ứng dụng khác đang phát",
+			"auto_pause_other_audio_hint": "Tạm dừng khi một ứng dụng khác, như tab trình duyệt hoặc trình phát video, đang phát nội dung, và tiếp tục khi ứng dụng đó dừng. Âm thanh thông báo và game không được tính.",
 			"lyrics_prefer_words": "Ưu tiên lời bài hát hiện từng chữ",
-			"lyrics_prefer_words_hint": "Lời hát hiện từng chữ từ bất kì nguồn nào được ưu tiên hơn nguồn ở trên nó. Khi mở một bài lần đầu tiên, lời bài hát của nó có thể mất thêm vài giây để xuất hiện."
+			"lyrics_prefer_words_hint": "Lời hát hiện từng chữ từ bất kì nguồn nào được ưu tiên hơn nguồn ở trên nó. Khi mở một bài lần đầu tiên, lời bài hát của nó có thể mất thêm vài giây để xuất hiện.",
+			"lyrics_whole_line": "Làm nổi bật các dòng"
 		},
 		"hotkeys": {
 			"title": "Phím nóng toàn cục",
@@ -589,7 +586,7 @@
 			"off": "Tắt",
 			"rebind": "Gán lại phím",
 			"recording": "Giữ phím bổ trợ và nhấn một phím...",
-			"wayland_hint": "Có thể không hoạt động trên GNOME (Wayland).",
+			"wayland_hint": "Có thể không hoạt động trên GNOME (Wayland). Để dùng một phím tắt, sao chép lệnh của nó và gán phím tắt cho nó trong cài đặt máy tính của bạn.",
 			"clear": "Xoá phím tắt",
 			"reset": "Đặt lại về mặc định",
 			"conflict": "Phím tắt này đã được gán cho \"{action}\"",
@@ -614,17 +611,39 @@
 			"action_seek_backward": "Tua lại",
 			"action_seek_backward_hint": "Tua lại 10 giây trong bài hát.",
 			"action_toggle_shuffle": "Bật/tắt trộn bài",
-			"action_toggle_shuffle_hint": "Bật hoặc tắt tính năng trộn bài cho hàng đợi.",
+			"action_toggle_shuffle_hint": "Chuyển đổi hàng đợi giữa chế độ trộn bài, trộn bài thông minh và tắt.",
 			"action_toggle_repeat": "Bật/tắt lặp lại",
 			"action_toggle_repeat_hint": "Chuyển đổi chế độ lặp lại: tắt, tất cả, một bài.",
 			"action_show_app": "Hiển thị ứng dụng",
-			"action_show_app_hint": "Đưa cửa sổ Aura lên trên cùng."
+			"action_show_app_hint": "Đưa cửa sổ Aura lên trên cùng.",
+			"hyprland_hint": "Trên Hyprland, các phím này chỉ hoạt động khi Aura đang được chọn. Để dùng ở mọi nơi, hãy sao chép dòng tương ứng vào hyprland.lua.",
+			"copy_command": "Sao chép lệnh",
+			"copied": "Đã sao chép",
+			"section_library": "Thư viện",
+			"action_toggle_playlist": "Thêm / xóa khỏi danh sách phát",
+			"action_toggle_playlist_hint": "Thêm bài hát đang phát vào danh sách phát đích, hoặc nhấn lại để xóa.",
+			"target_playlist": "Danh sách phát đích",
+			"target_playlist_hint": "Danh sách phát dùng cho phím tắt thêm / xóa.",
+			"target_playlist_none": "Không có",
+			"playlist_notify": "Hiện thông báo",
+			"playlist_notify_hint": "Hiện thông báo trên màn hình khi một bài hát được thêm hoặc xóa."
 		},
 		"data": {
 			"clear_cache_button": "Xoá bộ nhớ đệm",
 			"used": "Dung lượng đã sử dụng",
 			"used_hint": "Mọi thứ mà Aura lưu trữ trên máy này.",
-			"audio": "Âm thanh trong bộ nhớ đệm"
+			"audio": "Âm thanh trong bộ nhớ đệm",
+			"library": "Thư viện và cài đặt",
+			"library_hint": "Cài đặt, lịch sử nghe, lời bài hát đã lưu và thư viện nhạc trên máy của bạn.",
+			"audio_hint": "Âm thanh được giữ lại khi phát nhạc, và các liên kết được lưu để bắt đầu phát nhanh hơn. Xóa mục này cũng có thể sửa lỗi bài hát không tải được.",
+			"karaoke": "Bản karaoke",
+			"models": "Mô hình karaoke",
+			"models_hint": "Các mô hình tách giọng hát bạn đã tải xuống, và công cụ chạy chúng.",
+			"manage": "Quản lý",
+			"web": "Ảnh và bộ nhớ đệm web",
+			"web_hint": "Ảnh bìa và các tệp khác mà ứng dụng đã tải, do trình duyệt chính của hệ thống lưu giữ.",
+			"other": "Khác",
+			"other_hint": "Nhật ký, ảnh bìa từ các tệp trên máy và các tệp nhỏ Aura cần để phát nhạc."
 		},
 		"about": {
 			"description": "Trình phát nhạc trên máy tính đẹp mắt, nhanh và nhẹ được hỗ trợ bởi Tauri và Svelte.",
@@ -733,6 +752,8 @@
 			"lb_problem_email": "Xác minh email MetaBrainz để ListenBrainz chấp nhận lượt nghe của bạn.",
 			"lb_problem_rejected": "ListenBrainz không còn chấp nhận token này. Vui lòng kết nối lại với token mới.",
 			"lb_verify_email": "Xác minh email",
+			"lb_custom_instance": "Máy chủ ListenBrainz tùy chỉnh",
+			"lb_url_label": "Địa chỉ API của máy chủ",
 			"preview": "Xem trước",
 			"preview_live": "Đang phát",
 			"preview_sample": "Bài hát mẫu"
@@ -762,7 +783,14 @@
 			"artwork_note": "Ảnh bìa sẽ hiển thị tại đây ngay lập tức và tải lên YouTube Music dưới nền. Tốt nhất nên dùng ảnh vuông định dạng JPEG hoặc PNG.",
 			"pick_artwork": "Chọn ảnh bìa danh sách phát",
 			"image_filter": "Hình ảnh",
-			"local_artwork_note": "Ảnh bìa chỉ lưu trên máy này. Tốt nhất nên dùng ảnh vuông định dạng JPEG hoặc PNG."
+			"local_artwork_note": "Ảnh bìa chỉ lưu trên máy này. Tốt nhất nên dùng ảnh vuông định dạng JPEG hoặc PNG.",
+			"public_unlisted": "Chỉ những người có liên kết mới xem được danh sách phát này.",
+			"collaborate": "Cộng tác",
+			"collaborate_on": "Người có liên kết mời có thể thêm bài hát vào danh sách phát này.",
+			"collaborate_off": "Cho phép người khác thêm bài hát qua liên kết mời.",
+			"collaborate_private_note": "Người khác có thể thêm bài hát bằng liên kết mời. Bật tính năng này sẽ chuyển danh sách phát sang chế độ không công khai.",
+			"get_invite_link": "Lấy liên kết mời",
+			"invite_link": "Liên kết mời"
 		},
 		"share": {
 			"title": "Chia sẻ",
@@ -771,7 +799,8 @@
 			"public_link_off": "Bật để bất kỳ ai cũng có thể mở liên kết.",
 			"private_note": "Danh sách phát này đang ở chế độ riêng tư. Bất kỳ ai nhận được liên kết sẽ gặp lỗi.",
 			"start_at": "Bát đầu từ",
-			"start_invalid": "chọn thời gian, Ví dụ 1:23."
+			"start_invalid": "chọn thời gian, Ví dụ 1:23.",
+			"start_too_long": "Thời điểm này vượt quá độ dài bài hát ({length}). Liên kết sẽ không kèm thời điểm bắt đầu."
 		},
 		"shortcuts": {
 			"title": "Phím tắt bàn phím",
@@ -793,21 +822,76 @@
 			"zoom_out": "Thu nhỏ",
 			"reset_zoom": "Đặt lại kích thước giao diện",
 			"show_this_list": "Hiển thị danh sách này",
-			"quit_app": "Thoát Aura"
+			"quit_app": "Thoát Aura Hi-Res",
+			"like_song": "Thích hoặc bỏ thích bài hát"
 		},
 		"tempo_pitch": {
-			"title": "Điều khiển tốc độ & cao độ",
+			"title": "Nhịp độ, cao độ & độ vang",
 			"desc": "Áp dụng cho mọi bài hát bạn phát cho đến khi bạn chỉnh lại hoặc khởi động lại ứng dụng.",
-			"tempo": "Tốc độ (Tempo)",
-			"pitch": "Cao độ (Pitch)",
+			"tempo": "Tốc độ",
+			"pitch": "Cao độ",
 			"builtin_hints": {
-				"hall": "Như khi đang ở buổi hòa nhạc"
-			}
+				"hall": "Như khi đang ở buổi hòa nhạc",
+				"original": "Bài hát như bản phát hành gốc",
+				"slowed": "Chậm và trầm hơn, như trong một căn phòng lớn",
+				"nightcore": "Nảy",
+				"practice": "Chậm hơn, giữ nguyên tông"
+			},
+			"presets": "Cài đặt sẵn",
+			"builtin": {
+				"original": "Bản gốc",
+				"slowed": "Chậm + tiếng vang",
+				"nightcore": "Nightcore",
+				"practice": "Luyện tập",
+				"hall": "Phòng hòa nhạc"
+			},
+			"preset_save": "Lưu thành cài đặt sẵn",
+			"preset_save_hint": "Giữ lại những gì bạn đang nghe",
+			"preset_save_none": "Hãy thay đổi một mục bên dưới trước",
+			"preset_name": "Tên cài đặt sẵn",
+			"preset_replace": "Thay thế",
+			"preset_delete": "Xóa {name}",
+			"preset_duplicate": "Bạn đã có một cài đặt sẵn trùng tên. Lưu sẽ thay thế cài đặt đó.",
+			"preset_save_error": "Không thể lưu các cài đặt sẵn. Hãy thử lại; các cài đặt sẵn đã lưu không bị thay đổi.",
+			"preset_load_error": "Không thể đọc các cài đặt sẵn đã lưu. Tính năng lưu đã bị tắt để bảo vệ chúng.",
+			"adjust": "Điều chỉnh",
+			"normal": "Bình thường",
+			"pitch_short": "cao độ {n}",
+			"slower": "Chậm hơn",
+			"faster": "Nhanh hơn",
+			"lower": "Thấp hơn",
+			"higher": "Cao hơn",
+			"song_length": "Bài hát này dài {time}",
+			"reverb": "Độ vang",
+			"reverb_hint": "Tạo cảm giác như nhạc đang phát trong một căn phòng.",
+			"reverb_room": "Phòng",
+			"reverb_types": {
+				"small_room": "Phòng nhỏ",
+				"medium_room": "Phòng vừa",
+				"large_room": "Phòng lớn",
+				"medium_hall": "Hội trường vừa",
+				"large_hall": "Hội trường lớn",
+				"plate": "Vang tấm (Plate)"
+			},
+			"reverb_amount": "Mức độ",
+			"reverb_fine_tune": "Thêm cài đặt độ vang",
+			"reverb_controls": {
+				"dry": "Âm lượng gốc",
+				"decay": "Độ ngân",
+				"preDelay": "Độ trễ trước",
+				"damping": "Độ sáng",
+				"reflections": "Phản xạ sớm"
+			},
+			"reverb_control_hints": {
+				"dry": "Âm lượng của bài hát gốc so với tiếng vang.",
+				"decay": "Tiếng vang kéo dài bao lâu sau mỗi âm thanh.",
+				"preDelay": "Một khoảng ngắn trước khi tiếng vang bắt đầu. Càng nhiều càng giống phòng lớn.",
+				"damping": "Thấp hơn làm tiếng vang tối hơn. Bản thân bài hát không bị ảnh hưởng.",
+				"reflections": "Mức bạn nghe thấy những tiếng vọng đầu tiên dội lại từ tường."
+			},
+			"reset_all": "Đặt lại tất cả"
 		},
 		"link": {
-			"title": "Mở liên kết",
-			"desc": "Dán liên kết YouTube Music hoặc Spotify của bài hát, danh sách phát, album hoặc nghệ sĩ.",
-			"open": "Mở",
 			"invalid_link": "Đây không phải là liên kết YouTube Music hoặc Spotify hợp lệ"
 		},
 		"new_playlist": {
@@ -818,6 +902,15 @@
 			"device_desc": "Không cần tài khoản, chỉ lưu trên máy tính này",
 			"device_only": "Chỉ lưu trên thiết bị này, không cần tài khoản. Đăng nhập nếu muốn tạo danh sách trên YouTube Music.",
 			"local_files": "Các bài hát trên máy tính chỉ có thể thêm vào danh sách phát của thiết bị này."
+		},
+		"collab_invite": {
+			"desc": "Bạn đã được mời cộng tác trong danh sách phát này. Tham gia sẽ cho phép bạn thêm bài hát và lưu danh sách vào thư viện của bạn.",
+			"fallback_title": "Danh sách phát cộng tác",
+			"loading": "Đang tải thông tin danh sách phát…",
+			"sign_in_required": "Đăng nhập vào tài khoản YouTube Music của bạn để tham gia danh sách phát này với tư cách cộng tác viên.",
+			"view_only": "Xem",
+			"join": "Tham gia & cộng tác",
+			"joining": "Đang tham gia…"
 		}
 	},
 	"integrations": {
@@ -874,7 +967,8 @@
 		"collapse_sidebar": "Thu gọn thanh bên",
 		"show_artwork": "Hiển thị ảnh bìa",
 		"show_video": "Hiển thị video",
-		"close_comments": "Đóng bình luận"
+		"collaborate_playlist": "Cộng tác trong danh sách phát",
+		"share_start_time": "Thời điểm bắt đầu"
 	},
 	"lyrics": {
 		"title": "Lời bài hát",
@@ -917,13 +1011,14 @@
 		"translation": "Bản dịch",
 		"translation_hint": "Hiển thị bản dịch bên dưới từng dòng lời bài hát (nếu nguồn hỗ trợ)",
 		"about": {
-			"boidu": "Cơ sở dữ liệu Better Lyrics. Đồng bộ từng từ cho các bài hát đã từng được tìm kiếm.",
 			"lyricsplus": "Lời bài hát Apple Music, đồng bộ từng từ, kèm phiên âm La-tinh chính thức của Apple.",
 			"lrclib": "Thư viện lời bài hát đồng bộ mở, độ bao phủ phong phú nhất.",
 			"youtube": "Lời bài hát chính thức từ YouTube Music (nếu có bản quyền).",
 			"netease": "Kho nhạc Trung Quốc lớn. Có thể có bản dịch tiếng Trung dưới nhiều bài hát.",
 			"qq": "Kho nhạc Trung Quốc, rất mạnh về Mandopop và Cantopop.",
-			"kugou": "Kho nhạc Trung Quốc dành cho các bài hát hiếm hơn."
+			"kugou": "Kho nhạc Trung Quốc dành cho các bài hát hiếm hơn.",
+			"unison": "Lời bài hát cộng đồng của Better Lyrics, phần lớn theo từng từ, khớp chính xác với video.",
+			"lrcred": "Lời bài hát đồng bộ theo từng bài, theo từng từ nếu có."
 		},
 		"text_size": "Cỡ chữ",
 		"text_size_hint": "Điều chỉnh cỡ chữ của lời bài hát",
@@ -931,7 +1026,8 @@
 		"text_size_smaller": "Nhỏ hơn",
 		"unison_rate": "Đánh giá lời bài hát này trên Unison",
 		"rate": "Lời bài hát này có tốt không?",
-		"rate_hint": "Riêng tư, không cần đăng nhập."
+		"rate_hint": "Riêng tư, không cần đăng nhập.",
+		"lrcred_view": "Lời bài hát từ Lrc.Red"
 	},
 	"queue": {
 		"title": "Hàng đợi"
@@ -1014,15 +1110,13 @@
 		"unsubscribed": "Đã huỷ đăng ký",
 		"signed_in_as": "Đã đăng nhập với tên {name}",
 		"switched_to": "Đã chuyển sang {name}",
-		"could_not_load_comments": "Không thể tải bình luận",
-		"comment_action_rejected": "YouTube không chấp nhận điều này. Bình chọn của bạn không thay đổi.",
-		"comment_action_failed": "Không thể cập nhật bình chọn của bạn. Vui lòng thử lại.",
-		"comment_write_rejected": "YouTube không chấp nhận điều này. Nội dung bạn viết vẫn còn ở đây.",
-		"comment_write_failed": "Không thể gửi. Nội dung bạn viết vẫn còn ở đây.",
-		"comment_write_unconfirmed": "Không thể xác nhận bình luận của bạn đã được đăng. Vui lòng kiểm tra trước khi gửi lại.",
-		"comment_posted": "Đã đăng. Nó sẽ hiện vào lần tải bình luận tiếp theo.",
-		"comment_delete_failed": "Không thể xoá. Vui lòng kiểm tra kết nối mạng và thử lại.",
-		"comment_gone": "Bình luận đó không còn nữa."
+		"collab_disabled": "Đã tắt cộng tác",
+		"collab_refused": "YouTube Music không cung cấp liên kết mời cho danh sách phát này.",
+		"collab_left_unlisted": "Không bật được cộng tác, danh sách phát giờ đã chuyển sang không công khai thay vì riêng tư.",
+		"collab_joined": "Đã tham gia danh sách phát cộng tác",
+		"collab_already_joined": "Bạn đã là cộng tác viên của danh sách phát này.",
+		"collab_invite_invalid": "Liên kết mời này không còn hoạt động. Có thể chủ sở hữu đã tắt cộng tác.",
+		"playlist_not_editable": "Chỉ chủ sở hữu của {playlist} mới có thể thêm bài hát vào đó."
 	},
 	"import": {
 		"button": "Nhập",
@@ -1128,7 +1222,8 @@
 		},
 		"paste_link_hint": "Chỉ có video trên YouTube? Dán liên kết vào đây.",
 		"keep_updated_desc": "Danh sách phát Spotify được kiểm tra khi bắt đầu và với định kỳ vài tiếng 1 lần, và thêm, xóa và sắp xếp lại các bài hát để đồng bộ.",
-		"keep_updated": "Luôn cập nhật từ Spotify"
+		"keep_updated": "Luôn cập nhật từ Spotify",
+		"auto_update_done": "Đã cập nhật {name} từ Spotify: thêm {added}, xoá {removed}"
 	},
 	"stats": {
 		"title": "Thống kê nghe nhạc",
@@ -1190,52 +1285,6 @@
 		"cleared": "Lịch sử nghe đã bị xoá",
 		"on_device": "Được đếm trên thiết bị này từ những gì bạn phát trong Aura. Không có dữ liệu nào được gửi đi."
 	},
-	"comments": {
-		"title": "Bình luận",
-		"sort_top": "Hàng đầu",
-		"sort_newest": "Mới nhất",
-		"count": "{count} bình luận",
-		"count_one": "1 bình luận",
-		"replies": "{count} phản hồi",
-		"replies_one": "1 phản hồi",
-		"show_replies": "Hiện phản hồi",
-		"hide_replies": "Ẩn phản hồi",
-		"show_more_replies": "Hiện thêm phản hồi",
-		"load_more": "Hiện thêm",
-		"disabled": "Tính năng bình luận đã bị tắt.",
-		"empty": "Chưa có bình luận nào.",
-		"load_failed": "Không thể tải bình luận.",
-		"retry": "Thử lại",
-		"pinned": "Đã ghim",
-		"hearted": "Thích bởi tác giả",
-		"verified": "Đã xác minh",
-		"creator": "Nhà sáng tạo",
-		"artist": "Nghệ sĩ",
-		"show_more": "Hiện thêm",
-		"show_less": "Ẩn bớt",
-		"vote": "Bình chọn của bạn",
-		"like": "Thích",
-		"remove_like": "Gỡ thích",
-		"dislike": "Không thích",
-		"remove_dislike": "Gỡ không thích",
-		"reload_needed": "Các bình luận này đã cũ. Tải lại để tiếp tục.",
-		"reload": "Tải lại",
-		"composer_label": "Viết bình luận",
-		"add_placeholder": "Thêm bình luận...",
-		"reply_placeholder": "Thêm phản hồi...",
-		"edit_label": "Sửa bình luận",
-		"reply": "Phản hồi",
-		"edit": "Chỉnh sửa",
-		"delete": "Xoá",
-		"post": "Bình luận",
-		"post_reply": "Phản hồi",
-		"save": "Lưu",
-		"sending": "Đang gửi...",
-		"delete_title": "Xoá bình luận này?",
-		"delete_desc": "Điều này không thể hoàn tác. Các dòng phản hồi cũng bị xoá theo.",
-		"held": "Bình luận {title}",
-		"follow_current": "Hiện bài hát hiện tại"
-	},
 	"columns": {
 		"label": "Cột",
 		"choose": "Chọn cột",
@@ -1249,10 +1298,10 @@
 	},
 	"karaoke": {
 		"consent": {
-			"source": "Đã tải xuống từ GitHub (TRvlvr/model_repo), nguồn chính thức của app.",
+			"source": "Đã tải xuống từ GitHub (TRvlvr/model_repo), nguồn chính thức của mô hình.",
 			"runtime": "ONNX Runtime (Microsoft, MIT License) cũng được tải xuống, từ bản phát hành chính thức trên GitHub.",
 			"runtime_windows": "ONNX Runtime và DirectML (cả hai đều của Microsoft) cũng được tải xuống, từ các gói NuGet chính thức của Microsoft.",
-			"runtime_linux": "ONNX Runtime (từ bản phát hành trính thức trên GitHub) và ONNX Runtime WebGPU (từ files.pythonhosted.org) cũng được tải xuống.",
+			"runtime_linux": "ONNX Runtime (từ bản phát hành chính thức trên GitHub) và plugin ONNX Runtime WebGPU (từ files.pythonhosted.org) cũng được tải xuống.",
 			"credit": "UVR-MDX-NET-Inst_HQ_3, UVR-MDX-NET-Inst_Main và UVR_MDXNET_3_9662, từ Ultimate Vocal Remover của Anjok07 và aufr33, MIT License.",
 			"credit_link": "Tách lời hát",
 			"redownload": "Để chuẩn bị một bài hát, Aura sẽ tải xuống tệp âm thanh đó một lần nữa.",
@@ -1360,5 +1409,41 @@
 		},
 		"not_now": "Để lúc khác",
 		"lyrics_hint": "Lời bài hát. Karaoke đang bật, nút chuyển nằm ở cuối lời bài hát."
+	},
+	"recap": {
+		"close": "Đóng Recap",
+		"go_to": "Trang {n}",
+		"sound_on": "Bật nhạc nền",
+		"sound_off": "Tắt nhạc nền",
+		"volume": "Âm lượng nhạc nền",
+		"guess_kicker": "Câu hỏi nhanh",
+		"guess_title": "Đâu là bài hát của năm của bạn?",
+		"guess_right": "Chính xác. Bạn hiểu mình thật đấy.",
+		"guess_wrong": "Chưa đúng rồi! Là bài này cơ.",
+		"guess_reveal": "Xem đáp án",
+		"song_grid": "Theo từng ngày",
+		"song_days": "Đã phát vào {days}",
+		"song_streak": "Lúc đỉnh điểm, nghe liền {days}",
+		"again": "Xem lại"
+	},
+	"recovery": {
+		"crashed": "Cửa sổ Aura đã ngừng phản hồi và được tải lại. Nhạc của bạn vẫn tiếp tục phát.",
+		"unresponsive": "Cửa sổ Aura đã ngừng phản hồi và được tải lại. Nhạc của bạn vẫn tiếp tục phát."
+	},
+	"own": {
+		"genres": "Thể loại",
+		"years": "Năm",
+		"quality": "Chất lượng",
+		"size": "Kích thước",
+		"filter": "Lọc",
+		"search_in": "Tìm trong {count} bài hát",
+		"search_cloud": "Tìm trong đám mây của bạn",
+		"hires_share": "{percent}% là Hi-Res",
+		"lasts": "{time} âm nhạc",
+		"unplugged": "Chưa kết nối ổ đĩa. Các bài hát sẽ tự trở lại khi bạn cắm vào.",
+		"drive_unplugged": "Ổ đĩa chứa bài hát này chưa được kết nối.",
+		"cloud_kicker": "Nhạc của bạn trên đám mây",
+		"cloud_line": "{count} bài hát phát được mà không chiếm ổ đĩa",
+		"up_to_date": "Đã cập nhật"
 	}
 }

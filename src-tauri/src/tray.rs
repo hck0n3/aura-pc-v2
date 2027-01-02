@@ -31,6 +31,9 @@ pub use imp::{init, set_icon, set_playing};
 /// [`set_available`] when `init` fails.
 static AVAILABLE: AtomicBool = AtomicBool::new(true);
 
+/// Last known visibility of the main window.
+static LAST_VISIBLE: AtomicBool = AtomicBool::new(true);
+
 /// Can the window be brought back from the tray? See [`AVAILABLE`].
 pub fn available() -> bool {
     AVAILABLE.load(Ordering::Relaxed)
@@ -62,7 +65,19 @@ pub fn show_main(app: &AppHandle) {
 /// hidden, it grew 137 MB and held it, then dropped the whole lot within two seconds of the window
 /// being shown again. A night in the tray is thousands of those. See `theme.svelte.ts`.
 pub fn set_main_visible(app: &AppHandle, visible: bool) {
+    LAST_VISIBLE.store(visible, Ordering::Relaxed);
     let _ = app.emit_to("main", "ui-visible", visible);
+}
+
+/// Sync main window visibility (Windows/Linux do not tell the page about minimize).
+pub fn sync_main_visible(window: &tauri::Window) {
+    if window.label() != "main" {
+        return;
+    }
+    let visible = window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false);
+    if visible != LAST_VISIBLE.load(Ordering::Relaxed) {
+        set_main_visible(window.app_handle(), visible);
+    }
 }
 
 /// Shared by both backends: menu ids are the contract between them.
@@ -128,7 +143,7 @@ mod imp {
         }
 
         fn title(&self) -> String {
-            "Aura".into()
+            "Aura Hi-Res".into()
         }
 
         fn icon_pixmap(&self) -> Vec<Icon> {
@@ -164,7 +179,7 @@ mod imp {
                 })
             };
             vec![
-                item("Show Aura", "show"),
+                item("Show Aura Hi-Res", "show"),
                 MenuItem::Separator,
                 item(if self.playing { "Pause" } else { "Play" }, "play_pause"),
                 item("Next", "next"),
@@ -238,7 +253,7 @@ mod imp {
     }
 
     pub fn init(app: &AppHandle) -> tauri::Result<()> {
-        let show = MenuItem::with_id(app, "show", "Show Aura", true, None::<&str>)?;
+        let show = MenuItem::with_id(app, "show", "Show Aura Hi-Res", true, None::<&str>)?;
         let play_pause = MenuItem::with_id(app, "play_pause", "Play", true, None::<&str>)?;
         let next = MenuItem::with_id(app, "next", "Next", true, None::<&str>)?;
         let prev = MenuItem::with_id(app, "prev", "Previous", true, None::<&str>)?;
@@ -263,7 +278,7 @@ mod imp {
         let mut builder = TrayIconBuilder::with_id("main")
             .menu(&menu)
             .show_menu_on_left_click(false)
-            .tooltip("Aura")
+            .tooltip("Aura Hi-Res")
             .on_menu_event(|app, event| handle_menu(app, event.id.as_ref()))
             .on_tray_icon_event(|tray, event| {
                 #[cfg(target_os = "macos")]
@@ -287,7 +302,7 @@ mod imp {
         let tray = builder.build(app)?;
         #[cfg(target_os = "macos")]
         {
-            let _ = tray.set_tooltip(Some("Aura"));
+            let _ = tray.set_tooltip(Some("Aura Hi-Res"));
             patch_macos_tray();
         }
         #[cfg(not(target_os = "macos"))]

@@ -1,0 +1,48 @@
+package iad1tya.echo.music.models
+import com.music.innertube.models.*
+data class MediaMetadata(val id: String, val title: String, val artists: List<Artist>, val duration: Int = 0, val album: Album? = null) {
+  data class Artist(val id: String?, val name: String); data class Album(val id: String, val title: String) }
+//--
+package com.music.innertube.models
+data class Artist(val name: String, val id: String?)
+data class SongItem(val id: String, val title: String, val artists: List<Artist>)
+//--
+package android.content
+interface SharedPreferences { val all: Map<String, *>; fun edit(): Editor; fun getString(a: String, b: String?): String?; fun getBoolean(a:String,b:Boolean):Boolean; fun getInt(a:String,b:Int):Int; fun getLong(a:String,b:Long):Long; fun contains(a:String):Boolean
+ interface Editor { fun putString(a:String,b:String?):Editor; fun putBoolean(a:String,b:Boolean):Editor; fun putInt(a:String,b:Int):Editor; fun putLong(a:String,b:Long):Editor; fun remove(a:String):Editor; fun clear():Editor; fun apply(); fun commit():Boolean } }
+abstract class Context { val applicationContext: Context get() = this; val filesDir = java.io.File("/nowhere"); abstract fun getSharedPreferences(a:String,b:Int):SharedPreferences; companion object { const val MODE_PRIVATE = 0 } }
+//--
+package iad1tya.echo.music.reco
+import android.content.Context
+object GenreCache { suspend fun enrich(c: Context, n: List<String>, onlyWifi: Boolean) {}; fun snapshot(c: Context): Map<String,String> = emptyMap() }
+object ArtistTagStyles { suspend fun enrich(c: Context, n: List<String>, onlyWifi: Boolean = true) {}; fun snapshot(c: Context): Map<String,String> = emptyMap() }
+//--
+package iad1tya.echo.music.utils
+object GuestProfile { fun prefsName(a:String)=a; fun dir(f: java.io.File)=f }
+//--
+package timber.log
+object Timber { fun tag(s:String)=this; fun i(vararg a:Any?){}; fun d(vararg a:Any?){}; fun w(vararg a:Any?){} }
+//--
+package iad1tya.echo.music.db.entities
+import java.time.LocalDateTime
+data class ArtistEntity(val id: String, val name: String, val followedByUserAt: LocalDateTime? = null, val bookmarkedAt: LocalDateTime? = null)
+data class SongEntity(val id: String, val title: String, val duration: Int, val liked: Boolean, val albumId: String?, val inLibrary: LocalDateTime?)
+data class Song(val song: SongEntity, val artists: List<ArtistEntity>)
+data class Event(val timestamp: LocalDateTime, val playTime: Long)
+data class EventWithSong(val event: Event, val song: Song)
+//--
+package iad1tya.echo.music.dislike
+object DislikeStore { data class Disliked(val songs: Set<String> = emptySet(), val artists: Set<String> = emptySet(), val albums: Set<String> = emptySet(), val playlists: Set<String> = emptySet(), val softSongs: Set<String> = emptySet(), val softArtists: Set<String> = emptySet(), val songKeys: Map<String, String> = emptyMap()) }
+object DislikeMatch { fun artistBlocked(ids: Set<String>, names: Set<String>, id: String?, name: String?) = if (!id.isNullOrBlank()) id in ids else name != null && name.trim().lowercase() in names }
+//--
+package iad1tya.echo.music.reco
+object DeezerRelated { fun key(artistName: String): String = artistName.trim().lowercase() }
+//--
+package iad1tya.echo.music.stats
+data class StatsPlayRow(val songId: String, val timestamp: Long, val playTime: Long)
+//--
+package iad1tya.echo.music.eq.audio
+enum class OutputCategory { CAR, HEADPHONES_WIRED, HEADPHONES_BT, SPEAKER }
+//--
+package iad1tya.echo.music.playback.audio
+enum class DjOutStyle { CLEAN, LOW_PASS, HIGH_PASS, ECHO, REVERB, LOW_PASS_ECHO }

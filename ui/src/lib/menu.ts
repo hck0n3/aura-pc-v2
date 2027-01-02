@@ -1,3 +1,5 @@
+import { liquid } from './liquid.ts';
+
 /**
  * Reparent a `fixed` popup to <body>.
  *
@@ -100,6 +102,7 @@ export function fitMenu(a: Anchor) {
 		// rect is the *transformed* box, so it would report 95% of the real size.
 		const { offsetWidth, offsetHeight } = el;
 		el.style.cssText = place(a, offsetWidth, offsetHeight);
+		return liquid(el);
 	};
 }
 

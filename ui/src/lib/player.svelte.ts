@@ -1,6 +1,7 @@
 // Shared reactive app state (playback + auth), set up ONCE by the root layout. Components import
 // `playback`/`auth` and read them reactively; the Rust side drives them via Tauri events.
 // context/11 UI contract — this module only calls commands / subscribes to events.
+import { setWebPref } from './webprefs';
 import { browser } from '$app/environment';
 import * as api from './api';
 import type {
@@ -10,19 +11,28 @@ import type {
 	NowPlaying,
 	QueueState,
 	Rating,
-	SongItem
+	SongItem,
+	WebRecovery
 } from './api';
-import { clearCached, invalidateCached, LIBRARY_SONGS_KEY } from './pagecache';
+import { askDislike, isHidden, loadHidden, noticeText } from './hidden.svelte';
+import { clearCached, invalidateCached, LIBRARY_SONGS_KEY, noteFollowed } from './pagecache';
+import { forgetPages } from './pagekeep';
+import { forgetAhead } from './ahead';
 import * as pl from './personal';
 import type { Personal } from './personal';
+import type { Story } from './wrapped';
 import { appearance } from './theme.svelte';
 import { currentLocale, pushLocaleToRust, t } from './i18n.svelte';
-import { friendlyNetError, isUnreachable } from './neterr';
+import { friendlyNetError, isUnreachable, needsAccount } from './neterr';
 import { whenBackOnline } from './reconnect';
 import { parseScrobbleConfig } from './scrobble';
+import { shuffleProgress } from './shufflememory';
+import { opensForVideo } from './autoopen';
 
 export const playback = $state({
 	now: null as NowPlaying | null,
+	/** The song pressed, until it is `now`. The one before keeps sounding meanwhile. */
+	opening: null as api.OpeningTrack | null,
 	queue: { items: [], currentIndex: 0 } as QueueState,
 	paused: false,
 	position: 0,
@@ -45,16 +55,21 @@ export const playback = $state({
 });
 
 /**
- * The full-window now-playing view (NowPlaying.svelte): big artwork, plus the Queue/Lyrics/Comments tabs.
- * It lives here rather than in the layout because starting something playing opens it, and every
- * "play this" path already goes through this module. The open has to happen at the click: a
+ * The full-window now-playing view (NowPlaying.svelte): big artwork, plus the Queue/Lyrics tabs.
+ * It lives here rather than in the layout because starting something playing can open it (a
+ * setting, off by default), and every "play this" path already goes through this module. The open has to happen at the click: a
  * gapless advance looks exactly like a user play from the `now-playing` event alone.
+ * `titled`: the view writes the song's name large, so the player bar need not repeat it.
  */
-export const np = $state({ open: false, tab: 'queue' as 'queue' | 'lyrics' | 'comments' });
+export const np = $state({
+	open: false,
+	tab: 'queue' as 'queue' | 'lyrics',
+	titled: false
+});
 
 /** Which views are fully over the routed page: set once a view's fly or fade in is done, cleared
  *  when its way out starts. While either holds, the layout takes the page out of rendering. */
-export const pageCover = $state({ player: false, theater: false });
+export const pageCover = $state({ player: false, theater: false, recap: false });
 
 export const karaokeStatus = $state({
 	state: 'off' as 'off' | 'needs-model' | 'preparing' | 'ready' | 'error' | 'too-long',
@@ -293,6 +308,8 @@ export function openKaraokeSettings(): void {
 	ui.settingsOpen = true;
 }
 
+export type DjMode = 'off' | 'transition' | 'pro';
+
 /**
  * Backend settings the app has to know outside the settings modal (which holds the rest in its own
  * local state). Hydrated once in `initApp`; the modal writes here too, so a toggle takes effect
@@ -305,13 +322,36 @@ export const prefs = $state({
 	nativeVideo: false,
 	/** `ambient_light`: the player view glows with the music video's colours (Ambient.svelte). */
 	ambient: false,
+	/** `animated_covers`: an album's moving cover plays over the still one (CanvasCover.svelte). */
+	animatedCovers: true,
 	/** `autoplay`: the queue keeps going with similar songs. Switched from the queue panel as well
 	 *  as Settings, so both read it here. */
 	autoplay: true,
+	/** How songs are mixed: `dj_transition`, `dj_pro` or neither. Never both, and DJ Pro wins when an
+	 *  older version left both on. Switched from the player bar and from Settings. */
+	dj: 'off' as DjMode,
+	/** DJ Pro is only in the betas. Without it, who had it on hears the DJ transition (dj.rs). */
+	djPro: false,
 	/** The Scrobbling tab's on switch (`lastfm_config.enabled`). The track menu offers "Edit
 	 *  scrobble" only while it is on, so a user who paused scrobbling isn't shown it. */
-	scrobbling: true
+	scrobbling: true,
+	/** `share_song_link`: links go out through song.link, which opens them in any service. */
+	songLink: true,
+	/** `queue_locked`: nothing in the queue is moved or taken out by a slip of the mouse. */
+	queueLocked: false,
+	/** `pause_search_history`: searches are not remembered. */
+	searchPaused: false,
+	/** `data_saver`: only the song itself is fetched (saver.rs). */
+	dataSaver: false
 });
+
+/** Whether songs come with their music video, which data saver leaves out. */
+export const showsVideos = () => prefs.musicVideos && !prefs.dataSaver;
+
+export async function setQueueLocked(on: boolean): Promise<void> {
+	prefs.queueLocked = on;
+	await api.setSetting('queue_locked', on ? 'true' : 'false');
+}
 
 /** Rust drops the upcoming autoplay tracks when this goes off, and tops a short queue up when it
  *  comes on, so the queue shows what will actually play. */
@@ -321,10 +361,25 @@ export function setAutoplay(on: boolean): void {
 	api.setSetting('autoplay', on ? 'true' : 'false').catch((e) => toast.error(String(e)));
 }
 
+/** From the next change of song on: what is playing keeps its sound. One on, the other off. */
+export async function setDj(mode: DjMode): Promise<void> {
+	const before = prefs.dj;
+	prefs.dj = mode;
+	try {
+		await api.setSetting('dj_pro', mode === 'pro' ? 'true' : 'false');
+		await api.setSetting('dj_transition', mode === 'transition' ? 'true' : 'false');
+	} catch (e) {
+		prefs.dj = before;
+		toast.error(String(e));
+	}
+}
+
 /** Linux: the tracks mpv has the music video for (`video-ready`), so the view knows a picture is
  *  coming rather than showing a black box for a track with none.
  *  ponytail: grows by one short key per music video played, for the session. */
 export const videoReady: Record<string, true> = $state({});
+/** The quality mpv has each of those in, as a height. */
+export const videoHeights: Record<string, number> = $state({});
 
 /** videoId → the in-flight or settled loopback URL for its music video (null when it has none).
  *
@@ -337,6 +392,20 @@ export const videoReady: Record<string, true> = $state({});
  *  ponytail: bounded by insertion order, not use. The Rust side keeps eight too, so anything
  *  evicted here is still a cheap answer there. */
 const videoUrls = new Map<string, Promise<string | null>>();
+
+/** Under this, the big player stretches a cover until it looks soft. */
+const SMALL_COVER = 500;
+const smallAsked = new Set<string>();
+
+/** For a big player's cover, once drawn: one that came out small has a larger one looked for. */
+export function coverDrawn(e: Event) {
+	const { naturalWidth, naturalHeight } = e.currentTarget as HTMLImageElement;
+	const id = playback.now?.videoId;
+	if (!id || playback.now?.isEpisode || playback.now?.live || smallAsked.has(id)) return;
+	if (!naturalWidth || Math.min(naturalWidth, naturalHeight) >= SMALL_COVER) return;
+	smallAsked.add(id);
+	api.coverIsSmall(id).catch(() => {});
+}
 
 /** The picture ladder YouTube publishes, snapped up so the box is never upscaled, capped at 720
  *  because that is already more than the player view's box gets on a 1080p screen. What the window
@@ -372,12 +441,25 @@ export function forgetVideoUrl(videoId: string) {
 	api.forgetVideoStream(videoId).catch(() => {});
 }
 
-/** No-op when the user has turned the auto-open off (#64): playback starts, the view stays put. */
-export const openPlayer = () => {
-	if (appearance.openPlayerOnPlay) np.open = true;
+/** Forget every one of them: another quality was picked. */
+export const forgetVideoUrls = () => videoUrls.clear();
+
+/** When the user last started something that has not begun playing yet (`opensForVideo`). */
+let pressedAt: number | null = null;
+
+/** The user just started something: if it turns out to be a video, the player view opens on it. */
+export const expectVideo = () => {
+	pressedAt = Date.now();
 };
 
-/** Play one track (a search row, a song card, a shelf), and show it. */
+/** Playing something leaves the page as it is, unless a video starts or the user turned this on
+ *  for everything (#64). Call it before the play itself: the track's start is what it waits for. */
+export const openPlayer = () => {
+	expectVideo();
+	if (appearance.showPlayerOnPlay) np.open = true;
+};
+
+/** Play one track (a search row, a song card, a shelf). */
 export function playSong(song: SongItem) {
 	openPlayer();
 	return api.play(song);
@@ -385,6 +467,8 @@ export function playSong(song: SongItem) {
 
 export const auth = $state({
 	account: null as Account | null,
+	/** Signed out by the user just now, for the sign-in screen to say so. */
+	signedOut: false,
 	// Bumped on every sign-in/out. The root layout keys the page on it, so the current route
 	// remounts and refetches — home/browse data is per-account and otherwise stays stale until
 	// the user navigates away and back.
@@ -407,12 +491,7 @@ export const library = $state({
 	subscriptions: [] as BrowseItem[],
 	extrasLoaded: false,
 	extrasLoading: false,
-	extrasError: null as string | null,
-	// Uploads ▸ Albums. Loaded only when that tab is opened, since most accounts have none.
-	uploadAlbums: [] as BrowseItem[],
-	uploadAlbumsLoaded: false,
-	uploadAlbumsLoading: false,
-	uploadAlbumsError: null as string | null
+	extrasError: null as string | null
 });
 
 // Account switches can happen while a library request is still in flight. A generation lets the
@@ -433,10 +512,6 @@ function resetLibraryForAccount() {
 	library.extrasLoaded = false;
 	library.extrasLoading = false;
 	library.extrasError = null;
-	library.uploadAlbums = [];
-	library.uploadAlbumsLoaded = false;
-	library.uploadAlbumsLoading = false;
-	library.uploadAlbumsError = null;
 }
 
 /** Fetch the library once (or force a refresh). No-op while a load is in flight. */
@@ -487,24 +562,6 @@ export async function loadLibraryExtras(force = false) {
 			whenBackOnline(() => generation === libraryGeneration && loadLibraryExtras());
 	} finally {
 		if (generation === libraryGeneration) library.extrasLoading = false;
-	}
-}
-
-/** The user's own uploaded albums, same caching rules as `loadLibrary`. */
-export async function loadUploadAlbums(force = false) {
-	if (library.uploadAlbumsLoading || (library.uploadAlbumsLoaded && !force)) return;
-	const generation = libraryGeneration;
-	library.uploadAlbumsLoading = true;
-	library.uploadAlbumsError = null;
-	try {
-		const albums = await api.getUploadAlbums();
-		if (generation !== libraryGeneration) return;
-		library.uploadAlbums = albums;
-		library.uploadAlbumsLoaded = true;
-	} catch (e) {
-		if (generation === libraryGeneration) library.uploadAlbumsError = String(e);
-	} finally {
-		if (generation === libraryGeneration) library.uploadAlbumsLoading = false;
 	}
 }
 
@@ -673,31 +730,15 @@ export function noteUnsavedFrom(playlistId: string, videoId: string) {
 	if (ids?.includes(playlistId)) savedIn.map[videoId] = ids.filter((id) => id !== playlistId);
 }
 
-// --- Local music (Rust local.rs) --------------------------------------------------------------
-// Shared like `library` is: the Library page renders it, and the app rescans at startup so tiles
-// pointing at deleted files disappear before anyone clicks one.
-
-export const local = $state({
-	folders: [] as string[],
-	albums: [] as BrowseItem[],
-	artists: [] as BrowseItem[],
-	songs: [] as SongItem[],
-	loading: false,
-	scanned: false,
-	error: null as string | null
-});
+// --- The user's own music (Rust local.rs) ------------------------------------------------------
 
 /**
- * Music that is no longer on disk, from a scan or from a play attempt that found nothing there.
- * Everything holding those ids drops them in the same tick: the Local tab's lists, the Shortcuts
- * grid, sidebar pins, recents. Nothing waits for a refetch, and nothing is left to fail later.
+ * Music that is no longer on disk, from a scan or from a play attempt that found nothing there. The
+ * Shortcuts grid, sidebar pins and recents drop those ids in the same tick; nothing is left to fail
+ * later. The Local and cloud lists hear of it on their own (`own.svelte.ts`).
  */
 export function forgetLocal(removed: string[]) {
 	if (!removed.length) return;
-	const gone = new Set(removed);
-	local.songs = local.songs.filter((s) => !gone.has(s.video_id));
-	local.albums = local.albums.filter((a) => !gone.has(a.id));
-	local.artists = local.artists.filter((a) => !gone.has(a.id));
 	const dropped = pl.forgetIds(personal, removed);
 	savePersonal();
 	if (dropped)
@@ -708,63 +749,15 @@ export function forgetLocal(removed: string[]) {
 		);
 }
 
-/** Take a scan result: replace the library, then prune whatever it reports as gone. */
-function applyLocal(lib: api.LocalLibrary) {
-	local.folders = lib.folders;
-	local.albums = lib.albums;
-	local.artists = lib.artists;
-	local.songs = lib.songs;
-	local.scanned = true;
-	local.error = null;
-	forgetLocal(lib.removed);
-}
-
-async function runLocal(call: () => Promise<api.LocalLibrary>) {
-	local.loading = true;
-	try {
-		applyLocal(await call());
-	} catch (e) {
-		local.error = String(e);
-	} finally {
-		local.loading = false;
-	}
-}
-
-/** No-op while a scan is already running: the startup scan and opening the Local tab overlap. */
-export const scanLocal = () =>
-	local.loading ? Promise.resolve() : runLocal(api.getLocalLibrary);
-export const addLocalFolder = (path: string) => runLocal(() => api.addLocalFolder(path));
-export const removeLocalFolder = (path: string) => runLocal(() => api.removeLocalFolder(path));
-
-// --- Blocked artists (Rust blocked.rs, plan 046) -----------------------------------------------
-// Rust owns the list: every mutator hands back the whole thing and we assign it, so there is no
-// second copy to keep in sync. Loaded at startup because the toast copy and the settings pane both
-// read it, not just whoever opens Settings.
-
-export const blocked = $state({ artists: [] as api.BlockedArtist[] });
-
-export const loadBlocked = () =>
-	api.getBlockedArtists()
-		.then((l) => (blocked.artists = l))
-		.catch(() => {});
-
-/** Block an artist. Rust also drops their upcoming tracks and skips off them if one is playing. */
-export async function blockArtist(id: string | undefined, name: string) {
-	try {
-		blocked.artists = await api.blockArtist(id, name);
-		toast(t('toasts.blocked_artist', { name }));
-	} catch (e) {
-		toast(String(e));
-	}
-}
-
-export async function unblockArtist(entry: api.BlockedArtist) {
-	try {
-		blocked.artists = await api.unblockArtist(entry.id ?? entry.name);
-		toast(t('toasts.unblocked_artist', { name: entry.name }));
-	} catch (e) {
-		toast(String(e));
-	}
+/** After the folders are read: of what is pinned or recent, forget what is gone. */
+async function forgetMissing() {
+	const kept = [...personal.picks.map((p) => p.id), ...personal.pins, ...Object.keys(personal.recent)];
+	const own = kept.filter((id) =>
+		[api.LOCAL_SONG_PREFIX, api.LOCAL_ALBUM_PREFIX, api.LOCAL_ARTIST_PREFIX].some((p) =>
+			id.startsWith(p)
+		)
+	);
+	if (own.length) forgetLocal(await api.ownMissing([...new Set(own)]).catch(() => []));
 }
 
 // --- Personalization: the Shortcuts grid, sidebar pins, play recency (see personal.ts) ----------
@@ -789,7 +782,7 @@ if (browser) {
 function savePersonal() {
 	if (!browser) return;
 	try {
-		localStorage.setItem(PERSONAL_KEY, JSON.stringify(personal));
+		setWebPref(PERSONAL_KEY, JSON.stringify(personal));
 	} catch {
 		// Quota or a locked store: personalization is best-effort, never fatal.
 	}
@@ -868,14 +861,18 @@ export function touchPick(id: string) {
 
 /** The search page's history: a query it ran, one the user took out, or all of them. */
 export function noteSearch(query: string) {
-	if (pl.noteSearch(personal, query)) savePersonal();
+	if (prefs.searchPaused || !pl.noteSearch(personal, query)) return;
+	savePersonal();
+	api.searchMade(query).catch(() => {});
 }
 export function forgetSearch(query: string) {
 	pl.forgetSearch(personal, query);
 	savePersonal();
+	api.searchForgotten(query).catch(() => {});
 }
+/** The list alone, as on Android: what the search learnt has a button of its own in Settings. */
 export function clearSearches() {
-	personal.searches = [];
+	pl.clearSearches(personal);
 	savePersonal();
 }
 
@@ -911,14 +908,14 @@ async function pushSaved(
 		const album = await api.getAlbum(item.id);
 		if (album.inLibrary) return 'already';
 		if (!album.playlistId) throw new Error('no album playlist');
-		await api.setAlbumSaved(album.playlistId, true);
+		await api.setAlbumSaved(album.playlistId, true, item.id, album);
 	} else if (item.kind === 'artist') {
 		// The subscribe button's channel is often not the browseId (#193), and only the artist page
 		// carries it. The page also answers "already subscribed", which the library's artist grid
 		// can't: it is built from the songs in your library, not from subscriptions.
 		const artist = await api.getArtist(item.id);
 		if (artist.subscribed) return 'already';
-		await api.subscribe(artist.channelId, true);
+		await api.subscribe(artist.channelId, true, item.title, artist.avatar ?? artist.thumbnail);
 	} else if (item.kind === 'playlist') {
 		// A playlist is liked by its browseId (Rust strips the `VL`), and it lands in the same grid
 		// `known` was built from, so a hit there means it is already saved.
@@ -1015,7 +1012,8 @@ export async function removeFromLibrary(item: BrowseItem): Promise<void> {
 		if (item.kind === 'album') {
 			// The like sits on the album's audio playlist, which only its page carries.
 			const album = await api.getAlbum(item.id);
-			if (album.inLibrary && album.playlistId) await api.setAlbumSaved(album.playlistId, false);
+			if (album.inLibrary && album.playlistId)
+				await api.setAlbumSaved(album.playlistId, false, item.id, album);
 		} else if (item.kind === 'artist') {
 			// Same channel lookup as `pushSaved`. Unsubscribing the browseId was a 400 for every
 			// artist, and an artist the account never subscribed to has nothing to undo.
@@ -1109,6 +1107,7 @@ export function ratingOf(song: SongItem): Rating {
 	// crawl up to six hours old.
 	return (
 		ratings[song.video_id] ??
+		(isHidden('song', song.video_id) ? 'dislike' : undefined) ??
 		song.rating ??
 		(savedIn.map[song.video_id]?.includes(api.LIKED_MUSIC_ID) ? 'like' : 'indifferent')
 	);
@@ -1121,7 +1120,16 @@ export const isLiked = (song: SongItem): boolean => ratingOf(song) === 'like';
 export function toggleNowPlayingRating(want: 'like' | 'dislike' = 'like'): Promise<void> {
 	const n = playback.now;
 	if (!n) return Promise.resolve();
-	return toggleRating({ video_id: n.videoId, title: n.title, artists: n.artists }, want);
+	return toggleRating(
+		{
+			video_id: n.videoId,
+			title: n.title,
+			artists: n.artists,
+			artist_id: n.artistId,
+			artist_runs: n.artistRuns
+		},
+		want
+	);
 }
 
 // --- Volume ------------------------------------------------------------------------------------
@@ -1256,22 +1264,6 @@ export async function retryKaraoke(_manual = true): Promise<void> {
 	}
 }
 
-/**
- * Play `videoId` from `secs`: a timecode in a comment. The playing track just seeks; one that is
- * in the queue is jumped to; anything else (comments held on a track that has left the queue)
- * starts as a song radio. The last two hand the offset to the backend rather than seeking
- * afterwards, because a seek sent while the new track is still loading hits the old one or fails.
- */
-export function playAt(videoId: string, secs: number, title?: string) {
-	if (playback.now?.videoId === videoId) return seekTo(secs);
-	const i = playback.queue.items.findIndex((s) => s.video_id === videoId);
-	if (i >= 0) {
-		api.playIndex(i, secs).catch((e) => toast.error(String(e)));
-		return;
-	}
-	startRadio('song', videoId, title, secs);
-}
-
 // Mute *is* volume 0 — no separate flag, so dragging the slider off zero un-mutes for free and the
 // icon can't disagree with what you hear. Remembers the level to come back to; falls back to 100
 // when the user dragged to zero themselves (nothing was remembered).
@@ -1328,12 +1320,16 @@ export async function setRating(song: SongItem, next: Rating): Promise<void> {
 	capOverrides(ratings);
 	if (isNow) playback.rating = next;
 	try {
-		await api.rate(song.video_id, next);
+		await api.rate(song, next);
 	} catch (e) {
 		ratings[song.video_id] = prev;
 		if (isNow) playback.rating = prev;
 		throw e;
 	}
+	// The queue's copy when it has one: the player bar rates with a title and nothing else.
+	const full = playback.queue.items.find((i) => i.video_id === song.video_id) ?? song;
+	if (api.isLocalId(song.video_id)) return; // the rest is of the account, which knows no files
+	api.downloadLiked(full, next === 'like').catch(() => {});
 	// Keep the index in step: it outlives this override on a reload, and the crawl that would
 	// otherwise correct it runs at most every six hours.
 	if (next === 'like') noteSavedIn(api.LIKED_MUSIC_ID, [song.video_id]);
@@ -1341,20 +1337,6 @@ export async function setRating(song: SongItem, next: Rating): Promise<void> {
 	// Library ▸ Songs *is* the liked-videos browse, and its tab paints from the cache without
 	// revalidating, so a like from anywhere else has to drop it or the row is missing for 5 min.
 	invalidateCached(LIBRARY_SONGS_KEY);
-	if (next === 'dislike') dropDisliked(song.video_id, isNow);
-}
-
-/** A disliked track shouldn't keep playing, or sit waiting to. Skip it if it's playing, and drop
- *  every upcoming copy of it from the queue (back to front, so the indices stay valid).
- *  Already-played entries stay: the history is what happened, not what you'd pick again. */
-async function dropDisliked(videoId: string, isNow: boolean) {
-	const { items, currentIndex } = playback.queue;
-	// Removals first, and only above the playing row, so `currentIndex` never shifts under us and
-	// the skip lands on a track that survived. Sequential: each one renumbers the backend's queue.
-	for (let i = items.length - 1; i > currentIndex; i--) {
-		if (items[i]?.video_id === videoId) await api.removeFromQueue(i).catch(() => {});
-	}
-	if (isNow) api.nextTrack().catch((e) => toast.error(String(e)));
 }
 
 // Library membership for songs, overriding what the row was fetched with — the same trick as
@@ -1473,8 +1455,14 @@ export async function toggleSongLibrary(song: SongItem): Promise<void> {
 }
 
 /** Click the rating you already have to clear it, the way YouTube Music's own buttons work.
- *  One call either way: YouTube's states are exclusive, so a dislike un-likes on its own. */
+ *  One call either way: YouTube's states are exclusive, so a dislike un-likes on its own. A new
+ *  dislike asks first whether it is the song or the artist, except in the mini player, which has
+ *  no room for the question. */
 export function toggleRating(song: SongItem, want: 'like' | 'dislike') {
+	if (want === 'dislike' && !isMini) {
+		askDislike(song);
+		return Promise.resolve();
+	}
 	return rate(song, ratingOf(song) === want ? 'indifferent' : want);
 }
 
@@ -1500,7 +1488,7 @@ function landRecent(sourceId?: string | null) {
  * `continuation` (the playlist page's next-page token) hands the rest of a long playlist to the
  * backend to walk in the background, so playback starts on the tracks already loaded.
  */
-export function playFrom(
+export async function playFrom(
 	source: BrowseItem,
 	items: SongItem[],
 	start: number | null,
@@ -1508,6 +1496,14 @@ export function playFrom(
 	shuffle?: boolean,
 	continuation?: string
 ) {
+	if (shuffle && sourceId && !(await askShuffleMemory(sourceId, items, !!continuation))) return;
+	startFrom(source, sourceId);
+	openPlayer();
+	return api.playPlaylist(items, start, sourceId, source.title, shuffle, continuation);
+}
+
+/** What every play from a list does besides playing it. */
+function startFrom(source: BrowseItem, sourceId?: string) {
 	// No source id (On Repeat) or the queue already playing from it: no queue change to wait for.
 	if (!sourceId || playback.queue.sourceId === sourceId) {
 		pendingRecent = null;
@@ -1515,9 +1511,50 @@ export function playFrom(
 	} else pendingRecent = { source, sourceId };
 	pl.touchPick(personal, source.id);
 	savePersonal();
-	openPlayer();
-	return api.playPlaylist(items, start, sourceId, source.title, shuffle, continuation);
 }
+
+/**
+ * Shuffling a list that was left halfway: carry on without repeating what already played, or start
+ * over? Answers false when the question is dismissed, and then nothing plays. `more`: the list has
+ * pages that aren't loaded, so its length isn't known.
+ */
+async function askShuffleMemory(sourceId: string, items: SongItem[], more: boolean) {
+	const lap = await api.shuffleHeard(sourceId, items).catch(() => []);
+	const progress = shuffleProgress(lap, items, more);
+	if (!progress.heard || progress.heard === progress.total) return true;
+	const answer = await new Promise<ShuffleAnswer>((answer) => {
+		ui.shuffleMemory?.answer(null);
+		ui.shuffleMemory = { ...progress, answer };
+	});
+	if (answer === 'restart') await api.restartShuffle(sourceId, items).catch(() => {});
+	return answer !== null;
+}
+
+/**
+ * The smart mix of a list: shuffled, with new songs that fit it woven in and marked in the queue.
+ * `items` is the whole list. With nothing to suggest the list plays shuffled, and says so.
+ */
+export async function playSmartMix(source: BrowseItem, items: SongItem[], sourceId: string) {
+	if (!items.length) return;
+	toast(t('discover.mix.making'));
+	openPlayer();
+	try {
+		const mix = await api.playSmartMix(items, sourceId, source.title);
+		startFrom(source, sourceId);
+		if (!mix.suggestions) {
+			toast(t('discover.mix.none'));
+			await api.playPlaylist(items, null, sourceId, source.title, true);
+		} else toast.success(mix.own ? t('discover.mix.started') : t('discover.mix.all_heard'));
+	} catch (e) {
+		toast.error(String(e));
+	}
+}
+
+/** Tell the radar which artists are saved on this machine. The account's it reads by itself. */
+export const followSavedArtists = () =>
+	api.followInRadar(
+		personal.saved.filter((s) => s.kind === 'artist').map((s) => ({ id: s.id, name: s.title }))
+	);
 
 /**
  * "Play next" / "Add to queue" from any surface (song menus, card menus, page headers). One
@@ -1568,31 +1605,48 @@ export async function startRadio(
 	}
 }
 
+/** `null`: dismissed. */
+export type ShuffleAnswer = 'continue' | 'restart' | null;
+
 // Transient UI state for write actions.
 export const ui = $state({
+	/** The "you've already heard part of this list" question. No `total`: the length isn't known. */
+	shuffleMemory: null as {
+		heard: number;
+		total?: number;
+		answer: (a: ShuffleAnswer) => void;
+	} | null,
 	addSongs: null as SongItem[] | null, // add-to-playlist picker target(s), full items for optimistic appends
-	newPlaylist: null as { songs: SongItem[] } | null, // the create-playlist dialog, and what to add to it
+	newPlaylist: null as { songs: SongItem[]; title?: string } | null, // the create-playlist dialog, what to add to it, a name to start from
 	addPending: false, // one playlist batch at a time, even after the picker closes
 	share: null as BrowseItem | null, // the share modal's target
+	details: null as string | null, // the file whose details are being corrected
+	shareAura: false, // the "Share Aura" screen: the app itself, not a song
 	toast: null as Toast | null,
 	settingsOpen: false, // the settings modal
+	rescueOpen: false, // "Repair playback" (RescueDialog)
 	tempoPitchOpen: false, // playback effects stay open when the current track menu is replaced
 	settingsFocus: null as 'lyrics' | 'scrobbling' | 'karaoke' | null, // a section to open settings on, once
 	scrobbleTrack: null as SongItem | null, // "Edit scrobble" from a track menu: the track to edit
-	linkOpen: false, // the "open a pasted link" modal
 	paletteOpen: false, // the Ctrl+K search palette
+	/** The video is in its small window, and the size the app had before it. */
+	float: null as { w: number; h: number } | null,
 	theaterOpen: false, // fullscreen theater view (artwork + lyrics and/or queue)
+	wrappedStory: null as Story | null, // the year (or month) told card by card over the app (WrappedStory.svelte)
 	shortcutsOpen: false, // the Ctrl+H (⌘/ on macOS) keyboard-shortcuts list
 	channelPickerOpen: false,
 	channelPickerRequired: false, // true while a multi-channel login is not finalized yet
 	channelIdentities: [] as AccountIdentity[],
+	// A window's web process crashed or hung and the page was reloaded (#807): the main window's
+	// notice, until the user closes it.
+	webRecovery: null as WebRecovery | null,
 	// Bumped by `refreshView`. The root layout keys the page on it alongside `auth.epoch`, so a
 	// refresh remounts the current route the same way a sign-in does.
 	epoch: 0,
 	// Manual sidebar collapse, lg and up (below that the rail is already collapsed by the
 	// breakpoint). Here rather than in Sidebar because the now-playing view and the fullscreen
 	// lyrics panel are overlays that offset themselves by the sidebar's width.
-	sidebarCollapsed: browser && localStorage.getItem('sidebar_collapsed') === '1'
+	sidebarCollapsed: browser && localStorage.getItem('sidebar_collapsed') !== '0'
 });
 
 /**
@@ -1605,6 +1659,7 @@ export const ui = $state({
  */
 export function refreshView() {
 	clearCached();
+	forgetAhead();
 	ui.epoch++;
 }
 
@@ -1616,7 +1671,6 @@ export function refreshLanguage() {
 	refreshView();
 	loadLibrary(true);
 	if (library.extrasLoaded) loadLibraryExtras(true);
-	if (library.uploadAlbumsLoaded) loadUploadAlbums(true);
 }
 
 export function openChannelPicker(required = false) {
@@ -1627,7 +1681,7 @@ export function openChannelPicker(required = false) {
 
 export function toggleSidebar() {
 	ui.sidebarCollapsed = !ui.sidebarCollapsed;
-	localStorage.setItem('sidebar_collapsed', ui.sidebarCollapsed ? '1' : '0');
+	setWebPref('sidebar_collapsed', ui.sidebarCollapsed ? '1' : '0');
 }
 
 export type Toast = { msg: string; kind: 'info' | 'success' | 'error'; action?: ToastAction };
@@ -1637,24 +1691,25 @@ export type ToastAction = { label: string; run: () => void };
 // true and the toast would never clear. It also means a repeated message can't cut its own retry short.
 let seq = 0;
 
-function show(msg: string, kind: Toast['kind'], action?: ToastAction) {
+function show(msg: string, kind: Toast['kind'], action?: ToastAction, ms?: number) {
 	const id = ++seq;
 	// The one chokepoint every `toast.error(String(e))` and every `playback-error` event goes
 	// through, so a dead connection is worded once here instead of at forty call sites. Anything
 	// that isn't a network failure (including every `t()` string passing through) is untouched.
-	ui.toast = { msg: friendlyNetError(msg, t('errors.unreachable')), kind, action };
-	// One with a button stays long enough to reach it.
+	const text = needsAccount(msg) ? t('errors.needs_account') : msg;
+	ui.toast = { msg: friendlyNetError(text, t('errors.unreachable')), kind, action };
+	// One with a button stays long enough to reach it, and an error long enough to be read.
 	setTimeout(
 		() => {
 			if (seq === id) ui.toast = null;
 		},
-		action ? 8000 : 2500
+		ms ?? (action || kind === 'error' ? 8000 : 2500)
 	);
 }
 
 /** Sonner-shaped. Bare `toast(msg)` is a neutral notice; .success/.error pick the icon. */
 export const toast = Object.assign((msg: string) => show(msg, 'info'), {
-	info: (msg: string, action?: ToastAction) => show(msg, 'info', action),
+	info: (msg: string, action?: ToastAction, ms?: number) => show(msg, 'info', action, ms),
 	success: (msg: string) => show(msg, 'success'),
 	error: (msg: string) => show(msg, 'error')
 });
@@ -1668,9 +1723,9 @@ export function openAddToPlaylist(song: SongItem) {
 }
 
 /** The create-playlist dialog. `songs` go into the new playlist once it exists: the picker's
- *  "New playlist" row hands over whatever it was opened for. */
-export function openNewPlaylist(songs: SongItem[] = []) {
-	ui.newPlaylist = { songs };
+ *  "New playlist" row hands over whatever it was opened for. `title` fills the name box. */
+export function openNewPlaylist(songs: SongItem[] = [], title?: string) {
+	ui.newPlaylist = { songs, title };
 }
 
 async function addToOne(
@@ -1727,6 +1782,8 @@ async function addToOne(
 	// Every song, not just the accepted ones: a refusal means the playlist already holds it,
 	// so its "saved" mark is right either way.
 	noteSavedIn(target.id, confirmed.map((s) => s.video_id));
+	// One song put in a list says it is liked; a whole album or list at once is only a copy.
+	if (songs.length === 1 && added.length) void api.noteSoftLike(songs[0].video_id, 'playlist');
 	if (added.length) {
 		bumpLibraryTrackCount(target.id, added.length);
 		notePlaylistAdd(target.id, added);
@@ -1890,6 +1947,7 @@ export function notePlaylistAdd(playlistId: string, songs: SongItem[]) {
 		added_by: undefined,
 		added_by_avatars: undefined,
 		autoplay: undefined,
+		suggested: undefined,
 		queued: undefined,
 		queued_end: undefined,
 		queued_from: undefined
@@ -1914,7 +1972,11 @@ if (typeof window !== 'undefined' && !onlineListenerRegistered) {
  * emitted app-wide so it gets playback for free — but it has no library, no local tab, no account
  * menu and no Listen Together UI, so it skips those fetches rather than duplicating the app's.
  */
+/** This window is the mini player. */
+let isMini = false;
+
 export function initApp(mini = false): () => void {
+	isMini = mini;
 	if (started) return () => {};
 	started = true;
 	let receivedEffects = false;
@@ -1923,10 +1985,15 @@ export function initApp(mini = false): () => void {
 			receivedEffects = true;
 			Object.assign(playback, p);
 		}),
+		api.onTrackOpening((n) => (playback.opening = n)),
 		api.onNowPlaying((n) => {
 			playback.now = n;
+			playback.opening = null;
 			// Nothing playing: nothing more to show.
 			if (!n) return;
+			// Without music videos on there is no picture, only its sound.
+			if (!mini && showsVideos() && opensForVideo(pressedAt, n, Date.now())) np.open = true;
+			pressedAt = null;
 			playback.rating = n.rating ?? 'indifferent'; // the track's real rating when known
 			syncKaraokeStatus();
 			// Feeds Shortcuts recency. Every track start lands here, gapless advances included, so
@@ -1938,16 +2005,45 @@ export function initApp(mini = false): () => void {
 			// Warm the music video now rather than when the view opens: the resolve is a round trip
 			// to YouTube, and paid here it overlaps the track starting instead of the user's click.
 			// Not in the mini player, which has no player view to show it in.
-			if (!mini && prefs.musicVideos && !prefs.nativeVideo && n.isVideo) videoUrlFor(n.videoId);
+			if (!mini && showsVideos() && !prefs.nativeVideo && n.isVideo) videoUrlFor(n.videoId);
+		}),
+		api.onCoverFound((videoId, thumbnail) => {
+			if (playback.now?.videoId === videoId) playback.now.thumbnail = thumbnail;
 		}),
 		// YouTube's own answer for a track whose row never stated one (issue #93). Into the
 		// override map as well as the player bar: the same song is on screen as a list row too,
 		// and `ratingOf` reads that map for every row that is not the playing one.
 		api.onVideoReady((videoId) => (videoReady[videoId] = true)),
+		api.onVideoQuality((videoId, height) => (videoHeights[videoId] = height)),
 		api.onRating((videoId, rating) => {
 			ratings[videoId] = rating;
 			capOverrides(ratings);
+			if (rating === 'like') noteSavedIn(api.LIKED_MUSIC_ID, [videoId]);
+			else noteUnsavedFrom(api.LIKED_MUSIC_ID, videoId);
 			if (playback.now?.videoId === videoId) playback.rating = rating;
+		}),
+		api.onHiddenChanged(loadHidden),
+		api.onFollowed(({ channelId, name, on }) => {
+			noteFollowed(channelId, on);
+			const rest = library.subscriptions.filter((a) => a.id !== channelId);
+			library.subscriptions = on ? [{ kind: 'artist', id: channelId, title: name }, ...rest] : rest;
+			if (on) return;
+			// Subscribed here, their card was kept under the id of their page.
+			const cards = personal.saved.filter(
+				(s) => s.kind === 'artist' && s.synced && (s.id === channelId || s.title === name)
+			);
+			for (const card of cards) noteLibrary(card, false);
+		}),
+		api.onAlbumSaved(({ id, title, cover, on }) => {
+			const rest = library.albums.filter((a) => a.id !== id);
+			const known = rest.length < library.albums.length;
+			if (!on) {
+				library.albums = rest;
+				// One saved only on this computer is not the account's to take.
+				if (pl.isSynced(personal, id)) noteLibrary({ kind: 'album', id, title }, false);
+			} else if (!known && title) {
+				library.albums = [{ kind: 'album', id, title, thumbnail: cover || undefined }, ...rest];
+			}
 		}),
 		api.onQueueChanged((q) => {
 			playback.queue = q;
@@ -2110,9 +2206,34 @@ export function initApp(mini = false): () => void {
 				st.error = undefined;
 			}
 		}),
-		api.onPlaybackError((msg) => toast.error(msg)),
-		api.onPlaybackNotice((msg) => toast(msg)), // auto-skipped an unplayable track
+		api.onPlaybackError((msg) => {
+			pressedAt = null; // it is not going to start
+			toast.error(msg);
+		}),
+		api.onPlaybackNotice((msg) => toast(noticeText(msg))), // auto-skipped an unplayable track
 		api.onCoverError((msg) => toast.error(msg)), // playlist artwork YouTube wouldn't take
+		api.onPlaylistToggled((e) => {
+			if (e.added) {
+				noteSavedIn(e.playlistId, [e.song.video_id]);
+				if (!mini && e.playlistId !== api.LIKED_MUSIC_ID) {
+					bumpLibraryTrackCount(e.playlistId, 1);
+					notePlaylistAdd(e.playlistId, [e.song]);
+				}
+			} else {
+				noteUnsavedFrom(e.playlistId, e.song.video_id);
+				if (!mini && e.playlistId !== api.LIKED_MUSIC_ID) {
+					bumpLibraryTrackCount(e.playlistId, -1);
+					if (e.setVideoId) notePlaylistRemove(e.playlistId, e.setVideoId);
+				}
+			}
+			if (e.playlistId === api.LIKED_MUSIC_ID) {
+				invalidateCached(LIBRARY_SONGS_KEY);
+			}
+		}),
+		api.onOwnScanned(forgetMissing),
+		api.onOwnMoved((moved) => {
+			if (pl.moveIds(personal, moved)) savePersonal();
+		}),
 		api.onLocalChanged(forgetLocal), // a local file turned out to be gone — drop it everywhere
 		api.onAuthChanged((a) => {
 			auth.account = a;
@@ -2130,9 +2251,18 @@ export function initApp(mini = false): () => void {
 				ui.channelIdentities = [];
 			}
 			clearCached();
+			forgetPages();
+			forgetAhead();
 			auth.epoch++;
 		}),
 		api.onAccountSelectionRequired(() => openChannelPicker(true)),
+		...(mini
+			? []
+			: [
+					api.onAccountElsewhere(() =>
+						api.openAccountProfile({ ...localStorage }).catch((e) => toast.error(String(e)))
+					)
+				]),
 		api.onLoginError((msg) => toast.error(msg)),
 		api.onLoginDone(() => toast.success(t('toasts.signed_in')))
 	];
@@ -2165,12 +2295,38 @@ export function initApp(mini = false): () => void {
 		})
 		.catch(() => {});
 	if (mini) return teardown;
+	// A reload after a dead or hung web process leaves a notice in Rust (#807): this page may be
+	// that reload, and a later one of the mini player's arrives as an event. Main only, so the
+	// mini player's own reload does not take a notice it never shows.
+	const takeRecovery = () =>
+		api
+			.takeWebRecovery()
+			.then((r) => {
+				if (r) ui.webRecovery = r;
+			})
+			.catch(() => {});
+	subs.push(api.onWebRecovered(takeRecovery));
+	takeRecovery();
 	api.getSettings()
 		.then((s) => {
 			prefs.musicVideos = s.music_videos === 'true';
 			prefs.nativeVideo = s.native_video === 'true';
 			prefs.ambient = s.ambient_light === 'true';
+			prefs.animatedCovers = s.animated_covers !== 'false';
 			prefs.autoplay = s.autoplay !== 'false';
+			prefs.djPro = s.dj_pro_offered === 'true';
+			prefs.dj =
+				s.dj_pro === 'true'
+					? prefs.djPro
+						? 'pro'
+						: 'transition'
+					: s.dj_transition === 'true'
+						? 'transition'
+						: 'off';
+			prefs.songLink = s.share_song_link !== 'false';
+			prefs.queueLocked = s.queue_locked === 'true';
+			prefs.searchPaused = s.pause_search_history === 'true';
+			prefs.dataSaver = s.data_saver === 'true';
 			prefs.scrobbling = parseScrobbleConfig(s.lastfm_config).enabled;
 			// Half of what the app shows is YouTube's own text, and Rust asks for it in the language
 			// this setting holds (#274). It reads the setting at startup, before the SPA exists to
@@ -2200,11 +2356,10 @@ export function initApp(mini = false): () => void {
 			// playlists on this machine.
 			loadSavedIndex();
 		})
-		.catch(() => {});
-	// Scan the local folders once at startup: it seeds the Library's Local tab and, more to the
-	// point, prunes shortcuts for music that was deleted while the app was closed.
-	scanLocal();
-	loadBlocked();
+		// Without an answer the app would wait for one: the sign-in screen can still be used.
+		.catch(() => (auth.account ??= { signedIn: false }));
+	loadHidden();
+	followSavedArtists().catch(() => {});
 	// Seed the Listen Together state (server URL, any active room after a UI reload).
 	return teardown;
 }

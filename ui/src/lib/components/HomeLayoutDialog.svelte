@@ -10,12 +10,19 @@
 	import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/svelte';
 	import {
 		ArrowTurnBackwardIcon,
+		Calendar03Icon,
 		Cancel01Icon,
 		Clock01Icon,
+		Compass01Icon,
+		PodcastIcon,
 		DashboardSquare02Icon,
 		DashboardSquareEditIcon,
 		DragDropVerticalIcon,
+		MusicNote01Icon,
 		RefreshIcon,
+		RepeatIcon,
+		SparklesIcon,
+		Sun03Icon,
 		Tick02Icon,
 		UserStar01Icon,
 		YoutubeIcon
@@ -28,6 +35,7 @@
 	import { CARD_SIZES, hiddenSections, homeIsDefault, type CardSize } from '$lib/personal';
 	import { t, type TranslationKey } from '$lib/i18n.svelte';
 	import { onWindowChrome } from '$lib/utils';
+	import { liquid } from '$lib/liquid';
 
 	let {
 		open = $bindable(false),
@@ -48,10 +56,22 @@
 
 	// The sections the app builds get their own glyph; everything else is a YouTube shelf.
 	const OURS: Record<string, IconSvgElement> = {
+		'@picks': SparklesIcon,
 		'@shortcuts': DashboardSquare02Icon,
 		'@recent': ArrowTurnBackwardIcon,
 		'@familiar': UserStar01Icon,
-		'@forgotten': Clock01Icon
+		'@podcasts': PodcastIcon,
+		'@forgotten': Clock01Icon,
+		'@mixes': SparklesIcon,
+		'@seasonal': Calendar03Icon,
+		'@day_mix': Sun03Icon,
+		'@weekly': Compass01Icon,
+		'@daily': Compass01Icon,
+		'@on_repeat': RepeatIcon,
+		'@style_mix': MusicNote01Icon,
+		'@one_year_ago': Calendar03Icon,
+		'@last_year': Calendar03Icon,
+		'@similar': MusicNote01Icon
 	};
 
 	const SIZE_LABEL: Record<CardSize, TranslationKey> = {
@@ -168,6 +188,8 @@
 		     corner would poke out past the window's round one. -->
 		<DialogPrimitive.Content
 			onInteractOutside={(e) => onWindowChrome(e) && e.preventDefault()}
+			data-glass
+			{@attach liquid}
 			class="fixed bottom-3 right-3 top-12 z-50 flex w-[25rem] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-2xl outline-none duration-200 data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-right-8 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-right-8"
 		>
 			<div class="flex items-start gap-3 border-b px-5 py-4">
@@ -322,7 +344,7 @@
 									: 'text-muted-foreground/40'}"
 							/>
 							<span
-								class="min-w-0 flex-1 truncate text-sm transition-colors {row.shown
+								class="min-w-0 flex-1 text-sm wrap-anywhere transition-colors {row.shown
 									? ''
 									: 'text-muted-foreground'}"
 								title={row.title}

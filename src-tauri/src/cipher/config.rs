@@ -183,10 +183,18 @@ impl PlayerConfigStore {
         }
         *last = Some(Instant::now());
         drop(last);
-        self.fetch_and_merge().await
+        self.fetch_and_merge().await == Some(true)
     }
 
-    async fn fetch_and_merge(&self) -> bool {
+    /// [`Self::refresh_rate_limited`] without the wait, for the repair the user asks for. True when
+    /// a registry answered, changed or not.
+    pub async fn refresh_now(&self) -> bool {
+        *self.last_refresh.lock().await = Some(Instant::now());
+        self.fetch_and_merge().await.is_some()
+    }
+
+    /// Whether the table changed, or `None` when no registry answered.
+    async fn fetch_and_merge(&self) -> Option<bool> {
         let mut incoming: HashMap<String, PlayerConfig> = HashMap::new();
         for url in REGISTRY_URLS {
             let text = match crate::http::client().get(url).send().await {
@@ -208,7 +216,7 @@ impl PlayerConfigStore {
             incoming.extend(parsed);
         }
         if incoming.is_empty() {
-            return false;
+            return None;
         }
         // Compare on the keys we actually decipher with: a rotation adds a hash (or changes an
         // existing hash's expression), and either must rebuild the webview. Counting entries — the
@@ -232,7 +240,7 @@ impl PlayerConfigStore {
             self.epoch.fetch_add(1, Ordering::SeqCst);
             tracing::info!("player config table updated → cipher rebuild");
         }
-        changed
+        Some(changed)
     }
 }
 

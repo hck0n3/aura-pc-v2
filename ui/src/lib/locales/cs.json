@@ -153,7 +153,6 @@
 		"volume": "Hlasitost",
 		"queue": "Fronta",
 		"lyrics": "Text písně",
-		"comments": "Komentáře",
 		"mini_shrink": "Zmenšit mini přehrávač",
 		"mini_expand": "Zvětšit mini přehrávač",
 		"theater_mode": "Režim kina",
@@ -344,7 +343,6 @@
 		"albums_tab": "Alba",
 		"artists_tab": "Umělci",
 		"local_tab": "Místní",
-		"uploads_tab": "Nahrávky",
 		"subscriptions_tab": "Odběry",
 		"matching_songs": "{count} odpovídajících",
 		"matching_songs_so_far": "Zatím odpovídá {count}",
@@ -369,10 +367,6 @@
 		"saved_to_library": "Uloženo do knihovny",
 		"removed_from_library": "Odebráno z knihovny",
 		"every_song_saved": "Všechny vaše uložené skladby v jednom seznamu",
-		"every_upload": "Všechny skladby, které jste nahráli na YouTube Music",
-		"no_uploads": "Zatím nebylo nic nahráno. Skladby nahrané na webu music.youtube.com se zobrazí zde.",
-		"no_upload_albums": "Zatím žádná nahraná alba. Alba nahraná na webu music.youtube.com se zobrazí zde.",
-		"uploads_signed_out": "Přihlaste se a prohlédněte si hudbu, kterou jste nahráli na YouTube Music.",
 		"songs_signed_out": "Přihlaste se a prohlédněte si skladby uložené v knihovně YouTube Music. Hudba z tohoto počítače je na kartě Místní.",
 		"no_library_songs": "Ve vaší knihovně zatím nejsou žádné skladby. Klikněte na ⋯ u skladby a uložte ji nebo jí dejte To se mi líbí.",
 		"empty_signed_out": "Zatím není nic uloženo. Otevřete playlist nebo album a klikněte na Uložit do knihovny, nebo se přihlaste ke svému účtu.",
@@ -409,9 +403,6 @@
 		"scanning": "Skenování složky...",
 		"rescan": "Znovu prohledat",
 		"nothing_matches_device": "V tomto zařízení nic neodpovídá „{query}“.",
-		"albums_count": "Alba ({count})",
-		"artists_count": "Umělci ({count})",
-		"songs_count": "Skladby ({count})",
 		"add_folder": "Přidat složku",
 		"pick_folder_dialog": "Přidat hudební složku",
 		"folders": "Složky",
@@ -795,7 +786,7 @@
 			"zoom_in": "Přiblížit",
 			"zoom_out": "Oddálit",
 			"reset_zoom": "Resetovat měřítko",
-			"quit_app": "Ukončit Aura",
+			"quit_app": "Ukončit Aura Hi-Res",
 			"show_this_list": "Zobrazit tento seznam"
 		},
 		"tempo_pitch": {
@@ -865,9 +856,6 @@
 			"reset_all": "Resetovat vše"
 		},
 		"link": {
-			"title": "Otevřít odkaz",
-			"desc": "Vložte odkaz ze služeb YouTube Music nebo Spotify na skladbu, playlist, album nebo umělce.",
-			"open": "Otevřít",
 			"invalid_link": "Nejedná se o platný odkaz na YouTube Music ani Spotify"
 		},
 		"new_playlist": {
@@ -896,7 +884,6 @@
 		"close_menu": "Zavřít nabídku",
 		"close_queue": "Zavřít frontu",
 		"close_lyrics": "Zavřít text písně",
-		"close_comments": "Zavřít komentáře",
 		"play": "Přehrát",
 		"play_item": "Přehrát {title}",
 		"play_pause": "Přehrát/pozastavit",
@@ -981,7 +968,6 @@
 		"translation": "Překlad",
 		"translation_hint": "Zobrazit překlad, který některé zdroje přidávají pod každý řádek",
 		"about": {
-			"boidu": "Databáze Better Lyrics. Slovo za slovem, pro skladby, které již někdo dříve vyhledal.",
 			"lyricsplus": "Texty z Apple Music, slovo za slovem, s vlastní romanizací od Apple.",
 			"lrclib": "Otevřená knihovna synchronizovaných textů. Největší pokrytí.",
 			"youtube": "Vlastní texty ze služby YouTube Music, pokud jsou licencované.",
@@ -992,52 +978,6 @@
 	},
 	"queue": {
 		"title": "Fronta"
-	},
-	"comments": {
-		"title": "Komentáře",
-		"sort_top": "Nejlepší",
-		"sort_newest": "Nejnovější",
-		"count": "{count} komentářů",
-		"count_one": "1 komentář",
-		"replies": "{count} odpovědí",
-		"replies_one": "1 odpověď",
-		"show_replies": "Zobrazit odpovědi",
-		"hide_replies": "Skrýt odpovědi",
-		"show_more_replies": "Zobrazit další odpovědi",
-		"load_more": "Načíst další",
-		"disabled": "Komentáře jsou pro tuto skladbu vypnuté nebo nedostupné.",
-		"empty": "Zatím žádné komentáře.",
-		"load_failed": "Komentáře se nepodařilo načíst.",
-		"retry": "Zkusit znovu",
-		"pinned": "Připnuto",
-		"hearted": "Srdíčko od autora",
-		"verified": "Ověřeno",
-		"creator": "Autor",
-		"artist": "Umělec",
-		"show_more": "Zobrazit více",
-		"show_less": "Zobrazit méně",
-		"vote": "Vaše hodnocení",
-		"like": "To se mi líbí",
-		"remove_like": "Odebrat „To se mi líbí“",
-		"dislike": "To se mi nelíbí",
-		"remove_dislike": "Odebrat „To se mi nelíbí“",
-		"reload_needed": "Tyto komentáře již nejsou aktuální. Pokračujte jejich obnovením.",
-		"reload": "Obnovit",
-		"composer_label": "Napsat komentář",
-		"add_placeholder": "Přidejte komentář...",
-		"reply_placeholder": "Přidejte odpověď...",
-		"edit_label": "Upravte svůj komentář",
-		"reply": "Odpovědět",
-		"edit": "Upravit",
-		"delete": "Smazat",
-		"post": "Komentovat",
-		"post_reply": "Odpovědět",
-		"save": "Uložit",
-		"sending": "Odesílání...",
-		"delete_title": "Smazat tento komentář?",
-		"delete_desc": "Tuto akci nelze vrátit zpět. Veškeré odpovědi na něj budou také smazány.",
-		"held": "Komentáře k {title}",
-		"follow_current": "Zobrazit aktuální skladbu"
 	},
 	"sort": {
 		"label": "Řadit",
@@ -1076,15 +1016,6 @@
 		"could_not_add": "Nelze přidat — zkuste položku raději otevřít",
 		"could_not_load_playlist": "Playlist se nepodařilo načíst — zkuste jej raději otevřít",
 		"could_not_load_more": "Nepodařilo se načíst více",
-		"could_not_load_comments": "Nepodařilo se načíst komentáře",
-		"comment_action_rejected": "YouTube akci nepřijal. Vaše hodnocení se nezměnilo.",
-		"comment_action_failed": "Hodnocení se nepodařilo aktualizovat. Zkuste to znovu.",
-		"comment_write_rejected": "YouTube akci nepřijal. Váš text zůstal zachován.",
-		"comment_write_failed": "Komentář se nepodařilo odeslat. Váš text zůstal zachován.",
-		"comment_write_unconfirmed": "Nepodařilo se potvrdit, zda byl komentář odeslán. Před dalším odesláním to raději zkontrolujte.",
-		"comment_posted": "Odesláno. Zobrazí se při příštím načtení komentářů.",
-		"comment_delete_failed": "Smazání se nezdařilo. Zkontrolujte připojení a zkuste to znovu.",
-		"comment_gone": "Tento komentář již neexistuje.",
 		"could_not_copy_link": "Odkaz se nepodařilo zkopírovat. Vyberte jej a stiskněte Ctrl+C.",
 		"browser_failed": "Nepodařilo se otevřít prohlížeč: {error}",
 		"update_failed": "Aktualizace selhala: {error}",
@@ -1245,7 +1176,43 @@
 	"karaoke": {
 		"consent": {
 			"source": "Staženo z GitHubu (TRvlvr/model_repo), oficiální zdroj modelů.",
-			"runtime": "The ONNX Runtime (Microsoft, MIT License) bylo staženo také z oficiálního GitHub vydání."
+			"runtime": "The ONNX Runtime (Microsoft, MIT License) bylo staženo také z oficiálního GitHub vydání.",
+			"credit": "UVR-MDX-NET-Inst_HQ_3, UVR-MDX-NET-Inst_Main a UVR_MDXNET_3_9662, z Ultimate Vocal Remover od Anjok07 a aufr33, MIT License.",
+			"redownload": "Pro přípravu skladby stáhne Aura zvuk ještě jednou.",
+			"directml": "Na grafické kartě, karaoke běží skrz Microsoft DirectML, což může vést k posílaní dat o využití."
+		},
+		"experimental_tooltip": "Stále se upravované. Lehké může nechat trochu vokálů, and Nejlepší je pomalé bez grafické karty. Pokud se proces nezdaří, oznamte to.",
+		"button": {
+			"options": "Možnosti karaoke",
+			"ready": "Karaoke zapnuté: vokály odstraněny",
+			"preparing": "Karaoke zapnuté: připravujeme tuto skladbu",
+			"failed": "Karaoke nemohlo připravit tuto skladbu",
+			"too_long": "Karaoke zapnuto: tato skladba je přiliš dlouhá"
+		},
+		"panel": {
+			"title": "Karaoke"
 		}
+	},
+	"recap": {
+		"close": "Zavřít shrnutí",
+		"go_to": "Strana {n}",
+		"sound_on": "Přehrát skladbu",
+		"sound_off": "Ztlumit skladbu"
+	},
+	"own": {
+		"genres": "Žánry",
+		"years": "Roky",
+		"quality": "Kvalita",
+		"size": "Velikost",
+		"filter": "Filtrovat",
+		"search_in": "Hledat v {count} skladbách",
+		"search_cloud": "Hledat ve vašem cloudu",
+		"hires_share": "{percent} % v Hi-Res",
+		"lasts": "{time} hudby",
+		"unplugged": "Disk není připojen. Po připojení se jeho skladby samy vrátí.",
+		"drive_unplugged": "Disk, na kterém je tato skladba, není připojen.",
+		"cloud_kicker": "Vaše hudba v cloudu",
+		"cloud_line": "{count} skladeb, které hrají, aniž by zabíraly místo na disku",
+		"up_to_date": "Aktuální"
 	}
 }

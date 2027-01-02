@@ -1,5 +1,5 @@
 <script lang="ts">
-	// "Share": the YTM link for a song/album/playlist/artist, with the artwork and title so you can
+	// "Share": the link (sharelinks.ts) for a song/album/playlist/artist, with the artwork and title so you can
 	// see what you're about to send. Opened from any ⋯ menu via `openShare`, mounted once in the
 	// layout like AddToPlaylist.
 	import { untrack } from 'svelte';
@@ -8,30 +8,21 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Cancel01Icon, Copy01Icon, Tick02Icon, Alert02Icon } from '@hugeicons/core-free-icons';
 	import * as api from '$lib/api';
-	import type { BrowseItem, PlaylistPage } from '$lib/api';
+	import type { AlbumPage, PlaylistPage } from '$lib/api';
 	import { copyText } from '$lib/clipboard';
 	import { getCached, invalidateCached, putCached } from '$lib/pagecache';
 	import { Switch } from '$lib/components/ui/switch';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { formatClock, parseClock } from '$lib/timecode';
-	import { playback, ui, toast } from '$lib/player.svelte';
+	import { playback, prefs, ui, toast } from '$lib/player.svelte';
 	import { windowCorners } from '$lib/win.svelte';
 	import { t } from '$lib/i18n.svelte';
-
-	// Playlist browseIds carry a `VL` prefix that the watch/playlist URLs don't take.
-	function shareUrl(item: BrowseItem, start?: number | null): string {
-		const id = item.id.replace(/^VL/, '');
-		if (item.kind === 'song') {
-			const at = start && start > 0 ? `&t=${Math.floor(start)}` : '';
-			return `https://music.youtube.com/watch?v=${id}${at}`;
-		}
-		if (item.kind === 'artist') return `https://music.youtube.com/channel/${id}`;
-		// Albums only ever reach us as an `MPRE…` browseId, so link the browse page rather than the
-		// `OLAK5uy_…` playlist URL YouTube's own share sheet hands out. Both resolve to the album.
-		if (item.kind === 'album') return `https://music.youtube.com/browse/${id}`;
-		return `https://music.youtube.com/playlist?list=${id}`;
-	}
+	import PlaylistCover from './PlaylistCover.svelte';
+	import CoverFallback from './CoverFallback.svelte';
+	import { liquid } from '$lib/liquid';
+	import { shareLink } from '$lib/sharelinks';
 
 	// "Start at": a link to the song that is playing right now can open it partway in. Only offered
 	// for that song, because it is the only one whose position we know. The box is filled with the
@@ -58,7 +49,11 @@
 	});
 	const startSecs = $derived(startError ? null : parsedStart);
 
-	const url = $derived(ui.share ? shareUrl(ui.share, startSecs) : '');
+	/** The shared album's own playlist: the address song.link knows it by. */
+	let albumList = $state<string | undefined>(undefined);
+	const url = $derived(
+		ui.share ? shareLink(ui.share, prefs.songLink, startSecs, albumList) : ''
+	);
 	let copied = $state(false);
 
 	// A private playlist's link 404s for everyone else, so the modal has to say so before the link
@@ -77,6 +72,7 @@
 		owned = false;
 		wasPrivate = false;
 		atTime = false;
+		albumList = undefined;
 		// Player state is read untracked: this runs when the dialog opens (or retargets), not on
 		// every position tick, and not when the track changes under it, which would drop the row
 		// and whatever was typed into it.
@@ -84,6 +80,17 @@
 		canStartAt = !!item && item.kind === 'song' && item.id === playing;
 		startText = canStartAt ? formatClock(untrack(() => playback.position)) : '';
 		openLength = canStartAt ? untrack(() => playback.duration) : 0;
+		if (item?.kind === 'album' && untrack(() => prefs.songLink)) {
+			const key = `album:${item.id}`;
+			const hit = getCached<AlbumPage>(key);
+			if (hit) albumList = hit.playlistId;
+			// The link works without it, only less well: nothing to say when it can't be read.
+			else
+				api.getAlbum(item.id).then(
+					(a) => ui.share?.id === item.id && (albumList = a.playlistId),
+					() => {}
+				);
+		}
 		if (!item || item.kind !== 'playlist') return;
 		const key = `playlist:${item.id}`;
 		const apply = (p: PlaylistPage) => {
@@ -114,7 +121,7 @@
 		const before = privacy;
 		privacy = next ? 'PUBLIC' : 'PRIVATE';
 		try {
-			await api.editPlaylistDetails(item.id, { public: next });
+			await api.editPlaylistDetails(item.id, { privacy: next ? 'PUBLIC' : 'PRIVATE' });
 			// ponytail: the playlist page keeps its own copy of `privacy` for the edit dialog, so drop
 			// the cached page rather than plumbing a patch through. Worst case its Public switch reads
 			// stale until the next visit, and a Save that doesn't touch it sends nothing.
@@ -134,6 +141,7 @@
 		copyText(url).then(
 			() => {
 				copied = true;
+				if (ui.share?.kind === 'song') void api.noteSoftLike(ui.share.id, 'share');
 				setTimeout(() => (copied = false), 1500);
 			},
 			() => toast.error(t('toasts.could_not_copy_link'))
@@ -158,6 +166,8 @@
 	>
 		<div
 			transition:scale={{ duration: 180, start: 0.96, easing: cubicOut }}
+			data-glass
+			{@attach liquid}
 			class="w-full max-w-md rounded-xl border bg-card p-4 shadow-xl"
 		>
 			<div class="mb-4 flex items-center justify-between">
@@ -172,21 +182,24 @@
 			</div>
 
 			<div class="flex items-center gap-4">
-				{#if ui.share.thumbnail}
+				{#if ui.share.kind === 'playlist'}
+					<div class="h-20 w-20 shrink-0 rounded-lg"><PlaylistCover item={ui.share} px={80} /></div>
+				{:else if ui.share.thumbnail}
 					<img
 						src={thumb(ui.share.thumbnail, 400)}
 						alt=""
+						onerror={coverMissed}
 						class="h-20 w-20 shrink-0 object-cover {ui.share.kind === 'artist'
 							? 'rounded-full'
 							: 'rounded-lg'}"
 					/>
 				{:else}
-					<div class="h-20 w-20 shrink-0 rounded-lg bg-muted"></div>
+					<div class="h-20 w-20 shrink-0 rounded-lg"><CoverFallback /></div>
 				{/if}
 				<div class="min-w-0">
-					<div class="truncate font-medium">{ui.share.title}</div>
+					<div class="wrap-anywhere font-medium">{ui.share.title}</div>
 					{#if ui.share.subtitle}
-						<div class="truncate text-sm text-muted-foreground">{ui.share.subtitle}</div>
+						<div class="wrap-anywhere text-sm text-muted-foreground">{ui.share.subtitle}</div>
 					{/if}
 				</div>
 			</div>

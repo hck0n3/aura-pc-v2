@@ -43,10 +43,10 @@
 	{/if}
 	{#if onMore}
 		<button class="min-w-0 cursor-pointer text-left" onclick={onMore} title="{more} {title}">
-			<h2 class="truncate font-heading text-xl font-bold tracking-tight hover:underline">{title}</h2>
+			<h2 class="[overflow-wrap:anywhere] font-heading text-xl font-bold tracking-tight hover:underline">{title}</h2>
 		</button>
 	{:else}
-		<h2 class="min-w-0 truncate font-heading text-xl font-bold tracking-tight">{title}</h2>
+		<h2 class="min-w-0 [overflow-wrap:anywhere] font-heading text-xl font-bold tracking-tight">{title}</h2>
 	{/if}
 	<div class="min-w-6 flex-1"></div>
 	{@render children?.()}

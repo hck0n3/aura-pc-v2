@@ -2,7 +2,7 @@ name: Checks
 
 # Five jobs, cheapest first: `rustfmt` (formatting only, on purpose), `ui` (svelte-check), `test`
 # (cargo test on Linux), `windows` (the release link and the import-table check) and `macos` (the
-# karaoke crate on Apple Silicon). The Linux GPU path has its own workflow, karaoke-gpu-linux.yml.
+# app's tests and the karaoke crate on Apple Silicon). The Linux GPU path has its own workflow, karaoke-gpu-linux.yml.
 #
 # WHY THE rustfmt JOB EXISTS: PR #13 ran `cargo fmt` against a repo that had no `rustfmt.toml`, so
 # rustfmt's defaults reformatted 21 files the change never touched and buried ~900 lines of real
@@ -240,18 +240,47 @@ jobs:
         shell: pwsh
         run: ./scripts/check-windows-imports.ps1 -Exe target/debug/aura-app.exe
 
-  # Nobody here can run a Mac, so this job is the only check of the macOS-only karaoke code (the
-  # CoreML backend) and of the macOS runtime download.
+  # Nobody here can run a Mac, so this job is the only check a pull request gets of the code behind
+  # `cfg(target_os = "macos")`, of the CoreML karaoke backend and of the macOS runtime download.
   macos:
     # macos-14 was retired; macos-15 is also what macos-release.yml builds on.
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+
+      # The app embeds ui/build (tauri.conf.json frontendDist), so it has to exist to compile.
+      - name: Frontend build
+        working-directory: ui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+
+      # LIBRARY_PATH for the link, as in macos-release.yml.
+      - name: libmpv
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install mpv
+          echo "LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+
+      - name: cargo test -p aura-app --lib
+        run: cargo test -p aura-app --lib
 
       - name: cargo test -p karaoke
         run: cargo test -p karaoke

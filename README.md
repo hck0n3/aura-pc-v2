@@ -3,8 +3,11 @@
 **Reproductor de escritorio para YouTube Music. Rust + Tauri, sin anuncios, sin Electron.**
 
 Aura habla directamente con la API interna de YouTube y reproduce el audio con libmpv: sin un
-navegador empaquetado, sin servidor propio y sin anuncios en el audio. Funciona en Windows, Linux y
-macOS.
+navegador empaquetado, sin servidor propio y sin anuncios en el audio. Funciona en Windows, Linux y Mac
+(chip Apple, macOS 15 o más nuevo).
+
+En Mac, Aura no lleva la firma de pago de Apple: la primera vez hay que arrastrarla a Aplicaciones y
+ejecutar `xattr -dr com.apple.quarantine /Applications/aura.app` en la Terminal.
 
 Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 
@@ -15,15 +18,10 @@ Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 **Escuchar**
 
 - Sin anuncios, directo de la API de YouTube
-- Sin cortes entre canciones (gapless), con normalización de volumen
+- Sin cortes entre canciones (gapless), con normalización de volumen opcional
 - Radio y automix para que la cola no se acabe
 - Videos musicales, radio en vivo y podcasts
 - Tempo, tono y reverb, con presets
-- DSP en todo lo que suena (YouTube, local y descargas): ecualizador Aura de 10 bandas con 18
-  preajustes y paramétrico de 24 bandas con importación de AutoEQ, loudness, bass, exciter,
-  válvula, compresor multibanda, ancho estéreo, audio espacial, crossfeed, realce de diálogo,
-  de-esser y limitador
-- Elección del dispositivo de salida
 - También tus archivos locales
 
 **Letras**
@@ -36,7 +34,7 @@ Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 **Tu biblioteca**
 
 - Inicia sesión, con varias cuentas a la vez
-- Playlists, me gusta, álbumes y artistas guardados, subidas
+- Playlists, me gusta, álbumes y artistas guardados
 - Crear, editar y reordenar playlists
 - Historial con los mismos días que YouTube Music
 - Estadísticas de escucha, calculadas en tu equipo
@@ -58,6 +56,18 @@ Aura © 2026 hck0n3. Basado en Limusic — GPL-3.0
 - Material You, o los colores de tu fondo de pantalla con Matugen, wallust o pywal
 - Ícono de la app personalizable
 - Veintiséis idiomas
+
+---
+
+## Código fuente
+
+Aura es software libre. Cada descarga lleva al lado el código con el que se hizo:
+
+- En la página de cada versión, el archivo `aura_<versión>_source.tar.gz`.
+- Dentro de la app, en Ajustes, Acerca de, el enlace "Código fuente" abre el código exacto de la
+  versión instalada.
+
+Puedes verlo, modificarlo y compartirlo según la [GPL-3.0](LICENSE).
 
 ---
 
@@ -92,8 +102,8 @@ Las instrucciones de Windows y macOS están en [docs/BUILD-PLATFORMS.md](docs/BU
 - Las URLs de los streams de YouTube están protegidas por JavaScript ofuscado (el cifrado de la
   firma y el parámetro `n`) y por la verificación de BotGuard. Aura ejecuta ese JavaScript donde
   espera ejecutarse, en un webview real y oculto, y nunca deja que toque la interfaz.
-- El audio pasa por libmpv: transiciones sin cortes, caché en disco y normalización de volumen con
-  los datos del propio YouTube.
+- El audio pasa por libmpv: transiciones sin cortes, caché en disco y normalización de volumen opcional
+  (apagada de fábrica) con los datos del propio YouTube.
 - La interfaz es una SPA de SvelteKit que solo habla con el núcleo en Rust. Nunca contacta a
   YouTube por su cuenta.
 

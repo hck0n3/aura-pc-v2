@@ -5,8 +5,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use karaoke::download::Error;
 use karaoke::models::ModelId;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -75,6 +77,11 @@ impl ModelManager {
             busy: AtomicBool::new(false),
             cancel: karaoke::download::Cancel::new(),
         }
+    }
+
+    /// Where the models live.
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     #[allow(dead_code)]
@@ -204,32 +211,15 @@ impl ModelManager {
             return Ok(());
         }
 
-        if self.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        let Some(_guard) = BusyGuard::take(&self.busy) else {
             return Err("already downloading".to_string());
-        }
+        };
         self.cancel.reset();
-
-        // Guard to ensure busy is cleared on exit
-        struct BusyGuard<'a>(&'a AtomicBool);
-        impl<'a> Drop for BusyGuard<'a> {
-            fn drop(&mut self) {
-                self.0.store(false, Ordering::SeqCst);
-            }
-        }
-        let _guard = BusyGuard(&self.busy);
 
         if let Err(e) = self.prepare_dir() {
             let msg = karaoke::sanitize_error(&e.to_string());
             tracing::warn!(target: "app_lib::karaoke", error = %msg, "karaoke prepare_dir failed");
             return Err(emit_error(app, spec.key, "disk"));
-        }
-
-        if let Some(parent) = self.runtime_dir.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                let msg = karaoke::sanitize_error(&e.to_string());
-                tracing::warn!(target: "app_lib::karaoke", error = %msg, "karaoke create_dir_all failed");
-                return Err(emit_error(app, spec.key, "disk"));
-            }
         }
 
         let pkg = karaoke::runtime_pkg::current();
@@ -240,228 +230,20 @@ impl ModelManager {
         let mut throttle = ProgressThrottle::new(Duration::from_millis(250));
 
         if plan.runtime {
-            let pkg = pkg.unwrap();
-            let mut finished_runtime_bytes = 0u64;
-
-            for part in pkg.parts {
-                let part_installed =
-                    part.files.iter().filter(|f| !f.sha256.is_empty() && !f.optional).all(|f| {
-                        let path = self.runtime_dir.join(f.dest);
-                        path.exists() && path.metadata().map(|m| m.len() == f.size).unwrap_or(false)
-                    });
-                if part_installed {
-                    finished_runtime_bytes += part.fetch_size;
-                    continue;
-                }
-
-                let current_finished = finished_runtime_bytes;
-                let emit_runtime_progress = |part_downloaded: u64| {
-                    let downloaded = (current_finished + part_downloaded).min(plan.total);
+            let throttle = Mutex::new(ProgressThrottle::new(Duration::from_millis(250)));
+            let report = |downloaded: u64| {
+                if downloaded == 0 || throttle.lock().is_ok_and(|mut t| t.should_emit()) {
                     let _ = app.emit(
-                "karaoke-model",
-                serde_json::json!({ "model": spec.key, "state": "downloading", "downloaded": downloaded, "total": plan.total }),
-            );
-                };
-
-                match part.kind {
-                    karaoke::runtime_pkg::ArchiveKind::Tgz
-                    | karaoke::runtime_pkg::ArchiveKind::Zip => {
-                        let ext = match part.kind {
-                            karaoke::runtime_pkg::ArchiveKind::Tgz => "tgz",
-                            karaoke::runtime_pkg::ArchiveKind::Zip => "zip",
-                            _ => unreachable!(),
-                        };
-                        let runtime_archive = self.runtime_dir.parent().unwrap().join(format!(
-                            "{}-{}.{}",
-                            karaoke::runtime_pkg::dir_name(),
-                            part.name,
-                            ext
-                        ));
-                        let runtime_part = runtime_archive.with_extension(format!("{}.part", ext));
-
-                        let source = karaoke::download::Source {
-                            url: part.url,
-                            size: part.archive_size,
-                            sha256: part.archive_sha256,
-                            hosts: part.hosts,
-                            https_only: true,
-                        };
-
-                        emit_runtime_progress(0);
-                        let result = karaoke::download::fetch(
-                            crate::http::client(),
-                            &source,
-                            &runtime_part,
-                            &runtime_archive,
-                            karaoke::download::Timeouts::default(),
-                            &self.cancel,
-                            |downloaded| {
-                                if throttle.should_emit() {
-                                    emit_runtime_progress(downloaded);
-                                }
-                            },
-                        )
-                        .await;
-
-                        match result {
-                            Ok(()) => {
-                                let part_clone = part;
-                                let archive_path = runtime_archive.clone();
-                                let dest_dir = self.runtime_dir.clone();
-                                let extract_result =
-                                    tauri::async_runtime::spawn_blocking(move || {
-                                        karaoke::runtime_pkg::extract_part(
-                                            part_clone,
-                                            &archive_path,
-                                            &dest_dir,
-                                        )
-                                    })
-                                    .await;
-
-                                let _ = std::fs::remove_file(&runtime_archive);
-
-                                match extract_result {
-                                    Ok(Ok(_)) => {
-                                        tracing::info!(target: "app_lib::karaoke", part = part.name, "onnx runtime part downloaded and extracted");
-                                    }
-                                    Ok(Err(e)) => {
-                                        let msg = karaoke::sanitize_error(&e.to_string());
-                                        tracing::warn!(target: "app_lib::karaoke", error = %msg, part = part.name, "onnx runtime part extraction failed");
-                                        return Err(emit_error(app, spec.key, "failed"));
-                                    }
-                                    Err(e) => {
-                                        let msg = karaoke::sanitize_error(&e.to_string());
-                                        tracing::warn!(target: "app_lib::karaoke", error = %msg, part = part.name, "onnx runtime part extraction task failed");
-                                        return Err(emit_error(app, spec.key, "failed"));
-                                    }
-                                }
-                            }
-                            Err(e) => {
-                                return Err(report_failure(app, spec.key, e));
-                            }
-                        }
-                    }
-                    karaoke::runtime_pkg::ArchiveKind::ZipRange => {
-                        emit_runtime_progress(0);
-                        let app_clone_tail = app.clone();
-                        let model_key_tail = spec.key;
-                        let finished_base_tail = finished_runtime_bytes;
-                        let total_bytes_tail = plan.total;
-                        let cancel_ref_tail = &self.cancel;
-                        let part_url = part.url;
-                        let part_hosts = part.hosts;
-
-                        let tail_result = std::thread::scope(|s| {
-                            s.spawn(move || {
-                                let mut progress_fn = |n: u64| {
-                                    let downloaded = (finished_base_tail + n).min(total_bytes_tail);
-                                    let _ = app_clone_tail.emit(
-                                "karaoke-model",
-                                        serde_json::json!({ "model": model_key_tail, "state": "downloading", "downloaded": downloaded, "total": total_bytes_tail }),       
-                                    );
-                                };
-                                tauri::async_runtime::block_on(karaoke::download::fetch_tail(
-                                    crate::http::client(),
-                                    part_url,
-                                    part_hosts,
-                                    true,
-                                    karaoke::runtime_pkg::REMOTE_ZIP_TAIL,
-                                    karaoke::download::Timeouts::default(),
-                                    cancel_ref_tail,
-                                    &mut progress_fn,
-                                ))
-                            })
-                            .join()
-                            .map_err(|e| karaoke::download::Error::Network(format!("thread panicked: {e:?}")))
-                        });
-
-                        let (total_len, tail) = match tail_result {
-                            Ok(Ok(res)) => res,
-                            Ok(Err(e)) => return Err(report_failure(app, spec.key, e)),
-                            Err(e) => return Err(report_failure(app, spec.key, e)),
-                        };
-
-                        if self.cancel.is_cancelled() {
-                            return Err(report_failure(
-                                app,
-                                spec.key,
-                                karaoke::download::Error::Cancelled,
-                            ));
-                        }
-
-                        let part_clone = part;
-                        let tail_clone = tail;
-                        let runtime_dir_clone = self.runtime_dir.clone();
-                        let cancel_ref = &self.cancel;
-                        let app_clone = app.clone();
-                        let model_key = spec.key;
-                        let finished_base = finished_runtime_bytes;
-                        let total_bytes = plan.total;
-
-                        let extract_result = std::thread::scope(|s| {
-                            s.spawn(move || {
-                                let mut downloaded_bytes = tail_clone.len() as u64;
-                                let mut throttle = ProgressThrottle::new(Duration::from_millis(250));
-                                let mut fetch_closure = |start: u64, end_inclusive: u64| -> Result<Vec<u8>, karaoke::runtime::Unavailable> {
-                                    let res = tauri::async_runtime::block_on(karaoke::download::fetch_range(
-                                        crate::http::client(),
-                                        part_clone.url,
-                                        part_clone.hosts,
-                                        true,
-                                        start,
-                                        end_inclusive,
-                                        karaoke::download::Timeouts::default(),
-                                        cancel_ref,
-                                        &mut |_| {},
-                                    ));
-                                    match res {
-                                        Ok(bytes) => {
-                                            downloaded_bytes += bytes.len() as u64;
-                                            if throttle.should_emit() {
-                                                let downloaded = (finished_base + downloaded_bytes).min(total_bytes);
-                                                let _ = app_clone.emit(
-                                                    "karaoke-model",
-                                                    serde_json::json!({ "model": model_key, "state": "downloading", "downloaded": downloaded, "total": total_bytes }),     
-                            );
-                        }
-                                            Ok(bytes)
-                    }
-                                        Err(e) => Err(karaoke::runtime::Unavailable::LoadFailed(karaoke::sanitize_error(&e.to_string()))),
-                                    }
-                                };
-                                karaoke::runtime_pkg::extract_remote_zip(part_clone, total_len, &tail_clone, &runtime_dir_clone, &mut fetch_closure)
-                            })
-                            .join()
-                            .map_err(|e| karaoke::runtime::Unavailable::LoadFailed(format!("thread panicked: {e:?}")))
-                        });
-
-                        if self.cancel.is_cancelled() {
-                            return Err(report_failure(
-                                app,
-                                spec.key,
-                                karaoke::download::Error::Cancelled,
-                            ));
-                        }
-
-                        match extract_result {
-                            Ok(Ok(_)) => {
-                                tracing::info!(target: "app_lib::karaoke", part = part.name, "onnx runtime part downloaded and extracted");
-                            }
-                            Ok(Err(e)) => {
-                                let msg = karaoke::sanitize_error(&e.to_string());
-                                tracing::warn!(target: "app_lib::karaoke", error = %msg, part = part.name, "onnx runtime part extraction failed");
-                                return Err(emit_error(app, spec.key, "failed"));
-                            }
-                            Err(e) => {
-                                let msg = karaoke::sanitize_error(&e.to_string());
-                                tracing::warn!(target: "app_lib::karaoke", error = %msg, part = part.name, "onnx runtime part extraction task failed");
-                                return Err(emit_error(app, spec.key, "failed"));
-                            }
-                        }
-                    }
+                        "karaoke-model",
+                        serde_json::json!({ "model": spec.key, "state": "downloading", "downloaded": downloaded.min(plan.total), "total": plan.total }),
+                    );
                 }
-
-                finished_runtime_bytes += part.fetch_size;
+            };
+            if let Err(e) = self.fetch_runtime(&report).await {
+                return Err(match e {
+                    RuntimeError::Download(e) => report_failure(app, spec.key, e),
+                    RuntimeError::Unpack => emit_error(app, spec.key, "failed"),
+                });
             }
         }
 
@@ -521,9 +303,175 @@ impl ModelManager {
             app.emit("karaoke-model", serde_json::json!({ "model": spec.key, "state": "ready" }));
         Ok(())
     }
+
+    /// Installs ONNX Runtime alone, for a feature with a model of its own. Refused while the
+    /// karaoke download, which may be fetching it too, is running.
+    pub async fn install_runtime(
+        &self,
+        report: &(dyn Fn(u64) + Send + Sync),
+    ) -> Result<(), RuntimeError> {
+        if self.runtime_present() {
+            return Ok(());
+        }
+        let Some(_guard) = BusyGuard::take(&self.busy) else {
+            return Err(RuntimeError::Download(Error::Io("already downloading".into())));
+        };
+        self.cancel.reset();
+        self.fetch_runtime(report).await
+    }
+
+    /// The bytes still to download for the runtime.
+    pub fn runtime_missing(&self) -> u64 {
+        if self.runtime_present() {
+            return 0;
+        }
+        karaoke::runtime_pkg::current().map_or(0, karaoke::runtime_pkg::total_archive_size)
+    }
+
+    /// Downloads and unpacks the parts of ONNX Runtime that are missing. `report` gets the bytes
+    /// done so far.
+    async fn fetch_runtime(
+        &self,
+        report: &(dyn Fn(u64) + Send + Sync),
+    ) -> Result<(), RuntimeError> {
+        use karaoke::runtime_pkg::{self, ArchiveKind};
+
+        let Some(pkg) = runtime_pkg::current() else { return Ok(()) };
+        let parent = self.runtime_dir.parent().expect("under the data dir");
+        std::fs::create_dir_all(parent).map_err(|e| Error::Io(e.to_string()))?;
+        let timeouts = karaoke::download::Timeouts::default();
+        let mut finished = 0u64;
+
+        for part in pkg.parts {
+            let installed =
+                part.files.iter().filter(|f| !f.sha256.is_empty() && !f.optional).all(|f| {
+                    self.runtime_dir.join(f.dest).metadata().is_ok_and(|m| m.len() == f.size)
+                });
+            if installed {
+                finished += part.fetch_size;
+                continue;
+            }
+            report(finished);
+            let unpacked = match part.kind {
+                ArchiveKind::Tgz | ArchiveKind::Zip => {
+                    let ext = if matches!(part.kind, ArchiveKind::Tgz) { "tgz" } else { "zip" };
+                    let name = format!("{}-{}.{ext}", runtime_pkg::dir_name(), part.name);
+                    let archive = parent.join(name);
+                    let source = karaoke::download::Source {
+                        url: part.url,
+                        size: part.archive_size,
+                        sha256: part.archive_sha256,
+                        hosts: part.hosts,
+                        https_only: true,
+                    };
+                    karaoke::download::fetch(
+                        crate::http::client(),
+                        &source,
+                        &archive.with_extension(format!("{ext}.part")),
+                        &archive,
+                        timeouts,
+                        &self.cancel,
+                        |n| report(finished + n),
+                    )
+                    .await?;
+                    let (from, to) = (archive.clone(), self.runtime_dir.clone());
+                    let unpacked = tauri::async_runtime::spawn_blocking(move || {
+                        runtime_pkg::extract_part(part, &from, &to)
+                    })
+                    .await;
+                    let _ = std::fs::remove_file(&archive);
+                    unpacked.map_err(|e| e.to_string()).and_then(|r| r.map_err(|e| e.to_string()))
+                }
+                // The unpacking asks for the ranges it needs, so it runs on a thread of its own.
+                ArchiveKind::ZipRange => std::thread::scope(|scope| {
+                    let unpack = scope.spawn(|| {
+                        let (total, tail) =
+                            tauri::async_runtime::block_on(karaoke::download::fetch_tail(
+                                crate::http::client(),
+                                part.url,
+                                part.hosts,
+                                true,
+                                runtime_pkg::REMOTE_ZIP_TAIL,
+                                timeouts,
+                                &self.cancel,
+                                &mut |n| report(finished + n),
+                            ))?;
+                        let mut done = tail.len() as u64;
+                        let mut fetch = |start: u64, end_inclusive: u64| {
+                            let bytes =
+                                tauri::async_runtime::block_on(karaoke::download::fetch_range(
+                                    crate::http::client(),
+                                    part.url,
+                                    part.hosts,
+                                    true,
+                                    start,
+                                    end_inclusive,
+                                    timeouts,
+                                    &self.cancel,
+                                    &mut |_| {},
+                                ))
+                                .map_err(|e| {
+                                    let e = karaoke::sanitize_error(&e.to_string());
+                                    karaoke::runtime::Unavailable::LoadFailed(e)
+                                })?;
+                            done += bytes.len() as u64;
+                            report(finished + done);
+                            Ok(bytes)
+                        };
+                        let dir = &self.runtime_dir;
+                        Ok(runtime_pkg::extract_remote_zip(part, total, &tail, dir, &mut fetch)
+                            .map_err(|e| e.to_string()))
+                    });
+                    unpack.join().unwrap_or_else(|_| Ok(Err("the thread panicked".into())))
+                })
+                .map_err(RuntimeError::Download)?
+                .map(|_| ()),
+            };
+            if self.cancel.is_cancelled() {
+                return Err(Error::Cancelled.into());
+            }
+            if let Err(e) = unpacked {
+                let e = karaoke::sanitize_error(&e);
+                tracing::warn!(target: "app_lib::karaoke", error = %e, part = part.name, "onnx runtime part extraction failed");
+                return Err(RuntimeError::Unpack);
+            }
+            tracing::info!(target: "app_lib::karaoke", part = part.name, "onnx runtime part downloaded and extracted");
+            finished += part.fetch_size;
+        }
+        Ok(())
+    }
 }
 
-fn error_code(e: &karaoke::download::Error) -> &'static str {
+/// Why ONNX Runtime could not be installed.
+#[derive(Debug)]
+pub enum RuntimeError {
+    Download(Error),
+    Unpack,
+}
+
+impl From<Error> for RuntimeError {
+    fn from(e: Error) -> Self {
+        Self::Download(e)
+    }
+}
+
+/// Held while downloading.
+struct BusyGuard<'a>(&'a AtomicBool);
+
+impl<'a> BusyGuard<'a> {
+    fn take(busy: &'a AtomicBool) -> Option<Self> {
+        let free = busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst);
+        free.is_ok().then_some(Self(busy))
+    }
+}
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+pub fn error_code(e: &karaoke::download::Error) -> &'static str {
     match e {
         karaoke::download::Error::Timeout
         | karaoke::download::Error::Network(_)
@@ -586,7 +534,6 @@ impl ProgressThrottle {
     }
 }
 
-#[allow(dead_code)]
 pub fn compute_sha256(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(data);

@@ -161,9 +161,9 @@ export function initShortcuts(mini = false) {
 			case 'r':
 				cycleRepeat();
 				break;
-			// #621. A local file has no YouTube identity to rate, as in the player bar.
+			// #621
 			case 'l':
-				if (!playback.now || api.isLocalId(playback.now.videoId)) return;
+				if (!playback.now) return;
 				toggleNowPlayingRating();
 				break;
 			// Shift+. and Shift+, on a US layout. The unshifted keys are accepted too, so the

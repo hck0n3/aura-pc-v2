@@ -99,7 +99,9 @@ pub fn start(state: Arc<AppState>) {
 /// The URL the UI puts in `<video src>`, or `None` if the server never came up.
 pub fn url_for(video_id: &str) -> Option<String> {
     let (port, token) = ENDPOINT.get()?;
-    Some(format!("http://127.0.0.1:{port}/{token}/{video_id}"))
+    // Encoded for a podcast episode, whose id is a whole address. A videoId comes out unchanged.
+    let id = urlencoding::encode(video_id);
+    Some(format!("http://127.0.0.1:{port}/{token}/{id}"))
 }
 
 /// `/<token>/<videoId>` to the videoId, once the token matches this launch's.
@@ -141,6 +143,7 @@ async fn handle(
     }
     let (_, token) = ENDPOINT.get().ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let video_id = video_id_from(req.uri().path(), token).ok_or(StatusCode::NOT_FOUND)?;
+    let video_id = &*urlencoding::decode(video_id).map_err(|_| StatusCode::NOT_FOUND)?;
     // Nothing resolved this id: a stale element, or a `video_stream` that returned None.
     let upstream = state.video_url(video_id).ok_or(StatusCode::NOT_FOUND)?;
 

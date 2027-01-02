@@ -5,7 +5,8 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { appIconPath, setAppIcon } from './api';
 import fallback from '$lib/assets/favicon.png';
 
-export const appIcon = $state({ src: fallback });
+/** `own`: one the user picked. Without it the app draws its mark (`LogoMark`), which has no tile. */
+export const appIcon = $state({ src: fallback, own: false });
 
 /**
  * Re-read the icon from Rust. The cache-buster matters: replacing the icon keeps the same path,
@@ -13,6 +14,7 @@ export const appIcon = $state({ src: fallback });
  */
 export async function loadAppIcon(): Promise<void> {
 	const path = await appIconPath();
+	appIcon.own = !!path;
 	appIcon.src = path ? `${convertFileSrc(path)}?v=${Date.now()}` : fallback;
 }
 

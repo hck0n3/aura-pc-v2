@@ -52,6 +52,8 @@ pub enum ListKind {
     Album,
     /// Liked Songs. Its own kind so the UI can name it in the user's language.
     Liked,
+    /// The songs of every saved album, as one list (Deezer, Tidal). Named by the UI too.
+    Albums,
 }
 
 #[derive(Debug, Clone, Serialize)]

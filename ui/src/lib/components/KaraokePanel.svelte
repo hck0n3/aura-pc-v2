@@ -22,9 +22,11 @@
 		openKaraokeSettings
 	} from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
+	import { coverMissed } from '$lib/cover';
 	import { t } from '$lib/i18n.svelte';
 	import { KARAOKE_TIERS, tierMB } from '$lib/karaoke-tiers';
 	import ExperimentalBadge from './ExperimentalBadge.svelte';
+	import CoverFallback from './CoverFallback.svelte';
 
 	let { onclose }: { onclose: () => void } = $props();
 
@@ -78,7 +80,7 @@
 
 {#snippet art(url: string | undefined, size: string)}
 	<span class="{size} shrink-0 overflow-hidden rounded-md bg-muted">
-		{#if url}<img src={thumb(url, 96)} alt="" class="size-full object-cover" />{/if}
+		{#if url}<img src={thumb(url, 96)} alt="" onerror={coverMissed} class="size-full object-cover" />{:else}<CoverFallback />{/if}
 	</span>
 {/snippet}
 

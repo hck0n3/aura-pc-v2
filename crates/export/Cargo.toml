@@ -1,0 +1,12 @@
+[package]
+name = "export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Turns a downloaded YouTube stream into an MP3 or an MP4, without ffmpeg"
+
+[dependencies]
+anyhow = { workspace = true }
+# LAME 3.100 (LGPL), compiled from the C sources the crate ships: no DLL and no system library.
+mp3lame-sys = "0.2.1"

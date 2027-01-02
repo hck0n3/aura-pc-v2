@@ -11,11 +11,14 @@
 		ArrowDown01Icon,
 		Add01Icon,
 		Cancel01Icon,
-		UserMinus01Icon
+		UserMinus01Icon,
+		UserSwitchIcon
 	} from '@hugeicons/core-free-icons';
 	import { Button } from '$lib/components/ui/button';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import * as api from '$lib/api';
+	import { isGuest } from '$lib/guest';
+	import GuestSwitchDialog from './GuestSwitchDialog.svelte';
 	import { auth, openChannelPicker, toast } from '$lib/player.svelte';
 	import { thumb } from '$lib/thumb';
 	import { anchorMenu, fitMenu, NO_ANCHOR } from '$lib/menu';
@@ -29,6 +32,7 @@
 	// closes, so its name doesn't blank out mid close-animation; `confirmOpen` is the real state.
 	let removing = $state<api.SavedAccount | null>(null);
 	let confirmOpen = $state(false);
+	let guestOpen = $state(false);
 	// The active account already has the block above it; listing it again just repeats itself.
 	const others = $derived(accounts.filter((a) => !a.active));
 
@@ -39,7 +43,7 @@
 	async function openMenu(e: MouseEvent) {
 		anchor = anchorMenu(e, { align: 'right' });
 		menuOpen = !menuOpen;
-		if (menuOpen) await loadAccounts();
+		if (menuOpen && !isGuest) await loadAccounts();
 	}
 
 	/** Fetch the saved accounts for the menu; on failure show a toast and an empty list. */
@@ -56,7 +60,13 @@
 	// the library and remounts the page — nothing to assign here.
 	async function doSignOut() {
 		menuOpen = false;
-		await api.signOut();
+		auth.signedOut = true;
+		try {
+			await api.signOut();
+		} catch (e) {
+			auth.signedOut = false;
+			toast.error(String(e));
+		}
 	}
 
 	function signInGoogle() {
@@ -116,13 +126,32 @@
 			busy = false;
 		}
 	}
+
+	function askGuest() {
+		menuOpen = false;
+		guestOpen = true;
+	}
 </script>
 
+{#if isGuest}
+	<!-- At every width, unlike a name: it is what says whose Aura this is. The way out, too. -->
+	<button onclick={askGuest} title={t('guest.exit')} class="group flex h-full cursor-pointer items-center text-xs">
+		<span
+			class="rounded-full bg-primary/15 px-2.5 py-1 font-medium text-primary transition-colors group-hover:bg-primary/25"
+		>
+			{t('guest.badge')}
+		</span>
+	</button>
+{/if}
 <button
 	onclick={openMenu}
-	title={auth.account?.signedIn ? (auth.account.name ?? t('nav.account')) : t('nav.sign_in')}
+	title={isGuest
+		? t('guest.mode')
+		: auth.account?.signedIn
+			? (auth.account.name ?? t('nav.account'))
+			: t('nav.sign_in')}
 	aria-expanded={menuOpen}
-	class="flex h-full cursor-pointer items-center gap-2 px-2.5 text-xs transition-colors hover:bg-muted aria-expanded:bg-muted"
+	class="flex h-full cursor-pointer items-center gap-2 rounded-full px-2.5 text-xs transition-colors hover:bg-foreground/10 aria-expanded:bg-foreground/10"
 >
 	{#if auth.account?.signedIn && auth.account.thumbnail}
 		<!-- max-width:none defeats Tailwind Preflight's `img{max-width:100%}`, which in a tight box
@@ -137,9 +166,11 @@
 	{:else}
 		<HugeiconsIcon icon={UserCircleIcon} class="h-5 w-5 shrink-0 text-muted-foreground" />
 	{/if}
-	<span class="hidden max-w-28 truncate font-medium lg:block">
-		{auth.account?.signedIn ? (auth.account.name ?? t('nav.account')) : t('nav.sign_in')}
-	</span>
+	{#if !isGuest}
+		<span class="hidden max-w-56 truncate font-medium lg:block">
+			{auth.account?.signedIn ? (auth.account.name ?? t('nav.account')) : t('nav.sign_in')}
+		</span>
+	{/if}
 	<HugeiconsIcon
 		icon={ArrowDown01Icon}
 		class="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 lg:block {menuOpen
@@ -157,13 +188,16 @@
 	<div
 		class="fixed z-50 w-72 animate-in rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl duration-150 fade-in-0 zoom-in-95"
 		style={anchor.style}
+		data-glass
 		{@attach fitMenu(anchor)}
 	>
-		{#if auth.account?.signedIn}
+		{#if isGuest}
+			<p class="text-sm font-medium">{t('guest.mode')}</p>
+		{:else if auth.account?.signedIn}
 			<div class="mb-3">
-				<div class="truncate text-sm font-medium">{auth.account.name ?? t('nav.account')}</div>
+				<div class="text-sm font-medium wrap-anywhere">{auth.account.name ?? t('nav.account')}</div>
 				{#if auth.account.handle || auth.account.email}
-					<div class="truncate text-xs text-muted-foreground">
+					<div class="text-xs text-muted-foreground wrap-anywhere">
 						{auth.account.handle ?? auth.account.email}
 					</div>
 				{/if}
@@ -194,11 +228,11 @@
 								/>
 							{/if}
 							<span class="min-w-0 flex-1">
-								<span class="block truncate text-xs font-medium">
+								<span class="block text-xs font-medium wrap-anywhere">
 									{account.name ?? t('nav.account')}
 								</span>
 								{#if account.handle || account.email}
-									<span class="block truncate text-[11px] text-muted-foreground">
+									<span class="block text-[11px] text-muted-foreground wrap-anywhere">
 										{account.handle ?? account.email}
 									</span>
 								{/if}
@@ -219,7 +253,9 @@
 			</div>
 		{/if}
 
-		{#if auth.account?.signedIn}
+		{#if isGuest}
+			<!-- No way to sign in: a guest never has an account. -->
+		{:else if auth.account?.signedIn}
 			<!-- justify-start on all three: centred content puts each icon at a different x, because
 			     the labels are different widths. Left-aligned, the icons share a column and so do
 			     the labels, lining up with the saved-account rows above. -->
@@ -259,6 +295,21 @@
 				</Button>
 			{/if}
 		{/if}
+
+		<button
+			type="button"
+			onclick={askGuest}
+			disabled={busy}
+			class="mt-3 flex w-full cursor-pointer items-center gap-2.5 rounded-md border-t border-border/60 px-3 pb-1 pt-3 text-left hover:text-primary"
+		>
+			<HugeiconsIcon icon={UserSwitchIcon} class="size-5 shrink-0" />
+			<span class="min-w-0">
+				<span class="block text-sm font-medium">{isGuest ? t('guest.exit') : t('guest.mode')}</span>
+				<span class="block text-xs text-muted-foreground">
+					{isGuest ? t('guest.exit_hint') : t('guest.enter_hint')}
+				</span>
+			</span>
+		</button>
 	</div>
 {/if}
 
@@ -285,3 +336,5 @@
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
+
+<GuestSwitchDialog bind:open={guestOpen} />

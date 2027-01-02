@@ -2,9 +2,10 @@
 // first paint has to be in the right language, and an async read paints English and flips a frame
 // later. Rust gets a copy too, because YouTube's own text is part of the language: see
 // `pushLocaleToRust`.
+import { setWebPref } from './webprefs';
 import { browser } from '$app/environment';
 import { invoke } from '@tauri-apps/api/core';
-import { translations, LOCALES, type LocaleId, type Translations } from './locales';
+import { en, loadCatalog, LOCALES, type Catalog, type LocaleId, type Translations } from './locales';
 import { coverage, pickLocale } from './langlist';
 
 export type { LocaleId };
@@ -23,19 +24,35 @@ const LOCALE_STORAGE_KEY = 'aura_locale';
 /**
  * The saved language, else the system one if we have a catalog for it, else English.
  *
- * Read synchronously at module load so the first paint is already in the right language: an async
- * read paints English and flips a frame later, on every launch.
+ * Read synchronously at module load, and its catalog is waited for before anything is drawn
+ * (`localeReady`), so the first paint is already in the right language.
  */
 function getInitialLocale(): LocaleId {
 	if (!browser) return 'en'; // prerender pass: no window, and nothing it renders is kept
 	const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
-	// hasOwn, not `in`: localStorage is user-writable, and `in` would accept 'constructor'.
-	if (saved && Object.hasOwn(translations, saved)) return saved as LocaleId;
-	const hit = pickLocale(Object.keys(translations), navigator.language ?? '');
+	// Checked: localStorage is user-writable.
+	if (saved && isLocale(saved)) return saved;
+	const hit = pickLocale(
+		LOCALES.map((l) => l.id),
+		navigator.language ?? ''
+	);
 	return (hit as LocaleId) ?? 'en';
 }
 
+const isLocale = (id: string): id is LocaleId => LOCALES.some((l) => l.id === id);
+
 let activeLocale = $state<LocaleId>(getInitialLocale());
+/** The active language's words, by dot path as they are asked for: `t` runs thousands of times a page. */
+let words = new Map<string, unknown>();
+let catalog: Catalog = en;
+
+function use(next: Catalog) {
+	catalog = next;
+	words = new Map();
+}
+
+/** The first language's catalog is in. The root layout's `load` waits for it. */
+export const localeReady: Promise<void> = loadCatalog(activeLocale).then(use, () => {});
 
 /**
  * Tell Rust which language to ask YouTube for (`hl`). Home shelf titles, the mood chips, playlist
@@ -49,10 +66,15 @@ export function pushLocaleToRust(locale: LocaleId): Promise<void> {
 	return invoke<void>('set_setting', { key: 'locale', value: locale }).catch(() => {});
 }
 
-export function setLocale(locale: LocaleId): Promise<void> {
-	if (!Object.hasOwn(translations, locale)) return Promise.resolve();
+let picked = 0;
+export async function setLocale(locale: LocaleId): Promise<void> {
+	if (!isLocale(locale)) return;
+	const turn = ++picked;
+	const next = await loadCatalog(locale);
+	if (turn !== picked) return; // another language was picked meanwhile
+	use(next);
 	activeLocale = locale;
-	localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+	setWebPref(LOCALE_STORAGE_KEY, locale);
 	return pushLocaleToRust(locale);
 }
 
@@ -67,6 +89,13 @@ function getNestedValue(obj: unknown, path: string): unknown {
 	return path.split('.').reduce<unknown>((acc, part) => (acc as any)?.[part], obj);
 }
 
+function word(path: string): unknown {
+	void activeLocale; // what makes `t` reactive
+	let str = words.get(path);
+	if (str === undefined && !words.has(path)) words.set(path, (str = getNestedValue(catalog, path)));
+	return str;
+}
+
 /**
  * Translate a key, falling back to English for anything the active catalog is missing or blank.
  *
@@ -75,12 +104,17 @@ function getNestedValue(obj: unknown, path: string): unknown {
  *
  *   t('nav.home')
  *   t('settings.about.version', { version: '0.5.5' })
+ *
+ * Exactly one of something reads the key's `_one` twin, where the language has it.
  */
 export function t(key: TranslationKey, params?: Record<string, string | number>): string {
-	let str = getNestedValue(translations[activeLocale], key);
+	let str: unknown;
+	if (String(params?.count ?? params?.days) === '1')
+		str = word(`${key}_one`);
+	if (typeof str !== 'string' || str === '') str = word(key);
 	// A translation tool writes an untranslated string as "", so empty counts as missing: a half-finished
 	// catalog must render English, not a blank label.
-	if (typeof str !== 'string' || str === '') str = getNestedValue(translations.en, key);
+	if (typeof str !== 'string' || str === '') str = getNestedValue(en, key);
 	if (typeof str !== 'string') return key;
 	if (!params) return str;
 	return str.replace(/\{(\w+)\}/g, (_, k) => (params[k] !== undefined ? String(params[k]) : `{${k}}`));
@@ -88,21 +122,20 @@ export function t(key: TranslationKey, params?: Record<string, string | number>)
 
 /** The English string whatever the active language: the settings search matches it too. */
 export function tEn(key: TranslationKey): string {
-	const str = getNestedValue(translations.en, key);
+	const str = getNestedValue(en, key);
 	return typeof str === 'string' ? str : key;
 }
 
 /**
  * How much of each catalog has actually been translated, 0..1, so the picker can say a language is
- * half English before someone picks it and finds out the hard way.
- *
- * Counted once at module load: the catalogs are bundled and nothing here changes at runtime.
+ * half English before someone picks it and finds out the hard way. Reads every catalog, so it is
+ * asked for when the picker opens.
  */
-export const COVERAGE: Record<LocaleId, number> = (() => {
-	const ids = Object.keys(translations) as LocaleId[];
-	return Object.fromEntries(
-		ids.map((id) => [id, coverage(translations[id], translations.en)])
-	) as Record<LocaleId, number>;
-})();
+export const readCoverage = async (): Promise<Partial<Record<LocaleId, number>>> =>
+	Object.fromEntries(
+		await Promise.all(
+			LOCALES.map(async ({ id }) => [id, coverage(await loadCatalog(id), en)] as const)
+		)
+	);
 
 export { LOCALES };

@@ -335,11 +335,14 @@
 						</button>
 					{/each}
 				</div>
-				{@render row({
-					title: t('settings.themes.mode'),
-					desc: t('settings.themes.mode_hint'),
-					below: modePicker
-				})}
+				{#if theme.id !== 'aura'}
+					<!-- Aura is dark whatever the mode: nothing for this to change. -->
+					{@render row({
+						title: t('settings.themes.mode'),
+						desc: t('settings.themes.mode_hint'),
+						below: modePicker
+					})}
+				{/if}
 			</div>
 		</section>
 
@@ -383,6 +386,11 @@
 		<section class={GROUP}>
 			<h3 class={LABEL}>{t('settings.sections.interface')}</h3>
 			<div data-settings-card class={CARD}>
+				{@render row({
+					title: t('settings.themes.lite'),
+					desc: t('settings.themes.lite_hint'),
+					control: liteSwitch
+				})}
 				{@render row({
 					title: t('settings.themes.roundness'),
 					desc: t('settings.themes.roundness_hint'),
@@ -454,13 +462,18 @@
 					control: coverLyricRomanizedSwitch
 				})}
 				{@render row({
+					title: t('settings.themes.player_album'),
+					desc: t('settings.themes.player_album_hint'),
+					control: playerAlbumSwitch
+				})}
+				{@render row({
 					title: t('settings.themes.open_player'),
 					desc: t('settings.themes.open_player_hint'),
 					control: openPlayerSwitch
 				})}
 				{@render row({
-					title: t('settings.themes.empty_click_player'),
-					desc: t('settings.themes.empty_click_player_hint'),
+					title: t('settings.themes.click_outside_player'),
+					desc: t('settings.themes.click_outside_player_hint'),
 					control: emptyClickSwitch
 				})}
 				{@render row({
@@ -703,6 +716,10 @@
 			await syncMatugen();
 		}}
 	/>{/snippet}
+{#snippet liteSwitch()}<Switch
+		checked={appearance.lite}
+		onCheckedChange={(on) => setAppearance({ lite: on })}
+	/>{/snippet}
 {#snippet blurHeaderSwitch()}<Switch
 		checked={appearance.blurPlaylistHeader}
 		onCheckedChange={(on) => setAppearance({ blurPlaylistHeader: on })}
@@ -775,13 +792,18 @@
 		disabled={appearance.classicPlayer || !appearance.coverLyric}
 		onCheckedChange={(on) => setAppearance({ coverLyricRomanized: on })}
 	/>{/snippet}
+{#snippet playerAlbumSwitch()}<Switch
+		checked={appearance.playerAlbum}
+		disabled={appearance.classicPlayer}
+		onCheckedChange={(on) => setAppearance({ playerAlbum: on })}
+	/>{/snippet}
 {#snippet openPlayerSwitch()}<Switch
-		checked={appearance.openPlayerOnPlay}
-		onCheckedChange={(on) => setAppearance({ openPlayerOnPlay: on })}
+		checked={appearance.showPlayerOnPlay}
+		onCheckedChange={(on) => setAppearance({ showPlayerOnPlay: on })}
 	/>{/snippet}
 {#snippet emptyClickSwitch()}<Switch
-		checked={appearance.emptyClickTogglesPlayer}
-		onCheckedChange={(on) => setAppearance({ emptyClickTogglesPlayer: on })}
+		checked={appearance.emptyClickClosesPlayer}
+		onCheckedChange={(on) => setAppearance({ emptyClickClosesPlayer: on })}
 	/>{/snippet}
 {#snippet tabbedSwitch()}<Switch
 		checked={appearance.tabbedPlayer}
