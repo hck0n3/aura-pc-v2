@@ -6,6 +6,7 @@ mod endless;
 pub mod likes;
 mod match_ahead;
 mod own_files;
+mod own_loudness;
 mod picture;
 mod repeats;
 mod shuffle;
@@ -1547,7 +1548,7 @@ impl AppState {
             let nearer = crate::local_web::nearer_copy(&self.db, path);
             if let Some(data) = nearer.and_then(|p| crate::local::playback_data(video_id, &p).ok())
             {
-                return Ok(data);
+                return Ok(self.own_loudness(data, duration_secs).await);
             }
             let data = if path.starts_with(crate::cloud::SCHEME) {
                 match crate::cloud::playback_data(&self.db, video_id, path).await {
@@ -1561,14 +1562,15 @@ impl AppState {
             if data.is_none() && crate::local::is_out_of_reach(&self.db, path) {
                 return Err(ResolveError::DriveUnplugged);
             }
-            return data.ok_or_else(|| {
+            let Some(data) = data else {
                 // Gone since the last scan. Forget it here rather than at the next scan, and say
                 // so — the UI drops the row (and any Shortcuts tile) on the spot instead of
                 // leaving something that can only fail again.
                 let removed = crate::local::forget_missing(&self.db, path);
                 let _ = self.app.emit("local-changed", serde_json::json!({ "removed": removed }));
-                ResolveError::LocalMissing(path.to_owned())
-            });
+                return Err(ResolveError::LocalMissing(path.to_owned()));
+            };
+            return Ok(self.own_loudness(data, duration_secs).await);
         }
         // So is a station: its address came with it when it was picked.
         if crate::discover::live_radio::is_station(video_id) {
@@ -3618,7 +3620,7 @@ impl AppState {
         changed
     }
 
-    /// [`loudness_gain`] for one track, honouring the `normalize_volume` setting. Off, as Aura comes,
+    /// [`loudness_gain`] for one track, honouring the `normalize_volume` setting, on as Aura comes. Off
     /// means mpv gets no `af` at all, so the master plays exactly as mastered (#298). Every load path
     /// routes through here, so the switch cannot half-apply.
     pub(crate) fn track_gain(&self, loudness_db: Option<f64>) -> Option<f64> {
@@ -6894,14 +6896,12 @@ fn history_threshold(duration: f64) -> f64 {
 }
 
 /// Per-track loudness gain (dB) from YouTube's `loudnessDb` (context/03, context/14), toward the
-/// -7 LUFS target: loud masters get pulled down and nothing is lifted. Lifting takes a limiter, and
+/// [`TARGET_LUFS`]: loud masters get pulled down and nothing is lifted. Lifting takes a limiter, and
 /// a limiter turns the whole song down on every bass hit and lets it back up on the voice.
 ///
 /// `loudnessDb` is measured against **-14 LUFS** (YouTube's own response proves it:
-/// `perceptualLoudnessDb == loudnessDb - 14`, i.e. the track's absolute LUFS). Applying it raw
-/// normalizes to -14 like the *video* site, but YouTube **Music** only pulls down what exceeds
-/// **-7 LUFS**, so raw made us ~6 dB quieter than YTM web on a typical modern master. Normalize to
-/// the same -7 target.
+/// `perceptualLoudnessDb == loudnessDb - 14`, i.e. the track's absolute LUFS). YouTube **Music** only
+/// pulls down what exceeds -7, which leaves one song in three more than 3 dB away from the next.
 ///
 /// `None` means "no filter": on target (or no metadata), mpv gets its `af` cleared rather than a
 /// `volume=0dB` no-op in the chain. Callers go through [`AppState::track_gain`], which is where
@@ -6974,8 +6974,8 @@ fn karaoke_prepare_request(
     }
 }
 
-/// Loudness target, matching YouTube Music's own player rather than the video site's -14.
-const TARGET_LUFS: f64 = -7.0;
+/// The level every louder song comes down to. Few songs are below it, so few are left softer.
+const TARGET_LUFS: f64 = -14.0;
 
 /// Fingerprint of a queue's track list: what `emit_queue` compares to decide whether the UI
 /// already has these rows. Hashes length, `video_id`, and every field the panel renders
@@ -8289,12 +8289,12 @@ mod tests {
 
     #[test]
     fn loudness_gain_brings_loud_songs_down_and_lifts_none() {
-        // "As It Was" measures loudnessDb 7.77 ⇒ -6.23 LUFS, 0.77 dB over the -7 target.
-        assert_eq!(loudness_gain(Some(7.77)).map(|g| (g * 100.0).round()), Some(-77.0));
+        // "As It Was" measures loudnessDb 7.77 ⇒ -6.23 LUFS, 7.77 dB over the target.
+        assert_eq!(loudness_gain(Some(7.77)).map(|g| (g * 100.0).round()), Some(-777.0));
         // Exactly on target gets no filter at all.
-        assert_eq!(loudness_gain(Some(7.0)), None);
+        assert_eq!(loudness_gain(Some(0.0)), None);
         // Quieter masters stay as they are: a lift brings the limiter, which rides the volume.
-        for quiet in [6.35, 0.11, -5.0] {
+        for quiet in [-0.11, -5.0] {
             assert_eq!(loudness_gain(Some(quiet)), None);
         }
         // Extreme loudness clamps at −24 dB.

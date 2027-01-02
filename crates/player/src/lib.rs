@@ -23,6 +23,7 @@ mod android_sound;
 mod starve;
 
 pub mod dj;
+pub mod loudness;
 mod seam;
 
 #[derive(Debug, thiserror::Error)]

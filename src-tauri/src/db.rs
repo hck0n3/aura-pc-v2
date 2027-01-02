@@ -23,13 +23,14 @@ static RECO_EDIT: Mutex<()> = Mutex::new(());
 /// What Aura comes with where it differs from "off": the owner's own setup, the same on Windows,
 /// Linux and macOS. Never written to a database, so whoever changes one of these keeps their choice.
 /// Read these keys with [`Db::preference`] or [`Db::is_on`]; `get_settings` hands them to the page.
-pub const FACTORY: [(&str, &str); 7] = [
+pub const FACTORY: [(&str, &str); 8] = [
     ("ambient_light", "true"),
     ("android_sound", "true"),
     ("auto_pause_other_audio", "true"),
     ("crossfade_secs", "8"),
     ("karaoke_model", "best"),
     ("music_videos", "true"),
+    ("normalize_volume", "true"),
     ("prevent_duplicates", "true"),
 ];
 
@@ -472,6 +473,11 @@ impl Db {
                 song_json TEXT NOT NULL,
                 liked_at  INTEGER NOT NULL
             );
+            -- How loud the user's own songs were heard to be (own_loudness.rs), as `loudnessDb` counts.
+            CREATE TABLE IF NOT EXISTS heard_loudness (
+                video_id TEXT PRIMARY KEY,
+                loudness REAL NOT NULL
+            ) WITHOUT ROWID;
             "#,
         )?;
         conn.execute_batch(discover::SCHEMA)?;
@@ -639,6 +645,13 @@ impl Db {
             && conn.execute("DELETE FROM settings WHERE key = 'update_channel'", []).is_ok()
         {
             let _ = conn.execute_batch("PRAGMA user_version = 9");
+        }
+        // Every song at one level is how Aura comes now. Whoever had it off gets it once too, and can
+        // turn it off again.
+        if conn.query_row("PRAGMA user_version", [], |r| r.get(0)) == Ok(9)
+            && conn.execute("DELETE FROM settings WHERE key = 'normalize_volume'", []).is_ok()
+        {
+            let _ = conn.execute_batch("PRAGMA user_version = 10");
         }
         // One-time migration of the pre-multi-account single session into `accounts`. The legacy
         // settings rows stay in place as projections of the active account (see `StoredAccount`).
@@ -3479,19 +3492,19 @@ mod tests {
     }
 
     #[test]
-    fn levelling_the_volume_goes_off_once_and_can_be_turned_back_on() {
+    fn levelling_the_volume_comes_on_once_and_can_be_turned_off_again() {
         let path = std::env::temp_dir().join("aura-level-off-test.sqlite");
         std::fs::remove_file(&path).ok();
         let d = Db::open(&path).unwrap();
-        assert!(!d.is_on("normalize_volume"));
-        d.set_setting("normalize_volume", "true");
-        d.0.lock().unwrap().execute_batch("PRAGMA user_version = 7").unwrap();
+        assert!(d.is_on("normalize_volume"));
+        d.set_setting("normalize_volume", "false");
+        d.0.lock().unwrap().execute_batch("PRAGMA user_version = 9").unwrap();
         drop(d);
         let d = Db::open(&path).unwrap();
-        assert!(!d.is_on("normalize_volume"));
-        d.set_setting("normalize_volume", "true");
+        assert!(d.is_on("normalize_volume"));
+        d.set_setting("normalize_volume", "false");
         drop(d);
-        assert!(Db::open(&path).unwrap().is_on("normalize_volume"));
+        assert!(!Db::open(&path).unwrap().is_on("normalize_volume"));
         std::fs::remove_file(&path).ok();
     }
 
