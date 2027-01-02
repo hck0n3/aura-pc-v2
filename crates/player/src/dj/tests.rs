@@ -697,7 +697,7 @@ fn live(
     (style, fx): (Style, Fx),
     apart: bool,
 ) -> [Vec<f64>; 2] {
-    let live = Live { before: 5.0, after: 4.0, apart, fx, gentle: false, echoes: false };
+    let live = Live { before: 5.0, after: 4.0, apart, fx, ..Live::default() };
     let hall = dir.join("hall.wav");
     let made = match fx {
         Fx::Classic => {
@@ -1471,4 +1471,33 @@ fn a_song_that_loads_slowly_is_read_as_far_as_it_came() {
     assert!(enough.load(Ordering::Relaxed), "it was cut short");
     assert!(found.is_some_and(|(at, _)| (14.0..40.0).contains(&at)), "{found:?}");
     assert!(!scratch.exists());
+}
+
+/// A jump near the end of a song that is still being measured: DJ Pro first gets to know both, and
+/// then leaves it where it should.
+#[test]
+fn dj_pro_waits_for_what_is_being_measured() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |n: usize| dir.path().join(format!("{n}.wav")).to_str().unwrap().to_owned();
+    (0..2).for_each(|n| wav(path(n).as_ref(), 125.0, drum(120.0)));
+    let p = decks(dir.path());
+    p.set_dj_pro(true);
+    let unknown = Track { measuring: true, ..Track::default() };
+    (0..2).for_each(|n| p.set_dj_track(&path(n), unknown));
+    // Without knowing anything, its mix would be made ready at once.
+    p.load(&path(0), &Default::default(), None, Some(72.5), false).unwrap();
+    p.play().unwrap();
+    p.enqueue(&path(1)).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!p.decks.dj.preparing.load(Ordering::Relaxed) && !p.is_crossfading());
+    let beat = |beat_ms| Some(Grid { bpm: 120.0, beat_ms, bar: true, bent: false });
+    let pro =
+        Pro { exit: beat(24_000.0), enter: beat(40_000.0), takeoff_ms: 40_000.0, ..Pro::default() };
+    let facts = Some(Facts { tail_ms: Some(0.0), pro: Some(pro), ..Facts::default() });
+    (0..2).for_each(|n| p.set_dj_track(&path(n), Track { facts, ..Track::default() }));
+    wait_for("the mix", 16.0, || p.is_crossfading());
+    // One of its phrases ends at 93 s, and the mix starts six bars before.
+    let outgoing = p.decks.mpv(p.decks.idle_deck()).unwrap().clone();
+    let at = position(&outgoing).unwrap();
+    assert!((80.9..83.0).contains(&at), "{at}");
 }

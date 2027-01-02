@@ -48,6 +48,8 @@ pub use tape::Tape;
 pub struct Track {
     /// `None` until it is measured.
     pub facts: Option<Facts>,
+    /// It is going to be, or is being, measured.
+    pub measuring: bool,
     pub genre: Genre,
     pub kind: Kind,
     /// A show or a broadcast: it is always heard whole.
@@ -79,6 +81,9 @@ const PRO_SONG: std::ops::RangeInclusive<f64> = 60.0..=1_200.0;
 const LEAD: f64 = 3.0;
 /// DJ Pro starts the new song far from its beginning, which has to be fetched first.
 const PRO_LEAD: f64 = 8.0;
+/// DJ Pro knows both songs before it mixes them: one still being measured is waited for until this
+/// many seconds before the last moment for a whole mix: to get it ready, and to leave on a phrase.
+const PRO_WAITS: f64 = 20.0;
 /// At most how much a second the new song goes back to its own tempo.
 const EASE: f64 = 0.02;
 const STEP: Duration = Duration::from_millis(20);
@@ -345,6 +350,11 @@ pub(crate) fn tick(decks: &Arc<Decks>, deck: usize, path: &str, pos: f64, durati
         let fade = mix_length(decks.crossfade_secs(), duration / speed, secs, &a, &b) * speed;
         let pro = dj.pro.load(Ordering::Relaxed) && !out.talk && !next.talk;
         let plan = pro.then(|| plan::pro(pos, duration, next_secs, &a, &b, natural)).flatten();
+        let unknown = out.measuring || next.measuring;
+        let last = |plan: &plan::Plan| duration - plan.fade - PRO_WAITS * speed;
+        if plan.as_ref().is_some_and(|plan| unknown && pos < last(plan)) {
+            return None;
+        }
         let plan = plan.unwrap_or_else(|| plan::natural(pos, duration, fade, &a, &b, natural));
         (pos >= plan.start - lead(&plan, natural) * speed).then_some(plan)
     };
@@ -973,8 +983,9 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let ratio = s.beats.map_or(1.0, |b| b.ratio);
     // Its clock runs at the stretched speed too.
     let in_fade = fade * ratio;
-    // Never the drums of both, even on one beat: whoever asked for DJ Pro chose it so by ear.
-    let live = pro.map(|live| Live { apart: true, ..live });
+    // Never the drums of both, even on one beat: whoever asked for DJ Pro chose it so by ear. Nor
+    // those of none.
+    let live = pro.map(|live| Live { apart: !live.bare, ..live });
     let (out_graph, in_graph) = match live {
         Some(live) => {
             let hall = leaving.response;

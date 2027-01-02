@@ -89,6 +89,8 @@ pub(crate) struct Live {
     /// One of them is soft music, or nobody knows: less is taken by [`Fx::Air`] and [`Fx::Swirl`]. A
     /// song with nearly all of it down there, a bossa or a jazz trio, would be gone for three bars.
     pub gentle: bool,
+    /// The old song has hardly any drums before they change hands: those of the new one do not wait.
+    pub bare: bool,
     /// The old song goes away in the echo of [`Fx::Echo`], whatever they are in.
     pub echoes: bool,
 }

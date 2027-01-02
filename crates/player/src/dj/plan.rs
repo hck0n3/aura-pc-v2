@@ -5,6 +5,7 @@
 use super::facts::{Facts, Grid, Pro};
 use super::live::Live;
 use super::rhythm::{self, Figure};
+use super::sections::Plays;
 use super::style::{Genre, Kind};
 
 /// No merengue has beats this long, in seconds: it was counted at half its speed ([`super::sections`]).
@@ -157,6 +158,7 @@ pub(crate) fn pro(
     let end = end.min(duration - END_HEADROOM);
     let falls = out.facts.falls_ms.unwrap_or(duration * 1000.0 - end * 1000.0);
     let solid = duration - out.facts.pro.map_or(falls, |p| p.solid_ms) / 1000.0;
+    let leaves = Leaves::of(&out.facts, duration, end.min(solid));
     let lasts = |takeoff: f64, fade: f64| next_secs.is_none_or(|s| s - takeoff >= PRO_PLAY + fade);
     let fits = |start: f64, incoming_start: f64| {
         // Never half of a song.
@@ -214,6 +216,9 @@ pub(crate) fn pro(
                 let leave =
                     x.anchor + ((latest - x.anchor) / (grain * bar) + 1e-3).floor() * grain * bar;
                 if fits(leave - before, incoming_start) {
+                    let fits = |leave: f64| fits(leave - before, incoming_start);
+                    let (leave, bare) = leaves.with_rhythm(leave, bar, (&live, after), fits);
+                    let live = Live { bare, ..live };
                     let beats = BeatMatch {
                         ratio,
                         ride,
@@ -257,7 +262,13 @@ pub(crate) fn pro(
         let whole = (end - after).min(solid - after);
         let early = duration - PRO_LEAVE - after + phrases.map_or(0.0, |(_, long)| long / 2.0);
         let leave = [whole.min(early), whole, end - after].map(on_phrase);
-        let start = leave.into_iter().map(|l| l - before).find(|s| fits(*s, takeoff - before))?;
+        let fits = |leave: f64| fits(leave - before, takeoff - before);
+        let leave = leave.into_iter().find(|l| fits(*l))?;
+        let (leave, bare) = match phrases {
+            Some(_) => leaves.with_rhythm(leave, bar, (&live, after), fits),
+            None => (leave, false),
+        };
+        let (start, live) = (leave - before, Live { bare, ..live });
         lasts(takeoff, before + after).then_some(Plan {
             start,
             incoming_start: takeoff - before,
@@ -266,6 +277,53 @@ pub(crate) fn pro(
             pro: Some(live),
         })
     })
+}
+
+/// Where else the old song could be left, looked for by its rhythm.
+struct Leaves {
+    /// In which of its bars it plays, the end of the phrase they are counted from, and how long they
+    /// are.
+    plays: Option<(Plays, f64, f64)>,
+    /// Until where its music is whole.
+    whole: f64,
+}
+
+impl Leaves {
+    /// At most this many phrases sooner, or later, than it would be otherwise.
+    const SOONER: i32 = 4;
+    const LATER: i32 = 2;
+
+    fn of(facts: &Facts, duration: f64, whole: f64) -> Self {
+        let plays = facts.pro.and_then(|p| {
+            let (plays, exit) = (p.plays?, p.exit.filter(|g| g.bar)?);
+            Some((plays, duration - exit.beat_ms / 1000.0, 240.0 / exit.bpm))
+        });
+        Self { plays, whole }
+    }
+
+    /// As a DJ does, it is left while its rhythm still plays, and never in the middle of a break: a
+    /// whole phrase sooner or later than `leave` when more of the bars before have their drums there,
+    /// one for each phrase and one more. And whether even so most of them go without.
+    /// `after`: how long it is heard once they have changed hands.
+    fn with_rhythm(
+        &self,
+        leave: f64,
+        bar: f64,
+        (live, after): (&Live, f64),
+        fits: impl Fn(f64) -> bool,
+    ) -> (f64, bool) {
+        let Some((plays, phrase, own)) = self.plays else { return (leave, false) };
+        let missing = |at: f64| plays.missing((phrase - at) / own, live.before * bar / own);
+        let other = |n: i32| (leave + f64::from(n) * PHRASE * bar, n);
+        let others = (-Self::SOONER..=Self::LATER).map(other);
+        let others = others
+            .filter(|(at, n)| *n == 0 || fits(*at) && (*n < 0 || *at + after <= self.whole + 0.1));
+        // Of two as good, the one that leaves more of it heard.
+        let cost =
+            |(at, n): &(f64, i32)| (missing(*at) + n.unsigned_abs(), n.unsigned_abs(), *n < 0);
+        let at = others.min_by_key(cost).map_or(leave, |(at, _)| at);
+        (at, f64::from(missing(at)) > live.before * bar / own / 2.0)
+    }
 }
 
 /// Where a song takes off when `before` seconds of it are to be heard until then: at `takeoff`, or, when
@@ -953,6 +1011,33 @@ mod tests {
         assert!(!stretch_ratio(120.0, 124.0, true).unwrap().1);
         assert!(!stretch_ratio(120.0, 108.0, false).unwrap().1);
         assert_eq!(stretch_ratio(120.0, 100.0, false), None);
+    }
+
+    /// "Is it working out the best moment to end the song that plays?": not where its rhythm has
+    /// stopped, when a phrase sooner or later still has it.
+    #[test]
+    fn dj_pro_leaves_a_song_while_its_rhythm_plays() {
+        // As above: it would be left at 171 s, and its last phrase ends at 195 s. Bars of 2 s.
+        let next = pro_side(125.0, 0.0, 50_000.0);
+        let made = |silent: std::ops::Range<f64>, now: f64| {
+            let mut out = pro_side(120.0, 5_000.0, 40_000.0);
+            let begins = |bit: &i32| 195.0 + f64::from(7 - bit) * 2.0;
+            let bits = (0..64).filter(|bit| !silent.contains(&begins(bit)));
+            let plays = Plays(bits.fold(0, |all, bit| all | 1 << bit));
+            out.facts.pro.as_mut().unwrap().plays = Some(plays);
+            let plan = pro(now, 200.0, Some(180.0), &out, &next, true).unwrap();
+            meets(&plan, 50.0);
+            (plan.start + 12.0, plan.pro.unwrap().bare)
+        };
+        assert_eq!(made(0.0..0.0, 10.0), (171.0, false));
+        // A bar without drums at the end of a phrase is nothing: many end so.
+        assert_eq!(made(169.0..171.0, 10.0), (171.0, false));
+        // A break of eight bars right before: sooner, where all of it plays.
+        assert_eq!(made(155.0..171.0, 10.0), (155.0, false));
+        // One that is over by then is heard out, when the old song is still whole that far.
+        assert_eq!(made(151.0..165.0, 10.0), (179.0, false));
+        // Never where there is no time left to get there, and then the new drums do not wait.
+        assert_eq!(made(155.0..195.0, 150.0), (171.0, true));
     }
 
     /// The bars the new song has been playing for, as long as it stays with the old one.

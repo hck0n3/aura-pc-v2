@@ -130,10 +130,11 @@ impl AppState {
         let me = self.clone();
         tauri::async_runtime::spawn(async move {
             let known = me.smart.dj_facts(&song.item.video_id);
-            me.dj_tell(&song, known).await;
             let pro = saved_dj_pro(&me.db)
                 && song.stream.expected_secs.is_none_or(|secs| secs >= PRO_FROM_SECS);
-            if known.is_some_and(|f| f.pro.is_some() || !pro) || !measurable(&song) {
+            let learns = !known.is_some_and(|f| f.pro.is_some() || !pro) && measurable(&song);
+            me.dj_tell(&song, known, learns).await;
+            if !learns {
                 return;
             }
             tokio::time::sleep(MEASURE_AFTER).await;
@@ -152,15 +153,20 @@ impl AppState {
                 Ok(Ok(facts)) => {
                     tracing::debug!(video_id = %song.item.video_id, ?facts, "measured for the mix");
                     me.smart.keep_dj_facts(&song.item.video_id, &facts);
-                    me.dj_tell(&song, Some(facts)).await;
+                    me.dj_tell(&song, Some(facts), false).await;
                 }
-                Ok(Err(e)) => tracing::debug!(error = %e, "the song could not be measured"),
-                Err(_) => {}
+                failed => {
+                    if let Ok(Err(e)) = failed {
+                        tracing::debug!(error = %e, "the song could not be measured");
+                    }
+                    me.dj_tell(&song, known, false).await;
+                }
             }
         });
     }
 
-    async fn dj_tell(self: &Arc<Self>, song: &Handed, facts: Option<Facts>) {
+    /// `measuring`: more of it is going to be known soon.
+    async fn dj_tell(self: &Arc<Self>, song: &Handed, facts: Option<Facts>, measuring: bool) {
         let (smart, item) = (self.smart.clone(), song.item.clone());
         // Several memories are read for it.
         let (genre, kind) =
@@ -172,7 +178,7 @@ impl AppState {
         let secs = song.stream.expected_secs;
         let talk = !is_song(&song.item)
             || song.stream.expected_secs.is_some_and(|secs| secs > *MEASURED_SECS.end());
-        let track = Track { facts, genre, kind, talk, secs, loudness_db, leveled };
+        let track = Track { facts, measuring, genre, kind, talk, secs, loudness_db, leveled };
         self.player.set_dj_track(&song.play_url, track);
     }
 }
