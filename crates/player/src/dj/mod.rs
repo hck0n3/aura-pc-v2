@@ -889,7 +889,6 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let gentle = [a.genre, b.genre].iter().any(|g| matches!(g, Genre::Soft | Genre::Unknown));
     // Two rhythms that do not go together are joined by an echo.
     let brief = rhythm::brief((&a.facts, a.kind), (&b.facts, b.kind));
-    // Two merengues are never heard with both their drums, even on one beat.
     let one_drum = !brief && rhythm::one_drum((&a.facts, a.kind), (&b.facts, b.kind));
     // By hand, as it was decided when the mix was given its length, whatever was learnt since.
     let brief = match s.pro {
@@ -968,7 +967,8 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
     let ratio = s.beats.map_or(1.0, |b| b.ratio);
     // Its clock runs at the stretched speed too.
     let in_fade = fade * ratio;
-    let live = pro.map(|live| Live { apart: apart || one_drum, ..live });
+    // Never the drums of both, even on one beat: whoever asked for DJ Pro chose it so by ear.
+    let live = pro.map(|live| Live { apart: true, ..live });
     let (out_graph, in_graph) = match live {
         Some(live) => {
             let hall = leaving.response;
