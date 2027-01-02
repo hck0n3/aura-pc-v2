@@ -8322,7 +8322,7 @@ mod tests {
         // Extreme loudness clamps at −24 dB.
         assert_eq!(loudness_gain(Some(40.0)), Some(-24.0));
         // No metadata → as one of the usual ones.
-        assert_eq!(loudness_gain(None), Some(-USUAL_LOUDNESS));
+        assert_eq!(loudness_gain(None), Some(-super::USUAL_LOUDNESS));
     }
 
     /// Clicking a song outside the queue replaces it, and Previous then has to reach the track
