@@ -2,7 +2,7 @@
 //! sampling). Port of `reco/SongMap.kt`, random numbers included, so the same history gives the same
 //! map on the phone and on the computer.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::types::name_key;
 
@@ -203,7 +203,8 @@ pub fn train(
             Some((songs, negatives))
         })
         .collect();
-    let mut exported: HashSet<usize> =
+    // In order: the mean of so many small numbers depends on it in its last digits.
+    let mut exported: BTreeSet<usize> =
         kept.iter().flat_map(|(songs, _)| songs.iter().copied()).collect();
     if exported.len() < MIN_SONGS {
         return None;
