@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::beats::{self, Beat, Bend, Pulse};
 use super::ear::{self, Heard};
 use super::rhythm::{self, Figure};
-use super::sections::{self, Edge};
+use super::sections::{self, Edge, Plays};
 use super::tropical;
 
 const HOP_SECS: f64 = 0.01;
@@ -69,6 +69,8 @@ pub struct Pro {
     /// How loud it is heard from `takeoff_ms` on, and before it is left, as [`loudness`] tells it.
     pub came_db: Option<f64>,
     pub left_db: Option<f64>,
+    /// In which of its last bars the rhythm plays, counted from `exit`.
+    pub plays: Option<Plays>,
 }
 
 /// A steady beat: one falls at `beat_ms`, after the start of the song for its intro and before the
@@ -85,7 +87,7 @@ pub struct Grid {
 /// Of what is kept: a song measured in an older way is measured again.
 const VERSION: &str = "6";
 /// Of what DJ Pro adds to it, which comes last.
-const PRO: &str = "pro6";
+const PRO: &str = "pro7";
 
 impl Facts {
     /// One line for the app to keep.
@@ -117,7 +119,8 @@ impl Facts {
             let (exit, enter) = (grid(p.exit), grid(p.enter));
             let (came, left) = (num(p.came_db), num(p.left_db));
             let ends = format!("{exit};{solid};{enter};{takeoff};{takes};{leaves}");
-            format!("{PRO};{ends};{tropical};{came};{left}")
+            let plays = p.plays.map_or("-".to_owned(), |p| format!("{:x}", p.0));
+            format!("{PRO};{ends};{tropical};{came};{left};{plays}")
         }))
         .collect::<Vec<_>>()
         .join(",")
@@ -153,6 +156,7 @@ impl Facts {
                 tropical: num(parts.next()?),
                 came_db: num(parts.next()?),
                 left_db: num(parts.next()?),
+                plays: u64::from_str_radix(parts.next()?, 16).ok().map(Plays),
             })
         });
         (version == VERSION).then(|| Self {
@@ -314,7 +318,7 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64, heard: [Option<Heard>; 2]) -
         }
     }
     let takeoff_ms = sections::takeoff(&first, enter.as_ref())?;
-    let (solid_ms, phrase_ms) = sections::exit(&last, exit.as_ref())?;
+    let sections::Exit { solid_ms, phrase_ms, plays } = sections::exit(&last, exit.as_ref())?;
     // An end without a clear beat may still keep the tempo of the other one, which then says where
     // it falls.
     let kept = |edge: &Edge, other: &Option<Beat>| {
@@ -359,6 +363,7 @@ fn of_pro(intro: &[i16], ending: &[i16], rate: f64, heard: [Option<Heard>; 2]) -
         tropical: None,
         came_db: loudness(intro, rate, takeoff_ms / 1000.0),
         left_db: loudness(ending, rate, solid_ms / 1000.0 - LOUD_SECS),
+        plays,
     })
 }
 
@@ -964,6 +969,7 @@ mod tests {
             tropical: Some(0.125),
             came_db: Some(-9.5),
             left_db: None,
+            plays: Some(Plays(0xfedc_ba98_7654_3210)),
         };
         assert!(pro.leaves.is_some());
         let both = Facts { pro: Some(pro), ..facts };

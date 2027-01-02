@@ -265,6 +265,13 @@ impl Steps {
         move |step| holds(step) && holds(step + half)
     }
 
+    /// Whether its rhythm plays in a bar.
+    fn plays(&self) -> impl Fn(usize) -> bool + '_ {
+        let usual = |band: usize| common(&self.db.iter().map(|s| s[band]).collect::<Vec<_>>());
+        let usual = [1, 2].map(|band| (band, usual(band)));
+        move |bar| usual.iter().all(|(band, usual)| self.db[bar][*band] >= usual - WHOLE_DB)
+    }
+
     /// On which of every four bars its parts begin. `start`: these are the first bars of the song,
     /// and most songs are counted from there.
     fn phrase(&self, start: bool) -> usize {
@@ -322,15 +329,45 @@ pub(super) fn takeoff(edge: &Edge, beat: Option<&Beat>) -> Option<f64> {
         .map(|(s, _)| steps.ms(s))
 }
 
-/// Until where the music is whole and, with a beat, where its last phrase ends.
-pub(super) fn exit(edge: &Edge, beat: Option<&Beat>) -> Option<(f64, Option<f64>)> {
+/// The end of a song: until where its music is whole and, with a beat, where its last phrase ends and
+/// in which of the bars around there its rhythm plays.
+pub(super) struct Exit {
+    pub solid_ms: f64,
+    pub phrase_ms: Option<f64>,
+    pub plays: Option<Plays>,
+}
+
+/// The bars a rhythm plays in, its bass and its drums about as strong as most of the time, the last
+/// one first: [`Plays::PAST`] of them begin once the last phrase has ended, and the rest before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plays(pub u64);
+
+impl Plays {
+    const PAST: i64 = 8;
+
+    /// How many of the `bars` before an instant go without it, which is `ahead` bars before the end
+    /// of the last phrase. What nobody heard counts as playing.
+    pub(super) fn missing(self, ahead: f64, bars: f64) -> u32 {
+        let last = Self::PAST + ahead.round() as i64;
+        let bars = last..last + bars.round() as i64;
+        bars.filter(|bar| (0..64).contains(bar) && self.0 >> bar & 1 == 0).count() as u32
+    }
+}
+
+pub(super) fn exit(edge: &Edge, beat: Option<&Beat>) -> Option<Exit> {
     let steps = Steps::of(edge, beat);
     let solid = steps.solid()?;
     let phrase = beat.map(|_| {
         let first = steps.phrase(false);
-        steps.ms(first + (solid.max(first) - first) / PHRASE * PHRASE)
+        first + (solid.max(first) - first) / PHRASE * PHRASE
     });
-    Some((steps.ms(solid), phrase))
+    let plays = phrase.map(|phrase| {
+        let plays = steps.plays();
+        let bar = |bit: &u64| usize::try_from(phrase as i64 + Plays::PAST - 1 - *bit as i64).ok();
+        let silent = |bit: &u64| bar(bit).is_some_and(|b| b < steps.db.len() && !plays(b));
+        Plays((0..64).filter(|bit| !silent(bit)).fold(0, |all, bit| all | 1 << bit))
+    });
+    Some(Exit { solid_ms: steps.ms(solid), phrase_ms: phrase.map(|p| steps.ms(p)), plays })
 }
 
 fn mean_db(levels: &[f32]) -> f64 {
@@ -422,9 +459,29 @@ mod tests {
             _ => -15.0,
         });
         let edge = edge(&song, &samples);
-        let (solid, phrase) = exit(&edge, Some(&edge.count(&BEAT))).unwrap();
-        assert!((solid - 80_200.0).abs() < 1.0, "{solid}");
-        let ms = phrase.unwrap();
+        let found = exit(&edge, Some(&edge.count(&BEAT))).unwrap();
+        assert!((found.solid_ms - 80_200.0).abs() < 1.0, "{}", found.solid_ms);
+        let ms = found.phrase_ms.unwrap();
         assert!((ms - 80_200.0).rem_euclid(8_000.0) < 1.0, "{ms}");
+        // Every bar before it plays; once it is over there are only the first bars of its last chord.
+        assert_eq!(found.plays.unwrap().missing(0.0, 30.0), 0);
+    }
+
+    /// "The singer went on talking and the rhythm came later": the bars without drums are told.
+    #[test]
+    fn the_bars_where_the_rhythm_stops_are_known() {
+        let samples = vec![0; 90 * 8_000];
+        let mut song = bands(90.0, 0.0, |_| -12.0);
+        // No bass and no drums for eight bars, and a voice that goes on.
+        for band in [1, 2] {
+            song[band][5_620..7_220].iter_mut().for_each(|db| *db -= 30.0);
+        }
+        let edge = edge(&song, &samples);
+        let found = exit(&edge, Some(&edge.count(&BEAT))).unwrap();
+        let ahead = |secs: f64| (found.phrase_ms.unwrap() / 1000.0 - secs) / 2.0;
+        let plays = found.plays.unwrap();
+        for (until, missing) in [(56.2, 0), (60.2, 2), (72.2, 6), (76.2, 4), (84.2, 0)] {
+            assert_eq!(plays.missing(ahead(until), 6.0), missing, "{until}");
+        }
     }
 }
