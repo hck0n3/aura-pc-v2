@@ -166,8 +166,9 @@ impl AppState {
         let (genre, kind) =
             tokio::task::spawn_blocking(move || smart.dj_genre(&item)).await.unwrap_or_default();
         // With the volumes leveled there is nothing left to match.
-        let leveled = self.levels_volume();
-        let loudness_db = song.loudness_db.filter(|_| !leveled);
+        let leveled =
+            self.levels_volume().then(|| self.track_gain(song.loudness_db).unwrap_or(0.0));
+        let loudness_db = song.loudness_db.filter(|_| leveled.is_none());
         let secs = song.stream.expected_secs;
         let talk = !is_song(&song.item)
             || song.stream.expected_secs.is_some_and(|secs| secs > *MEASURED_SECS.end());

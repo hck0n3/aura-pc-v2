@@ -727,6 +727,8 @@ pub async fn set_setting(
     // user is hearing right now: the switch exists so they can A/B the same loud section (#298).
     if key == "normalize_volume" {
         state.reapply_gain().await;
+        // The mixes match the songs themselves only while this does not.
+        state.apply_dj();
     }
     // The queue panel's switch sits right above the tracks it adds, so they come and go with it.
     // Spawned: turning it on can mean a radio fetch, and the switch shouldn't wait on the network.

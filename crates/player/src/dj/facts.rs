@@ -272,34 +272,9 @@ fn loudness(samples: &[i16], rate: f64, from: f64) -> Option<f64> {
     if (part.len() as f64) < LOUD_LEAST * rate {
         return None;
     }
-    // The head, and then the low end nobody hears.
-    let (k, q) = ((std::f64::consts::PI * 1_681.974 / rate).tan(), 0.707_175);
-    let (high, mid) = (10f64.powf(3.999_84 / 20.0), 10f64.powf(3.999_84 / 20.0 * 0.499_667));
-    let a0 = 1.0 + k / q + k * k;
-    let head = [
-        (high + mid * k / q + k * k) / a0,
-        2.0 * (k * k - high) / a0,
-        (high - mid * k / q + k * k) / a0,
-        2.0 * (k * k - 1.0) / a0,
-        (1.0 - k / q + k * k) / a0,
-    ];
-    let (k, q) = ((std::f64::consts::PI * 38.135_47 / rate).tan(), 0.500_327);
-    let a0 = 1.0 + k / q + k * k;
-    let low = [1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0];
-    let mut kept = [[0.0f64; 2]; 2];
-    let mut power = 0.0;
-    for sample in part {
-        let mut x = f64::from(*sample) / 32_768.0;
-        for ([b0, b1, b2, a1, a2], z) in [head, low].into_iter().zip(&mut kept) {
-            let y = b0 * x + z[0];
-            *z = [b1 * x - a1 * y + z[1], b2 * x - a2 * y];
-            x = y;
-        }
-        power += x * x;
-    }
+    let heard = crate::loudness::power(part.iter().map(|s| f64::from(*s) / 32_768.0), rate);
     // Both channels sound alike.
-    let power = 2.0 * power / part.len() as f64;
-    (power > 1e-7).then(|| 10.0 * power.log10() - 0.691)
+    crate::loudness::lufs(2.0 * heard)
 }
 
 /// Where in the start of a song its beat is looked for, in seconds: one that is played with, or that

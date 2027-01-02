@@ -6,6 +6,7 @@ mod endless;
 pub mod likes;
 mod match_ahead;
 mod own_files;
+mod own_loudness;
 mod picture;
 mod repeats;
 mod shuffle;
@@ -1535,6 +1536,17 @@ impl AppState {
         duration_secs: i64,
         own: bool,
     ) -> Result<PlaybackData, ResolveError> {
+        let data = self.find_stream(video_id, is_upload, duration_secs, own).await?;
+        Ok(self.own_loudness(data, duration_secs).await)
+    }
+
+    async fn find_stream(
+        &self,
+        video_id: &str,
+        is_upload: bool,
+        duration_secs: i64,
+        own: bool,
+    ) -> Result<PlaybackData, ResolveError> {
         // Offline mode: what is on this computer, and nothing else. A file on the disk goes on
         // below, where one that is gone or unplugged has its own answer.
         if crate::offline::is_on(&self.db) && !crate::offline::on_disk(video_id) {
@@ -1561,14 +1573,15 @@ impl AppState {
             if data.is_none() && crate::local::is_out_of_reach(&self.db, path) {
                 return Err(ResolveError::DriveUnplugged);
             }
-            return data.ok_or_else(|| {
+            let Some(data) = data else {
                 // Gone since the last scan. Forget it here rather than at the next scan, and say
                 // so — the UI drops the row (and any Shortcuts tile) on the spot instead of
                 // leaving something that can only fail again.
                 let removed = crate::local::forget_missing(&self.db, path);
                 let _ = self.app.emit("local-changed", serde_json::json!({ "removed": removed }));
-                ResolveError::LocalMissing(path.to_owned())
-            });
+                return Err(ResolveError::LocalMissing(path.to_owned()));
+            };
+            return Ok(data);
         }
         // So is a station: its address came with it when it was picked.
         if crate::discover::live_radio::is_station(video_id) {
@@ -3185,7 +3198,7 @@ impl AppState {
         // the song plays twice, a second apart. Nor one the audio device took down
         // (`on_audio_device_lost`), which is the same play too. Matched in place: a
         // `player::Error` held in a binding makes this future !Send.
-        let gain = self.track_gain(data.loudness_db);
+        let mut data = data;
         let in_place = seek.is_some()
             && (self
                 .queue
@@ -3195,6 +3208,11 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|(id, _)| *id == item.video_id)
                 || self.device_retry.lock().unwrap().as_ref().is_some_and(|r| r.gen == gen));
+        if in_place {
+            // The level of a song never moves while it plays, also when more is known of it by now.
+            data.loudness_db = self.queue.lock().await.current_loudness_db;
+        }
+        let gain = self.track_gain(data.loudness_db);
         let swap = self.version_swap.lock().unwrap().take().filter(|s| s.gen == gen);
         // The reload is the same play: a pause pressed while its link resolved stays a pause.
         let resume = !((in_place || swap.is_some()) && self.player.is_paused());
@@ -3618,7 +3636,7 @@ impl AppState {
         changed
     }
 
-    /// [`loudness_gain`] for one track, honouring the `normalize_volume` setting. Off, as Aura comes,
+    /// [`loudness_gain`] for one track, honouring the `normalize_volume` setting, on as Aura comes. Off
     /// means mpv gets no `af` at all, so the master plays exactly as mastered (#298). Every load path
     /// routes through here, so the switch cannot half-apply.
     pub(crate) fn track_gain(&self, loudness_db: Option<f64>) -> Option<f64> {
@@ -3725,13 +3743,15 @@ impl AppState {
         if self.generation.load(Ordering::SeqCst) != gen {
             return;
         }
-        let data = match resolved {
+        let mut data = match resolved {
             Ok(d) => d,
             Err(e) => {
                 tracing::warn!(error = %e, "reload_current_source resolve failed");
                 return;
             }
         };
+        // The same play goes on, at the level it has.
+        data.loudness_db = self.queue.lock().await.current_loudness_db;
         let stream_url = mpv_stream_url(&data);
         let dur_secs = parse_duration_ms(item.duration.as_deref()) / 1000;
         let req = karaoke_prepare_request(
@@ -6894,20 +6914,20 @@ fn history_threshold(duration: f64) -> f64 {
 }
 
 /// Per-track loudness gain (dB) from YouTube's `loudnessDb` (context/03, context/14), toward the
-/// -7 LUFS target: loud masters get pulled down and nothing is lifted. Lifting takes a limiter, and
+/// [`TARGET_LUFS`]: loud masters get pulled down and nothing is lifted. Lifting takes a limiter, and
 /// a limiter turns the whole song down on every bass hit and lets it back up on the voice.
 ///
 /// `loudnessDb` is measured against **-14 LUFS** (YouTube's own response proves it:
-/// `perceptualLoudnessDb == loudnessDb - 14`, i.e. the track's absolute LUFS). Applying it raw
-/// normalizes to -14 like the *video* site, but YouTube **Music** only pulls down what exceeds
-/// **-7 LUFS**, so raw made us ~6 dB quieter than YTM web on a typical modern master. Normalize to
-/// the same -7 target.
+/// `perceptualLoudnessDb == loudnessDb - 14`, i.e. the track's absolute LUFS). YouTube **Music** only
+/// pulls down what exceeds -7, which leaves one song in three more than 3 dB away from the next.
 ///
-/// `None` means "no filter": on target (or no metadata), mpv gets its `af` cleared rather than a
-/// `volume=0dB` no-op in the chain. Callers go through [`AppState::track_gain`], which is where
+/// A song nobody knows the loudness of is taken for one of the usual ones ([`USUAL_LOUDNESS`]).
+///
+/// `None` means "no filter": on target, mpv gets its `af` cleared rather than a `volume=0dB` no-op in
+/// the chain. Callers go through [`AppState::track_gain`], which is where
 /// the user's `normalize_volume` switch turns the whole thing off.
 fn loudness_gain(loudness_db: Option<f64>) -> Option<f64> {
-    let gain = (TARGET_LUFS - (loudness_db? - 14.0)).clamp(-24.0, 0.0);
+    let gain = (TARGET_LUFS - (loudness_db.unwrap_or(USUAL_LOUDNESS) - 14.0)).clamp(-24.0, 0.0);
     (gain.abs() >= 0.05).then_some(gain)
 }
 
@@ -6974,8 +6994,10 @@ fn karaoke_prepare_request(
     }
 }
 
-/// Loudness target, matching YouTube Music's own player rather than the video site's -14.
-const TARGET_LUFS: f64 = -7.0;
+/// The level every louder song comes down to. Few songs are below it, so few are left softer.
+const TARGET_LUFS: f64 = -14.0;
+/// As `loudnessDb` counts, what a song is taken for while nobody knows.
+const USUAL_LOUDNESS: f64 = 4.0;
 
 /// Fingerprint of a queue's track list: what `emit_queue` compares to decide whether the UI
 /// already has these rows. Hashes length, `video_id`, and every field the panel renders
@@ -8289,18 +8311,18 @@ mod tests {
 
     #[test]
     fn loudness_gain_brings_loud_songs_down_and_lifts_none() {
-        // "As It Was" measures loudnessDb 7.77 ⇒ -6.23 LUFS, 0.77 dB over the -7 target.
-        assert_eq!(loudness_gain(Some(7.77)).map(|g| (g * 100.0).round()), Some(-77.0));
+        // "As It Was" measures loudnessDb 7.77 ⇒ -6.23 LUFS, 7.77 dB over the target.
+        assert_eq!(loudness_gain(Some(7.77)).map(|g| (g * 100.0).round()), Some(-777.0));
         // Exactly on target gets no filter at all.
-        assert_eq!(loudness_gain(Some(7.0)), None);
+        assert_eq!(loudness_gain(Some(0.0)), None);
         // Quieter masters stay as they are: a lift brings the limiter, which rides the volume.
-        for quiet in [6.35, 0.11, -5.0] {
+        for quiet in [-0.11, -5.0] {
             assert_eq!(loudness_gain(Some(quiet)), None);
         }
         // Extreme loudness clamps at −24 dB.
         assert_eq!(loudness_gain(Some(40.0)), Some(-24.0));
-        // No metadata → no filter.
-        assert_eq!(loudness_gain(None), None);
+        // No metadata → as one of the usual ones.
+        assert_eq!(loudness_gain(None), Some(-super::USUAL_LOUDNESS));
     }
 
     /// Clicking a song outside the queue replaces it, and Previous then has to reach the track
