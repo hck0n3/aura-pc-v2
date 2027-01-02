@@ -173,7 +173,11 @@ pub(crate) fn pro(
         let takeoff = match (takeoff, x.figure.zip(y.figure)) {
             // Its drums on those of the old one.
             (Takeoff::At(at, phrase), Some((a, b)))
-                if (y.beat / (x.beat * ratio) - 1.0).abs() < 0.01 =>
+                if (y.beat / (x.beat * ratio) - 1.0).abs() < 0.01
+                    && rhythm::by_halves(
+                        (&out.facts, out.kind),
+                        (&incoming.facts, incoming.kind),
+                    ) =>
             {
                 let merengue =
                     rhythm::one_drum((&out.facts, out.kind), (&incoming.facts, incoming.kind));
@@ -475,18 +479,22 @@ pub(crate) struct Cue {
 
 /// The old song is at `at` when the mix starts, and the new one was to start at `in_start`. Nobody
 /// waits for the beat: the new song gives up as much of its start as it takes. `both`: the speed of
-/// the old song can be moved too. `pro`: of DJ Pro, that also puts the drums of one on those of the other.
+/// the old song can be moved too. `halves`: of DJ Pro, that also puts the drums of one on those of the other, and whether that goes for
+/// bars that are known too ([`rhythm::by_halves`]).
 pub(crate) fn cue(
     (a, at): (Pulse, f64),
     (b, in_start): (Pulse, f64),
     both: bool,
-    pro: bool,
+    halves: Option<bool>,
 ) -> Option<Cue> {
     let (ratio, ride) = stretch_ratio(60.0 / a.beat, 60.0 / b.beat, both)?;
     let same_octave = (b.beat / (a.beat * ratio) - 1.0).abs() < 0.01;
     let bars = same_octave && a.bar && b.bar;
-    let drums = a.figure.zip(b.figure).filter(|_| pro && same_octave);
-    let turn = drums.and_then(|(old, new)| old.turn(&new, bars));
+    let drums = a.figure.zip(b.figure).filter(|_| same_octave);
+    let turn = halves
+        .filter(|halves| *halves || !bars)
+        .and(drums)
+        .and_then(|(old, new)| old.turn(&new, bars));
     let period = if bars || turn.is_some() { 4.0 * b.beat } else { b.beat };
     let anchor = b.anchor + turn.unwrap_or(0) as f64 * b.beat;
     let on_beat = anchor + (at - a.anchor) * ratio;
@@ -508,7 +516,14 @@ pub(crate) fn cue(
 
 /// `plan`, which was made without knowing how the beats meet, with the songs put on them. The old
 /// song will be at `soon` by the time the mix is ready.
-pub(crate) fn meet(plan: &Plan, a: Pulse, b: Pulse, soon: f64, both: bool) -> Option<Plan> {
+pub(crate) fn meet(
+    plan: &Plan,
+    a: Pulse,
+    b: Pulse,
+    soon: f64,
+    both: bool,
+    halves: bool,
+) -> Option<Plan> {
     let (ratio, _) = stretch_ratio(60.0 / a.beat, 60.0 / b.beat, both)?;
     let mut start = plan.start.max(soon);
     let mut enters = plan.incoming_start;
@@ -521,7 +536,7 @@ pub(crate) fn meet(plan: &Plan, a: Pulse, b: Pulse, soon: f64, both: bool) -> Op
         }
         enters = (enters - before * (ratio - 1.0)).max(0.0);
     }
-    let cue = cue((a, start), (b, enters), both, plan.pro.is_some())?;
+    let cue = cue((a, start), (b, enters), both, plan.pro.map(|_| halves))?;
     Some(Plan { start, incoming_start: cue.incoming_start, beats: Some(cue.beats), ..*plan })
 }
 
@@ -786,7 +801,7 @@ mod tests {
     fn a_change_by_hand_lands_on_the_beat_anywhere_in_a_steady_song() {
         let cue = |(out, length, at): (&Facts, f64, f64),
                    (next, secs, start): (&Facts, f64, f64)| {
-            cue((pulse(out, length, at)?, at), (pulse(next, secs, start)?, start), true, false)
+            cue((pulse(out, length, at)?, at), (pulse(next, secs, start)?, start), true, None)
         };
         // Bars of 2 s from 0.3 s on, to the end.
         let steady = Facts {
@@ -896,7 +911,7 @@ mod tests {
             Pulse { anchor: 180.3, beat: 0.5, bar: true, figure: None },
             Pulse { anchor: 31.0, beat: 0.6, bar: true, figure: None },
         );
-        let met = meet(&plan, a, b, 100.0, true).unwrap();
+        let met = meet(&plan, a, b, 100.0, true, true).unwrap();
         let (beats, live) = (met.beats.unwrap(), met.pro.unwrap());
         let before = met.fade * live.before / live.bars();
         assert!(wrap(met.start + before - a.anchor, 2.0).abs() < 1e-9, "{met:?}");
@@ -904,7 +919,7 @@ mod tests {
         let takeoff = met.incoming_start + before * beats.ratio;
         assert!((0.0..2.4).contains(&(takeoff - 30.0 - before)), "{met:?}");
         // With no time left it starts as soon as it can, on the beat all the same.
-        let late = meet(&plan, a, b, 190.0, true).unwrap();
+        let late = meet(&plan, a, b, 190.0, true, true).unwrap();
         assert!(
             late.start == 190.0
                 && late.beats.unwrap().error(190.0, late.incoming_start).abs() < 1e-9
@@ -1009,13 +1024,23 @@ mod tests {
             figure: Some(one.turned(turned)),
         };
         let (a, b) = (heard(100.0, 0.5, true, 0), |bar, turned| heard(30.0, 0.5, bar, turned));
-        let by_hand = |b, pro| cue((a, 104.0), (b, 30.0), true, pro).unwrap();
-        assert_eq!(by_hand(b(true, 0), true).incoming_start, 30.0);
-        let moved = by_hand(b(true, 2), true);
+        let by_hand = |b, halves| cue((a, 104.0), (b, 30.0), true, halves).unwrap();
+        assert_eq!(by_hand(b(true, 0), Some(true)).incoming_start, 30.0);
+        let moved = by_hand(b(true, 2), Some(true));
         assert_eq!((moved.incoming_start, moved.every), (31.0, 2.0));
-        assert_eq!(by_hand(b(false, 1), true).incoming_start, 31.5);
+        for halves in [true, false] {
+            assert_eq!(by_hand(b(false, 1), Some(halves)).incoming_start, 31.5);
+        }
+        // Where the bars are known for sure, they stay together.
+        assert_eq!(by_hand(b(true, 2), Some(false)).incoming_start, 30.0);
+        let club = |mut side: Side| {
+            side.kind.family = Some("electronica");
+            side
+        };
+        let plan = |turned| pro(10.0, 200.0, Some(180.0), &club(out), &club(next(turned)), true);
+        assert_eq!(plan(0).unwrap().incoming_start, plan(2).unwrap().incoming_start);
         // The plain DJ transition goes on as it was.
-        let plain = by_hand(b(true, 2), false);
+        let plain = by_hand(b(true, 2), None);
         assert_eq!((plain.incoming_start, plain.every), (30.0, 0.5));
     }
 

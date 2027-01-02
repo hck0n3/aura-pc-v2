@@ -173,6 +173,16 @@ pub(super) fn one_drum(out: (&Facts, Kind), next: (&Facts, Kind)) -> bool {
     })
 }
 
+/// Whether the first of a bar that was heard in these two can be half a bar away: nothing says that one
+/// of them is other music than tropical. Everywhere else it is heard right, and two songs whose drums
+/// are more alike half a bar later would have their phrases torn apart.
+pub(super) fn by_halves(out: (&Facts, Kind), next: (&Facts, Kind)) -> bool {
+    [out, next].into_iter().all(|(facts, kind)| match kind.family {
+        Some(family) => family == "tropical",
+        None => facts.pro.and_then(|p| p.tropical).is_none_or(|t| t >= TROPICAL.1),
+    })
+}
+
 /// Whether DJ Pro keeps two songs together only for a moment, and not for long: what is known of
 /// their genre says so ([`Kind::brief`]), no speed suits both, or they are heard to be danced apart.
 /// Two of [`one_drum`] are together for long all the same; known to be merengue, whatever is heard.
@@ -342,6 +352,15 @@ mod tests {
         }
         assert!(!one_drum((&bachata, danced), (&bachata, danced)), "chosen with both");
         assert!(!one_drum((&club, nobody), (&club, nobody)));
+        for (song, kind, halves) in [
+            (&bachata, nobody, true),
+            (&Facts::default(), nobody, true),
+            (&club, merengue, true),
+            (&club, nobody, false),
+            (&bachata, urban, false),
+        ] {
+            assert_eq!(by_halves((&bachata, merengue), (song, kind)), halves);
+        }
         assert!(super::brief((&club, merengue), (&club, nobody)), "nobody hears a merengue");
         let other = song(126.0, Some(by_hand()), Some(0.0));
         assert!(!super::brief((&bachata, merengue), (&other, merengue)), "known to be");

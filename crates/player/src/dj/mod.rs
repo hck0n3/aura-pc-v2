@@ -503,7 +503,7 @@ impl Job {
             } else {
                 [known[0]?, known[1]?]
             };
-            plan::meet(&self.plan, a, b, soon()?, self.both)
+            plan::meet(&self.plan, a, b, soon()?, self.both, halves(self.out, self.next))
         });
         if let Some(plan) = found {
             self.plan = plan;
@@ -769,8 +769,10 @@ fn manual_mix(
     }
     let both = decks.deck_picture_seen(from) == Some(false);
     let start = soon()?;
-    let cue = beats
-        .and_then(|[a, b]| plan::cue((a, start + CUE_LEAD), (b, incoming_start), both, entered));
+    let halves = halves(out, next);
+    let cue = beats.and_then(|[a, b]| {
+        plan::cue((a, start + CUE_LEAD), (b, incoming_start), both, entered.then_some(halves))
+    });
     let start = start + cue.map_or(0.0, |_| CUE_LEAD);
     let incoming_start = cue.map_or(incoming_start, |c| c.incoming_start);
     let setup = Setup {
@@ -842,6 +844,11 @@ fn log_beats(
     let met = s.beats.map(|b| (60.0 / b.out_beat, 60.0 / b.in_beat, b.ratio, b.ride));
     let one = known.map(|p| p.is_some_and(|p| p.bar));
     tracing::info!(old = ?bpm(0), new = ?bpm(1), ?one, ?met, at = s.start, why, "dj beats meet");
+}
+
+fn halves(out: Track, next: Track) -> bool {
+    let (a, b) = (side(out), side(next));
+    rhythm::by_halves((&a.facts, a.kind), (&b.facts, b.kind))
 }
 
 /// Pick the effect and put it on both decks. `None` leaves a plain crossfade.
