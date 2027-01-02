@@ -90,6 +90,8 @@ const HEAR_SOON: f64 = 1.5;
 const CUE_LEAD: f64 = 0.4;
 /// And for this long while where the rhythm of a song nobody has measured begins is looked for.
 const ENTRANCE_MOST: f64 = 4.0;
+/// How long it takes to stop reading and say what it found.
+const ENTRANCE_ENDS: Duration = Duration::from_millis(600);
 /// The file of an effect stays at least this long: longer than any mix takes to be made ready.
 const RESPONSE_KEPT: Duration = Duration::from_secs(60);
 /// The beats are first compared this long into a mix, with the new song still hardly heard: how soon
@@ -637,6 +639,10 @@ fn entrance(decks: &Decks, from: usize, fade: f64, gen: u64) -> Option<(f64, Opt
         found = rx.recv_timeout(Duration::from_millis(50));
     }
     enough.store(true, Ordering::Relaxed);
+    if found.is_err() && stands() && !paused() {
+        // A slow connection: what was read by now often says it as well.
+        found = rx.recv_timeout(ENTRANCE_ENDS);
+    }
     let found = found.ok().flatten();
     let at = found.and_then(|f| manual_enter(f.0, secs, fade)).filter(|_| stands());
     let waited = began.elapsed().as_secs_f64();
