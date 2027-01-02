@@ -15,6 +15,8 @@ struct Part<'a> {
     header: bool,
     /// mpv's `af`; empty for the sound as it is.
     filters: &'a str,
+    /// What there is when it is cancelled is kept.
+    partly: bool,
 }
 
 /// Decodes any audio file or URL to a WAV file using a separate temporary libmpv instance.
@@ -63,6 +65,7 @@ pub fn decode_file(
         format: if opts.float { &["floatp", "float"] } else { &["s16"] },
         header: true,
         filters: opts.filters,
+        partly: false,
     };
     decode(input, out_wav, headers, cancel, &whole, opts.progress)
 }
@@ -82,7 +85,19 @@ pub fn decode_edge(
     from_end: bool,
 ) -> anyhow::Result<Vec<i16>> {
     let start = from_end.then(|| format!("-{secs:.0}"));
-    decode_small(input, scratch, headers, cancel, (start, (!from_end).then_some(secs)))
+    decode_small(input, scratch, headers, cancel, (start, (!from_end).then_some(secs)), false)
+}
+
+/// The first `secs` of a track as [`decode_edge`] gives them, or what there is of them when `enough`
+/// is raised: somebody waits for it.
+pub(crate) fn decode_start(
+    input: &str,
+    scratch: &Path,
+    headers: &std::collections::HashMap<String, String>,
+    enough: &AtomicBool,
+    secs: f64,
+) -> anyhow::Result<Vec<i16>> {
+    decode_small(input, scratch, headers, enough, (None, Some(secs)), true)
 }
 
 /// The `secs` of a track from `start` on, as [`decode_edge`] gives them.
@@ -95,7 +110,7 @@ pub(crate) fn decode_around(
     secs: f64,
 ) -> anyhow::Result<Vec<i16>> {
     let part = (Some(format!("{start:.3}")), Some(start + secs));
-    decode_small(input, scratch, headers, cancel, part)
+    decode_small(input, scratch, headers, cancel, part, false)
 }
 
 /// What is heard of a track between two moments through `filters`, at 44.1 kHz. `scratch` is written
@@ -116,6 +131,7 @@ pub(crate) fn decode_span(
         format: &["s16"],
         header: false,
         filters,
+        partly: false,
     };
     decode(input, scratch, headers, cancel, &span, &mut |_| {})?;
     let bytes = std::fs::read(scratch);
@@ -130,6 +146,7 @@ fn decode_small(
     headers: &std::collections::HashMap<String, String>,
     cancel: &AtomicBool,
     (start, end): (Option<String>, Option<f64>),
+    partly: bool,
 ) -> anyhow::Result<Vec<i16>> {
     let edge = Part {
         start,
@@ -139,6 +156,7 @@ fn decode_small(
         format: &["s16"],
         header: false,
         filters: "",
+        partly,
     };
     decode(input, scratch, headers, cancel, &edge, &mut |_| {})?;
     let bytes = std::fs::read(scratch);
@@ -214,7 +232,9 @@ fn decode(
     let mut result = Ok(());
     loop {
         if cancel.load(Ordering::Relaxed) {
-            result = Err(anyhow::anyhow!("cancelled"));
+            if !part.partly {
+                result = Err(anyhow::anyhow!("cancelled"));
+            }
             break;
         }
         if let Ok(percent) = mpv.get_property::<f64>("percent-pos") {
@@ -252,9 +272,10 @@ fn decode(
 
     drop(mpv); // finalize WAV file header before returning
 
-    if cancel.load(Ordering::Relaxed) || result.is_err() {
+    let cancelled = !part.partly && cancel.load(Ordering::Relaxed);
+    if cancelled || result.is_err() {
         let _ = std::fs::remove_file(out_wav);
-        if cancel.load(Ordering::Relaxed) && result.is_ok() {
+        if cancelled && result.is_ok() {
             return Err(anyhow::anyhow!("cancelled"));
         }
     }

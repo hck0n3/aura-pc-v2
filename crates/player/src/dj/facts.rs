@@ -237,14 +237,15 @@ pub(super) fn around(
 pub(super) const ENTRANCE_LEAST: f64 = 60.0;
 
 /// Where in a song, in seconds, a strong part begins once its rhythm has, from its first minute and a
-/// half and only from its levels: somebody waits for it. With how loud it is there.
+/// half and only from its levels: somebody waits for it. With how loud it is there. Once `enough` is
+/// raised, what was read until then has to do.
 pub(super) fn entrance(
     url: &str,
     headers: &HashMap<String, String>,
     scratch: &Path,
-    cancel: &AtomicBool,
+    enough: &AtomicBool,
 ) -> Option<(f64, Option<f64>)> {
-    let intro = crate::decode_edge(url, scratch, headers, cancel, PRO_SECS, false);
+    let intro = crate::decode::decode_start(url, scratch, headers, enough, PRO_SECS);
     let intro = intro.inspect_err(|e| tracing::debug!(error = %e, "could not listen")).ok()?;
     let rate = f64::from(crate::EDGE_RATE);
     if (intro.len() as f64) < (ENTRANCE_LEAST - 1.0) * rate {

@@ -1442,3 +1442,33 @@ fn the_old_song_meets_a_softer_one_little_by_little() {
         assert!((1..=1000).all(|n| (0.0..0.01).contains(&(at(n) - at(n - 1)))));
     }
 }
+
+/// "It always falls on the 30 seconds": on a slow connection what came of a song in time is heard.
+#[test]
+fn a_song_that_loads_slowly_is_read_as_far_as_it_came() {
+    use std::io::{Read, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let whole = dir.path().join("a.wav");
+    wav(&whole, 90.0, |t| if t.rem_euclid(0.5) < 0.1 { (TAU * 90.0 * t).sin() } else { 0.0 });
+    let bytes = std::fs::read(&whole).unwrap();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/a.wav", server.local_addr().unwrap());
+    let enough = Arc::new(AtomicBool::new(false));
+    let over = enough.clone();
+    std::thread::spawn(move || {
+        let (mut client, _) = server.accept().unwrap();
+        let _ = client.read(&mut [0; 4096]);
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", bytes.len());
+        let _ = client.write_all(head.as_bytes());
+        // The last quarter does not come in time.
+        let _ = client.write_all(&bytes[..bytes.len() * 3 / 4]);
+        std::thread::sleep(Duration::from_secs(2));
+        over.store(true, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_secs(2));
+    });
+    let scratch = dir.path().join("s");
+    let found = facts::entrance(&url, &Default::default(), &scratch, &enough);
+    assert!(enough.load(Ordering::Relaxed), "it was cut short");
+    assert!(found.is_some_and(|(at, _)| (14.0..40.0).contains(&at)), "{found:?}");
+    assert!(!scratch.exists());
+}
