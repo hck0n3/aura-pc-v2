@@ -2,11 +2,13 @@
 //! `CrossfadePlanning.kt`, `DjMixPlanning.kt` and `DjBeatPlanning.kt` from Aura for Android. All in
 //! seconds; the position in a song is its media time.
 
-use super::facts::{Facts, Grid};
+use super::facts::{Facts, Grid, Pro};
 use super::live::Live;
-use super::rhythm;
+use super::rhythm::{self, Figure};
 use super::style::{Genre, Kind};
 
+/// No merengue has beats this long, in seconds: it was counted at half its speed ([`super::sections`]).
+const HALVED: f64 = 0.6;
 /// Alone, the new song is stretched by this share at most, and not at all under the second.
 const MAX_STRETCH: f64 = 0.15;
 const MIN_STRETCH: f64 = 0.002;
@@ -168,6 +170,18 @@ pub(crate) fn pro(
     let both = counted.and_then(|(x, grain)| {
         let (y, takeoff) = enter(&incoming.facts, next_secs)?;
         let (ratio, ride) = stretch_ratio(60.0 / x.beat, 60.0 / y.beat, !out.seen)?;
+        let takeoff = match (takeoff, x.figure.zip(y.figure)) {
+            // Its drums on those of the old one.
+            (Takeoff::At(at, phrase), Some((a, b)))
+                if (y.beat / (x.beat * ratio) - 1.0).abs() < 0.01 =>
+            {
+                let merengue =
+                    rhythm::one_drum((&out.facts, out.kind), (&incoming.facts, incoming.kind));
+                let halved = merengue && x.beat.min(y.beat) > HALVED;
+                Takeoff::At(at + a.turn_by(&b, if halved { 1 } else { 2 }) as f64 * y.beat, phrase)
+            }
+            (takeoff, _) => takeoff,
+        };
         Some((x, grain, y, takeoff, ratio, ride))
     });
     if let Some((x, grain, y, takeoff, ratio, ride)) = both {
@@ -271,9 +285,10 @@ fn counted(facts: &Facts, duration: Option<f64>) -> (Option<Pulse>, Option<Pulse
     /// How far the two may be from a whole number of bars, in bars.
     const NEAR: f64 = 0.06;
     let Some(p) = facts.pro else { return (None, None) };
-    let pulse = |g: Grid, anchor: f64| Pulse { anchor, beat: 60.0 / g.bpm, bar: g.bar };
-    let start = p.enter.map(|g| pulse(g, p.takeoff_ms / 1000.0));
-    let end = p.exit.zip(duration).map(|(g, secs)| pulse(g, secs - g.beat_ms / 1000.0));
+    let pulse =
+        |g: Grid, anchor: f64, figure| Pulse { anchor, beat: 60.0 / g.bpm, bar: g.bar, figure };
+    let start = p.enter.map(|g| pulse(g, p.takeoff_ms / 1000.0, p.takes));
+    let end = p.exit.zip(duration).map(|(g, secs)| pulse(g, secs - g.beat_ms / 1000.0, p.leaves));
     let (Some(a), Some(b)) = (start, end) else {
         return (start.filter(|p| p.bar), end.filter(|p| p.bar));
     };
@@ -371,6 +386,8 @@ pub(crate) struct Pulse {
     pub beat: f64,
     /// The anchor is the first of a bar.
     pub bar: bool,
+    /// What its drums draw from there on, when it was heard for DJ Pro.
+    pub figure: Option<Figure>,
 }
 
 impl Pulse {
@@ -381,16 +398,45 @@ impl Pulse {
     }
 }
 
+fn plain(anchor: f64, g: Grid) -> Pulse {
+    Pulse { anchor, beat: 60.0 / g.bpm, bar: g.bar, figure: None }
+}
+
+/// From where, in what beat, and what the drums of a song draw where it comes in and where it is left.
+fn figures(p: &Pro, duration: f64) -> [Option<(f64, f64, Figure)>; 2] {
+    let of = |at: f64, g: Grid, figure: Option<Figure>| figure.map(|f| (at, 60.0 / g.bpm, f));
+    [
+        p.enter.and_then(|g| of(p.takeoff_ms / 1000.0, g, p.takes)),
+        p.exit.and_then(|g| of(duration - g.beat_ms / 1000.0, g, p.leaves)),
+    ]
+}
+
 /// `at` is anywhere in the song. A song whose two ends agree has the same beat in between; one that
 /// speeds up and slows down, only near where it was measured.
 pub(crate) fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
-    let start =
-        facts.intro.map(|g| Pulse { anchor: g.beat_ms / 1000.0, beat: 60.0 / g.bpm, bar: g.bar });
-    let end = facts.ending.filter(|_| duration < f64::MAX).map(|g| Pulse {
-        anchor: duration - g.beat_ms / 1000.0,
-        beat: 60.0 / g.bpm,
-        bar: g.bar,
-    });
+    let found = beat_at(facts, duration, at)?;
+    // The drums DJ Pro heard, of the end of the song that is closer, told from this anchor on.
+    let Some(pro) = facts.pro else { return Some(found) };
+    let closer = |a: &(f64, f64, Figure), b: &(f64, f64, Figure)| {
+        (a.0 - at).abs().total_cmp(&(b.0 - at).abs())
+    };
+    let figure = figures(&pro, duration).into_iter().flatten().min_by(closer).and_then(
+        |(from, beat, it)| {
+            let beats = (found.anchor - from) / beat;
+            let same =
+                (beat / found.beat - 1.0).abs() < 0.01 && (beats - beats.round()).abs() < 0.2;
+            same.then(|| it.turned(beats.round().rem_euclid(4.0) as usize))
+        },
+    );
+    Some(Pulse { figure, ..found })
+}
+
+fn beat_at(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
+    let start = facts.intro.map(|g| plain(g.beat_ms / 1000.0, g));
+    let end = facts
+        .ending
+        .filter(|_| duration < f64::MAX)
+        .map(|g| plain(duration - g.beat_ms / 1000.0, g));
     let bent = |g: Option<Grid>| g.is_some_and(|g| g.bent);
     let either = bent(facts.intro) || bent(facts.ending);
     if let Some((a, b)) = start.zip(end).filter(|_| !either) {
@@ -408,7 +454,7 @@ pub(crate) fn pulse(facts: &Facts, duration: f64, at: f64) -> Option<Pulse> {
     let strong = facts
         .pro
         .and_then(|p| p.enter.filter(|g| g.bar).map(|g| (p.takeoff_ms / 1000.0, g)))
-        .map(|(anchor, g)| Pulse { anchor, beat: 60.0 / g.bpm, bar: true });
+        .map(|(anchor, g)| Pulse { bar: true, ..plain(anchor, g) });
     start
         .filter(|p| at <= NEAR_START && close(p, facts.intro))
         .or(end.filter(|p| at >= duration - NEAR_END && close(p, facts.ending)))
@@ -423,30 +469,40 @@ pub(crate) struct Cue {
     pub beats: BeatMatch,
     /// Where the new song starts: up to a beat, or a bar, after `in_start`.
     pub incoming_start: f64,
-    /// If that moment is missed, it can start a beat later, in seconds of the old song.
+    /// If that moment is missed, it can start a beat or a bar later, in seconds of the old song.
     pub every: f64,
 }
 
 /// The old song is at `at` when the mix starts, and the new one was to start at `in_start`. Nobody
 /// waits for the beat: the new song gives up as much of its start as it takes. `both`: the speed of
-/// the old song can be moved too.
-pub(crate) fn cue((a, at): (Pulse, f64), (b, in_start): (Pulse, f64), both: bool) -> Option<Cue> {
+/// the old song can be moved too. `pro`: of DJ Pro, that also puts the drums of one on those of the other.
+pub(crate) fn cue(
+    (a, at): (Pulse, f64),
+    (b, in_start): (Pulse, f64),
+    both: bool,
+    pro: bool,
+) -> Option<Cue> {
     let (ratio, ride) = stretch_ratio(60.0 / a.beat, 60.0 / b.beat, both)?;
     let same_octave = (b.beat / (a.beat * ratio) - 1.0).abs() < 0.01;
-    let period = if same_octave && a.bar && b.bar { 4.0 * b.beat } else { b.beat };
-    let on_beat = b.anchor + (at - a.anchor) * ratio;
+    let bars = same_octave && a.bar && b.bar;
+    let drums = a.figure.zip(b.figure).filter(|_| pro && same_octave);
+    let turn = drums.and_then(|(old, new)| old.turn(&new, bars));
+    let period = if bars || turn.is_some() { 4.0 * b.beat } else { b.beat };
+    let anchor = b.anchor + turn.unwrap_or(0) as f64 * b.beat;
+    let on_beat = anchor + (at - a.anchor) * ratio;
     let beats = BeatMatch {
         ratio,
         ride,
         out_anchor: a.anchor,
         out_beat: a.beat,
-        in_anchor: b.anchor,
+        in_anchor: anchor,
         in_beat: b.beat,
     };
     Some(Cue {
         beats,
         incoming_start: in_start + (on_beat - in_start).rem_euclid(period),
-        every: b.beat / ratio,
+        // A beat later the drums would not be together any more.
+        every: if turn.is_some() { period } else { b.beat } / ratio,
     })
 }
 
@@ -465,7 +521,7 @@ pub(crate) fn meet(plan: &Plan, a: Pulse, b: Pulse, soon: f64, both: bool) -> Op
         }
         enters = (enters - before * (ratio - 1.0)).max(0.0);
     }
-    let cue = cue((a, start), (b, enters), both)?;
+    let cue = cue((a, start), (b, enters), both, plan.pro.is_some())?;
     Some(Plan { start, incoming_start: cue.incoming_start, beats: Some(cue.beats), ..*plan })
 }
 
@@ -730,7 +786,7 @@ mod tests {
     fn a_change_by_hand_lands_on_the_beat_anywhere_in_a_steady_song() {
         let cue = |(out, length, at): (&Facts, f64, f64),
                    (next, secs, start): (&Facts, f64, f64)| {
-            cue((pulse(out, length, at)?, at), (pulse(next, secs, start)?, start), true)
+            cue((pulse(out, length, at)?, at), (pulse(next, secs, start)?, start), true, false)
         };
         // Bars of 2 s from 0.3 s on, to the end.
         let steady = Facts {
@@ -837,8 +893,8 @@ mod tests {
         let none = Side::default();
         let plan = pro(10.0, 200.0, None, &none, &none, true).unwrap();
         let (a, b) = (
-            Pulse { anchor: 180.3, beat: 0.5, bar: true },
-            Pulse { anchor: 31.0, beat: 0.6, bar: true },
+            Pulse { anchor: 180.3, beat: 0.5, bar: true, figure: None },
+            Pulse { anchor: 31.0, beat: 0.6, bar: true, figure: None },
         );
         let met = meet(&plan, a, b, 100.0, true).unwrap();
         let (beats, live) = (met.beats.unwrap(), met.pro.unwrap());
@@ -915,6 +971,52 @@ mod tests {
         let far = pro(10.0, 200.0, None, &out, &pro_side(170.0, 0.0, 50_000.0), true).unwrap();
         assert_eq!((far.start, far.fade, far.beats, far.incoming_start), (165.0, 13.0, None, 44.0));
         assert!(far.pro.unwrap().apart);
+    }
+
+    /// The drums of a song that counts to two can be half a bar away from where its bars were thought to
+    /// begin: the new one comes in two beats later, at the end of the old song and by hand.
+    #[test]
+    fn the_drums_of_the_new_song_fall_on_those_of_the_old_one() {
+        let one = Figure::decode("b153d1d2b238f192c174a2f27737b1e1f1a7b0747837a1e1").unwrap();
+        let with = |mut side: Side, figure| {
+            let pro = side.facts.pro.as_mut().unwrap();
+            (pro.takes, pro.leaves) = (Some(figure), Some(figure));
+            side
+        };
+        let out = with(pro_side(120.0, 5_000.0, 40_000.0), one);
+        let next = |turned| with(pro_side(125.0, 0.0, 50_000.0), one.turned(turned));
+        let plan = |turned| pro(10.0, 200.0, Some(180.0), &out, &next(turned), true).unwrap();
+        meets(&plan(0), 50.0);
+        meets(&plan(2), 50.0 + 2.0 * 0.48);
+        assert_eq!(plan(0).start, plan(2).start);
+        // A fast merengue is counted at half its speed, and half a bar of it is one beat.
+        let fast = |mut side: Side, style| {
+            side.kind = Kind { style: Some(style), family: Some("tropical") };
+            side
+        };
+        let plan = |turned, style| {
+            let out = fast(with(pro_side(75.0, 5_000.0, 40_000.0), one), style);
+            let next = fast(with(pro_side(75.0, 0.0, 50_000.0), one.turned(turned)), style);
+            pro(10.0, 200.0, Some(180.0), &out, &next, true).unwrap().incoming_start
+        };
+        assert!((plan(1, "merengue") - plan(0, "merengue") - 2.4).abs() < 1e-9);
+        assert_eq!(plan(1, "bachata"), plan(0, "bachata"));
+
+        let heard = |anchor, beat, bar, turned| Pulse {
+            anchor,
+            beat,
+            bar,
+            figure: Some(one.turned(turned)),
+        };
+        let (a, b) = (heard(100.0, 0.5, true, 0), |bar, turned| heard(30.0, 0.5, bar, turned));
+        let by_hand = |b, pro| cue((a, 104.0), (b, 30.0), true, pro).unwrap();
+        assert_eq!(by_hand(b(true, 0), true).incoming_start, 30.0);
+        let moved = by_hand(b(true, 2), true);
+        assert_eq!((moved.incoming_start, moved.every), (31.0, 2.0));
+        assert_eq!(by_hand(b(false, 1), true).incoming_start, 31.5);
+        // The plain DJ transition goes on as it was.
+        let plain = by_hand(b(true, 2), false);
+        assert_eq!((plain.incoming_start, plain.every), (30.0, 0.5));
     }
 
     /// Strong from its first seconds on, it has no room for the mix before: a phrase later it does.

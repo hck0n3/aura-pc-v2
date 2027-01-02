@@ -18,6 +18,8 @@ const MIN_BARS: usize = 4;
 const HOP_SECS: f64 = 0.01;
 /// Under this, two figures are two rhythms.
 const ALIKE: f64 = 0.4;
+/// So much more alike from another beat, they are not on the same one.
+const TURNED: f64 = 0.18;
 /// Over the first it is tropical music, and under the second it is not.
 const TROPICAL: (f64, f64) = (0.3, 0.1);
 
@@ -55,8 +57,44 @@ impl Figure {
         Some(Self(figure))
     }
 
+    /// The same, counted from `beats` later.
+    pub(super) fn turned(&self, beats: usize) -> Self {
+        let mut figure = self.0;
+        for band in figure.as_chunks_mut::<STEPS>().0 {
+            band.rotate_left(4 * beats % STEPS);
+        }
+        Self(figure)
+    }
+
     /// How alike two are, from about 0 to 1, each from the beat of its bar that suits best.
     pub(super) fn alike(&self, other: &Self) -> f64 {
+        self.by_beat(other).into_iter().fold(f64::MIN, f64::max)
+    }
+
+    /// How many beats later `other` has to come in for the drums of both to draw one figure. Many songs,
+    /// a merengue above all, count to two, and nothing but their drums says which of the two halves of a
+    /// bar is the first: half a bar apart they stumble over each other with every beat in its place.
+    /// `bars`: the first of a bar is known in both, give or take that half. `None`: they do not say.
+    pub(super) fn turn(&self, other: &Self, bars: bool) -> Option<usize> {
+        if bars {
+            return Some(self.turn_by(other, 2));
+        }
+        let by_beat = self.by_beat(other);
+        let best = (0..4).max_by(|a, b| by_beat[*a].total_cmp(&by_beat[*b]))?;
+        let odd = by_beat[(best + 1) % 4].max(by_beat[(best + 3) % 4]);
+        (by_beat[best] > ALIKE && by_beat[best] > odd + TURNED).then_some(best)
+    }
+
+    /// The same where a bar can begin every `step` beats: two of a song counted as it is, one of a fast
+    /// merengue, that is counted at half its speed.
+    pub(super) fn turn_by(&self, other: &Self, step: usize) -> usize {
+        let by_beat = self.by_beat(other);
+        let best = (0..4).step_by(step).max_by(|a, b| by_beat[*a].total_cmp(&by_beat[*b]));
+        best.filter(|best| by_beat[*best] > by_beat[0] + TURNED).unwrap_or(0)
+    }
+
+    /// How alike they are with `other` from each of its beats on.
+    fn by_beat(&self, other: &Self) -> [f64; 4] {
         let even = |band: &[u8; STEPS]| {
             let band = band.map(f64::from);
             let mean = band.iter().sum::<f64>() / STEPS as f64;
@@ -70,7 +108,7 @@ impl Figure {
             let all = bands.iter().flat_map(|(a, b)| (0..STEPS).map(move |i| a[i] * turned(b, i)));
             all.sum::<f64>() / (STEPS * BANDS) as f64
         };
-        (0..4).map(from).fold(f64::MIN, f64::max)
+        [0, 1, 2, 3].map(from)
     }
 
     /// For the app to keep.
@@ -121,16 +159,34 @@ fn strokes(samples: &[i16], rate: f64, hop: usize, band: usize) -> Vec<f64> {
     (0..levels.len()).map(rise).collect()
 }
 
+/// Whether both are merengue, as far as anyone knows: their genre says so, or nothing but that they are
+/// heard as tropical music, which does not tell one from another. Their drums never stop, and two sets
+/// of them are too much however well they meet: those of the new song wait until it takes over. The
+/// person who asked for DJ Pro chose it so by ear.
+pub(super) fn one_drum(out: (&Facts, Kind), next: (&Facts, Kind)) -> bool {
+    [out, next].into_iter().all(|(facts, kind)| {
+        let heard = facts.pro.and_then(|p| p.tropical).is_some_and(|t| t >= TROPICAL.0);
+        match kind.style {
+            Some(style) => style == "merengue",
+            None => heard && kind.family.is_none_or(|family| family == "tropical"),
+        }
+    })
+}
+
 /// Whether DJ Pro keeps two songs together only for a moment, and not for long: what is known of
 /// their genre says so ([`Kind::brief`]), no speed suits both, or they are heard to be danced apart.
+/// Two of [`one_drum`] are together for long all the same; known to be merengue, whatever is heard.
 /// Where there is no beat to compare, nothing clashes.
 pub(crate) fn brief(out: (&Facts, Kind), next: (&Facts, Kind)) -> bool {
     let tempo = |pro: Option<Grid>, end: Option<Grid>| pro.or(end).map(|g| g.bpm);
     let left = tempo(out.0.pro.and_then(|p| p.exit), out.0.ending);
     let came = tempo(next.0.pro.and_then(|p| p.enter), next.0.intro);
     let far = left.zip(came).is_some_and(|(a, b)| plan::stretch_ratio(a, b, true).is_none());
-    if out.1.brief(next.1) || far {
+    if (out.1.brief(next.1) && !one_drum(out, next)) || far {
         return true;
+    }
+    if [out.1, next.1].iter().all(|kind| kind.style == Some("merengue")) {
+        return false;
     }
     let Some((a, b)) = out.0.pro.zip(next.0.pro) else { return false };
     let one_is = |(a, b): (f64, f64)| a.max(b) >= TROPICAL.0 && a.min(b) < TROPICAL.1;
@@ -219,6 +275,26 @@ mod tests {
         );
     }
 
+    /// "In the merengue ones I heard a mess": every beat was in its place, and one tambora two beats off the
+    /// other. Its roll at the end of a bar says where it begins.
+    #[test]
+    fn the_drums_of_two_songs_are_put_one_on_the_other() {
+        let tambora = drums(&[0, 4, 8, 12], &[6, 13, 14, 15], &[0, 2, 4, 6, 8, 10, 12, 14]);
+        let at = |from: f64| figure(&tambora, from).unwrap();
+        let (one, late) = (at(2.0), at(3.0));
+        assert_eq!(one.turn(&at(4.0), true), Some(0));
+        assert_eq!(one.turn(&late, true), Some(2));
+        assert_eq!(late.turn(&one, true), Some(2));
+        // A beat off is not half a bar: there the bars are believed, unless nobody knows them.
+        assert_eq!(one.turn(&at(2.5), true), Some(0));
+        assert_eq!(one.turn(&at(2.5), false), Some(3));
+        assert_eq!(one.turned(3), one.turned(7));
+        assert!(one.turned(2).alike(&one) > 0.99);
+        // Drums that are the same from any beat say nothing.
+        let even = figure(&drums(&[0, 4, 8, 12], &[0, 4, 8, 12], &[2, 6, 10, 14]), 2.0).unwrap();
+        assert_eq!((even.turn(&even, true), even.turn(&even, false)), (Some(0), None));
+    }
+
     #[test]
     fn two_songs_danced_apart_are_together_only_for_a_moment() {
         let grid = |bpm| Some(Grid { bpm, beat_ms: 0.0, bar: true, bent: false });
@@ -249,5 +325,27 @@ mod tests {
         // What is known of their genre still counts.
         let salsa = Kind { style: Some("salsa"), family: Some("tropical") };
         assert!(super::brief((&club, salsa), (&club, Kind::default())));
+        // Two merengues are together for long, with the drums of one at a time.
+        let merengue = Kind { style: Some("merengue"), ..salsa };
+        let nobody = Kind::default();
+        for (a, b) in [(merengue, merengue), (merengue, nobody), (nobody, nobody)] {
+            assert!(
+                one_drum((&bachata, a), (&bachata, b))
+                    && !super::brief((&bachata, a), (&bachata, b))
+            );
+        }
+        let danced = Kind { style: Some("bachata"), ..salsa };
+        let urban = Kind { style: None, family: Some("urbano") };
+        for other in [salsa, danced, urban] {
+            assert!(!one_drum((&bachata, merengue), (&bachata, other)));
+            assert!(super::brief((&bachata, merengue), (&bachata, other)));
+        }
+        assert!(!one_drum((&bachata, danced), (&bachata, danced)), "chosen with both");
+        assert!(!one_drum((&club, nobody), (&club, nobody)));
+        assert!(super::brief((&club, merengue), (&club, nobody)), "nobody hears a merengue");
+        let other = song(126.0, Some(by_hand()), Some(0.0));
+        assert!(!super::brief((&bachata, merengue), (&other, merengue)), "known to be");
+        let slow = song(90.0, Some(house()), Some(0.7));
+        assert!(super::brief((&bachata, merengue), (&slow, merengue)), "no speed suits both");
     }
 }
