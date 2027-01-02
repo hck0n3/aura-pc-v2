@@ -160,9 +160,8 @@ fn strokes(samples: &[i16], rate: f64, hop: usize, band: usize) -> Vec<f64> {
 }
 
 /// Whether both are merengue, as far as anyone knows: their genre says so, or nothing but that they are
-/// heard as tropical music, which does not tell one from another. Their drums never stop, and two sets
-/// of them are too much however well they meet: those of the new song wait until it takes over. The
-/// person who asked for DJ Pro chose it so by ear.
+/// heard as tropical music, which does not tell one from another. The person who asked for DJ Pro chose
+/// by ear to have two of them together for long.
 pub(super) fn one_drum(out: (&Facts, Kind), next: (&Facts, Kind)) -> bool {
     [out, next].into_iter().all(|(facts, kind)| {
         let heard = facts.pro.and_then(|p| p.tropical).is_some_and(|t| t >= TROPICAL.0);
@@ -335,7 +334,7 @@ mod tests {
         // What is known of their genre still counts.
         let salsa = Kind { style: Some("salsa"), family: Some("tropical") };
         assert!(super::brief((&club, salsa), (&club, Kind::default())));
-        // Two merengues are together for long, with the drums of one at a time.
+        // Two merengues are together for long, not for a moment as other tropical music.
         let merengue = Kind { style: Some("merengue"), ..salsa };
         let nobody = Kind::default();
         for (a, b) in [(merengue, merengue), (merengue, nobody), (nobody, nobody)] {
@@ -350,7 +349,7 @@ mod tests {
             assert!(!one_drum((&bachata, merengue), (&bachata, other)));
             assert!(super::brief((&bachata, merengue), (&bachata, other)));
         }
-        assert!(!one_drum((&bachata, danced), (&bachata, danced)), "chosen with both");
+        assert!(!one_drum((&bachata, danced), (&bachata, danced)), "nothing was chosen for them");
         assert!(!one_drum((&club, nobody), (&club, nobody)));
         for (song, kind, halves) in [
             (&bachata, nobody, true),

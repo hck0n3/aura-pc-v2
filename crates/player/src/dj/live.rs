@@ -82,8 +82,8 @@ impl Fx {
 pub(crate) struct Live {
     pub before: f64,
     pub after: f64,
-    /// Only one is heard with its drums, as their beats cannot meet or both are merengue: the new one
-    /// waits without its drums, and the old one leaves without them.
+    /// Only one is heard with its drums: the new one waits without its own, and the old one leaves
+    /// without them. In every mix of DJ Pro, whether their beats meet or not.
     pub apart: bool,
     pub fx: Fx,
     /// One of them is soft music, or nobody knows: less is taken by [`Fx::Air`] and [`Fx::Swirl`]. A
