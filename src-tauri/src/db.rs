@@ -476,7 +476,9 @@ impl Db {
             -- How loud the user's own songs were heard to be (own_loudness.rs), as `loudnessDb` counts.
             CREATE TABLE IF NOT EXISTS heard_loudness (
                 video_id TEXT PRIMARY KEY,
-                loudness REAL NOT NULL
+                loudness REAL NOT NULL,
+                -- Of the file it was heard in: another one in its place is listened to again.
+                bytes INTEGER NOT NULL
             ) WITHOUT ROWID;
             "#,
         )?;

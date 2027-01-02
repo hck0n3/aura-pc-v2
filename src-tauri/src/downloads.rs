@@ -579,7 +579,8 @@ fn from_file(video_id: &str, path: &str, client: &str) -> Option<PlaybackData> {
 pub fn offline_copy(db: &Db, video_id: &str) -> Option<PlaybackData> {
     let path = db.downloaded_file(video_id, Kind::Offline)?;
     let data = from_file(video_id, &path, OFFLINE)?;
-    Some(PlaybackData { loudness_db: db.download_loudness(video_id), ..data })
+    let loudness_db = db.download_loudness(video_id).or(data.loudness_db);
+    Some(PlaybackData { loudness_db, ..data })
 }
 
 /// The picture kept with [`offline_copy`].

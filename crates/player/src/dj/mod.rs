@@ -56,8 +56,8 @@ pub struct Track {
     pub secs: Option<f64>,
     /// As YouTube gives it, and only when nothing else levels the songs.
     pub loudness_db: Option<f64>,
-    /// Every song is brought to one loudness already.
-    pub leveled: bool,
+    /// The gain, in dB, that brings it to one loudness with the others, when something does.
+    pub leveled: Option<f64>,
 }
 
 /// The playing song, the next one and a few skipped ones.
@@ -999,7 +999,7 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         out.facts.and_then(|f| f.pro?.left_db),
         next.facts.and_then(|f| f.pro?.came_db).or(s.came_db),
     );
-    let (a_db, b_db) = match live.filter(|_| !out.leveled && !next.leveled) {
+    let (a_db, b_db) = match live.filter(|_| out.leveled.is_none() && next.leveled.is_none()) {
         Some(_) if a_db.is_some() && b_db.is_some() => (a_db, b_db),
         _ => (out.loudness_db, next.loudness_db),
     };
@@ -1020,7 +1020,9 @@ fn prepare(decks: &Arc<Decks>, out: Track, next: Track, s: Setup) -> Option<Mix>
         skipped = s.incoming_start,
         "dj mix"
     );
-    let peak = |deck: usize| 10f64.powf(af.gain[deck].unwrap_or(0.0).min(0.0) / 20.0);
+    // A deck that was only made ready has still the gain of the song before.
+    let gain = |deck: usize| next.leveled.filter(|_| deck == to).or(af.gain[deck]);
+    let peak = |deck: usize| 10f64.powf(gain(deck).unwrap_or(0.0).min(0.0) / 20.0);
     Some(Mix {
         fade_out: fade_out / s.speed,
         trim_db,
